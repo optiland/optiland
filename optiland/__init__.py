@@ -23,3 +23,5 @@ from optiland.surfaces.factories.surface_factory import (
 from optiland.visualization.component_renderer import (
     ComponentRenderer as ComponentRenderer,
 )
+
+print("NOTE: a local and adjusted version of Optiland is being used. \n")
