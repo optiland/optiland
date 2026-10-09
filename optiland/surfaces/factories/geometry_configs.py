@@ -214,3 +214,10 @@ class ParaxialConfig(GeometryConfig):
     """Configuration for a paraxial geometry."""
 
     surface_type: ClassVar[str] = "paraxial"
+
+
+@dataclass
+class AbbeLensConfig(GeometryConfig):
+    """Configuration for an Abbe lens geometry."""
+
+    surface_type: ClassVar[str] = "abbe_lens"
