@@ -173,8 +173,12 @@ class OpticalSystem:
             if k == num_surf - 1:
                 self._add_component("surface", surf, extent, is_image_plane=True)
 
-            # Object or paraxial surface
-            elif k == 0 or surf.surface_type == "paraxial":
+            # Object or paraxial surface or Abbe Lens
+            elif (
+                k == 0
+                or surf.surface_type == "paraxial"
+                or surf.surface_type == "abbe_lens"
+            ):
                 self._add_component("surface", surf, extent)
 
             # Surface is a mirror

@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 _SURFACE_INTERACTION_OVERRIDES: dict[str, str] = {
     "paraxial": "thin_lens",
     "grating": "diffractive",
+    "abbe_lens": "abbe_lens",
 }
 
 

@@ -50,6 +50,7 @@ from optiland.surfaces.factories.geometry_configs import (
     StandardConfig,
     ToroidalConfig,
     ZernikeConfig,
+    AbbeLensConfig,
     config_registry,
 )
 
@@ -358,6 +359,20 @@ def _create_grid_sag(cs: CoordinateSystem, config: GridSagConfig):
     )
 
 
+def _create_abbe_lens(cs: CoordinateSystem, config: AbbeLensConfig):
+    """
+    Create a paraxial geometry, which is simply a planar surface.
+
+    Args:
+        cs (CoordinateSystem): coordinate system of the geometry.
+        config (PlaneConfig): configuration of the geometry.
+
+    Returns:
+        Plane
+    """
+    return _create_plane(cs, config)
+
+
 def _create_paraxial(cs: CoordinateSystem, config: PlaneConfig):
     """
     Create a paraxial geometry, which is simply a planar surface.
@@ -388,6 +403,7 @@ geometry_mapper = {
     "forbes_qbfs": _create_forbes_qbfs,
     "forbes_q2d": _create_forbes_q2d,
     "nurbs": _create_nurbs,
+    "abbe_lens": _create_abbe_lens,
 }
 
 
