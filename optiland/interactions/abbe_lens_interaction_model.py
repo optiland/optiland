@@ -1,17 +1,15 @@
 """
-Interaction model for an Abbe lens.
-
-This follows the Abbe sine condition for each
-point at both focal planes: height_out ∝ sin(angle_in) and sin(angle_out) ∝ height_in.
-Pathlength is fully corrected.
+Interaction model for a perfect thin lens satisfying the Abbe sine condition.
 
 Notes:
 - The parent surface should have planar geometry. The lens axis is te local z-axis of the
     surface, and the lens plane is the local z=0 plane.
 - Rays travelling in -z (e.g. after a fold mirror) are handled by mirroring
     the local z-axis, so "front" is always the side the ray comes from.
-- Rays whose outgoing direction would be evanescent (``|sin(theta_out)| > 1``)
+- Rays whose outgoing direction would be evanescent (``k_z < 0``)
     are left untouched and have their intensity set to zero.
+
+Made with reference to the Python-based ray tracing library Raylearn (https://github.com/IvoVellekoop/raylearn).
 """
 
 from __future__ import annotations
@@ -30,7 +28,7 @@ if TYPE_CHECKING:
 
 
 class AbbeLensInteractionModel(BaseInteractionModel):
-    """Interaction model for an Abbe-sine-condition lens.
+    """Interaction model for a perfect lens that complies with the Abbe sine condition.
 
     Args:
         parent_surface: The surface that owns this model (hooked up by
@@ -81,23 +79,36 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         pass
 
     def interact_real_rays(self, rays: RealRays) -> RealRays:
-        """Redirect real rays according to the Abbe sine condition.
+        """Redirect real rays according to the perfect thin lens and Abbe sine condition
 
-        On entry the rays have already been propagated to the lens plane, and the
-        optical path of that leg is already included in ``rays.opd``. This method
-        replaces the ray by the equivalent ray leaving the lens plane, i.e.:
+        With a perfect lens, the field at the back focal plane (FP2) is exactly the
+        Fourier transform of the field at the front focal plane (FP1). That is:
 
-        1. Back-trace the incoming ray to the front focal plane (point ``S``).
-        2. Outgoing direction (lateral part): ``-(S - F1) / (n_out * f)``.
-        3. The outgoing ray passes through ``Q`` on the back focal plane at
-           lateral position ``f * n_in * (L, M)``.
-        4. Re-express that ray on the lens plane (new ``x``, ``y``) and correct
-           ``opd`` so the total optical path from ``S`` to ``Q`` is
-           ``f * (n_in + n_out) - n_in * d . (S - F1)``.
+            r_back = k_front * f
+            k_back = r_front / f
+
+        For r=(x,y) and k=(kx,ky) the lateral position and lateral wave vector.
+        _back and _front indicate the back and front focal planes, respectively.
+        And s is the sine of propagation angle, i.e.:
+
+            L_front = s_front = k_x_front / n_front
+
+        The ray interaction is implemented in three steps:
+        1. Back-trace the incoming ray to the front focal plane.
+        2. Fourier transform rays from front to back focal plane (due to perfect lens).
+        3. Trace rays back from back focal plane to lens plane, and add optical path
+            correction to ensure that all rays have the same total optical path.
+
+        Note:
+        1.  when a plane wave focuses at a point, all path lengths should be equal.
+            In FP1, a plane wave with propagation vector k_x, k_y has relative path
+            length n_front * (s_x * x + s_y * y). In FP2, all rays focus on a point
+            where the path lengths should be equal.
+        2.  when the plane wave is rotated, with the on-axis focal point in FP1 as the
+            center, the path length to the focal point in FP2 should remain constant.
 
         Args:
             rays: The incoming rays, in surface-local coordinates.
-
         Returns:
             The outgoing rays.
         """
@@ -107,54 +118,71 @@ class AbbeLensInteractionModel(BaseInteractionModel):
 
         # Propagation direction (+1 forward, -1 backward) and mirrored |N|, so the
         # lens behaves identically for rays travelling along -z.
-        sgn = be.copysign(be.ones_like(rays.N), rays.N)
-        n_fwd = be.abs(rays.N)
-        L, M = rays.L, rays.M
+        L, M, N = rays.L, rays.M, rays.N
+        n_fwd = be.abs(N)
 
-        # 1. Intersection with the front focal plane, relative to the lens axis
-        hx = rays.x - f * L / n_fwd
-        hy = rays.y - f * M / n_fwd
+        # Backtrace rays from lens plane to front focal plane
+        x = rays.x - f * L / be.abs(N)
+        y = rays.y - f * M / be.abs(N)
 
-        # 2. Outgoing direction cosines (Abbe sine condition at the focal plane)
-        ox = -hx / (n2 * f)
-        oy = -hy / (n2 * f)
-        r2 = ox**2 + oy**2
-        valid = r2 < 1.0
-        oz = be.sqrt(be.where(valid, 1.0 - r2, be.ones_like(r2)))
+        # Determine lateral position r (x, y) and lateral wave vector k (kx,ky)
+        # at front focal plane
+        k_front = be.array([L, M])
+        r_front = be.array([x, y])
 
-        # 3./4. Position of the outgoing ray on the lens plane: it passes through
-        # Q = f * n1 * (L, M) on the back focal plane, a distance f/oz upstream.
-        x_new = f * n1 * L - f * ox / oz
-        y_new = f * n1 * M - f * oy / oz
+        # Perform Fourier transform to go from front to back focal plane
+        k_back = (-1.0 / f) * r_front  # Lateral
+        r_back = f * k_front  # Lateral
 
-        # Optical path correction (see docstring). Zero for the on-axis ray.
-        d_opd = f * (n1 + n2) - n1 * f / n_fwd - n1 * (L * hx + M * hy) - n2 * f / oz
+        valid = (k_back[0, :] ** 2 + k_back[1, :] ** 2) < n2**2
+
+        # Compute z-component of k-vetor
+        k_back_z = be.sqrt(  # TODO: sqrt might not make it differentiable
+            be.where(
+                valid,
+                n2**2 - (k_back[0] ** 2 + k_back[1] ** 2),
+                be.zeros_like(k_back[0]),
+            )  # TODO: there should be more safetynets
+        )
+
+        # Preserve the sign of the z-component of the outgoing ray
+        k_back_z = be.copysign(k_back_z, N)
+        L, M, N = k_back[0, :] / n2, k_back[1, :] / n2, k_back_z / n2
+
+        # Backtrace rays from back focal plane to lens plane
+        x_new = r_back[0, :] - f * L / be.abs(N)
+        y_new = r_back[1, :] - f * M / be.abs(N)
+
+        # Optical path correction to ensure every ray has the same total optical path
+        d_opd = (
+            f * (n1 + n2)
+            - n1 * f / n_fwd
+            - n1 * (k_back[0, :] * r_back[0, :] + k_back[1, :] * r_back[1, :])
+            - n2**2 * f / k_back_z
+        )
 
         # Evanescent rays are left untouched and extinguished
         rays.x = be.where(valid, x_new, rays.x)
         rays.y = be.where(valid, y_new, rays.y)
         rays.opd = rays.opd + be.where(valid, d_opd, be.zeros_like(d_opd))
-        rays.L = be.where(valid, ox, rays.L)
-        rays.M = be.where(valid, oy, rays.M)
-        rays.N = be.where(valid, sgn * oz, rays.N)
+        rays.L = be.where(valid, k_back[0, :], rays.L)
+        rays.M = be.where(valid, k_back[1, :], rays.M)
+        rays.N = be.where(valid, k_back_z, rays.N)
         rays.i = be.where(valid, rays.i, be.zeros_like(rays.i))
 
         rays.normalize()
 
-        # Coating / BSDF act on the redirected ray, as in RefractiveReflectiveModel
-        rays = self._apply_coating_and_bsdf(rays, 0.0, 0.0, 1.0)
         return rays
 
     def interact_paraxial_rays(self, rays: ParaxialRays) -> ParaxialRays:
-        """Paraxial limit of :meth:`interact_real_rays`.
+        """Paraxial limit of method interact_real_rays.
 
-        With ``h = y - f * u`` (height at the front focal plane)::
+        With ``h = y - f * u`` (height at the front focal plane):
 
             y' = f * n_in * u + h / n_out
             u' = -h / (n_out * f)
 
-        The determinant of this transfer matrix is ``n_in / n_out`` (Lagrange
-        invariant preserved). For ``n_in = n_out = 1`` it reduces to a thin lens:
+        For ``n_in = n_out = 1`` it reduces to a thin lens:
         ``y' = y`` and ``u' = u - y / f``.
 
         Args:
