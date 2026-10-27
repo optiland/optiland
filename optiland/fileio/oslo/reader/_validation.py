@@ -81,6 +81,7 @@ _NO_ARGUMENT_COMMANDS = frozenset(
         "TDD",
         "CSD",
         "TSD",
+        "JSD",
     }
 )
 
