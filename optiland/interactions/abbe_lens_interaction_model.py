@@ -9,7 +9,10 @@ Notes:
 - Rays whose outgoing direction would be evanescent (``k_z < 0``)
     are left untouched and have their intensity set to zero.
 
-Made with reference to the Python-based ray tracing library Raylearn (https://github.com/IvoVellekoop/raylearn).
+Made with reference to the Python-based ray tracing library Raylearn (https://github.com/IvoVellekoop/raylearn),
+developed by Ivo Vellekoop and Daniël Cox.
+
+Mirthe Bronkhorst 2026
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+
 from optiland.interactions.base import BaseInteractionModel
 
 if TYPE_CHECKING:
@@ -87,7 +91,7 @@ class AbbeLensInteractionModel(BaseInteractionModel):
             r_back = k_front * f
             k_back = r_front / f
 
-        For r=(x,y) and k=(kx,ky) the lateral position and lateral wave vector.
+        With r=(x,y) and k=(kx,ky) the lateral position and lateral wave vector.
         _back and _front indicate the back and front focal planes, respectively.
         And s is the sine of propagation angle, i.e.:
 
@@ -116,6 +120,8 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         n1 = self.material_pre.n(rays.w)
         n2 = self.material_post.n(rays.w)
 
+        assert n1.all() > 0 and n2.all() > 0, "Refractive indices must be positive."
+
         # Propagation direction (+1 forward, -1 backward) and mirrored |N|, so the
         # lens behaves identically for rays travelling along -z.
         L, M, N = rays.L, rays.M, rays.N
@@ -127,7 +133,7 @@ class AbbeLensInteractionModel(BaseInteractionModel):
 
         # Determine lateral position r (x, y) and lateral wave vector k (kx,ky)
         # at front focal plane
-        k_front = be.array([L, M])
+        k_front = n1 * be.array([L, M])
         r_front = be.array([x, y])
 
         # Perform Fourier transform to go from front to back focal plane
@@ -142,32 +148,44 @@ class AbbeLensInteractionModel(BaseInteractionModel):
                 valid,
                 n2**2 - (k_back[0] ** 2 + k_back[1] ** 2),
                 be.zeros_like(k_back[0]),
-            )  # TODO: there should be more safetynets
+            )
         )
 
         # Preserve the sign of the z-component of the outgoing ray
         k_back_z = be.copysign(k_back_z, N)
-        L, M, N = k_back[0, :] / n2, k_back[1, :] / n2, k_back_z / n2
+        L_new, M_new, N_new = k_back[0, :] / n2, k_back[1, :] / n2, k_back_z / n2
 
         # Backtrace rays from back focal plane to lens plane
-        x_new = r_back[0, :] - f * L / be.abs(N)
-        y_new = r_back[1, :] - f * M / be.abs(N)
+        # x_new = r_back[0, :] - f * L_new / be.abs(N_new)
+        # y_new = r_back[1, :] - f * M_new / be.abs(N_new)
+
+        # Avoid zero-division for evanescent rays
+        N_safe = be.where(valid, N_new, be.ones_like(N_new))
+        k_back_z_safe = be.where(valid, k_back_z, be.ones_like(k_back_z))
+
+        # Backtrace rays from back focal plane to lens plane
+        x_new = r_back[0, :] - f * L_new / be.abs(N_safe)
+        y_new = r_back[1, :] - f * M_new / be.abs(N_safe)
+
+        valid = valid  # & (be.abs(N_new) > 0)  # treat any zero-N ray as extinguished
 
         # Optical path correction to ensure every ray has the same total optical path
         d_opd = (
             f * (n1 + n2)
             - n1 * f / n_fwd
             - n1 * (k_back[0, :] * r_back[0, :] + k_back[1, :] * r_back[1, :])
-            - n2**2 * f / k_back_z
+            - n2**2 * f / k_back_z_safe
         )
+
+        # d_opd = -(k_back[0, :] * r_back[0, :] + k_back[1, :] * r_back[1, :])
 
         # Evanescent rays are left untouched and extinguished
         rays.x = be.where(valid, x_new, rays.x)
         rays.y = be.where(valid, y_new, rays.y)
         rays.opd = rays.opd + be.where(valid, d_opd, be.zeros_like(d_opd))
-        rays.L = be.where(valid, k_back[0, :], rays.L)
-        rays.M = be.where(valid, k_back[1, :], rays.M)
-        rays.N = be.where(valid, k_back_z, rays.N)
+        rays.L = be.where(valid, L_new, rays.L)
+        rays.M = be.where(valid, M_new, rays.M)
+        rays.N = be.where(valid, N_new, rays.N)
         rays.i = be.where(valid, rays.i, be.zeros_like(rays.i))
 
         rays.normalize()
