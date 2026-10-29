@@ -125,66 +125,45 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         # Propagation direction (+1 forward, -1 backward) and mirrored |N|, so the
         # lens behaves identically for rays travelling along -z.
         L, M, N = rays.L, rays.M, rays.N
-        n_fwd = be.abs(N)
+        N_fwd = be.abs(N)
 
-        # Backtrace rays from lens plane to front focal plane
-        x = rays.x - f * L / be.abs(N)
-        y = rays.y - f * M / be.abs(N)
+        # Backtrace rays from lens plane to front focal plane (FP1)
+        x_FP1 = rays.x - f * L / N_fwd
+        y_FP1 = rays.y - f * M / N_fwd
 
-        # Determine lateral position r (x, y) and lateral wave vector k (kx,ky)
-        # at front focal plane
-        k_front = n1 * be.array([L, M])
-        r_front = be.array([x, y])
+        # Apply Fourier transform to go from front to back focal plane (FP2)
+        L_FP2 = -x_FP1 / (f * n2)
+        M_FP2 = -y_FP1 / (f * n2)
+        x_FP2 = n1 * f * L
+        y_FP2 = n1 * f * M
 
-        # Perform Fourier transform to go from front to back focal plane
-        k_back = (-1.0 / f) * r_front  # Lateral
-        r_back = f * k_front  # Lateral
+        valid = be.hypot(L_FP2, M_FP2) < 1.0  # evanescent rays are extinguished
 
-        valid = (k_back[0, :] ** 2 + k_back[1, :] ** 2) < n2**2
-
-        # Compute z-component of k-vetor
-        k_back_z = be.sqrt(  # TODO: sqrt might not make it differentiable
-            be.where(
-                valid,
-                n2**2 - (k_back[0] ** 2 + k_back[1] ** 2),
-                be.zeros_like(k_back[0]),
-            )
+        N_new = be.sqrt(
+            be.where(valid, 1.0 - (L_FP2**2 + M_FP2**2), be.ones_like(L_FP2))
         )
+        N_new = be.copysign(N_new, N)  # preserve the sign of the z-component
+        N_new_fwd = be.abs(N_new)
 
-        # Preserve the sign of the z-component of the outgoing ray
-        k_back_z = be.copysign(k_back_z, N)
-        L_new, M_new, N_new = k_back[0, :] / n2, k_back[1, :] / n2, k_back_z / n2
-
-        # Backtrace rays from back focal plane to lens plane
-        # x_new = r_back[0, :] - f * L_new / be.abs(N_new)
-        # y_new = r_back[1, :] - f * M_new / be.abs(N_new)
-
-        # Avoid zero-division for evanescent rays
-        N_safe = be.where(valid, N_new, be.ones_like(N_new))
-        k_back_z_safe = be.where(valid, k_back_z, be.ones_like(k_back_z))
-
-        # Backtrace rays from back focal plane to lens plane
-        x_new = r_back[0, :] - f * L_new / be.abs(N_safe)
-        y_new = r_back[1, :] - f * M_new / be.abs(N_safe)
-
-        valid = valid  # & (be.abs(N_new) > 0)  # treat any zero-N ray as extinguished
+        # Back propagate rays from back focal plane (FP2) to lens plane
+        x_new = x_FP2 - f * L_FP2 / N_new_fwd
+        y_new = y_FP2 - f * M_FP2 / N_new_fwd
 
         # Optical path correction to ensure every ray has the same total optical path
+        # if rays are focusd to a single point
         d_opd = (
-            f * (n1 + n2)
-            - n1 * f / n_fwd
-            - n1 * (k_back[0, :] * r_back[0, :] + k_back[1, :] * r_back[1, :])
-            - n2**2 * f / k_back_z_safe
+            f * (n1 + n2)  # OPL on-axis through center of lens
+            - n1 * (x_FP1 * L + y_FP1 * M)  # Correction for off-axis + angled rays
+            - f * n1 / N_fwd  # Correction for anlged rays
+            - f * n2 / N_new_fwd  # Correction for off-axis rays
         )
-
-        # d_opd = -(k_back[0, :] * r_back[0, :] + k_back[1, :] * r_back[1, :])
 
         # Evanescent rays are left untouched and extinguished
         rays.x = be.where(valid, x_new, rays.x)
         rays.y = be.where(valid, y_new, rays.y)
         rays.opd = rays.opd + be.where(valid, d_opd, be.zeros_like(d_opd))
-        rays.L = be.where(valid, L_new, rays.L)
-        rays.M = be.where(valid, M_new, rays.M)
+        rays.L = be.where(valid, L_FP2, rays.L)
+        rays.M = be.where(valid, M_FP2, rays.M)
         rays.N = be.where(valid, N_new, rays.N)
         rays.i = be.where(valid, rays.i, be.zeros_like(rays.i))
 
