@@ -95,7 +95,9 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         _back and _front indicate the back and front focal planes, respectively.
         And s is the sine of propagation angle, i.e.:
 
-            L_front = s_front = k_x_front / n_front
+            L_front = k_x_front / n_front
+            M_front = k_y_front / n_front
+            N_front = sqrt(1 - L_front^2 - M_front^2)
 
         The ray interaction is implemented in three steps:
         1. Back-trace the incoming ray to the front focal plane.
@@ -119,8 +121,6 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         f = self.f
         n1 = self.material_pre.n(rays.w)
         n2 = self.material_post.n(rays.w)
-
-        assert n1.all() > 0 and n2.all() > 0, "Refractive indices must be positive."
 
         # Propagation direction (+1 forward, -1 backward) and mirrored |N|, so the
         # lens behaves identically for rays travelling along -z.
@@ -167,8 +167,6 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         rays.N = be.where(valid, N_new, rays.N)
         rays.i = be.where(valid, rays.i, be.zeros_like(rays.i))
 
-        rays.normalize()
-
         return rays
 
     def interact_paraxial_rays(self, rays: ParaxialRays) -> ParaxialRays:
@@ -188,11 +186,19 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         Returns:
             The outgoing paraxial rays.
         """
+
         f = self.f
         n1 = self.material_pre.n(rays.w)
         n2 = self.material_post.n(rays.w)
 
+        # Backtrace to the front focal plane (FP1)
         h = rays.y - f * rays.u
+
+        # Apply Fourier transform and backpropagate to the lens plane
         rays.y = f * n1 * rays.u + h / n2
         rays.u = -h / (n2 * f)
+
+        # Correct the OPL
+        rays.opd = rays.opd - n1 * rays.y * rays.u
+
         return rays
