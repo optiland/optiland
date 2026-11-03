@@ -1,5 +1,5 @@
 """
-Interaction model for a perfect thin lens satisfying the Abbe sine condition.
+Interaction model for a perfect lens satisfying the Abbe sine condition.
 
 Notes:
 - The parent surface should have planar geometry. The lens axis is te local z-axis of the
@@ -20,7 +20,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
-
 from optiland.interactions.base import BaseInteractionModel
 
 if TYPE_CHECKING:
@@ -32,16 +31,8 @@ if TYPE_CHECKING:
 
 
 class AbbeLensInteractionModel(BaseInteractionModel):
-    """Interaction model for a perfect lens that complies with the Abbe sine condition.
-
-    Args:
-        parent_surface: The surface that owns this model (hooked up by
-            ``Surface.__init__`` when created through the factory).
-        focal_length: Focal length ``f`` (> 0). The front and back focal planes
-            are both a distance ``f`` from the lens plane.
-        is_reflective: Must be False. Present for API/serialization compatibility.
-        coating: Optional coating applied after the ray has been redirected.
-        bsdf: Optional scatter model applied after the ray has been redirected.
+    """
+    Interaction model for a perfect lens that complies with the Abbe sine condition.
     """
 
     interaction_type = "abbe_lens"
@@ -197,8 +188,5 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         # Apply Fourier transform and backpropagate to the lens plane
         rays.y = f * n1 * rays.u + h / n2
         rays.u = -h / (n2 * f)
-
-        # Correct the OPL
-        rays.opd = rays.opd - n1 * rays.y * rays.u
 
         return rays
