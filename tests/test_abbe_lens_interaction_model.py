@@ -14,10 +14,14 @@ import pytest
 
 import optiland.backend as be
 from optiland import optic
+from optiland.coatings import SimpleCoating
+from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries import Plane
+from optiland.interactions import ThinLensInteractionModel
 from optiland.materials import IdealMaterial
 from optiland.rays import RealRays
+from optiland.surfaces import Surface
 from optiland.utils import resolve_fields
-
 
 @dataclass
 class InputParams:
@@ -34,6 +38,7 @@ class InputParams:
     second_lens_IOR: float = 1.0
     wavelength: float = 882e-3
     objective_NA: float = 0.05
+
 
 def _compute_objective_diameter(params: InputParams) -> float:
     """
@@ -67,6 +72,46 @@ def _extract_data_from_trace(trace: RealRays):
         trace.N[mask],
         trace.opd[mask],
     )
+
+@pytest.fixture
+def surface(set_test_backend):
+    cs = CoordinateSystem()
+    focal_length = 42
+    geometry = Plane(cs)
+    material_pre = IdealMaterial(1, 0)
+    material_post = IdealMaterial(1.5, 0)
+    aperture = None
+    coating = SimpleCoating(0.5, 0.5)
+    bsdf = None
+    interaction_model = ThinLensInteractionModel(
+        parent_surface=None,
+        focal_length=focal_length,
+        is_reflective=True,
+        coating=coating,
+        bsdf=bsdf,
+    )
+    surf = Surface(
+        previous_surface=None,
+        geometry=geometry,
+        material_post=material_post,
+        is_stop=True,
+        aperture=aperture,
+        interaction_model=interaction_model,
+        surface_type="abbe_lens",
+    )
+    interaction_model.parent_surface = surf
+    return surf
+
+def test_init(surface):
+    assert surface.interaction_model.f == be.array(42)
+    assert surface.geometry is not None
+    assert surface.material_pre is not None
+    assert surface.material_post is not None
+    assert surface.aperture is None
+    assert surface.interaction_model.coating is not None
+    assert surface.interaction_model.bsdf is None
+    assert surface.interaction_model.is_reflective is True
+    assert surface.surface_type == "abbe_lens"
 
 
 @pytest.mark.parametrize(
