@@ -180,7 +180,20 @@ class UniformDistribution(BaseDistribution):
             num_points (int): The number of points along each axis to generate.
 
         """
-        x = be.linspace(-1, 1, num_points)
+        # Version 2
+        # Correction not necessary since later on interpolation is used to retrieve the
+        # right points
+        extent = 2  # Extents from -1 to +1
+        dx = extent / num_points
+        x = np.arange(num_points) * dx + (0.5 * dx - 0.5 * extent)
+
+        # Version 3, sample sin theta uniformly instead of r
+        # h = np.tan(np.arcsin(x * 0.8 / 1.334))
+        # h_norm = h / np.tan(np.arcsin(0.8 / 1.334))
+        # x, y = be.meshgrid(h_norm, h_norm)
+
+        # Original version
+        # x = be.linspace(-1, 1, num_points)
         x, y = be.meshgrid(x, x)
         r2 = x**2 + y**2
         self.x = x[r2 <= 1]
