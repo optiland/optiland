@@ -130,11 +130,11 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         x_FP2 = n1 * f * L
         y_FP2 = n1 * f * M
 
-        valid = be.hypot(L_FP2, M_FP2) < 1.0  # evanescent rays are extinguished
+        LM_hypot = L_FP2 * L_FP2 + M_FP2 * M_FP2
+        valid = LM_hypot < 1.0  # evanescent rays are extinguished
 
-        N_new = be.sqrt(be.where(valid, 1.0 - (L_FP2**2 + M_FP2**2), 1))
-        N_new = be.copysign(N_new, N)  # preserve the sign of the z-component
-        N_new_fwd = be.abs(N_new)
+        N_new_fwd = be.sqrt(be.where(valid, 1.0 - LM_hypot, 1))
+        N_new = be.copysign(N_new_fwd, N)  # preserve the sign of the z-component
 
         # Back propagate rays from back focal plane (FP2) to lens plane
         x_new = x_FP2 - f * L_FP2 / N_new_fwd
@@ -150,12 +150,12 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         )
 
         # Evanescent rays are left untouched and extinguished
-        rays.x = be.where(valid, x_new, rays.x)
-        rays.y = be.where(valid, y_new, rays.y)
-        rays.opd = rays.opd + be.where(valid, d_opd, 0)
-        rays.L = be.where(valid, L_FP2, rays.L)
-        rays.M = be.where(valid, M_FP2, rays.M)
-        rays.N = be.where(valid, N_new, rays.N)
+        rays.x = x_new
+        rays.y = y_new
+        rays.opd = rays.opd + d_opd
+        rays.L = L_FP2
+        rays.M = M_FP2
+        rays.N = N_new
         rays.i = be.where(valid, rays.i, 0)
 
         return rays
