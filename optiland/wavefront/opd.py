@@ -247,19 +247,9 @@ class OPD(Wavefront):
         z = z[mask]
 
         # Original version
-        # x_interp, y_interp = np.meshgrid(
-        #     np.linspace(-1, 1, num_points),
-        #     np.linspace(-1, 1, num_points),
-        # )
-
-        # Generate a uniform array with the gridpoints placed at the pixel center
-        extent = 2  # Extents from -1 to +1
-        dx = extent / num_points
-        uniform_array = np.arange(num_points) * dx + (0.5 * dx - 0.5 * extent)
-
         x_interp, y_interp = np.meshgrid(
-            uniform_array,
-            uniform_array,
+            np.linspace(-1, 1, num_points),
+            np.linspace(-1, 1, num_points),
         )
 
         points = np.column_stack((x.flatten(), y.flatten()))

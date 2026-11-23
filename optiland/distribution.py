@@ -180,15 +180,7 @@ class UniformDistribution(BaseDistribution):
             num_points (int): The number of points along each axis to generate.
 
         """
-        # Version 2
-        # Correction not necessary since later on interpolation is used to retrieve the
-        # right points
-        extent = 2  # Extents from -1 to +1
-        dx = extent / num_points
-        x = np.arange(num_points) * dx + (0.5 * dx - 0.5 * extent)
-
-        # Original version
-        # x = be.linspace(-1, 1, num_points)
+        x = be.linspace(-1, 1, num_points)
         x, y = be.meshgrid(x, x)
         r2 = x**2 + y**2
         self.x = x[r2 <= 1]
