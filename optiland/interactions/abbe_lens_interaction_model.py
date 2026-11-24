@@ -131,7 +131,7 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         y_FP2 = n1 * f * M
 
         LM_hypot = L_FP2 * L_FP2 + M_FP2 * M_FP2
-        valid = LM_hypot < 1.0  # evanescent rays are extinguished
+        valid = LM_hypot < 1.0 - 1e-8  # evanescent rays are extinguished
 
         N_new_fwd = be.sqrt(be.where(valid, 1.0 - LM_hypot, 1))
         N_new = be.copysign(N_new_fwd, N)  # preserve the sign of the z-component
