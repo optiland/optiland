@@ -525,12 +525,46 @@ def test_zero_counts_then_legacy_restores_implicit_on_axis_field(
     assert model.wavelengths["num_wavelengths"] == 2
 
 
-def test_legacy_wavl_preserves_existing_single_record_interpretation(
+@pytest.mark.parametrize(
+    ("waves", "values", "weights"),
+    (
+        ("WAVL 0.55\nWWGT 1", (0.55,), (1.0,)),
+        ("WAVL 0.55", (0.55,), (1.0,)),
+        ("WAVL 0.486 0.588 0.656\nWWGT 0.5 1 0.25", (0.486, 0.588, 0.656), (0.5, 1, 0.25)),
+        ("WWGT 0.5 1 0.25\nWAVL 0.486 0.588 0.656", (0.486, 0.588, 0.656), (0.5, 1, 0.25)),
+    ),
+    ids=("one", "one-unweighted", "three", "weights-first"),
+)
+def test_legacy_wavl_lists_every_wavelength_with_wwgt_weights(
+    read_model: Callable[[str], ZemaxDataModel],
+    set_test_backend: None,
+    waves: str,
+    values: tuple[float, ...],
+    weights: tuple[float, ...],
+) -> None:
+    model = read_model(_prescription(ftyp="FTYP 0", waves=waves))
+    optic = ZemaxToOpticConverter(model).convert()
+    _assert_wavelengths(model, values, weights, 0, optic)
+
+
+@pytest.mark.parametrize("wavm_first", (False, True), ids=("wavm-last", "wavm-first"))
+def test_wavm_takes_precedence_over_legacy_records(
+    read_model: Callable[[str], ZemaxDataModel], wavm_first: bool
+) -> None:
+    legacy = "WAVL 0.4 0.5\nWWGT 1 1"
+    indexed = "WAVM 1 0.55 0.2\nWAVM 2 0.65 0.8"
+    records = (indexed, legacy) if wavm_first else (legacy, indexed)
+    model = read_model(_prescription(ftyp="FTYP 0", waves="\n".join(records)))
+    _assert_wavelengths(model, (0.55, 0.65), (0.2, 0.8))
+
+
+def test_legacy_wavl_honors_declared_count(
     read_model: Callable[[str], ZemaxDataModel],
 ) -> None:
-    # Compatibility with the old incomplete reader, not certified WAVL vector syntax.
-    model = read_model(_prescription(ftyp="FTYP 0", waves="WAVL .55 .55 .55"))
-    _assert_wavelengths(model, (0.55,), (0.55,))
+    waves = "WAVL 0.486 0.588 0.656\nWWGT 1 1 1"
+    model = read_model(_prescription(ftyp="FTYP 0 0 1 2", waves=waves, primary=2))
+    _assert_wavelengths(model, (0.486, 0.588), (1.0, 1.0), 1)
+    assert model.wavelengths["num_wavelengths"] == 2
 
 
 @pytest.mark.parametrize("scalar_primary", (False, True), ids=("int", "backend-int"))
