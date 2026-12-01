@@ -75,7 +75,8 @@ class ZemaxDataParser:
             "YFLD": self._read_y_fields,
             "XFLN": self._read_x_fields,
             "YFLN": self._read_y_fields,
-            "WAVL": self._read_wavelength,
+            "WAVL": self._read_wavelength_list,
+            "WWGT": self._read_wavelength_weights,
             "WAVM": self._read_wavelength,
             "PWAV": self._read_primary_wave,
             "SURF": self._read_surface,
@@ -124,6 +125,8 @@ class ZemaxDataParser:
         self._declared_wavelength_count: int | None = None
         self._raw_fields: dict[str, list[float]] = {}
         self._wavelength_slots: dict[int, tuple[float, float]] = {}
+        self._indexed_slots: set[int] = set()  # slots given by a WAVM record
+        self._listed_weights: dict[int, float] = {}  # from WWGT, by slot
         self._primary_wavelength_slot: int | None = None
         self._read_config_data(["FTYP"])
 
@@ -263,18 +266,34 @@ class ZemaxDataParser:
         self._read_field_column("y", data)
 
     def _read_wavelength(self, data: list[str]) -> None:
-        """Read wavelength/weight pairs in microns, with indexed WAVM slots."""
-        if data[0] == "WAVL":
-            # Preserve historical token consumption, not the actual WAVL vector
-            # layout. Parsing that layout and WWGT remains deferred.
-            slot = max(self._wavelength_slots, default=0) + 1
-        else:
-            slot = int(data[1])
+        """Read one ``WAVM`` record: slot, wavelength in microns and weight."""
+        slot = int(data[1])
         if slot < 1:
             return
         val = float(data[2])
         weight = float(data[3]) if len(data) > 3 else 1.0
         self._wavelength_slots[slot] = (val, weight)
+        self._indexed_slots.add(slot)
+        self._sync_wavelengths()
+
+    def _read_wavelength_list(self, data: list[str]) -> None:
+        """Read a legacy ``WAVL`` record: the wavelengths in microns of slots 1, 2...
+
+        A slot given by a ``WAVM`` record keeps that record's values.
+        """
+        for slot, token in enumerate(data[1:], start=1):
+            if slot not in self._indexed_slots:
+                weight = self._listed_weights.get(slot, 1.0)
+                self._wavelength_slots[slot] = (float(token), weight)
+        self._sync_wavelengths()
+
+    def _read_wavelength_weights(self, data: list[str]) -> None:
+        """Read a legacy ``WWGT`` record: the weights of slots 1, 2..."""
+        for slot, token in enumerate(data[1:], start=1):
+            self._listed_weights[slot] = float(token)
+            if slot in self._wavelength_slots and slot not in self._indexed_slots:
+                value, _ = self._wavelength_slots[slot]
+                self._wavelength_slots[slot] = (value, self._listed_weights[slot])
         self._sync_wavelengths()
 
     def _read_primary_wave(self, data: list[str]) -> None:
