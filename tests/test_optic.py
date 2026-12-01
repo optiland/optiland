@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +12,7 @@ from optiland.fields import FieldGroup, ParaxialImageHeightField
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays import create_polarization
-from optiland.samples.objectives import HeliarLens
+from optiland.samples.objectives import CookeTriplet, HeliarLens
 from optiland.surfaces import SurfaceGroup
 from optiland.surfaces.factories.material_factory import MaterialFactory
 from optiland.wavelength import WavelengthGroup
@@ -767,3 +768,49 @@ def test_flip_updates_thickness_attribute(set_test_backend):
         append=be.array([79.5]),
     )
     assert_allclose(thicknesses, expected_thicknesses)
+
+
+def test_deepcopy_after_paraxial_update(set_test_backend):
+    """On torch the paraxial semi-apertures carry autograd history (#1251)."""
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+    radius = float(be.to_numpy(lens.surfaces[1].geometry.radius))
+
+    copied = deepcopy(lens)
+
+    for original, copied_surface in zip(lens.surfaces, copied.surfaces, strict=True):
+        assert_allclose(copied_surface.semi_aperture, original.semi_aperture)
+    copied.set_radius(2 * radius, 1)
+    assert_allclose(lens.surfaces[1].geometry.radius, radius)
+
+
+def test_deepcopy_with_a_thickness_pickup(set_test_backend):
+    lens = _thickness_pickup_lens()
+
+    copied = deepcopy(lens)
+
+    assert_allclose(_gaps(copied), _gaps(lens))
+
+
+def test_deepcopy_after_a_trace(set_test_backend):
+    lens = CookeTriplet()
+    lens.trace(Hx=0, Hy=1, wavelength=0.55, num_rays=8, distribution="hexapolar")
+
+    copied = deepcopy(lens)
+
+    assert_allclose(copied.surfaces[-1].y, lens.surfaces[-1].y)
+
+
+def test_deepcopy_detaches_only_the_copy(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+
+    copied = deepcopy(lens)
+
+    assert lens.surfaces[1].semi_aperture.grad_fn is not None
+    assert copied.surfaces[1].semi_aperture.grad_fn is None
+    radius = copied.surfaces[1].geometry.radius
+    assert radius.is_leaf
+    assert radius.requires_grad
