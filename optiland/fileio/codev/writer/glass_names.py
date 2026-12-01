@@ -6,8 +6,8 @@ token CODE V expects on a surface line (``<NAME>_<CATALOG>``, for example
 
 The name is derived from ``material_data["filename"]`` and never from
 ``Material.name`` or ``Material.reference``: both are the user's search
-string, so ``Material("SF5", "schott")`` is named ``SF5`` although it resolves
-to the glass ``N-SF5``.
+string, so ``Material("BK7", "schott")`` is named ``BK7`` although it resolves
+to the glass ``N-BK7``.
 """
 
 from __future__ import annotations

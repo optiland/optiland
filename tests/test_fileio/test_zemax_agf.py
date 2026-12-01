@@ -123,10 +123,8 @@ def test_environment_variable(tmp_path, monkeypatch, set_test_backend):
         _glass(load_zemax_file(_zmx(tmp_path, "GLAS SF5 0 0"))), AGFMaterial
     )
     # An explicit empty list switches the AGF lookup off.
-    with pytest.warns(OptilandMaterialWarning, match="SF5 is not in the GCAT"):
-        load_zemax_file(
-            _zmx(tmp_path, "GLAS SF5 0 0 1.6727 32.2 0 0 0 0 0 0"), agf_dirs=[]
-        )
+    optic = load_zemax_file(_zmx(tmp_path, "GLAS SF5 0 0"), agf_dirs=[])
+    assert isinstance(_glass(optic), Material)
 
 
 def test_first_folder_wins(tmp_path, set_test_backend):

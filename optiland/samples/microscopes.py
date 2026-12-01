@@ -22,7 +22,7 @@ class Objective60x(optic.Optic):
             index=6,
             thickness=74.8,
             radius=-57.646,
-            material=("SF5", "schott"),
+            material=("N-SF5", "schott"),
         )
         self.surfaces.add(index=7, thickness=77.0, radius=196.614, material="N-FK51")
         self.surfaces.add(index=8, thickness=4.4, radius=-129.243)
