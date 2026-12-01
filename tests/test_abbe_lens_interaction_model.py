@@ -8,8 +8,6 @@ Note: these tests require the custom Optiland version that includes the
 `abbe_lens` surface type.
 """
 
-from dataclasses import dataclass
-
 import pytest
 
 import optiland.backend as be
@@ -23,37 +21,20 @@ from optiland.rays import RealRays
 from optiland.surfaces import Surface
 from optiland.utils import resolve_fields
 
-@dataclass
-class InputParams:
-    """Parameters for the Abbe lens test setups.
-
-    Replace with the project's real parameter definition if one exists.
-    The defaults below are assumptions; in particular objective_NA is not
-    passed explicitly by test_collimated and its default affects the aperture.
-    """
-
-    objective_f: float = 2.5
-    magnification: float = 1.0
-    immersion_IOR: float = 1.0
-    second_lens_IOR: float = 1.0
-    wavelength: float = 882e-3
-    objective_NA: float = 0.05
-
-
-def _compute_objective_diameter(params: InputParams) -> float:
+def _compute_objective_diameter(objective_f, objective_NA, immersion_IOR):
     """
     Compute the diameter of the objective lens from its numerical aperture (NA),
     focal length, and the index of refraction of the immersion medium.
     """
-    assert params.objective_NA <= params.immersion_IOR, (
+    assert objective_NA <= immersion_IOR, (
         "Objective NA must be less than or equal to the immersion medium's "
-        f"index of refraction. Current values: objective_NA = {params.objective_NA}, "
-        f"immersion_IOR = {params.immersion_IOR}"
+        f"index of refraction. Current values: objective_NA = {objective_NA}, "
+        f"immersion_IOR = {immersion_IOR}"
     )
     return (
         2
-        * params.objective_f
-        * be.tan(be.arcsin(params.objective_NA / params.immersion_IOR))
+        * objective_f
+        * be.tan(be.arcsin(objective_NA / immersion_IOR))
     )
 
 
@@ -134,20 +115,16 @@ def test_collimated(n1: float, n2: float, beam_angle_x: float, beam_angle_y: flo
     - the position of this point is equal to the predicted position
     
     """
-    params = InputParams(
-        objective_f=2.5,
-        magnification=1.0,
-        immersion_IOR=n1,
-        second_lens_IOR=n2,
-        wavelength=882e-3,
+    objective_f = 2.5
+    magnification = 1.0
+    immersion_IOR = n1
+    behind_lens_IOR = n2
+    wavelength = 882e-3
+    objective_NA = 0.05
+    f_objective = objective_f
+    objective_diameter = _compute_objective_diameter(
+        objective_f, objective_NA, immersion_IOR
     )
-
-    magnification = params.magnification
-    wavelength = params.wavelength
-    immersion_IOR = params.immersion_IOR
-    behind_lens_IOR = params.second_lens_IOR
-    f_objective = params.objective_f
-    objective_diameter = _compute_objective_diameter(params)
 
     system = optic.Optic()
     system.wavelengths.add(wavelength)
@@ -259,20 +236,16 @@ def test_pointsource(n1: float, n2: float, height_x: float, height_y: float):
     - the direction of these rays are equal to the predicted directions
         
     """
-    params = InputParams(
-        objective_f=2.5,
-        magnification=1.0,
-        immersion_IOR=n1,
-        second_lens_IOR=n2,
-        wavelength=882e-3,
+    objective_f = 2.5
+    magnification = 1.0
+    immersion_IOR = n1
+    behind_lens_IOR = n2
+    wavelength = 882e-3
+    objective_NA = 0.05
+    f_objective = objective_f
+    objective_diameter = _compute_objective_diameter(
+        objective_f, objective_NA, immersion_IOR
     )
-
-    magnification = params.magnification
-    wavelength = params.wavelength
-    immersion_IOR = params.immersion_IOR
-    behind_lens_IOR = params.second_lens_IOR
-    f_objective = params.objective_f
-    objective_diameter = _compute_objective_diameter(params)
 
     system = optic.Optic()
     system.wavelengths.add(wavelength)
@@ -371,21 +344,16 @@ def test_lens_law_positive(n1: float, n2: float):
     - the optical path lengths are equal for all rays at that point
     - the direction cosines of the rays sum to 1
     """
-    params = InputParams(
-        objective_f=3,
-        magnification=1.0,
-        immersion_IOR=n1,
-        second_lens_IOR=n2,
-        wavelength=882e-3,
-        objective_NA=0.05,
+    objective_f = 3
+    magnification = 1.0
+    immersion_IOR = n1
+    second_lens_IOR = n2
+    wavelength = 882e-3
+    objective_NA = 0.05
+    f_objective = objective_f
+    objective_diameter = _compute_objective_diameter(
+        objective_f, objective_NA, immersion_IOR
     )
-
-    magnification = params.magnification
-    wavelength = params.wavelength
-    immersion_IOR = params.immersion_IOR
-    second_lens_IOR = params.second_lens_IOR
-    f_objective = params.objective_f
-    objective_diameter = _compute_objective_diameter(params)
 
     # Object and predicted image distances
     s1 = 2.6 * f_objective
@@ -496,18 +464,9 @@ def test_4f_system(n1: float, n2: float, angle_x: float, angle_y: float):
     - the optical path lengths are equal for all rays at the wavefront of the beam
     - the direction cosines of the rays sum to 1
     """
-    params = InputParams(
-        objective_f=3,
-        magnification=1.0,
-        immersion_IOR=n1,
-        second_lens_IOR=n2,
-        wavelength=882e-3,
-        objective_NA=0.05,
-    )
-
-    wavelength = params.wavelength
-    immersion_IOR = params.immersion_IOR
-    second_lens_IOR = params.second_lens_IOR
+    wavelength = 882e-3
+    immersion_IOR = n1
+    second_lens_IOR = n2
 
     # Focal lengths of the two lenses and the resulting magnification
     f1 = 0.5
@@ -617,18 +576,8 @@ def test_bidirectional_trace(n1: float, n2: float):
     - the rays traced forward and then backward through the lens return to their original state
     - the optical path lengths are equal for all rays and match the expected value
     """
-    params = InputParams(
-        objective_f=3,
-        magnification=1.0,
-        immersion_IOR=n1,
-        second_lens_IOR=n2,
-        wavelength=882e-3,
-        objective_NA=0.5,
-    )
-
-    # Extract parameters from the InputParams dataclass
-    wavelength = params.wavelength
-    f = params.objective_f
+    wavelength = 882e-3
+    f = 3
 
     system = optic.Optic()
 
