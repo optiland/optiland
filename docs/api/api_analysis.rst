@@ -15,6 +15,7 @@ encircled energy, field curvature, distortion, etc.
    analysis.distortion
    analysis.encircled_energy
    analysis.field_curvature
+   analysis.field_map
    analysis.footprint
    analysis.gaussian_beam
    analysis.ghost
