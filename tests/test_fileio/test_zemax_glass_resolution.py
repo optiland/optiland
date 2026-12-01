@@ -122,12 +122,17 @@ class TestNoFuzzyMatch:
         assert type(glass) is AbbeMaterial
         assert_allclose(_nd(glass), 1.57082, atol=1e-6)
 
-    def test_sf5_is_not_its_lead_free_replacement(self, tmp_path, set_test_backend):
-        # Fuzzy search turned SF5 into N-SF5 (nd 1.67271), a different glass.
-        with pytest.warns(OptilandMaterialWarning, match="SF5 is not in the GCAT"):
-            glass = _glass(_load(tmp_path, "GLAS SF5 0 0 1.67270 32.21 0 0 0 0 0 0"))
-        assert type(glass) is AbbeMaterial
-        assert_allclose(_nd(glass), 1.67270, atol=1e-6)
+    @pytest.mark.parametrize(
+        "name, nd", [("SF5", 1.67270), ("SF10", 1.72825), ("SF11", 1.78472)]
+    )
+    def test_old_glass_is_not_its_lead_free_replacement(
+        self, tmp_path, set_test_backend, name, nd
+    ):
+        # N-SF5, N-SF10 and N-SF11 are different glasses. The files of many stock
+        # lenses give no nd/vd, so the name alone has to find the old glass.
+        glass = _glass(_load(tmp_path, f"GLAS {name} 0 0"))
+        assert _catalog_file(glass) == f"glass/schott/{name}.yml"
+        assert_allclose(_nd(glass), nd, atol=1e-5)
 
     def test_no_gcat_models_every_glass(self, tmp_path, set_test_backend):
         with pytest.warns(OptilandMaterialWarning, match="N-BK7 is not in the GCAT"):

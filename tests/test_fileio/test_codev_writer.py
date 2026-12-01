@@ -1003,7 +1003,7 @@ class TestGlassNames:
             (("N-BK7", "schott"), "NBK7_SCHOTT"),
             (("N-SF11",), "NSF11_SCHOTT"),
             (("BK7",), "NBK7_SCHOTT"),
-            (("SF5", "schott"), "NSF5_SCHOTT"),
+            (("N-SF5", "schott"), "NSF5_SCHOTT"),
             (("LAC9", "hoya"), "LAC9_HOYA"),
             (("S-BSL7", "ohara"), "SBSL7_OHARA"),
             (("H-K9L", "cdgm"), "HK9L_CDGM"),
@@ -1018,7 +1018,12 @@ class TestGlassNames:
 
     @pytest.mark.parametrize(
         "args",
-        [("SK16", "hikari"), ("LITHOTEC-CAF2", "schott"), ("S-APL", "ohara")],
+        [
+            ("SK16", "hikari"),
+            ("LITHOTEC-CAF2", "schott"),
+            ("S-APL", "ohara"),
+            ("SF5", "schott"),
+        ],
     )
     def test_unnamed_materials_use_private_glass_and_warn(self, args, set_test_backend):
         from optiland.fileio.codev.writer.glass_names import codev_glass_name
