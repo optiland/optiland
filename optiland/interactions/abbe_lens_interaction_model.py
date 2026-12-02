@@ -19,7 +19,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 from line_profiler import profile
-
 import optiland.backend as be
 from optiland.interactions.base import BaseInteractionModel
 
@@ -133,7 +132,7 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         LM_hypot = L_FP2 * L_FP2 + M_FP2 * M_FP2
         valid = LM_hypot < 1.0 - 1e-8  # evanescent rays are extinguished
 
-        N_new_fwd = be.sqrt(be.where(valid, 1.0 - LM_hypot, 1))
+        N_new_fwd = be.sqrt(be.where(valid, 1.0 - LM_hypot, 1e-8))
         N_new = be.copysign(N_new_fwd, N)  # preserve the sign of the z-component
 
         # Back propagate rays from back focal plane (FP2) to lens plane
