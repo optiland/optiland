@@ -82,6 +82,7 @@ class ZemaxDataParser:
             "SURF": self._read_surface,
             "TYPE": self._read_surf_type,
             "PARM": self._read_surface_parameter,
+            "SCBD": self._read_tilt_decenter,
             "CURV": self._read_radius,
             "DISZ": self._read_thickness,
             "CONI": self._read_conic,
@@ -537,6 +538,28 @@ class ZemaxDataParser:
     def _read_surface_parameter(self, data: list[str]) -> None:
         key = f"param_{int(data[1]) - 1}"
         self._current_surf_data[key] = float(data[2])
+
+    def _read_tilt_decenter(self, data: list[str]) -> None:
+        """Read a tilt and decenter attached to the surface (``SCBD``).
+
+        ``SCBD <1 before | 2 after> <order> <after status> dx dy tilt_x
+        tilt_y tilt_z``: the parameters of a coordinate break, applied in
+        front of the surface or after it.
+        """
+        values = [float(v) for v in data[1:9]]
+        values += [0.0] * (8 - len(values))
+        key = {1: "tilt_decenter_before", 2: "tilt_decenter_after"}.get(int(values[0]))
+        if key is None:
+            return
+        self._current_surf_data[key] = {
+            "param_0": values[3],
+            "param_1": values[4],
+            "param_2": values[5],
+            "param_3": values[6],
+            "param_4": values[7],
+            "param_5": values[1],
+            "status": int(values[2]),
+        }
 
     def _read_field_weights(self, data: list[str]) -> None:
         self._read_field_column("weights", data)
