@@ -19,6 +19,7 @@ from .distortion_strategies import (
 )
 from .field_curvature import FieldCurvature
 from .chromatic_focal_shift import ChromaticFocalShift
+from .thermal_focus_shift import ThermalFocusShift
 from .footprint import FootprintDiagram
 from .lateral_color import LateralColor
 from .relative_illumination import RelativeIllumination
