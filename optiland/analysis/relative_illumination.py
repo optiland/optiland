@@ -190,7 +190,9 @@ class RelativeIllumination(BaseAnalysis):
         relative, irradiance, reliable = [], [], []
         for wp in self.wavelengths:
             e, ok = self._irradiance(Hy, wp.value)
-            peak = be.max(e)
+            # nanmax, not max: be.max detaches under torch and would drop the
+            # gradient of the normalisation. e is finite, so NaNs do not occur.
+            peak = be.nanmax(e)
             has_light = float(be.to_numpy(peak)) > 0
             relative.append(e / peak if has_light else be.zeros_like(e))
             irradiance.append(e)
