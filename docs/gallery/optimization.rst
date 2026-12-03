@@ -31,6 +31,7 @@ to improve optical systems using classical numerical methods.
     optimization/global
     optimization/basin_hopping
     optimization/particle_swarm_optimization
+    optimization/iterated_local_search
     optimization/shgo
     optimization/custom_scaler
     optimization/reciprocal_radii_optimization

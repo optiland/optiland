@@ -54,6 +54,7 @@ from .optimizer.scipy import glass_expert
 
 from .optimizer.custom import (
     CMAES,
+    IteratedLocalSearch,
     ParticleSwarm,
 )
 
