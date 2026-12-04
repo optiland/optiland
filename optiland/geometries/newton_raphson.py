@@ -599,6 +599,12 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             N_safe = be.where(be.abs(rays.N) > 1e-14, rays.N, 1e-14)
             t = be.where(no_seed, -rays.z / N_safe, t)
 
+        # A ray lost at an earlier surface has a NaN direction. Its plane
+        # seed, or the seed of a flat base, is -z / 1e-14, about 1e14, and
+        # _effective_tolerance would raise the tolerance of the whole bundle
+        # to it. It gets a NaN seed instead, as a ray with a NaN position.
+        t = be.where(be.isnan(rays.N), be.full_like(t, be.nan), t)
+
         tol = _effective_tolerance(self.tol, t)
 
         if _shares_terms(self):

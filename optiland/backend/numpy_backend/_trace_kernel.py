@@ -833,6 +833,9 @@ def _seed(
         t = distance[j]
         missing = t != t
         t = _vertex_plane_distance(bz[j], bN[j]) if missing else t
+        # A ray with a NaN direction gets a NaN seed, as in
+        # _solve_distance_primal.
+        t = math.nan if bN[j] != bN[j] else t
         no_seed[j] = missing
         distance[j] = t
         px[j] = bx[j] + t * bL[j]

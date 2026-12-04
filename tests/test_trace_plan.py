@@ -714,6 +714,53 @@ def test_a_nan_seed_gives_the_lowest_floor(
     _assert_same(with_plan, generic)
 
 
+def _asphere_after_the_object():
+    """An even asphere 1 mm after the object, with the tolerance 1e-6."""
+    optic = Optic()
+    optic.surfaces.add(index=0, z=0.0)
+    optic.surfaces.add(
+        index=1,
+        z=1.0,
+        surface_type="even_asphere",
+        radius=8.0,
+        coefficients=[0.0, 0.03, -0.002],
+        tol=1e-6,
+    )
+    optic.surfaces.add(index=2, z=5.0)
+    return optic
+
+
+def test_a_nan_direction_gets_a_nan_seed(calls, floor_checks, monkeypatch):
+    """A ray lost at an earlier surface has a NaN direction (#1263).
+
+    Its plane seed was -z / 1e-14, about 1e14, so the floor of the
+    tolerance applied and the generic trace ran, with the tolerance raised
+    to about 0.18 mm for all rays. Its seed is NaN now, in the kernel as in
+    _solve_distance_primal, so the plan traces.
+    """
+
+    def rays():
+        n = 101
+        direction = np.zeros(n)
+        direction[0] = np.nan
+        return RealRays(
+            np.linspace(0.0, 3.0, n),
+            np.zeros(n),
+            np.zeros(n),
+            direction,
+            direction,
+            np.where(np.isnan(direction), np.nan, 1.0),
+            np.ones(n),
+            np.full(n, 0.55),
+        )
+
+    with_plan = _trace(_asphere_after_the_object, rays, True, monkeypatch, True)
+    assert floor_checks == [False]
+    assert calls == [True]
+    generic = _trace(_asphere_after_the_object, rays, True, monkeypatch, False)
+    _assert_same(with_plan, generic)
+
+
 def test_kernel_thresholds_match_newton_raphson():
     """The kernel repeats _DENOM_EPS_MULTIPLIER of newton_raphson.py.
 
