@@ -220,3 +220,34 @@ class OpticViewer3D(BaseViewer3D):
         self._plot_scene(renderer, **view_kwargs)
         self._apply_camera(renderer, camera)
         return self._save_png(window, path, scale=scale, transparent=transparent)
+
+    def export_gltf(
+        self,
+        path: str | Path,
+        *,
+        camera: str = "default",
+        figsize: tuple[int, int] = (1200, 800),
+        dark_mode: bool = False,
+        **view_kwargs,
+    ) -> Path:
+        """Build the :meth:`view` scene off-screen and write a glTF 2.0 file.
+
+        Args:
+            path: Destination path; a ``.gltf`` suffix is added if missing.
+            camera: Camera preset passed to :meth:`_apply_camera`.
+            figsize: Window size in pixels.
+            dark_mode: Use the dark gradient background if True.
+            **view_kwargs: Forwarded to the shared scene builder.
+
+        Returns:
+            The path of the ``.gltf`` file that was written.
+        """
+        renderer = self._make_renderer(dark_mode)
+        window, _ = self._make_window(renderer, figsize, "Optical System - 3D Viewer")
+        self._plot_scene(renderer, **view_kwargs)
+        self._apply_camera(renderer, camera)
+        window.Render()
+        try:
+            return self._export_gltf(window, path)
+        finally:
+            window.Finalize()

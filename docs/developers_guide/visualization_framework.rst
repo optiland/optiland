@@ -138,6 +138,25 @@ The output size is ``figsize`` multiplied by the integer ``scale``. Pass
    viewer = OpticViewer3D(lens)
    viewer.save_image("triplet_iso.png", camera="iso", figsize=(1200, 800))
 
+Export to glTF
+--------------
+
+Call ``export_gltf`` on an ``OpticViewer3D`` (sequential) or ``NSQViewer3D``
+(non-sequential) to write the scene as glTF 2.0:
+
+.. code-block:: python
+
+   viewer = OpticViewer3D(CookeTriplet())
+   viewer.export_gltf("cooke.gltf")  # "cooke" also works
+
+The method returns the written path and appends a ``.gltf`` suffix when missing.
+The output is one self-contained file with base64-inlined vertex data (no sidecar
+``.bin``; binary ``.glb`` is unsupported), rendered offscreen. Lens elements,
+mirrors and surfaces keep their viewer colors as triangle meshes, and rays are
+written as line geometry. It accepts ``dark_mode``, ``camera``, ``figsize`` and
+the same scene options as ``view``; for ``NSQViewer3D`` these are ``result``,
+``num_rays`` and ``color_by``.
+
 How to Extend This
 ------------------
 

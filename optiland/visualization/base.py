@@ -358,6 +358,39 @@ class BaseViewer3D(BaseViewer, abc.ABC):
             raise OSError(f"failed to write PNG to {path}")
         return path
 
+    def _export_gltf(self, window, path: str | Path) -> Path:
+        """Write *window* to an off-screen, self-contained glTF 2.0 file.
+
+        Args:
+            window: The ``vtkRenderWindow`` to export.
+            path: Output path. A ``.gltf`` suffix is appended when missing.
+
+        Returns:
+            The path of the file that was written.
+
+        Raises:
+            OSError: If the exporter failed to write the file.
+        """
+        import vtk  # type: ignore[import]  # noqa: PLC0415
+
+        path = Path(path)
+        if path.suffix.lower() != ".gltf":
+            path = path.with_name(path.name + ".gltf")
+
+        window.SetOffScreenRendering(1)
+
+        exporter = vtk.vtkGLTFExporter()
+        exporter.SetRenderWindow(window)
+        exporter.SetFileName(str(path))
+        exporter.InlineDataOn()
+        exporter.Write()
+
+        if not path.is_file():
+            raise OSError(
+                f"glTF file {path} could not be written (missing parent directory?)"
+            )
+        return path
+
     @abstractmethod
     def view(
         self,
