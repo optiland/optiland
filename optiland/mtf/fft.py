@@ -21,6 +21,28 @@ if TYPE_CHECKING:
     from optiland._types import BEArray
 
 
+def _longest_chord(mask: BEArray) -> float:
+    """Returns the longest first-to-last span of True samples down one column.
+
+    The span runs between the outermost transmitting samples, so a blocked
+    centre inside it does not shorten it. Spans are counted in samples.
+    """
+    n = mask.shape[0]
+    index = be.linspace(0, n - 1, n)
+    _, rows = be.meshgrid(index, index)
+    missing = be.full_like(rows, -1.0)
+    last = be.nanmax(be.where(mask, rows, missing), axis=0)
+    first = (n - 1) - be.nanmax(be.where(mask, (n - 1) - rows, missing), axis=0)
+    return float(be.max(be.maximum(last - first, be.zeros_like(last))))
+
+
+def _clear_disc_chord(n: int) -> float:
+    """Returns the chord of the unclipped ``n`` x ``n`` pupil grid of the PSF."""
+    x = be.linspace(-1, 1, n)
+    x, y = be.meshgrid(x, x)
+    return _longest_chord(x**2 + y**2 <= 1)
+
+
 class ScalarFFTMTF(BaseMTF):
     """Scalar Fast Fourier Transform Modulation Transfer Function class.
 
@@ -42,7 +64,9 @@ class ScalarFFTMTF(BaseMTF):
             calculation. If `None`, the grid size will be calculated from `num_rays`
             as documented in `optiland.psf.fft.ScalarFFTPSF`. Defaults to `None`.
         max_freq (str or float, optional): The maximum frequency for the MTF
-            calculation. Defaults to 'cutoff'.
+            calculation. 'cutoff' uses the on-axis diffraction cutoff of the
+            full pupil, scaled by the widest part of the pupil that transmits
+            light for any field. Defaults to 'cutoff'.
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
@@ -90,7 +114,8 @@ class ScalarFFTMTF(BaseMTF):
 
         if max_freq == "cutoff":
             on_axis_fno = self._get_fno()
-            self.max_freq = 1 / (self.resolved_wavelength * 1e-3 * on_axis_fno)
+            cutoff = 1 / (self.resolved_wavelength * 1e-3 * on_axis_fno)
+            self.max_freq = cutoff * self._get_transmitting_fraction()
         else:
             self.max_freq = max_freq
 
@@ -115,19 +140,47 @@ class ScalarFFTMTF(BaseMTF):
         This method uses the resolved field points and wavelength from BaseMTF,
         and explicitly uses the scalar FFT PSF implementation.
         """
-        self.psf = [
-            ScalarFFTPSF(
-                self.optic,
-                field,
-                self.resolved_wavelength,
-                self.num_rays,
-                self.grid_size,
-                self.strategy,
-                self.remove_tilt,
-                **self.strategy_kwargs,
-            ).psf
-            for field in self.resolved_fields
+        self._store_psfs(
+            [
+                ScalarFFTPSF(
+                    self.optic,
+                    field,
+                    self.resolved_wavelength,
+                    self.num_rays,
+                    self.grid_size,
+                    self.strategy,
+                    self.remove_tilt,
+                    **self.strategy_kwargs,
+                )
+                for field in self.resolved_fields
+            ]
+        )
+
+    def _store_psfs(self, psf_objects):
+        """Keeps each PSF and the pupil samples that transmit light.
+
+        Args:
+            psf_objects (list): One FFT PSF object per resolved field.
+        """
+        self.psf = [psf.psf for psf in psf_objects]
+        self._pupil_masks = [
+            be.sum(be.stack([be.abs(pupil) for pupil in psf.pupils]), axis=0) > 0
+            for psf in psf_objects
         ]
+
+    def _get_transmitting_fraction(self):
+        """Returns the widest transmitting part of the pupil as a fraction.
+
+        Each field's pupil mask gives a tangential (pupil Y) and a sagittal
+        (pupil X) chord. Dividing by the chord of the clear pupil grid gives 1
+        for an unclipped pupil. An aperture that blocks the pupil edge lowers it.
+        """
+        clear = _clear_disc_chord(self.num_rays)
+        return max(
+            _longest_chord(chord_mask) / clear
+            for mask in self._pupil_masks
+            for chord_mask in (mask, be.transpose(mask))
+        )
 
     def _plot_field_mtf(self, ax, field_index, mtf_field_data, color):
         """Plots the MTF data for a single field for ScalarFFTMTF.
