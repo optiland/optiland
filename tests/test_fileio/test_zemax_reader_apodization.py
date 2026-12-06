@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 import optiland.backend as be
@@ -42,21 +44,21 @@ def load(tmp_path, gfac):
     return load_zemax_file(str(path))
 
 
-def test_gaussian_apodization_is_read(tmp_path):
+def test_gaussian_apodization_is_read(tmp_path, set_test_backend):
     optic = load(tmp_path, "GFAC 1 1")
 
     assert isinstance(optic.apodization, GaussianApodization)
     # Zemax: amplitude exp(-G rho**2), so intensity 1/e**2 at the rim for G = 1
     rim = optic.apodization.get_intensity(be.array([1.0]), be.array([0.0]))
-    assert float(be.to_numpy(rim)[0]) == pytest.approx(be.to_numpy(be.exp(be.array(-2.0))))
+    assert float(be.to_numpy(rim)[0]) == pytest.approx(math.exp(-2.0))
 
 
 @pytest.mark.parametrize("gfac", ["GFAC 0 0", "GFAC 1 0", "GFAC 0 1", ""])
-def test_uniform_pupil_has_no_apodization(tmp_path, gfac):
+def test_uniform_pupil_has_no_apodization(tmp_path, gfac, set_test_backend):
     assert load(tmp_path, gfac).apodization is None
 
 
-def test_cosine_cubed_apodization_warns(tmp_path):
+def test_cosine_cubed_apodization_warns(tmp_path, set_test_backend):
     with pytest.warns(UserWarning, match="cosine-cubed"):
         optic = load(tmp_path, "GFAC 1 2")
     assert optic.apodization is None
