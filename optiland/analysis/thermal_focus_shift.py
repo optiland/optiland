@@ -57,6 +57,7 @@ class ThermalFocusShift(BaseAnalysis):
         thermal_kwargs (dict): Keyword arguments forwarded to
             ``optic_at_temperature``.
         data (dict): Generated data with keys:
+
             - ``"temperatures"``: 1D backend array of temperatures (°C).
             - ``"defocus"``: 1D backend array of paraxial defocus (mm).
             - ``"focal_length_change"``: 1D backend array of effective focal
