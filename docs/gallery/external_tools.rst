@@ -13,6 +13,13 @@ Visisipy (Visual Optics Simulation in Python)
 
 Visisipy is a Python library for simulating the optics of the human eye. In its browser-based demo, all calculations are performed using Optiland compiled to WebAssembly (via Pyodide).
 
+optics-agent-skills
+-------------------
+
+- Source code: https://github.com/laweit-lxy/optics-agent-skills
+
+Agent skills for optical design that run Optiland as a pinned engine on local ``.zmx`` files and cross-check first-order results against RayOptics, with a diagnosis that explains differences between the two imports.
+
 Your Project Here?
 ------------------
 
