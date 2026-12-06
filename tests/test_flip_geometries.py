@@ -24,6 +24,7 @@ from optiland.geometries import (
     ZernikePolynomialGeometry,
 )
 from optiland.optic import Optic
+from optiland.rays import RealRays
 from tests.utils import assert_allclose
 
 # Default coordinate system for tests
@@ -527,3 +528,131 @@ def test_optic_flip_mirrors_aspheric_surface(set_test_backend):
     lens.updater.flip()
 
     assert_allclose(lens.surfaces[1].geometry.sag(x, y), -old_back_sag)
+
+
+def _tilted_decentered_lens():
+    """Lens with tilted and decentered surfaces (issue #1268)."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1,
+        radius=40.0,
+        thickness=6.0,
+        material="N-BK7",
+        rx=0.05,
+        ry=-0.03,
+        is_stop=True,
+    )
+    lens.surfaces.add(
+        index=2,
+        radius=-60.0,
+        thickness=4.0,
+        material="N-SF5",
+        rx=-0.02,
+        ry=0.04,
+        rz=0.3,
+        dx=0.5,
+        dy=-0.3,
+    )
+    lens.surfaces.add(index=3, radius=-200.0, thickness=30.0, ry=0.02)
+    lens.surfaces.add(index=4)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.add(y=0.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _surface_orientations(lens):
+    return [
+        (
+            float(be.to_numpy(s.geometry.cs.rx)),
+            float(be.to_numpy(s.geometry.cs.ry)),
+            float(be.to_numpy(s.geometry.cs.rz)),
+        )
+        for s in lens.surfaces
+    ]
+
+
+def test_optic_flip_mirrors_surface_tilts(set_test_backend):
+    """Flip negates rx and ry of every optical surface, leaves rz alone."""
+    lens = _tilted_decentered_lens()
+    before = _surface_orientations(lens)
+    z_before = [float(be.to_numpy(s.geometry.cs.z)) for s in lens.surfaces]
+    n = len(lens.surfaces)
+    assert any(rx or ry for rx, ry, _ in before[1:-1])  # guard: lens is tilted
+
+    lens.updater.flip()
+
+    for new_idx in range(1, n - 1):
+        old_rx, old_ry, old_rz = before[n - 1 - new_idx]
+        rx, ry, rz = _surface_orientations(lens)[new_idx]
+        assert_allclose(rx, -old_rx, rtol=0, atol=1e-15)
+        assert_allclose(ry, -old_ry, rtol=0, atol=1e-15)
+        assert_allclose(rz, old_rz, rtol=0, atol=1e-15)
+
+    # A second flip restores the original orientations and z positions.
+    lens.updater.flip()
+    assert_allclose(
+        np.asarray(_surface_orientations(lens)), np.asarray(before), rtol=0, atol=1e-15
+    )
+    z_after = [float(be.to_numpy(s.geometry.cs.z)) for s in lens.surfaces]
+    assert_allclose(z_after, z_before, rtol=0, atol=1e-15)
+
+
+def _trace_single_ray(lens, point, direction):
+    direction = np.asarray(direction, dtype=float)
+    direction = direction / np.linalg.norm(direction)
+    rays = RealRays(
+        *[be.array([v]) for v in (*point, *direction)],
+        be.array([1.0]),
+        be.array([0.55]),
+    )
+    lens.surfaces.trace(rays, skip=1, record=False)
+
+    def value(attr):
+        return float(be.to_numpy(be.ravel(attr))[0])
+
+    position = np.array([value(rays.x), value(rays.y), value(rays.z)])
+    direction = np.array([value(rays.L), value(rays.M), value(rays.N)])
+    return position, direction
+
+
+def _cross_z_plane(position, direction, z):
+    return position + direction * (z - position[2]) / direction[2]
+
+
+def test_optic_flip_ray_reversal(set_test_backend):
+    """The z-mirrored, reversed exit ray retraces the flipped lens exactly.
+
+    A ray is traced forward through a tilted, decentered lens. The flipped
+    lens must carry the mirrored, reversed exit ray back to the mirrored
+    start point with the mirrored, reversed start direction.
+    """
+    lens = _tilted_decentered_lens()
+    z_first = float(be.to_numpy(lens.surfaces[1].geometry.cs.z))
+    z_last = float(be.to_numpy(lens.surfaces[-2].geometry.cs.z))
+
+    p0 = np.array([1.0, -0.5, z_first - 10.0])
+    d0 = np.array([0.01, 0.02, 1.0])
+    d0 /= np.linalg.norm(d0)
+    p_exit, d_exit = _trace_single_ray(lens, p0, d0)
+    q = _cross_z_plane(p_exit, d_exit, z_last + 10.0)
+
+    lens.updater.flip()
+
+    # flip() places the reversed system as the mirror image in z:
+    # z' = c - z, with c the sum of the first and last optical surface z.
+    c = z_first + z_last
+    p_in = np.array([q[0], q[1], c - q[2]])
+    d_in = np.array([-d_exit[0], -d_exit[1], d_exit[2]])
+    p_flipped, d_flipped = _trace_single_ray(lens, p_in, d_in)
+
+    target_p = np.array([p0[0], p0[1], c - p0[2]])
+    target_d = np.array([-d0[0], -d0[1], d0[2]])
+    assert_allclose(d_flipped, target_d, rtol=0, atol=1e-10)
+    assert_allclose(
+        _cross_z_plane(p_flipped, d_flipped, target_p[2]),
+        target_p,
+        rtol=0,
+        atol=1e-10,
+    )

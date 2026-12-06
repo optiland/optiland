@@ -1099,6 +1099,13 @@ class SurfaceGroup:
         ):
             surf.flip()
             surf.geometry.cs.z = z
+            # Mirror the orientation in z as well. With M = diag(1, 1, -1) and
+            # R = Rz(rz) Ry(ry) Rx(rx), the mirrored rotation is
+            # M R M = Rz(rz) Ry(-ry) Rx(-rx): rx and ry change sign, rz does
+            # not, and the rotation order is unchanged. The sag sign
+            # (surf.flip()) and the z position are already handled.
+            surf.geometry.cs.rx = -surf.geometry.cs.rx
+            surf.geometry.cs.ry = -surf.geometry.cs.ry
             surf.thickness = thickness
 
         # Special handling: flip materials on object and image surfaces if flip() called
