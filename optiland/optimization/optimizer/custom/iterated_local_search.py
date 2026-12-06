@@ -69,6 +69,9 @@ class IteratedLocalSearch:
             kick_strength: Largest kick, relative to each variable's scaled
                 bound width (or in scaled units for an unbounded variable).
             seed: Seed of the random kicks. The same seed gives the same run.
+                Each kick draws from its own stream, spawned from the seed
+                with ``numpy.random.SeedSequence.spawn``, so kick ``i`` depends
+                only on the seed and ``i``.
             method: Local method of every solve, any method
                 :func:`~optiland.optimization.minimize` accepts.
             options: Method-specific options passed to every local solve.
@@ -109,7 +112,7 @@ class IteratedLocalSearch:
             )
 
         options = dict(options or {})
-        rng = np.random.default_rng(seed)
+        kick_seeds = np.random.SeedSequence(seed).spawn(n_kicks)
         lower, upper = self._bounds()
         finite = np.isfinite(lower) & np.isfinite(upper)
         scale = np.where(finite, upper - lower, 1.0) * kick_strength
@@ -140,9 +143,10 @@ class IteratedLocalSearch:
             self._write_x(best_x)
 
         n_accepted = 0
-        for _ in range(n_kicks):
+        for kick_seed in kick_seeds:
             if cancel_token is not None and cancel_token.cancelled:
                 break
+            rng = np.random.default_rng(kick_seed)
             if not self._kick(rng, best_x, scale, lower, upper, max_redraws):
                 merit_history.append(float("nan"))
                 self._write_x(best_x)

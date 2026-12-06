@@ -99,6 +99,25 @@ def test_same_seed_same_result_other_seed_differs():
     assert runs[0].merit_history != runs[2].merit_history
 
 
+def test_each_kick_draws_from_its_own_stream(monkeypatch):
+    _, problem = _achromat_from_poor_start()
+    first_draws = []
+
+    def kick(self, rng, x, scale, lower, upper, max_redraws):
+        first_draws.append(rng.random())
+        # Use a different amount of each stream, like kicks that needed redraws.
+        rng.random(len(first_draws))
+        return False
+
+    monkeypatch.setattr(IteratedLocalSearch, "_kick", kick)
+    IteratedLocalSearch(problem).optimize(n_kicks=3, seed=7)
+
+    expected = [
+        np.random.default_rng(s).random() for s in np.random.SeedSequence(7).spawn(3)
+    ]
+    assert first_draws == expected
+
+
 def test_never_ends_worse_than_it_started():
     _, problem = _achromat_from_poor_start()
     minimize(problem, "dls")
