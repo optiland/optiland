@@ -545,12 +545,41 @@ class ZemaxDataParser:
         ``SCBD <1 before | 2 after> <order> <after status> dx dy tilt_x
         tilt_y tilt_z``: the parameters of a coordinate break, applied in
         front of the surface or after it.
+
+        The codes are those of OpticStudio's surface properties (ZPL
+        ``SETSURFACEPROPERTY``): order 0 decenters then tilts, and 1 tilts
+        then decenters; after status 0 is explicit, and other values pick up
+        or reverse a surface's tilt and decenter. The reader resolves neither
+        and decenters before it tilts, so it warns where that can change the
+        result. Other ``SCBD`` lines are not read, and warn too.
         """
         values = [float(v) for v in data[1:9]]
         values += [0.0] * (8 - len(values))
-        key = {1: "tilt_decenter_before", 2: "tilt_decenter_after"}.get(int(values[0]))
+        kind, order, status = (int(v) for v in values[:3])
+        surface = self._current_surf
+        key = {1: "tilt_decenter_before", 2: "tilt_decenter_after"}.get(kind)
         if key is None:
+            warnings.warn(
+                f"Surface {surface}: SCBD {kind} is not read; only SCBD 1 and 2 "
+                "(tilt and decenter before and after the surface) are.",
+                stacklevel=4,
+            )
             return
+        if kind == 2 and status != 0:
+            warnings.warn(
+                f"Surface {surface}: the tilt and decenter after the surface is "
+                f"a pickup or reverse (SCBD status {status}), which the reader "
+                "does not resolve; it uses the values in the file as explicit.",
+                stacklevel=4,
+            )
+        # With a single decenter or tilt, the order changes nothing.
+        if order != 0 and sum(v != 0.0 for v in values[3:8]) > 1:
+            warnings.warn(
+                f"Surface {surface}: SCBD order {order} (tilt, then decenter) is "
+                "not supported; the reader decenters, then tilts, which can place "
+                "the surface wrongly.",
+                stacklevel=4,
+            )
         self._current_surf_data[key] = {
             "param_0": values[3],
             "param_1": values[4],
@@ -558,7 +587,6 @@ class ZemaxDataParser:
             "param_3": values[6],
             "param_4": values[7],
             "param_5": values[1],
-            "status": int(values[2]),
         }
 
     def _read_field_weights(self, data: list[str]) -> None:

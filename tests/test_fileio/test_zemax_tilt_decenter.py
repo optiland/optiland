@@ -8,6 +8,8 @@ written for these tests: a 45 degree plate, as in the dichroic of #1247.
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 import optiland.backend as be
@@ -125,3 +127,72 @@ def test_scbd_is_not_ignored(tmp_path, set_test_backend):
     # The tilted plate shifts the beam sideways; an untilted one does not.
     shift = _image_points(tilted)[:, 1] - _image_points(flat)[:, 1]
     assert float(be.max(be.abs(shift))) > 0.1
+
+
+def _scbd_warnings(path: str) -> list[str]:
+    """Load a file and return the messages of the warnings about SCBD."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        load_zemax_file(path)
+    return [str(w.message) for w in caught if "SCBD" in str(w.message)]
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        # Explicit, decentered then tilted: the dichroic in #1247.
+        ("SCBD 1 0 0 0 -0.37 45 0 0", "SCBD 2 0 0 0 0 -45 0 0"),
+        # Tilted then decentered, but a single tilt: the order changes nothing.
+        ("SCBD 1 1 0 0 0 45 0 0", "SCBD 2 1 0 0 0 -45 0 0"),
+    ],
+)
+def test_scbd_that_is_read_as_written_does_not_warn(
+    tmp_path, set_test_backend, before, after
+):
+    assert _scbd_warnings(_with_scbd(tmp_path, before, after)) == []
+
+
+@pytest.mark.parametrize("status", [1, 2, 4])
+def test_scbd_pickup_or_reverse_after_surface_warns(
+    tmp_path, set_test_backend, status
+):
+    messages = _scbd_warnings(
+        _with_scbd(tmp_path, "SCBD 1 0 0 0 0 45 0 0", f"SCBD 2 0 {status} 0 0 -45 0 0")
+    )
+
+    assert len(messages) == 1
+    assert messages[0].startswith("Surface 3:")
+    assert f"SCBD status {status}" in messages[0]
+
+
+@pytest.mark.parametrize(
+    "before, after, surface",
+    [
+        ("SCBD 1 1 0 0 -0.37 45 0 0", "SCBD 2 0 0 0 0 -45 0 0", 2),
+        ("SCBD 1 0 0 0 0 45 0 0", "SCBD 2 1 0 0 0 -45 10 0", 3),
+    ],
+)
+def test_scbd_tilt_then_decenter_warns(
+    tmp_path, set_test_backend, before, after, surface
+):
+    messages = _scbd_warnings(_with_scbd(tmp_path, before, after))
+
+    assert len(messages) == 1
+    assert messages[0].startswith(f"Surface {surface}:")
+    assert "SCBD order 1" in messages[0]
+
+
+def test_scbd_line_of_another_kind_warns(tmp_path, set_test_backend):
+    path = _write(
+        tmp_path,
+        "scbd3",
+        _plane(0, "INFINITY"),
+        _plane(1, "10", "STOP"),
+        _surf(2, "TYPE COORDBRK", "SCBD 3 3 1", "DISZ 5"),
+        _plane(3, "0"),
+    )
+
+    messages = _scbd_warnings(path)
+
+    assert len(messages) == 1
+    assert messages[0].startswith("Surface 2: SCBD 3 ")
