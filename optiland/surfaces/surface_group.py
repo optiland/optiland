@@ -550,7 +550,8 @@ class SurfaceGroup:
                 "required. Add surfaces with lens.add_surface(...)."
             )
         z = self.global_z_positions[1:]
-        return be.max(z) - be.min(z)
+        # max(z) - min(z) as in total_track: be.max/be.min detach under torch.
+        return be.nanmax(z) + be.nanmax(-z)
 
     def n(self, wavelength):
         """Get the refractive indices of the surfaces.

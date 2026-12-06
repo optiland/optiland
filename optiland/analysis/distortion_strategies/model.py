@@ -274,7 +274,9 @@ class AffineDistortionModel(DistortionModel):
         # Half-field image radius R_max = max ||A p|| over the (valid) fit grid.
         x_ideal = coeff_x[0] * px_v + coeff_x[1] * py_v
         y_ideal = coeff_y[0] * px_v + coeff_y[1] * py_v
-        self._reference_radius = be.max(be.sqrt(x_ideal**2 + y_ideal**2))
+        # Maximum of the squared radius, then the root. be.max detaches under
+        # torch, and the sqrt of the r = 0 grid point has an infinite gradient.
+        self._reference_radius = be.sqrt(be.nanmax(x_ideal**2 + y_ideal**2))
 
     def evaluate(
         self, optic: Optic, Hx: BEArray, Hy: BEArray, wavelength: float
