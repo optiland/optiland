@@ -87,6 +87,7 @@ class ZemaxDataParser:
             "CONI": self._read_conic,
             "GLAS": self._read_glass,
             "STOP": self._read_stop,
+            "HIDE": self._read_hide,
             "DIAM": self._read_diameter,
             "MODE": self._read_mode,
             "GCAT": self._read_glass_catalog,
@@ -171,6 +172,9 @@ class ZemaxDataParser:
         self._finalize_fields()
         self._finalize_surface()
         self._resolve_glasses()
+        # Ignored surfaces leave gaps in the numbering; close them after the
+        # glass warnings, which name surfaces as the file numbers them.
+        self.data_model.surfaces = dict(enumerate(self.data_model.surfaces.values()))
         return self.data_model
 
     # ------------------------------------------------------------------
@@ -510,6 +514,12 @@ class ZemaxDataParser:
     def _read_stop(self, data: list[str]) -> None:
         self._current_surf_data["is_stop"] = True
 
+    def _read_hide(self, data: list[str]) -> None:
+        # The sixth number of a HIDE line is "Ignore This Surface"; the other
+        # numbers read here are not needed.
+        if len(data) > 6 and data[6] == "1":
+            self._current_surf_data["ignored"] = True
+
     def _read_diameter(self, data: list[str]) -> None:
         # DIAM <semi-diameter> <solve> ...: solve 1 is a user-fixed ("U")
         # semi-diameter, 0 an automatic one recomputed by OpticStudio.
@@ -708,10 +718,15 @@ class ZemaxDataParser:
         circular aperture of that radius. Any surface aperture, including
         types not imported yet (USAP), replaces that
         clip. Automatic semi-diameters never clip.
+
+        A surface set to "Ignore This Surface" is not stored: OpticStudio leaves
+        out its shape, glass and thickness.
         """
         if self._current_surf < 0:
             return
         surf = self._current_surf_data
+        if surf.get("ignored"):
+            return
         semi_diameter = surf.get("semi_diameter", 0.0)
         # The clip is the edge of a lens or a mirror: a surface with air on
         # both sides, such as a stop, a dummy or the image, does not clip at
