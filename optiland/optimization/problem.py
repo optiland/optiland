@@ -549,21 +549,66 @@ class OptimizationProblem:
     def update_optics(self):
         """Update all optics considered in the optimization problem.
 
-        The optics that own variables are updated first, so that configurations
-        linked to them by pickups read the new values. Every other optic
-        referenced by an operand is then updated, each optic once per call.
+        Every optic that owns a variable or is referenced by an operand is
+        updated once, together with the cross-optic pickup sources it depends
+        on. Optics are updated in pickup dependency order, so a source optic is
+        updated before the optics that pick up from it. If the pickups form a
+        cycle, its optics are updated in a deterministic order.
         """
-        variable_optics = {var.optic for var in self.variables}
-        for optic in variable_optics:
+        for optic in self._pickup_update_order():
             optic.updater.update()
 
-        operand_optics = {
+    def _pickup_update_order(self) -> list[Optic]:
+        """Return the problem optics ordered so pickup sources come first.
+
+        Returns:
+            list[Optic]: The variable and operand optics plus their pickup
+            sources, each listed once, with every source before the optics
+            that pick up from it.
+        """
+        roots = [var.optic for var in self.variables]
+        roots.extend(
             op.input_data["optic"]
             for op in self.operands
             if op.input_data and op.input_data.get("optic") is not None
+        )
+
+        # Discover every optic reachable as a cross-optic pickup source.
+        optics = dict.fromkeys(roots)
+        queue = list(optics)
+        index = 0
+        while index < len(queue):
+            optic = queue[index]
+            index += 1
+            for pickup in optic.pickups.pickups:
+                source = pickup.source_optic
+                if source is not optic and source not in optics:
+                    optics[source] = None
+                    queue.append(source)
+
+        dependencies = {
+            optic: {
+                pickup.source_optic
+                for pickup in optic.pickups.pickups
+                if pickup.source_optic is not optic
+            }
+            for optic in optics
         }
-        for optic in operand_optics - variable_optics:
-            optic.updater.update()
+
+        order = []
+        updated = set()
+        pending = list(optics)
+        while pending:
+            ready = [optic for optic in pending if dependencies[optic] <= updated]
+            if not ready:
+                # Pickups form a cycle; finish in deterministic discovery order.
+                order.extend(pending)
+                break
+            order.extend(ready)
+            updated.update(ready)
+            ready_set = set(ready)
+            pending = [optic for optic in pending if optic not in ready_set]
+        return order
 
     def operand_info(self):
         """Print information about the operands in the merit function"""
