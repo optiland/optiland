@@ -282,3 +282,55 @@ class _NaNModel(RotationalDistortionModel):
 def test_grid_distortion_raises_when_undefined(set_test_backend, cooke_triplet):
     with pytest.raises(ValueError, match="no field point gives a finite"):
         analysis.GridDistortion(cooke_triplet, method=_NaNModel())
+
+
+def _ideal_lens(field_type: str, object_distance: float = 100.0) -> Optic:
+    """A paraxial lens (f = 50 mm), which has no distortion."""
+    op = Optic()
+    op.surfaces.add(index=0, thickness=object_distance)
+    image_distance = 50.0 if be.isinf(object_distance) else 100.0
+    op.surfaces.add(
+        index=1,
+        surface_type="paraxial",
+        f=50.0,
+        thickness=image_distance,
+        is_stop=True,
+    )
+    op.surfaces.add(index=2)
+    op.set_aperture("EPD", 4.0)
+    op.fields.set_type(field_type)
+    for y in (0.0, 20.0):
+        op.fields.add(y=y)
+    op.wavelengths.add(0.55, is_primary=True)
+    return op
+
+
+@pytest.mark.parametrize("method", ["paraxial", "nonparaxial"])
+@pytest.mark.parametrize(
+    "field_type, object_distance",
+    [
+        ("object_height", 100.0),
+        ("paraxial_image_height", 100.0),
+        ("paraxial_image_height", np.inf),
+    ],
+)
+def test_f_tan_is_linear_for_height_fields(
+    set_test_backend, field_type, object_distance, method
+):
+    # Treating the 20 mm field as 20 degrees gave about 2 % distortion.
+    op = _ideal_lens(field_type, object_distance)
+    grid = analysis.GridDistortion(op, num_points=5, method=method)
+    assert float(be.to_numpy(grid.data["max_distortion"])) < 1e-4
+    if method == "paraxial":
+        line = analysis.Distortion(op, num_points=5)
+        # The first point sits at Hy = 1e-10, where the ratio is all round-off.
+        assert_allclose(be.to_numpy(line.data[0])[1:], 0.0, atol=1e-4)
+
+
+def test_f_theta_uses_the_angle_for_paraxial_image_height(set_test_backend):
+    # A perfect lens maps tan(angle) linearly, so against an ideal linear in
+    # the angle it shows tan(a) / a - 1. Here tan(a) = 20 mm / 50 mm.
+    op = _ideal_lens("paraxial_image_height", np.inf)
+    line = analysis.Distortion(op, num_points=5, distortion_type="f-theta")
+    expected = 100 * (0.4 / np.arctan(0.4) - 1)
+    assert_allclose(be.to_numpy(line.data[0])[-1], expected, rtol=1e-4)

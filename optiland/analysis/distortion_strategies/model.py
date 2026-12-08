@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.fields.field_types import ObjectHeightField, ParaxialImageHeightField
 
 from .reference_point import (
     CentroidReferencePoint,
@@ -37,8 +38,46 @@ from .reference_point import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland._types import BEArray
     from optiland.optic import Optic
+
+
+def _field_projection(optic: Optic, projection: str) -> Callable[[BEArray], BEArray]:
+    """Map a normalized field coordinate to the variable the ideal is linear in.
+
+    Only angle fields are given in degrees. Object heights and paraxial image
+    heights are lengths, proportional to the object height or, for an object at
+    infinity, to the tangent of the field angle. Their reference is therefore
+    linear in the field coordinate, except for ``"f-theta"`` with the object at
+    infinity, which is linear in the angle itself.
+
+    Args:
+        optic: The optical system.
+        projection: ``"f-tan"`` or ``"f-theta"``.
+
+    Returns:
+        The projection. Its overall scale is left to the model's fit.
+    """
+    definition = optic.fields.field_definition
+    max_field = optic.fields.max_field
+
+    if isinstance(definition, ObjectHeightField):
+        return lambda H: H
+
+    if isinstance(definition, ParaxialImageHeightField):
+        if projection == "f-tan" or not optic.object_surface.is_infinite:
+            return lambda H: H
+        y_img_unit, _ = definition._trace_unit_chief_ray(optic, plane="image")
+        _, u_obj_unit = definition._trace_unit_chief_ray(optic, plane="object")
+        max_slope = u_obj_unit * max_field / y_img_unit
+        return lambda H: be.arctan(H * max_slope)
+
+    max_angle = be.radians(max_field)
+    if projection == "f-tan":
+        return lambda H: be.tan(H * max_angle)
+    return lambda H: H * max_angle
 
 
 @dataclass
@@ -112,7 +151,9 @@ class RotationalDistortionModel(DistortionModel):
     Args:
         reference_point: Strategy used to locate image reference points. Defaults
             to :class:`ChiefRayReferencePoint`.
-        distortion_type: Either ``"f-tan"`` or ``"f-theta"``.
+        distortion_type: Either ``"f-tan"`` or ``"f-theta"``. For fields given
+            as heights the two differ only for paraxial image heights with the
+            object at infinity.
 
     Raises:
         ValueError: If ``distortion_type`` is not ``"f-tan"`` or ``"f-theta"``.
@@ -132,18 +173,11 @@ class RotationalDistortionModel(DistortionModel):
         self._origin: tuple[BEArray, BEArray] | None = None
         self._scale: BEArray | None = None
         self._x_parity: BEArray | None = None
-        self._max_field_rad: BEArray | None = None
-
-    def _project(self, H: BEArray) -> BEArray:
-        """Project a normalized field coordinate to its reference variable."""
-        angle = H * self._max_field_rad
-        if self.distortion_type == "f-tan":
-            return be.tan(angle)
-        return angle
+        self._project: Callable[[BEArray], BEArray] | None = None
 
     def fit(self, optic: Optic, wavelength: float) -> None:
         """Fix the origin (field-center intercept) and the scalar plate scale."""
-        self._max_field_rad = be.radians(optic.fields.max_field)
+        self._project = _field_projection(optic, self.distortion_type)
 
         x_c, y_c = self.reference_point.locate(optic, 0.0, 0.0, wavelength)
         x_c, y_c = x_c[0], y_c[0]
@@ -155,10 +189,7 @@ class RotationalDistortionModel(DistortionModel):
             be.array([self._NEAR_AXIS, 0.0]),
             wavelength,
         )
-        if self.distortion_type == "f-tan":
-            denom = be.tan(self._NEAR_AXIS * self._max_field_rad)
-        else:
-            denom = self._NEAR_AXIS * self._max_field_rad
+        denom = self._project(self._NEAR_AXIS)
 
         self._scale = (y_ref[0] - y_c) / denom
         # An odd number of reflections can mirror the image in the image
@@ -232,18 +263,11 @@ class AffineDistortionModel(DistortionModel):
         self._A: BEArray | None = None
         self._b: tuple[BEArray, BEArray] | None = None
         self._reference_radius: BEArray | None = None
-        self._max_field_rad: BEArray | None = None
-
-    def _project(self, H: BEArray) -> BEArray:
-        """Project a normalized field coordinate to its reference variable."""
-        angle = H * self._max_field_rad
-        if self.field_projection == "f-tan":
-            return be.tan(angle)
-        return angle
+        self._project: Callable[[BEArray], BEArray] | None = None
 
     def fit(self, optic: Optic, wavelength: float) -> None:
         """Fit the affine reference map by least squares over a field grid."""
-        self._max_field_rad = be.radians(optic.fields.max_field)
+        self._project = _field_projection(optic, self.field_projection)
 
         axis = be.linspace(-1.0, 1.0, self.fit_grid_size)
         Hx_grid, Hy_grid = be.meshgrid(axis, axis)
