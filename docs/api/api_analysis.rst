@@ -33,6 +33,7 @@ encircled energy, field curvature, distortion, etc.
    analysis.rms_vs_field
    analysis.seidel_diagram
    analysis.spot_diagram
+   analysis.thermal_focus_shift
    analysis.through_focus
    analysis.through_focus_spot_diagram
    analysis.through_focus_mtf

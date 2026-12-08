@@ -13,6 +13,7 @@ This section contains examples of typical analysis tasks that can be performed w
     analysis/field_curvature
     analysis/field_map
     analysis/chromatic_focal_shift
+    analysis/thermal_focus_shift
     analysis/lateral_color
     analysis/longitudinal_aberration
     analysis/seidel_diagram
