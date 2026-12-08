@@ -104,6 +104,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
         """Configure all surfaces on the optic."""
         has_cb = any(
             sd.get("type") == "coordinate_break"
+            or "tilt_decenter_before" in sd
+            or "tilt_decenter_after" in sd
             for sd in self.data["surfaces"].values()
         )
 
@@ -122,7 +124,19 @@ class ZemaxToOpticConverter(BaseOpticReader):
                 self._consume_coordinate_break(surf)
                 continue
 
-            self._add_surface_with_current_cs(surf, surf_idx)
+            # A tilt and decenter attached to the surface (SCBD) is a
+            # coordinate break in front of it, and one at its vertex that
+            # comes before its thickness.
+            before = surf.get("tilt_decenter_before")
+            if before is not None:
+                self._consume_coordinate_break({**before, "thickness": 0.0})
+            after = surf.get("tilt_decenter_after")
+            thickness = surf.get("thickness", 0.0)
+            if after is not None and not be.isinf(float(thickness)):
+                self._add_surface_with_current_cs({**surf, "thickness": 0.0}, surf_idx)
+                self._consume_coordinate_break({**after, "thickness": thickness})
+            else:
+                self._add_surface_with_current_cs(surf, surf_idx)
             surf_idx += 1
 
     def _consume_coordinate_break(self, surf: dict[str, Any]) -> None:
