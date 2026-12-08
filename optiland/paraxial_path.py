@@ -706,7 +706,8 @@ class _GlobalZClassification(NamedTuple):
     """Entry-direction facts that decide whether axial positions equal global z.
 
     Attributes:
-        entry: Unit entry direction (after the virtual-object override).
+        entry: Unit entry direction (after the virtual-object and
+            decentered-first-surface overrides).
         degenerate_entry: True when the +z default was used for the entry.
         entry_off_axis: Whether the entry direction leaves the z axis.
         entry_negative_z: Whether the beam enters along -z.
@@ -765,6 +766,19 @@ def _classify_global_z(
             leg_dir = tuple(s / leg_norm for s in first_leg)
             if not _off_axis(leg_dir) and to_float(leg_dir[2]) > 0.0:
                 entry = (be.array(0.0), be.array(0.0), be.array(1.0))
+
+    # A transverse decenter of an untilted first surface tilts the vertex
+    # chord but does not steer the beam.
+    if (
+        n >= 2
+        and not object_is_infinite
+        and not degenerate_entry
+        and _off_axis(entry)
+        and to_float(entry[2]) > 0.0
+        and not _off_axis(head[0][1])
+        and not _off_axis(head[1][1])
+    ):
+        entry = (be.array(0.0), be.array(0.0), be.array(1.0))
 
     any_mirror_off_axis = any(
         is_mirror and _off_axis(frame_of(k)[1]) for k, is_mirror in enumerate(mirrors)
