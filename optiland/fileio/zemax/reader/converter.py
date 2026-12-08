@@ -8,10 +8,13 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import math
 import operator
+import warnings
 from typing import Any
 
 import optiland.backend as be
+from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax.model import ZemaxDataModel
@@ -90,6 +93,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
         self._configure_aperture()
         self._configure_fields()
         self._configure_wavelengths()
+        self._configure_apodization()
         return self.optic
 
     # ------------------------------------------------------------------
@@ -310,6 +314,27 @@ class ZemaxToOpticConverter(BaseOpticReader):
                     break
             else:
                 raise ValueError("No valid aperture type found in aperture_data.")
+
+    def _configure_apodization(self) -> None:
+        """Configure the pupil apodization (GFAC operand).
+
+        Zemax's Gaussian apodization has amplitude ``exp(-G * rho**2)``, so
+        intensity ``exp(-2 * G * rho**2)``; Optiland's ``GaussianApodization``
+        has intensity ``exp(-rho**2 / (2 * sigma**2))``. They are equal for
+        ``sigma = 1 / (2 * sqrt(G))``. A factor of 0 is uniform.
+        """
+        apodization = self.data.get("apodization")
+        if not apodization or apodization["factor"] <= 0:
+            return
+        if apodization["type"] == 1:
+            sigma = 1.0 / (2.0 * math.sqrt(apodization["factor"]))
+            self.optic.updater.set_apodization(GaussianApodization(sigma=sigma))
+        elif apodization["type"] == 2:
+            warnings.warn(
+                "Zemax cosine-cubed apodization is not supported; "
+                "the pupil is uniform.",
+                stacklevel=2,
+            )
 
     def _configure_fields(self) -> None:
         """Configure the field group on the optic."""

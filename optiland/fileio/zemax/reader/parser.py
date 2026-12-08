@@ -70,6 +70,7 @@ class ZemaxDataParser:
             "ENPD": self._read_epd,
             "OBNA": self._read_object_na,
             "FLOA": self._read_floating_stop,
+            "GFAC": self._read_apodization,
             "FTYP": self._read_config_data,
             "XFLD": self._read_x_fields,
             "YFLD": self._read_y_fields,
@@ -198,6 +199,20 @@ class ZemaxDataParser:
             self.data_model.aperture["objectNA"] = float(data[1])
         elif int(data[2]) == 1:
             self.data_model.aperture["object_cone_angle"] = float(data[1])
+
+    def _read_apodization(self, data: list[str]) -> None:
+        """Read the pupil apodization: ``GFAC <factor> <type>``.
+
+        Type 0 is uniform, 1 Gaussian (amplitude ``exp(-G * rho**2)`` over the
+        normalized pupil radius ``rho``, with ``G`` the factor) and 2 cosine
+        cubed.
+        """
+        if len(data) < 3:
+            return
+        self.data_model.apodization = {
+            "factor": float(data[1]),
+            "type": int(float(data[2])),
+        }
 
     def _read_floating_stop(self, data: list[str]) -> None:
         self.data_model.aperture["floating_stop"] = True
