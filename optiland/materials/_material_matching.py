@@ -264,4 +264,4 @@ def _find_matches(
         axis=1,
     )
 
-    return dfi.sort_values("similarity_score").reset_index(drop=True)
+    return dfi.sort_values("similarity_score", kind="stable").reset_index(drop=True)
