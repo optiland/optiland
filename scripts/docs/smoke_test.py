@@ -101,6 +101,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also assert CDN-cacheable, auth-free responses",
     )
+    ap.add_argument(
+        "--allow-missing-jupyterlite",
+        action="store_true",
+        help="Skip the JupyterLite assets (preview deployments leave them out)",
+    )
     args = ap.parse_args(argv)
 
     base = args.base_url.rstrip("/") + "/"
@@ -153,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     for rel in PAGES:
         check(rel)
     for rel in ASSETS:
+        if args.allow_missing_jupyterlite and rel.startswith("lite/"):
+            continue
         check(rel, expect_html=False)
 
     status, _, body = check("_meta/build.json", expect_html=False)
