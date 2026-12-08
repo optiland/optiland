@@ -91,7 +91,7 @@ Sign Conventions
   :func:`optiland.diagnostics.check_system` tracks the number of reflective surfaces seen so far
   before flagging a thickness sign as unexpected, rather than simply requiring every thickness to
   be positive.
-- **Tilts and decenters**: rotations are applied in the order ``R = Rz @ Ry @ Rx`` about the
+- **Tilts and decenters**: tilts are in radians. Rotations are applied in the order ``R = Rz @ Ry @ Rx`` about the
   surface's local coordinate system, applied *before* translation.
 
 ----
@@ -105,13 +105,20 @@ Units
 
 Stated once, so no tutorial has to restate it:
 
-======================  ==================
-Quantity                 Unit
-======================  ==================
-Lens dimensions           millimeters (mm)
-Wavelengths                microns (µm)
-Angles                     degrees
-======================  ==================
+======================================  ==================
+Quantity                                 Unit
+======================================  ==================
+Lens dimensions                          millimeters (mm)
+Wavelengths                              microns (µm)
+Field angles                             degrees
+Surface tilts (``rx``, ``ry``, ``rz``)   radians
+Tilt tolerances                          degrees
+======================================  ==================
+
+Surface tilts, whether set with ``surfaces.add(..., rx=...)`` or optimized as
+a ``"tilt"`` variable, are in radians; use ``np.radians(5.0)`` for a 5° tilt.
+Tilt tolerances (``"surface_tilt"``, ``"element_tilt"``, ``"element_roll"``)
+are stated in degrees, as on a drawing.
 
 A system needs at least one wavelength, and exactly one of them must be marked
 ``is_primary=True`` — it is the one used for paraxial calculations and single-wavelength

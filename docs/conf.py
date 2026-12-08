@@ -123,6 +123,7 @@ extensions = [
     "notfound.extension",
     "nbsphinx",
     "optiland_pygments",  # docs/_ext: colour function and method calls
+    "optiland_llms_txt",  # docs/_ext: llms.txt and llms-full.txt for AI assistants
 ]
 if not SKIP_JUPYTERLITE:
     extensions.insert(0, "jupyterlite_sphinx")

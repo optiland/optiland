@@ -95,6 +95,13 @@ most.
       Prefer clicking to typing? Explore and edit systems in the Optiland
       desktop GUI.
 
+   .. grid-item-card:: AI Coding Assistants
+      :link: ai_assistants
+      :link-type: doc
+
+      Install the Optiland agent skill and point assistants such as Claude
+      Code or Codex at the plain-text documentation.
+
 .. toctree::
    :hidden:
    :maxdepth: 1
@@ -110,3 +117,4 @@ most.
    optimization_guide
    optimization_merit_constraints
    gui_quickstart
+   ai_assistants
