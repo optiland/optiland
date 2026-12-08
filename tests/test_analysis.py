@@ -590,6 +590,34 @@ class TestTelescopeTripletGridDistortion:
         plt.close(fig)
 
 
+def _singlet_with_optional_fold(fold: bool) -> Optic:
+    """One lens imaging onto a plane, with and without a 45 degree fold mirror."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(index=1, x=0, y=0, z=0, is_stop=True)
+    optic.surfaces.add(index=2, z=10, radius=60, material="N-BK7")
+    optic.surfaces.add(index=3, z=14, radius=-60)
+    if fold:
+        optic.surfaces.add(index=4, z=30, ry=np.pi / 4, material="mirror")
+        optic.surfaces.add(index=5, z=30, x=-41.5, ry=-np.pi / 2)
+    else:
+        optic.surfaces.add(index=4, z=71.5)
+    optic.set_aperture(aperture_type="EPD", value=5)
+    optic.fields.set_type(field_type="angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=5)
+    optic.wavelengths.add(value=0.587, is_primary=True)
+    return optic
+
+
+class TestFieldCurvatureAfterAFold:
+    def test_a_fold_mirror_does_not_change_the_field_curvature(self, set_test_backend):
+        plain = analysis.FieldCurvature(_singlet_with_optional_fold(False))
+        folded = analysis.FieldCurvature(_singlet_with_optional_fold(True))
+        for plain_curve, folded_curve in zip(plain.data[0], folded.data[0]):
+            assert_allclose(folded_curve, plain_curve, atol=1e-6)
+
+
 class TestTelescopeTripletFieldCurvature:
     def test_field_curvature_init(self, set_test_backend, telescope_objective):
         field_curvature = analysis.FieldCurvature(telescope_objective)
