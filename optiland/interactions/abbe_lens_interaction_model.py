@@ -72,7 +72,6 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         """
         pass
 
-    @profile
     def interact_real_rays(self, rays: RealRays) -> RealRays:
         """Redirect real rays according to the perfect thin lens and Abbe sine condition
 
