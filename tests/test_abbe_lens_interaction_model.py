@@ -20,6 +20,7 @@ from optiland.materials import IdealMaterial
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
 from optiland.utils import resolve_fields
+from optiland import optimization
 
 def _compute_objective_diameter(objective_f, objective_NA, immersion_IOR):
     """
@@ -668,4 +669,196 @@ def test_bidirectional_trace(n1: float, n2: float):
     assert be.allclose(trace_dir_y, -start_dir_y, atol=error_threshold)
     assert be.allclose(trace_dir_z, -start_dir_z, atol=error_threshold)
     assert be.allclose(trace_opl, expected_opl, atol=error_threshold)
-    
+
+OBJECTIVE_F = 20.0  # Focal length of the objective lens in mm
+DEFOCUS_DISTANCE = -10.0  # Initial point source defocus in mm
+
+
+def _create_optical_system(
+    n1: float, n2: float, f: float, defocus_distance: float = 0.0
+) -> optic.Optic:
+    """Create an optical system with an Abbe lens and an on-axis point source.
+
+    Parameters:
+        n1: The refractive index of the medium before the lens.
+        n2: The refractive index of the medium after the lens.
+        f: The focal length of the lens in mm.
+        defocus_distance: The defocus distance of the point source in mm.
+    """
+    wavelength = 882e-3  # Wavelength in micrometers
+    objective_NA = 0.82  # Numerical aperture of the objective lens
+
+    system = optic.Optic()
+
+    system.wavelengths.add(wavelength)
+    system.fields.set_type(field_type="object_height")
+    system.fields.add(y=-5)
+
+    aperture_radius = f * be.tan(be.arcsin(objective_NA / n1))
+
+    system.set_aperture(
+        aperture_type="float_by_stop_size",
+        value=2 * aperture_radius,
+    )
+
+    system.surfaces.add(
+        index=0,
+        radius=be.inf,
+        thickness=f + defocus_distance,
+        material=IdealMaterial(n=n1),
+    )
+
+    system.surfaces.add(
+        index=1,
+        surface_type="abbe_lens",
+        f=f,
+        thickness=f,
+        material=IdealMaterial(n=n2),
+        is_stop=False,
+    )
+
+    # Screen surface at the back focal plane
+    system.surfaces.add(
+        index=2,
+        radius=be.inf,
+        material=IdealMaterial(n=n2),
+        thickness=0,
+        is_stop=True,
+        surface_type="standard",
+    )
+    system.surfaces.add(index=3, radius=be.inf, material=IdealMaterial(n=n2))
+
+    system.surfaces.surfaces[1].set_semi_aperture(r_max=aperture_radius)
+
+    return system
+
+
+def _compute_perp_ray_directions(
+    system: optic.Optic, optimize_for_0N: bool, n_pupil: int = 225
+):
+    """Mean of the squared perpendicular ray direction cosines (L^2 + M^2) for
+    rays traced from an on-axis source through the system.
+
+    Parameters:
+        system: The optical system to be evaluated.
+        optimize_for_0N: If True, the merit drives N -> 0; otherwise N -> 1.
+        n_pupil: The number of points along each axis of the pupil grid.
+    """
+    p = be.linspace(-1.0, 1.0, n_pupil)
+    Px, Py = be.meshgrid(p, p)
+    mask = Px**2 + Py**2 <= 1.0
+    rays = system.trace_generic(
+        Hx=0.0,
+        Hy=0.0,
+        Px=Px[mask],
+        Py=Py[mask],
+        wavelength=system.wavelengths.primary_wavelength.value,
+    )
+
+    # Ignore extinguished rays
+    valid = rays.i > 0
+    mean_squared_direction = be.mean((rays.L**2 + rays.M**2)[valid])
+
+    return 1 - mean_squared_direction if optimize_for_0N else mean_squared_direction
+
+
+def _initialize_custom_optimization(system: optic.Optic, optimize_for_0N: bool = False):
+    """Set up the optimization problem, optimizer and merit value history.
+
+    Parameters:
+        system: The optical system to be optimized.
+        optimize_for_0N: If True, the merit drives N -> 0; otherwise N -> 1.
+    """
+    merit_history = []
+
+    def _track_merit(optic, optimize_for_0N):
+        merit = _compute_perp_ray_directions(optic, optimize_for_0N)
+        value = merit.detach() if hasattr(merit, "detach") else merit
+        value = value.cpu() if hasattr(value, "cpu") else value
+        merit_history.append(float(value.item() if hasattr(value, "item") else value))
+        return merit
+
+    optimization.operand.operand_registry.register(
+        "ray_directions", _track_merit, overwrite=True
+    )
+
+    problem = optimization.OptimizationProblem()
+    problem.add_variable(system, "thickness", surface_number=0)
+    problem.add_operand(
+        "ray_directions",
+        target=0.0,
+        weight=1.0,
+        input_data={"optic": system, "optimize_for_0N": optimize_for_0N},
+    )
+
+    optimizer = optimization.OptimizerGeneric(problem)
+
+    return optimizer, problem, merit_history
+
+
+class TestAbbeLensOptimization:
+    @pytest.mark.parametrize(
+        "n1, n2",
+        [(1.3, 1.0), (1.0, 0.3)],
+    )
+    def test_optimize_to_collimated_beam(
+        self, n1: float, n2: float, set_test_backend
+    ) -> None:
+        """Optimizing the source position yields a collimated beam, with the
+        source at the focal plane of the Abbe lens.
+        """
+        system = _create_optical_system(
+            n1, n2, OBJECTIVE_F, defocus_distance=DEFOCUS_DISTANCE
+        )
+
+        optimizer, problem, merit_history = _initialize_custom_optimization(
+            system, optimize_for_0N=False
+        )
+        optimizer.optimize(maxiter=200, tol=1e-9)
+
+        # The point source should end up at the focal plane of the lens
+        assert be.allclose(
+            system.surfaces.surfaces[0].thickness,
+            OBJECTIVE_F,
+            rtol=1e-3,
+            atol=1e-6,
+        )
+
+        # The merit function should have reached zero
+        assert be.allclose(merit_history[-1], 0.0, rtol=0, atol=1e-8)
+
+        # The rays should have z-direction cosines close to 1
+        ray_z_directions = system.surfaces.surfaces[-1].N
+        assert be.allclose(ray_z_directions, 1.0, rtol=1e-3, atol=1e-6)
+
+    def test_optimize_to_perpendicular_rays(self, set_test_backend) -> None:
+        """Optimizing the source position drives the rays perpendicular to the
+        optical axis, which moves the source far away and leads to total
+        internal reflection.
+        """
+        n1, n2 = 1.0, 0.3
+
+        system = _create_optical_system(
+            n1, n2, OBJECTIVE_F, defocus_distance=DEFOCUS_DISTANCE
+        )
+
+        optimizer, problem, merit_history = _initialize_custom_optimization(
+            system, optimize_for_0N=True
+        )
+        optimizer.optimize(maxiter=200, tol=1e-9)
+
+        # The point source should end up far away from the lens
+        assert system.surfaces.surfaces[0].thickness < -60 * be.ones_like(
+            system.surfaces.surfaces[0].thickness
+        )
+
+        # The merit function should not reach zero in this case
+        assert merit_history[-1] > 0.1
+
+        # The merit value oscillates around a value above zero, indicating
+        # that total internal reflection is occurring
+        assert be.std(be.array(merit_history[-10:]), axis=0) > 0.2
+
+        # Except for the chief ray, all rays should have N < 1e-3
+        ray_z_directions = system.surfaces.surfaces[-1].N
+        assert be.sum(be.abs(ray_z_directions) >= 1e-3) <= 1
