@@ -47,13 +47,13 @@ Optiland is developed in the open by optical engineers, researchers and students
       <p align="center">Multi-element objective, rays colored by field.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="https://www.optiland.org/docs/gallery/specialized_lenses/double_Gauss.html">
+      <a href="https://www.optiland.org/docs/examples/Tutorial_2a_Tracing_and_Analyzing_Rays.html">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/objective_3d_dark.png">
-          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/objective_3d_light.png" alt="3D rendering of a Double Gauss objective with traced rays" width="100%">
+          <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/telephoto_3d_dark.png">
+          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/telephoto_3d_light.png" alt="3D rendering of a reverse telephoto objective with traced rays" width="100%">
         </picture>
       </a>
-      <p align="center">Double Gauss objective in the 3D (VTK) viewer.</p>
+      <p align="center">Reverse telephoto objective in the 3D (VTK) viewer.</p>
     </td>
   </tr>
   <tr>

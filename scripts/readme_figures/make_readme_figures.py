@@ -37,9 +37,14 @@ from optiland.samples.objectives import (
     CookeTriplet,
     DoubleGauss,
     ObjectiveUS008879901,
+    ReverseTelephoto,
 )
 from optiland.visualization import OpticViewer3D
-from optiland.visualization.coloring import RayColorizer, UniformColorizer
+from optiland.visualization.coloring import (
+    ComponentColorizer,
+    RayColorizer,
+    UniformColorizer,
+)
 from optiland.visualization.themes import Theme, register_theme, theme_context
 
 if TYPE_CHECKING:
@@ -138,6 +143,17 @@ class _ColorByField(RayColorizer):
     def ray_colors(self, bundle, rays) -> np.ndarray:
         color = to_rgba(self._cycle[bundle.field_index % len(self._cycle)])
         return np.tile(color, (rays.num_rays, 1))
+
+
+class _ColorByElement(ComponentColorizer):
+    """Tints neighbouring lens elements differently so they can be told apart."""
+
+    TINTS = ("#38bdf8", "#a78bfa", "#2dd4bf", "#f472b6")
+
+    def color_for(self, ref):
+        if ref.kind != "lens_element":
+            return to_rgba("#94a3b8")
+        return to_rgba(self.TINTS[(ref.surface_indices[0] // 2) % len(self.TINTS)])
 
 
 def _span_image(lens: Optic) -> Optic:
@@ -284,7 +300,7 @@ def _render_3d(
     mode: str,
     azimuth: float,
     elevation: float,
-    surface_color: str,
+    colorizer: ComponentColorizer,
     opacity: float,
     num_rays: int,
 ) -> None:
@@ -296,7 +312,7 @@ def _render_3d(
         mode: ``"light"`` or ``"dark"``.
         azimuth: Camera azimuth from the side view, in degrees.
         elevation: Camera elevation, in degrees.
-        surface_color: Color of lenses and mirrors.
+        colorizer: Colors of lenses and mirrors.
         opacity: Opacity of lenses and mirrors.
         num_rays: Rays per field, placed on the pupil rim.
     """
@@ -309,7 +325,7 @@ def _render_3d(
             num_rays=num_rays,
             distribution="ring",
             ray_colorizer=_ColorByField(mode),
-            component_colorizer=UniformColorizer(surface_color),
+            component_colorizer=colorizer,
             show_colorbar=False,
         )
         with Image.open(raw) as image:
@@ -326,14 +342,15 @@ def layout(mode: str) -> None:
     _draw_layout(lens, "layout", mode, 7, (-14, 90), (-25, 25))
 
 
-def objective_3d(mode: str) -> None:
-    """Double Gauss objective in 3D.
+def telephoto_3d(mode: str) -> None:
+    """Reverse telephoto objective in 3D, each element tinted differently.
 
     Args:
         mode: ``"light"`` or ``"dark"``.
     """
-    color = "#8ecbff" if mode == "dark" else "#4f9fe0"
-    _render_3d(DoubleGauss(), "objective_3d", mode, 140, 20, color, 0.35, 20)
+    _render_3d(
+        ReverseTelephoto(), "telephoto_3d", mode, 155, 15, _ColorByElement(), 0.4, 14
+    )
 
 
 def _three_mirror_telescope() -> Optic:
@@ -399,7 +416,16 @@ def telescope(mode: str) -> None:
         mode: ``"light"`` or ``"dark"``.
     """
     color = "#b9c8da" if mode == "dark" else "#6b7f99"
-    _render_3d(_three_mirror_telescope(), "telescope", mode, 125, 18, color, 0.8, 16)
+    _render_3d(
+        _three_mirror_telescope(),
+        "telescope",
+        mode,
+        125,
+        18,
+        UniformColorizer(color),
+        0.8,
+        16,
+    )
 
 
 def psf(mode: str) -> None:
@@ -486,6 +512,23 @@ def _crop_to_cross_section(page: Image.Image) -> Image.Image:
     return region.crop(ink.point(lambda v: 255 if v > 15 else 0).getbbox())
 
 
+def _clear_labels(figure: plt.Figure) -> None:
+    """Move the effective-aperture labels off the optical axis.
+
+    The renderer writes them at axis height, where the axis line and its caption
+    run through them. They sit just as well lower down on their brackets.
+
+    Args:
+        figure: Rendered drawing sheet, modified in place.
+    """
+    ax = figure.axes[0]
+    for text in ax.texts:
+        if text.get_text().startswith("Øₑ"):
+            x, y = text.get_position()
+            text.set_position((x, y - 7.0))
+            text.set_bbox({"facecolor": "white", "edgecolor": "none", "pad": 0.5})
+
+
 def iso10110(mode: str) -> None:
     """ISO 10110 fabrication drawing of a Double Gauss element, zoomed.
 
@@ -508,7 +551,10 @@ def iso10110(mode: str) -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "drawing.png"
-        drawing.save_png(raw, dpi=500)
+        figure = drawing._mpl_figure()
+        _clear_labels(figure)
+        figure.savefig(raw, dpi=500, facecolor="white")
+        plt.close(figure)
         with Image.open(raw) as image:
             content = _crop_to_cross_section(image.convert("RGB"))
 
@@ -572,7 +618,7 @@ def singlet(mode: str) -> None:
 
 FIGURES: dict[str, Callable[[str], None]] = {
     "layout": layout,
-    "objective_3d": objective_3d,
+    "telephoto_3d": telephoto_3d,
     "telescope": telescope,
     "psf": psf,
     "through_focus": through_focus,
