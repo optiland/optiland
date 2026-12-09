@@ -29,7 +29,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
-from optiland.fields.field_types import ObjectHeightField, ParaxialImageHeightField
+from optiland.fields.field_types import (
+    ObjectHeightField,
+    ParaxialImageHeightField,
+    RealImageHeightField,
+)
 
 from .reference_point import (
     CentroidReferencePoint,
@@ -43,41 +47,61 @@ if TYPE_CHECKING:
     from optiland._types import BEArray
     from optiland.optic import Optic
 
+    # Maps normalized (Hx, Hy) to the variables the ideal image is linear in.
+    _Projection = Callable[[BEArray, BEArray], tuple[BEArray, BEArray]]
 
-def _field_projection(optic: Optic, projection: str) -> Callable[[BEArray], BEArray]:
-    """Map a normalized field coordinate to the variable the ideal is linear in.
+
+def _field_projection(optic: Optic, projection: str) -> _Projection:
+    """Map normalized field coordinates to the variables the ideal is linear in.
 
     Only angle fields are given in degrees. Object heights and paraxial image
     heights are lengths, proportional to the object height or, for an object at
     infinity, to the tangent of the field angle. Their reference is therefore
     linear in the field coordinate, except for ``"f-theta"`` with the object at
-    infinity, which is linear in the angle itself.
+    infinity, which is linear in the angle itself. A real image height is not
+    linear in either, so each field point's object-space slope or height comes
+    from the field solve, which couples x and y.
 
     Args:
         optic: The optical system.
         projection: ``"f-tan"`` or ``"f-theta"``.
 
     Returns:
-        The projection. Its overall scale is left to the model's fit.
+        The projection of ``(Hx, Hy)``. Its overall scale is left to the
+        model's fit.
     """
     definition = optic.fields.field_definition
     max_field = optic.fields.max_field
 
+    def per_axis(f: Callable[[BEArray], BEArray]) -> _Projection:
+        return lambda Hx, Hy: (f(Hx), f(Hy))
+
+    if isinstance(definition, RealImageHeightField):
+        to_angle = projection == "f-theta" and optic.object_surface.is_infinite
+
+        def solved(Hx: BEArray, Hy: BEArray) -> tuple[BEArray, BEArray]:
+            qx, qy = definition._field_parameters(optic, Hx, Hy)
+            if to_angle:
+                return be.arctan(qx), be.arctan(qy)
+            return qx, qy
+
+        return solved
+
     if isinstance(definition, ObjectHeightField):
-        return lambda H: H
+        return per_axis(lambda H: H)
 
     if isinstance(definition, ParaxialImageHeightField):
         if projection == "f-tan" or not optic.object_surface.is_infinite:
-            return lambda H: H
+            return per_axis(lambda H: H)
         y_img_unit, _ = definition._trace_unit_chief_ray(optic, plane="image")
         _, u_obj_unit = definition._trace_unit_chief_ray(optic, plane="object")
         max_slope = u_obj_unit * max_field / y_img_unit
-        return lambda H: be.arctan(H * max_slope)
+        return per_axis(lambda H: be.arctan(H * max_slope))
 
     max_angle = be.radians(max_field)
     if projection == "f-tan":
-        return lambda H: be.tan(H * max_angle)
-    return lambda H: H * max_angle
+        return per_axis(lambda H: be.tan(H * max_angle))
+    return per_axis(lambda H: H * max_angle)
 
 
 @dataclass
@@ -173,7 +197,7 @@ class RotationalDistortionModel(DistortionModel):
         self._origin: tuple[BEArray, BEArray] | None = None
         self._scale: BEArray | None = None
         self._x_parity: BEArray | None = None
-        self._project: Callable[[BEArray], BEArray] | None = None
+        self._project: _Projection | None = None
 
     def fit(self, optic: Optic, wavelength: float) -> None:
         """Fix the origin (field-center intercept) and the scalar plate scale."""
@@ -183,18 +207,17 @@ class RotationalDistortionModel(DistortionModel):
         x_c, y_c = x_c[0], y_c[0]
 
         # Near-axis probes along +Hy and +Hx, traced in one call.
+        Hx_probe = be.array([0.0, self._NEAR_AXIS])
+        Hy_probe = be.array([self._NEAR_AXIS, 0.0])
         x_ref, y_ref = self.reference_point.locate(
-            optic,
-            be.array([0.0, self._NEAR_AXIS]),
-            be.array([self._NEAR_AXIS, 0.0]),
-            wavelength,
+            optic, Hx_probe, Hy_probe, wavelength
         )
-        denom = self._project(self._NEAR_AXIS)
+        px, py = self._project(Hx_probe, Hy_probe)
 
-        self._scale = (y_ref[0] - y_c) / denom
+        self._scale = (y_ref[0] - y_c) / py[0]
         # An odd number of reflections can mirror the image in the image
         # surface's frame, so x may map with the opposite sign of y.
-        x_scale = (x_ref[1] - x_c) / denom
+        x_scale = (x_ref[1] - x_c) / px[1]
         self._x_parity = be.where(x_scale * self._scale < 0, -1.0, 1.0)
         self._origin = (x_c, y_c)
 
@@ -210,8 +233,9 @@ class RotationalDistortionModel(DistortionModel):
         x_real = x_real - x_c
         y_real = y_real - y_c
 
-        x_ideal = self._x_parity * self._scale * self._project(Hx)
-        y_ideal = self._scale * self._project(Hy)
+        px, py = self._project(Hx, Hy)
+        x_ideal = self._x_parity * self._scale * px
+        y_ideal = self._scale * py
         return DistortionResult(x_real, y_real, x_ideal, y_ideal, None)
 
     def percent(self, result: DistortionResult, *, signed: bool = False) -> BEArray:
@@ -263,7 +287,7 @@ class AffineDistortionModel(DistortionModel):
         self._A: BEArray | None = None
         self._b: tuple[BEArray, BEArray] | None = None
         self._reference_radius: BEArray | None = None
-        self._project: Callable[[BEArray], BEArray] | None = None
+        self._project: _Projection | None = None
 
     def fit(self, optic: Optic, wavelength: float) -> None:
         """Fit the affine reference map by least squares over a field grid."""
@@ -275,8 +299,7 @@ class AffineDistortionModel(DistortionModel):
         Hy = Hy_grid.flatten()
 
         x_bar, y_bar = self.reference_point.locate(optic, Hx, Hy, wavelength)
-        px = self._project(Hx)
-        py = self._project(Hy)
+        px, py = self._project(Hx, Hy)
 
         # Exclude fully obscured / failed fields from the fit.
         valid = be.isfinite(x_bar) & be.isfinite(y_bar)
@@ -310,8 +333,7 @@ class AffineDistortionModel(DistortionModel):
             raise RuntimeError("fit() must be called before evaluate().")
 
         x_bar, y_bar = self.reference_point.locate(optic, Hx, Hy, wavelength)
-        px = self._project(Hx)
-        py = self._project(Hy)
+        px, py = self._project(Hx, Hy)
 
         b_x, b_y = self._b
         # Ideal points expressed relative to the origin b (A @ p).

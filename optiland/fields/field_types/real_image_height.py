@@ -592,25 +592,18 @@ class RealImageHeightField(BaseFieldDefinition):
     # Public API
     # ------------------------------------------------------------------
 
-    def get_ray_origins(self, optic, Hx, Hy, Px, Py, vx, vy):
-        """Calculate the initial positions for rays originating at the object.
-
-        The field parameters are solved once per field point -- pupil
-        coordinates do not define additional solves and are broadcast against
-        the converged parameters afterwards.
+    def _field_parameters(self, optic, Hx, Hy):
+        """Solve the object-space field parameters of each field point.
 
         Args:
             optic (Optic): The optical system.
-            Hx (float): Normalized x field coordinate.
-            Hy (float): Normalized y field coordinate.
-            Px (float or be.ndarray): x-coordinate of the pupil point.
-            Py (float or be.ndarray): y-coordinate of the pupil point.
-            vx (float): Vignetting factor in the x-direction.
-            vy (float): Vignetting factor in the y-direction.
+            Hx (float or be.ndarray): Normalized x field coordinate.
+            Hy (float or be.ndarray): Normalized y field coordinate.
 
         Returns:
-            tuple: A tuple containing the x, y, and z coordinates of the
-                object position.
+            tuple: ``(qx, qy)``, the chief ray's object-space slopes for an
+                infinite object, or its object-surface heights for a finite
+                one, one pair per field point.
 
         Raises:
             RuntimeError: If the field solve fails to converge, in which case
@@ -646,10 +639,35 @@ class RealImageHeightField(BaseFieldDefinition):
             )
 
         if use_implicit:
-            qx, qy = self._implicit_field_correction(optic, result, Hx, Hy)
-        else:
-            qx, qy = result.qx, result.qy
+            return self._implicit_field_correction(optic, result, Hx, Hy)
+        return result.qx, result.qy
 
+    def get_ray_origins(self, optic, Hx, Hy, Px, Py, vx, vy):
+        """Calculate the initial positions for rays originating at the object.
+
+        The field parameters are solved once per field point -- pupil
+        coordinates do not define additional solves and are broadcast against
+        the converged parameters afterwards.
+
+        Args:
+            optic (Optic): The optical system.
+            Hx (float): Normalized x field coordinate.
+            Hy (float): Normalized y field coordinate.
+            Px (float or be.ndarray): x-coordinate of the pupil point.
+            Py (float or be.ndarray): y-coordinate of the pupil point.
+            vx (float): Vignetting factor in the x-direction.
+            vy (float): Vignetting factor in the y-direction.
+
+        Returns:
+            tuple: A tuple containing the x, y, and z coordinates of the
+                object position.
+
+        Raises:
+            RuntimeError: If the field solve fails to converge, in which case
+                the implicit derivative is undefined.
+            ValueError: If the paraxial seed or the field Jacobian is singular.
+        """
+        qx, qy = self._field_parameters(optic, Hx, Hy)
         return self._compute_ray_origins_from_params(optic, qx, qy, Px, Py, vx, vy)
 
     def _generate_chief_rays(self, optic, val_x, val_y):
