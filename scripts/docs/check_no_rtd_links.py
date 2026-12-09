@@ -1,6 +1,6 @@
 """Fail when a reference to the retired Read the Docs site is (re)introduced.
 
-The canonical documentation URL is https://www.optiland.org/docs/. A short
+The canonical documentation URL is https://docs.optiland.org/. A short
 allowlist covers the files that legitimately mention the old host: the
 validation tooling that rejects such links and the operations runbook that
 documents the migration.
@@ -44,7 +44,7 @@ def main() -> int:
     if offenders:
         print(
             f"\n{len(offenders)} reference(s) to {HOST}. Link to "
-            "https://www.optiland.org/docs/ instead, or add a documented "
+            "https://docs.optiland.org/ instead, or add a documented "
             "allowlist entry in scripts/docs/check_no_rtd_links.py."
         )
         return 1
