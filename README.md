@@ -215,7 +215,7 @@ Here is what has landed recently and what we would like to build next. We welcom
 ### Optimization & Algorithms
 - [x] **Global Optimization** (differential evolution, dual annealing, SHGO, basin hopping)
   - [ ] Additional global strategies (genetic algorithms, etc.)
-- [ ] **AI-Assisted Starting Points** (Database lookup or ML-based design initialization)
+- [ ] **Generative starting-point generator** (flow-matching model that proposes initial designs from specs)
 - [ ] **End-to-end computational imaging examples** (lens and reconstruction network)
 
 ### Engineering & Interoperability
@@ -223,7 +223,6 @@ Here is what has landed recently and what we would like to build next. We welcom
 - [ ] **CAD Export** (STEP/IGES solid body generation)
 - [ ] **Interferogram Analysis** (Experimental data import and phase unwrapping)
 - [ ] **Cost Estimator** (Glass density & volume pricing heuristics)
-- [ ] **Lens zoo** of curated designs, loadable by name
 - [ ] **Automatically checked validation tables** ([#1309](https://github.com/optiland/optiland/issues/1309), reference data collected in [#710](https://github.com/optiland/optiland/issues/710))
 
 Have an idea that is not listed? Open an issue and let's discuss it.
