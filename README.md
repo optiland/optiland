@@ -38,34 +38,45 @@ Optiland is developed in the open by optical engineers, researchers and students
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="https://www.optiland.org/docs/gallery/specialized_lenses/double_Gauss.html">
+      <a href="https://www.optiland.org/docs/gallery/specialized_lenses/objective.html">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/layout_dark.png">
-          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/layout_light.png" alt="2D layout of a Double Gauss objective with rays colored by field" width="100%">
+          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/layout_light.png" alt="2D layout of a multi-element objective with rays colored by field" width="100%">
         </picture>
       </a>
-      <p align="center">Double Gauss objective, rays colored by field.</p>
+      <p align="center">Multi-element objective, rays colored by field.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="https://www.optiland.org/docs/gallery/reflective/three_mirror_anastigmat.html">
+      <a href="https://www.optiland.org/docs/gallery/specialized_lenses/double_Gauss.html">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/telescope_dark.png">
-          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/telescope_light.png" alt="Off-axis three-mirror telescope with traced rays" width="100%">
+          <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/objective_3d_dark.png">
+          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/objective_3d_light.png" alt="3D rendering of a Double Gauss objective with traced rays" width="100%">
         </picture>
       </a>
-      <p align="center">Off-axis three-mirror telescope with freeform polynomial mirrors.</p>
+      <p align="center">Double Gauss objective in the 3D (VTK) viewer.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <a href="https://www.optiland.org/docs/gallery/reflective/three_mirror_anastigmat.html">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/telescope_dark.png">
+          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/telescope_light.png" alt="3D rendering of an off-axis three-mirror telescope with traced rays" width="100%">
+        </picture>
+      </a>
+      <p align="center">Off-axis three-mirror telescope with freeform polynomial mirrors.</p>
+    </td>
+    <td width="50%" valign="top">
       <a href="https://www.optiland.org/docs/gallery/wavefront/fft_psf_2d.html">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/psf_dark.png">
-          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/psf_light.png" alt="Diffraction point spread function on a logarithmic color scale" width="100%">
+          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/psf_light.png" alt="Diffraction rings of a point spread function on a logarithmic color scale" width="100%">
         </picture>
       </a>
-      <p align="center">Diffraction PSF of the Double Gauss at 70% field, log scale.</p>
+      <p align="center">On-axis diffraction PSF of a Cooke triplet, log scale.</p>
     </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <a href="https://www.optiland.org/docs/gallery/analysis/through_focus_spot_diagram.html">
         <picture>
@@ -75,25 +86,14 @@ Optiland is developed in the open by optical engineers, researchers and students
       </a>
       <p align="center">Through-focus spot diagrams of a Cooke triplet.</p>
     </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="https://www.optiland.org/docs/gallery/nonsequential/08_stray_light_analysis.html">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/nonsequential_dark.png">
-          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/nonsequential_light.png" alt="Non-sequential ray trace through two lenses showing reflected rays" width="100%">
-        </picture>
-      </a>
-      <p align="center">Non-sequential trace with ghost reflections, colored by bounce.</p>
-    </td>
     <td width="50%" valign="top">
       <a href="https://www.optiland.org/docs/examples/Tutorial_11a_ISO_10110_Drawings.html">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="https://github.com/optiland/optiland/raw/master/docs/images/readme/iso10110_dark.png">
-          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/iso10110_light.png" alt="ISO 10110 fabrication drawing of a lens element" width="100%">
+          <img src="https://github.com/optiland/optiland/raw/master/docs/images/readme/iso10110_light.png" alt="Dimensioned lens cross-section from an ISO 10110 drawing" width="100%">
         </picture>
       </a>
-      <p align="center">ISO 10110 fabrication drawing generated from the lens model.</p>
+      <p align="center">Cross-section from an ISO 10110 fabrication drawing.</p>
     </td>
   </tr>
 </table>

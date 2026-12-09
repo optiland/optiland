@@ -23,22 +23,23 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
+import vtk
 from cycler import cycler
+from matplotlib.colors import to_rgba
 from PIL import Image, ImageDraw
 
-from optiland.coordinate_system import CoordinateSystem
-from optiland.iso10110 import DrawingSpec, DrawingStyle, ElementDrawing
-from optiland.nonsequential import (
-    CollimatedSourceConfig,
-    IrradianceDetectorConfig,
-    LensConfig,
-    NSQScene,
-    Spectrum,
-)
+from optiland.iso10110 import DrawingSpec, ElementDrawing
 from optiland.optic import Optic
 from optiland.optimization import OptimizationProblem, minimize
+from optiland.physical_apertures import RadialAperture
 from optiland.psf import FFTPSF
-from optiland.samples.objectives import CookeTriplet, DoubleGauss
+from optiland.samples.objectives import (
+    CookeTriplet,
+    DoubleGauss,
+    ObjectiveUS008879901,
+)
+from optiland.visualization import OpticViewer3D
+from optiland.visualization.coloring import RayColorizer, UniformColorizer
 from optiland.visualization.themes import Theme, register_theme, theme_context
 
 if TYPE_CHECKING:
@@ -128,6 +129,54 @@ def _save(fig: plt.Figure, name: str, mode: str) -> None:
     plt.close(fig)
 
 
+class _ColorByField(RayColorizer):
+    """Gives each field its own color from the theme's ray cycle."""
+
+    def __init__(self, mode: str) -> None:
+        self._cycle = PALETTES[mode]["ray_cycle"]
+
+    def ray_colors(self, bundle, rays) -> np.ndarray:
+        color = to_rgba(self._cycle[bundle.field_index % len(self._cycle)])
+        return np.tile(color, (rays.num_rays, 1))
+
+
+def _span_image(lens: Optic) -> Optic:
+    """Size the image surface so that it covers every field's rays.
+
+    Without a physical aperture, the image plane is drawn as a small schematic
+    marker that off-axis fields can miss.
+
+    Args:
+        lens: System to modify.
+
+    Returns:
+        The same system.
+    """
+    image = lens.surfaces[-1]
+    radius = 0.0
+    for field in lens.fields.get_field_coords():
+        lens.trace(*field, lens.primary_wavelength, 6, "hexapolar")
+        x = lens.surfaces.x[-1] - image.geometry.cs.x
+        y = lens.surfaces.y[-1] - image.geometry.cs.y
+        radius = max(radius, float(np.nanmax(np.hypot(x, y))))
+    image.aperture = RadialAperture(r_max=1.05 * radius)
+    return lens
+
+
+def _mirror_fields(lens: Optic) -> Optic:
+    """Add the negative of every off-axis field, for a symmetric drawing.
+
+    Args:
+        lens: System with fields along y.
+
+    Returns:
+        The same system.
+    """
+    for y in [f.y for f in lens.fields.fields if f.y > 0]:
+        lens.fields.add(y=-y)
+    return lens
+
+
 def _draw_layout(
     lens: Optic,
     name: str,
@@ -149,18 +198,142 @@ def _draw_layout(
     fig = plt.figure(figsize=FIGSIZE)
     ax = fig.add_axes((0.01, 0.01, 0.98, 0.98))
     with theme_context(f"readme_{mode}"):
-        lens.draw(num_rays=num_rays, ax=ax, xlim=xlim, ylim=ylim)
+        _span_image(lens).draw(
+            num_rays=num_rays,
+            ax=ax,
+            xlim=xlim,
+            ylim=ylim,
+            ray_colorizer=_ColorByField(mode),
+        )
     ax.set_axis_off()
     _save(fig, name, mode)
 
 
+class _Viewer3D(OpticViewer3D):
+    """3D viewer with a chosen camera angle, thick rays and glassy surfaces."""
+
+    def __init__(
+        self, optic: Optic, azimuth: float, elevation: float, opacity: float
+    ) -> None:
+        super().__init__(optic)
+        self._azimuth = azimuth
+        self._elevation = elevation
+        self._opacity = opacity
+
+    def _apply_camera(self, renderer, camera: str = "default") -> None:
+        super()._apply_camera(renderer, "side")
+        view = renderer.GetActiveCamera()
+        view.Azimuth(self._azimuth)
+        view.Elevation(self._elevation)
+        view.OrthogonalizeViewUp()
+        renderer.ResetCamera()
+
+        actors = renderer.GetActors()
+        actors.InitTraversal()
+        for _ in range(actors.GetNumberOfItems()):
+            actor = actors.GetNextActor()
+            mapper = actor.GetMapper()
+            mapper.Update()
+            prop = actor.GetProperty()
+            data = vtk.vtkPolyData.SafeDownCast(mapper.GetInput())
+            if data.GetNumberOfPolys() or data.GetNumberOfStrips():
+                prop.SetOpacity(self._opacity)
+                prop.SetAmbient(0.35)
+                prop.SetDiffuse(0.65)
+            else:
+                prop.SetLineWidth(3.0)
+                prop.SetLighting(False)
+        renderer.ResetCameraClippingRange()
+
+
+def _fit(image: Image.Image, margin: int = 16) -> Image.Image:
+    """Crop transparent borders and center the content on the README canvas.
+
+    Args:
+        image: RGBA render.
+        margin: Smallest border to keep, in pixels.
+
+    Returns:
+        An RGBA image of the README size.
+    """
+    width, height = int(FIGSIZE[0] * DPI), int(FIGSIZE[1] * DPI)
+    content = image.crop(image.getchannel("A").getbbox())
+    scale = min(
+        (width - 2 * margin) / content.width, (height - 2 * margin) / content.height
+    )
+    content = content.resize(
+        (round(content.width * scale), round(content.height * scale)),
+        Image.Resampling.LANCZOS,
+    )
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    canvas.paste(
+        content, ((width - content.width) // 2, (height - content.height) // 2)
+    )
+
+    # VTK renders over transparent black, which leaves colors premultiplied by
+    # alpha. Undo that, or translucent surfaces turn muddy on a light page.
+    pixels = np.asarray(canvas, dtype=float)
+    alpha = pixels[..., 3:] / 255.0
+    pixels[..., :3] = np.clip(pixels[..., :3] / np.maximum(alpha, 1 / 255), 0, 255)
+    return Image.fromarray(pixels.astype(np.uint8), "RGBA")
+
+
+def _render_3d(
+    lens: Optic,
+    name: str,
+    mode: str,
+    azimuth: float,
+    elevation: float,
+    surface_color: str,
+    opacity: float,
+    num_rays: int,
+) -> None:
+    """Render a system off-screen with VTK. No window is opened.
+
+    Args:
+        lens: System to render.
+        name: Figure name.
+        mode: ``"light"`` or ``"dark"``.
+        azimuth: Camera azimuth from the side view, in degrees.
+        elevation: Camera elevation, in degrees.
+        surface_color: Color of lenses and mirrors.
+        opacity: Opacity of lenses and mirrors.
+        num_rays: Rays per field, placed on the pupil rim.
+    """
+    viewer = _Viewer3D(_span_image(lens), azimuth, elevation, opacity)
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = viewer.save_image(
+            Path(tmp) / "render.png",
+            figsize=(2400, 1500),
+            transparent=True,
+            num_rays=num_rays,
+            distribution="ring",
+            ray_colorizer=_ColorByField(mode),
+            component_colorizer=UniformColorizer(surface_color),
+            show_colorbar=False,
+        )
+        with Image.open(raw) as image:
+            _write_png(_fit(image.convert("RGBA")), name, mode)
+
+
 def layout(mode: str) -> None:
-    """Double Gauss objective with three fields.
+    """Multi-element objective with five fields.
 
     Args:
         mode: ``"light"`` or ``"dark"``.
     """
-    _draw_layout(DoubleGauss(), "layout", mode, 9, (-22, 146), (-37, 31))
+    lens = _mirror_fields(ObjectiveUS008879901())
+    _draw_layout(lens, "layout", mode, 7, (-14, 90), (-25, 25))
+
+
+def objective_3d(mode: str) -> None:
+    """Double Gauss objective in 3D.
+
+    Args:
+        mode: ``"light"`` or ``"dark"``.
+    """
+    color = "#8ecbff" if mode == "dark" else "#4f9fe0"
+    _render_3d(DoubleGauss(), "objective_3d", mode, 140, 20, color, 0.35, 20)
 
 
 def _three_mirror_telescope() -> Optic:
@@ -220,35 +393,44 @@ def _three_mirror_telescope() -> Optic:
 
 
 def telescope(mode: str) -> None:
-    """Off-axis freeform three-mirror telescope.
+    """Off-axis freeform three-mirror telescope in 3D.
 
     Args:
         mode: ``"light"`` or ``"dark"``.
     """
-    _draw_layout(
-        _three_mirror_telescope(), "telescope", mode, 7, (-34, 12), (-23.5, 7.5)
-    )
+    color = "#b9c8da" if mode == "dark" else "#6b7f99"
+    _render_3d(_three_mirror_telescope(), "telescope", mode, 125, 18, color, 0.8, 16)
 
 
 def psf(mode: str) -> None:
-    """Diffraction PSF of the Double Gauss at 70% field, log scale.
+    """On-axis diffraction PSF of a Cooke triplet, log scale, full bleed.
 
     Args:
         mode: ``"light"`` or ``"dark"``.
     """
-    with plt.rc_context(_rc_params(mode)):
+    with plt.rc_context({"image.cmap": "inferno"}):
         analysis = FFTPSF(
-            DoubleGauss(),
-            field=(0, 0.7),
+            CookeTriplet(),
+            field=(0, 0),
             wavelength=0.55,
             num_rays=256,
-            grid_size=1024,
+            grid_size=2048,
         )
-        fig, ax = analysis.view(log=True, num_points=512, figsize=FIGSIZE)
-        ax.set_title("")
+        fig, ax = analysis.view(
+            log=True, num_points=1024, threshold=0.001, figsize=FIGSIZE
+        )
+        for other in list(fig.axes):
+            if other is not ax:
+                other.remove()
         for text in list(fig.texts):
             text.remove()
-        fig.tight_layout()
+        image = ax.images[0]
+        image.set_clim(2e-5, image.get_array().max())
+        half = 0.75 * image.get_extent()[1]
+        ax.set(title="", xlim=(-half, half), ylim=(-half / 1.6, half / 1.6))
+        ax.set_facecolor("black")
+        ax.set_axis_off()
+        ax.set_position((0, 0, 1, 1))
         _save(fig, "psf", mode)
 
 
@@ -285,135 +467,68 @@ def through_focus(mode: str) -> None:
         _save(fig, "through_focus", mode)
 
 
-def _ghost_scene() -> NSQScene:
-    """Two lenses and a detector at the image plane.
-
-    Returns:
-        The non-sequential scene.
-    """
-    scene = NSQScene()
-    scene.add_source(
-        "source",
-        CoordinateSystem(z=-30),
-        CollimatedSourceConfig(
-            spectrum=Spectrum.monochromatic(0.55),
-            total_flux=1.0,
-            aperture_radius=10.0,
-        ),
-    )
-    for name, z, r1, r2, glass in (
-        ("L1", 0.0, 50, -50, "N-BK7"),
-        ("L2", 40.0, -80, 80, "N-SF5"),
-    ):
-        scene.add_lens(
-            name,
-            CoordinateSystem(z=z),
-            LensConfig(
-                r1=r1,
-                r2=r2,
-                thickness=5,
-                material=glass,
-                front_aperture_radius=12.5,
-            ),
-        )
-    scene.add_detector(
-        "image",
-        CoordinateSystem(z=60),
-        IrradianceDetectorConfig(width=24, height=24, num_pixels_x=64, num_pixels_y=64),
-    )
-    return scene
-
-
-def nonsequential(mode: str) -> None:
-    """Non-sequential trace showing ghost reflections between lens faces.
-
-    Only a sample of paths is drawn: some direct rays and some that reflected
-    at least twice on the way.
+def _crop_to_cross_section(page: Image.Image) -> Image.Image:
+    """Cut a drawing sheet down to the dimensioned cross-section.
 
     Args:
-        mode: ``"light"`` or ``"dark"``.
+        page: RGB rendering of the sheet.
+
+    Returns:
+        The cross-section and its dimensions, tightly cropped.
     """
-    scene = _ghost_scene()
-    result = scene.trace(num_rays=6000, max_depth=16, seed=3, record_paths=True)
-    events = result.ray_paths["events"]
-
-    ids, counts = np.unique(events["ray_id"], return_counts=True)
-    # A direct ray has a birth, five hits and at most one closing event.
-    direct = ids[counts <= 7]
-    ghosts = ids[counts >= 9]
-    keep = np.concatenate(
-        [
-            direct[:: max(1, len(direct) // 25)],
-            ghosts[:: max(1, len(ghosts) // 45)],
-        ]
+    width, height = page.size
+    # The cross-section sits in the middle of the upper part of the sheet,
+    # clear of the focal length note and the footnote in the left margin.
+    region = page.crop(
+        (int(0.3 * width), int(0.07 * height), int(0.75 * width), int(0.455 * height))
     )
-    result.ray_paths = {"events": events[np.isin(events["ray_id"], keep)]}
-
-    with theme_context(f"readme_{mode}"), plt.rc_context(_rc_params(mode)):
-        fig = plt.figure(figsize=FIGSIZE)
-        ax = fig.add_axes((0.01, 0.01, 0.98, 0.98))
-        scene.view(
-            result,
-            ax=ax,
-            num_rays=len(keep),
-            color_by="bounce",
-            title=" ",
-            xlim=(-32, 63),
-            ylim=(-24, 24),
-        )
-        ax.set_axis_off()
-        ax.set_position((0.01, 0.01, 0.98, 0.98))
-        _save(fig, "nonsequential", mode)
+    ink = Image.fromarray(np.uint8(255 - np.asarray(region.convert("L"))))
+    return region.crop(ink.point(lambda v: 255 if v > 15 else 0).getbbox())
 
 
 def iso10110(mode: str) -> None:
-    """ISO 10110 fabrication drawing of the Double Gauss front element.
+    """ISO 10110 fabrication drawing of a Double Gauss element, zoomed.
 
-    The drawing is black on white; the dark variant maps that ink onto the dark
-    theme colors.
+    The drawing is made for white paper; the dark variant inverts lightness and
+    keeps hue.
 
     Args:
         mode: ``"light"`` or ``"dark"``.
     """
     spec = DrawingSpec(DoubleGauss(), project_name="Double Gauss objective")
-    index = 0
+    index = 3
     element = spec.elements[index]
     for surface in element.surface_indices:
         spec.set_surface(
             surface, irregularity=0.5, centration=1.0, imperfections="2x0.04"
         )
-    spec.set_element(index, birefringence=10, bubbles="1x0.16", homogeneity_grade=2)
-    spec.set_title(index, part_number="DG-001", drawn_by="Optiland", revision="A")
     drawing = ElementDrawing(
-        element,
-        spec,
-        element_index=index,
-        orientation="landscape",
-        style=DrawingStyle(table_body_scale=1.15, dimension_scale=1.15),
+        element, spec, element_index=index, orientation="landscape"
     )
 
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "drawing.png"
-        drawing.save_png(raw, dpi=150)
+        drawing.save_png(raw, dpi=500)
         with Image.open(raw) as image:
-            page = image.convert("L")
+            content = _crop_to_cross_section(image.convert("RGB"))
 
     width, height = int(FIGSIZE[0] * DPI), int(FIGSIZE[1] * DPI)
-    page.thumbnail((width, height), Image.Resampling.LANCZOS)
-    ink = 1.0 - np.asarray(page, dtype=float)[..., None] / 255.0
-    paper, pen = (
-        np.array(Image.new("RGB", (1, 1), PALETTES[mode][key]).getpixel((0, 0)))
-        for key in ("background", "text")
-    )
-    sheet = Image.fromarray(np.uint8(paper + ink * (pen - paper)), "RGB")
+    content.thumbnail((width - 60, height - 60), Image.Resampling.LANCZOS)
+    sheet = Image.new("RGB", (width, height), "white")
+    sheet.paste(content, ((width - content.width) // 2, (height - content.height) // 2))
+
+    if mode == "dark":
+        rgb = np.asarray(sheet, dtype=float)
+        inverted = rgb + 255 - rgb.max(-1, keepdims=True) - rgb.min(-1, keepdims=True)
+        paper, pen = (
+            np.array(to_rgba(PALETTES[mode][key])[:3]) * 255
+            for key in ("background", "text")
+        )
+        sheet = Image.fromarray(np.uint8(paper + inverted / 255 * (pen - paper)))
     ImageDraw.Draw(sheet).rectangle(
-        (0, 0, sheet.width - 1, sheet.height - 1),
-        outline=PALETTES[mode]["grid"],
-        width=2,
+        (0, 0, width - 1, height - 1), outline=PALETTES[mode]["grid"], width=2
     )
-    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    canvas.paste(sheet, ((width - sheet.width) // 2, (height - sheet.height) // 2))
-    _write_png(canvas, "iso10110", mode)
+    _write_png(sheet.convert("RGBA"), "iso10110", mode)
 
 
 def singlet(mode: str) -> None:
@@ -457,10 +572,10 @@ def singlet(mode: str) -> None:
 
 FIGURES: dict[str, Callable[[str], None]] = {
     "layout": layout,
+    "objective_3d": objective_3d,
     "telescope": telescope,
     "psf": psf,
     "through_focus": through_focus,
-    "nonsequential": nonsequential,
     "iso10110": iso10110,
     "singlet": singlet,
 }
