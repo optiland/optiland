@@ -221,6 +221,38 @@ class TestTorchOptimizers:
         else:
             assert "Loss" not in captured.out
 
+    @pytest.mark.parametrize(
+        "variable_type, kwargs", [("index", {"wavelength": None}), ("abbe", {})]
+    )
+    def test_material_variable_receives_gradient_and_moves(
+        self, optimizer_class, variable_type, kwargs
+    ):
+        """An index or Abbe variable must get a gradient and be moved (#1287).
+
+        ``OpticUpdater.set_index`` / ``set_abbe`` used to convert the value
+        with ``float()``, which cut the autograd graph: the gradient stayed
+        ``None`` and the optimizer never changed the parameter.
+        """
+        lens = CookeTriplet()
+        problem = OptimizationProblem()
+        problem.add_operand(
+            operand_type="f2",
+            target=45.0,
+            weight=1.0,
+            input_data={"optic": lens},
+        )
+        problem.add_variable(lens, variable_type, surface_number=1, **kwargs)
+
+        optimizer = optimizer_class(problem)
+        initial = float(optimizer.params[0])
+        optimizer.optimize(n_steps=3, lr=1e-4, disp=False)
+
+        grad = optimizer.params[0].grad
+        assert grad is not None
+        assert be.isfinite(grad)
+        assert grad != 0
+        assert float(optimizer.params[0]) != initial
+
 
 @pytest.mark.usefixtures("set_torch_backend")
 @pytest.mark.parametrize("optimizer_class", [TorchAdamOptimizer, TorchSGDOptimizer])

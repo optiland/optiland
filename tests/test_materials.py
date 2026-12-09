@@ -830,6 +830,146 @@ class TestModelMaterial:
         with pytest.raises(ValueError, match="does not have a defined vd"):
             lens.updater.set_abbe(45.0, 1)
 
+    def test_set_index_and_abbe_values_unchanged(self, set_test_backend):
+        # Reference values traced on master before the setters kept tensors, so
+        # this guards the numbers on both backends.
+        lens = build_model(materials.Material("N-BK7"))
+        lens.updater.set_index(1.52, 1)
+        lens.updater.set_abbe(55.0, 1)
+
+        material = self._model(lens)
+        assert_allclose(material.n(0.45), 1.5300156511565821, rtol=0, atol=1e-12)
+        assert_allclose(material.n(0.55), 1.522012475187821, rtol=0, atol=1e-12)
+        assert_allclose(material.n(0.65), 1.5172775623535488, rtol=0, atol=1e-12)
+        assert_allclose(lens.paraxial.f2(), 11.56085887300611, rtol=0, atol=1e-10)
+
+    def test_set_index_and_abbe_accept_backend_arrays(self, set_test_backend):
+        # The value of an optimization variable is a backend array (a tensor on
+        # torch), and must give the same material as the equivalent float.
+        reference = build_model(materials.Material("N-BK7"))
+        reference.updater.set_index(1.52, 1)
+        reference.updater.set_abbe(55.0, 1)
+
+        lens = build_model(materials.Material("N-BK7"))
+        lens.updater.set_index(be.array(1.52), 1)
+        lens.updater.set_abbe(be.array(55.0), 1)
+
+        for wavelength in (0.45, 0.55, 0.65):
+            assert_allclose(
+                lens.surfaces[1].material_post.n(wavelength),
+                reference.surfaces[1].material_post.n(wavelength),
+                rtol=0,
+                atol=1e-12,
+            )
+
+    @staticmethod
+    def _f2_after(nd=None, vd=None, primary=0.550, wavelength=None):
+        """EFL of the one-lens model after ``set_index(nd)`` / ``set_abbe(vd)``."""
+        lens = build_model(materials.Material("N-BK7"), primary=primary)
+        if nd is not None:
+            lens.updater.set_index(nd, 1, wavelength=wavelength)
+        if vd is not None:
+            lens.updater.set_abbe(vd, 1)
+        return lens.paraxial.f2()
+
+    @pytest.mark.parametrize("primary", [0.550, 1.55])
+    def test_set_index_keeps_gradient(self, set_test_backend, primary):
+        if be.get_backend() != "torch":
+            pytest.skip("gradients need the torch backend")
+        import torch
+
+        # model glass, once with the visible and once with the infrared route
+        nd0, h = 1.5168, 1e-6
+        nd = torch.tensor(nd0, dtype=torch.float64, requires_grad=True)
+        self._f2_after(nd=nd, primary=primary).backward()
+
+        assert nd.grad is not None
+        assert torch.isfinite(nd.grad)
+        # central finite difference, step h in nd (float inputs, no autograd)
+        # (measured agreement is about 1e-10 relative, rtol=1e-8 leaves margin)
+        fd = (
+            float(self._f2_after(nd=nd0 + h, primary=primary))
+            - float(self._f2_after(nd=nd0 - h, primary=primary))
+        ) / (2 * h)
+        assert_allclose(nd.grad, fd, rtol=1e-8, atol=0)
+
+    def test_set_index_with_wavelength_keeps_gradient(self, set_test_backend):
+        # wavelength given: the surface gets an IdealMaterial (constant index)
+        if be.get_backend() != "torch":
+            pytest.skip("gradients need the torch backend")
+        import torch
+
+        nd0, h, wavelength = 1.5168, 1e-6, 0.550
+        nd = torch.tensor(nd0, dtype=torch.float64, requires_grad=True)
+        self._f2_after(nd=nd, wavelength=wavelength).backward()
+
+        assert nd.grad is not None
+        assert torch.isfinite(nd.grad)
+        # central finite difference, step h in nd (float inputs, no autograd)
+        # (measured agreement is about 6e-11 relative, rtol=1e-8 leaves margin)
+        fd = (
+            float(self._f2_after(nd=nd0 + h, wavelength=wavelength))
+            - float(self._f2_after(nd=nd0 - h, wavelength=wavelength))
+        ) / (2 * h)
+        assert_allclose(nd.grad, fd, rtol=1e-8, atol=0)
+
+    @pytest.mark.parametrize("primary", [0.550, 1.55])
+    def test_set_abbe_keeps_gradient(self, set_test_backend, primary):
+        if be.get_backend() != "torch":
+            pytest.skip("gradients need the torch backend")
+        import torch
+
+        vd0, h = 64.17, 1e-3
+        vd = torch.tensor(vd0, dtype=torch.float64, requires_grad=True)
+        self._f2_after(vd=vd, primary=primary).backward()
+
+        assert vd.grad is not None
+        assert torch.isfinite(vd.grad)
+        # central finite difference, step h in vd (float inputs, no autograd)
+        # (measured agreement is about 6e-10 relative; rtol=1e-7 leaves margin,
+        # because the rounding error of this step size is near 5e-9)
+        fd = (
+            float(self._f2_after(vd=vd0 + h, primary=primary))
+            - float(self._f2_after(vd=vd0 - h, primary=primary))
+        ) / (2 * h)
+        assert_allclose(vd.grad, fd, rtol=1e-7, atol=0)
+
+    @pytest.mark.parametrize("abbe_first", [False, True])
+    def test_index_and_abbe_on_same_surface_keep_gradients(
+        self, set_test_backend, abbe_first
+    ):
+        # Whichever setter runs first must not drop the tensor of the other one.
+        if be.get_backend() != "torch":
+            pytest.skip("gradients need the torch backend")
+        import torch
+
+        nd0, vd0 = 1.5168, 64.17
+        h_nd, h_vd = 1e-6, 1e-3
+        nd = torch.tensor(nd0, dtype=torch.float64, requires_grad=True)
+        vd = torch.tensor(vd0, dtype=torch.float64, requires_grad=True)
+
+        lens = build_model(materials.Material("N-BK7"))
+        if abbe_first:
+            lens.updater.set_abbe(vd, 1)
+            lens.updater.set_index(nd, 1)
+        else:
+            lens.updater.set_index(nd, 1)
+            lens.updater.set_abbe(vd, 1)
+        lens.paraxial.f2().backward()
+
+        assert nd.grad is not None
+        assert vd.grad is not None
+        fd_nd = (
+            float(self._f2_after(nd=nd0 + h_nd, vd=vd0))
+            - float(self._f2_after(nd=nd0 - h_nd, vd=vd0))
+        ) / (2 * h_nd)
+        fd_vd = (
+            float(self._f2_after(nd=nd0, vd=vd0 + h_vd))
+            - float(self._f2_after(nd=nd0, vd=vd0 - h_vd))
+        ) / (2 * h_vd)
+        assert_allclose(nd.grad, fd_nd, rtol=1e-8, atol=0)
+        assert_allclose(vd.grad, fd_vd, rtol=1e-7, atol=0)
+
 
 class TestMaterialFile:
     def test_formula_1(self, set_test_backend):
