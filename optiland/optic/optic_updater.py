@@ -19,8 +19,35 @@ from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray, ScalarOrArray
     from optiland.materials.base import BaseMaterial
     from optiland.rays import PolarizationState
+
+
+def _scalar_keeping_grad(value: ScalarOrArray) -> float | BEArray:
+    """Convert ``value`` to a float, except for a torch tensor on the torch backend.
+
+    On the torch backend, a torch tensor is returned as a 0-d tensor that stays in
+    the autograd graph, so that the gradient of an optimization variable reaches
+    the material that is built from it. On the NumPy backend, and for every other
+    input, the value is converted with ``float()``, as before.
+
+    Args:
+        value: A number, a 0-d array or a size-1 torch tensor.
+
+    Returns:
+        The value as a float, or as a 0-d tensor when the input is a tensor on the
+        torch backend.
+
+    Raises:
+        RuntimeError: On the torch backend, if a tensor with more than one element
+            is given (the reshape to 0-d fails).
+        TypeError: For any other input that ``float()`` rejects, exactly as before
+            (for example an array with more than one element).
+    """
+    if be.get_backend() == "torch" and be.is_torch_tensor(value):
+        return be.reshape(value, ())
+    return float(value)
 
 
 class OpticUpdater:
@@ -166,8 +193,8 @@ class OpticUpdater:
 
         # Branch for ModelMaterial which has explicit nd, vd, dPgF attributes
         if isinstance(material, ModelMaterial):
-            nd = float(material.nd)
-            vd = float(material.vd)
+            nd = _scalar_keeping_grad(material.nd)
+            vd = _scalar_keeping_grad(material.vd)
             dpgf = self._read_dpgf(material, surface_number)
 
             if material.p_ref is not None:
@@ -243,7 +270,7 @@ class OpticUpdater:
         # IdealMaterial can not be converted to ModelMaterial
         if wavelength is None and params["vd"] is not None:
             new_material = ModelMaterial(
-                nd=float(value),
+                nd=_scalar_keeping_grad(value),
                 vd=params["vd"],
                 dPgF=params["dPgF"],
                 P_ref=params.get("P_ref", None),
@@ -252,7 +279,7 @@ class OpticUpdater:
             self.set_material(new_material, surface_number)
             return
         else:
-            new_material = IdealMaterial(n=float(value))
+            new_material = IdealMaterial(n=_scalar_keeping_grad(value))
             self.set_material(new_material, surface_number)
 
     def set_abbe(self, value: float, surface_number: int) -> None:
@@ -275,7 +302,7 @@ class OpticUpdater:
 
         new_material = ModelMaterial(
             nd=params["nd"],
-            vd=float(value),
+            vd=_scalar_keeping_grad(value),
             dPgF=params["dPgF"],
             P_ref=params.get("P_ref", None),
             lambda_ref=params.get("lambda_ref", None),
