@@ -7,6 +7,8 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+from typing import Any
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -14,7 +16,7 @@ import optiland.backend as be
 from optiland.distribution import create_distribution
 from optiland.wavefront.strategy import BestFitSphereStrategy
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 
 class RayFan(BaseAnalysis):
@@ -206,6 +208,42 @@ class RayFan(BaseAnalysis):
                 data[f"{field}"][f"{wavelength}"]["x"] = orig_x - x_offset
                 data[f"{field}"][f"{wavelength}"]["y"] = orig_y - y_offset
         return data
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return ray fan results for ``to_dict``.
+
+        Returns:
+            A dictionary with the pupil coordinates ``Px`` and ``Py`` and
+            ``fans``, ordered [field][wavelength]. Each fan holds the ray
+            errors ``x`` (against ``Px``) and ``y`` (against ``Py``) with
+            their ``intensity_x`` and ``intensity_y``. Errors of rays with
+            zero intensity are None.
+        """
+        fans = []
+        for fp in self.fields:
+            row = []
+            for wp in self.wavelengths:
+                fan = self.data[f"{fp.coord}"][f"{wp.value}"]
+                ex = be.where(fan["intensity_x"] == 0, be.nan, fan["x"])
+                ey = be.where(fan["intensity_y"] == 0, be.nan, fan["y"])
+                row.append(
+                    {
+                        "x": _to_list(ex),
+                        "y": _to_list(ey),
+                        "intensity_x": _to_list(fan["intensity_x"]),
+                        "intensity_y": _to_list(fan["intensity_y"]),
+                    }
+                )
+            fans.append(row)
+        return {
+            "Px": _to_list(self.data["Px"]),
+            "Py": _to_list(self.data["Py"]),
+            "fans": fans,
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the ray fan results."""
+        return {"Px": "normalized", "Py": "normalized", "x": "mm", "y": "mm"}
 
     def _generate_data(self):
         """Generates the ray fan data.

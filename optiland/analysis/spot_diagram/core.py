@@ -9,13 +9,13 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import optiland.backend as be
 from optiland.utils import resolve_fields
 from optiland.visualization.system.utils import transform
 
-from ..base import BaseAnalysis
+from ..base import BaseAnalysis, _to_list
 from .plotting import (
     calculate_axis_limits,
     finalize_plot,
@@ -378,6 +378,43 @@ class SpotDiagram(BaseAnalysis):
             ]
             for field_data in centered_data
         ]
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return spot results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``coordinates`` ("local" or "global"),
+            ``centers``, the [x, y] reference point of each field, and
+            ``spots``, ordered [field][wavelength]. Each spot holds the ray
+            intersections ``x`` and ``y`` (not centered), their
+            ``intensity``, and the ``rms_radius`` and ``geometric_radius``
+            about the reference point.
+        """
+        centers = self._get_reference_centers(self.data)
+        rms = self.rms_spot_radius()
+        geometric = self.geometric_spot_radius()
+        return {
+            "coordinates": self.coordinates,
+            "centers": [[_to_list(cx), _to_list(cy)] for cx, cy in centers],
+            "spots": [
+                [
+                    {
+                        "x": _to_list(spot.x),
+                        "y": _to_list(spot.y),
+                        "intensity": _to_list(spot.intensity),
+                        "rms_radius": _to_list(rms[i][j]),
+                        "geometric_radius": _to_list(geometric[i][j]),
+                    }
+                    for j, spot in enumerate(field_data)
+                ]
+                for i, field_data in enumerate(self.data)
+            ],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the spot results."""
+        keys = ("x", "y", "centers", "rms_radius", "geometric_radius")
+        return dict.fromkeys(keys, "mm")
 
     # --- Internal Data Generation Helpers ---
 
