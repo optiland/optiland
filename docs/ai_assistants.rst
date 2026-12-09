@@ -41,9 +41,17 @@ step with the API.
 Installing the skill
 ~~~~~~~~~~~~~~~~~~~~
 
-Copy the ``skills/optiland`` folder into the skills directory of your
-assistant. For Claude Code, the personal skills directory is
-``~/.claude/skills/``; a project's ``.claude/skills/`` directory works too.
+Copy the skill into the skills directory of your assistant. For Claude Code,
+the personal skills directory is ``~/.claude/skills/``; a project's
+``.claude/skills/`` directory works too. The :doc:`command line <command_line>`
+copies the skill that matches your installed version:
+
+.. code-block:: bash
+
+   python -m optiland skill install --dest ~/.claude/skills
+
+If your release does not have that command, copy the ``skills/optiland`` folder
+from the repository:
 
 .. code-block:: bash
 
