@@ -101,18 +101,24 @@ class PupilMap:
 class PupilMapCache:
     """Warm-start cache of :class:`PupilMap`, keyed by ``(Hx, Hy, wavelength)``.
 
+    The key is rounded to ``precision`` decimals, so nearby fields share one
+    entry. The unrounded field is stored with the entry.
+
     The cache is never cleared on a system change. Instead, a lightweight
     fingerprint of the aiming-relevant system state is tracked per entry:
     a cache hit is only "fresh" (reusable without recomputation) if the
-    fingerprint at store time still matches the current one. A stale or
-    missing entry is always still usable as a warm-start *seed* for a fresh
-    calibration -- correctness never depends on the cache, only speed.
+    fingerprint at store time still matches the current one and the stored
+    unrounded field ``(Hx, Hy)`` equals the requested one. A stale or missing
+    entry, or an entry of a different field in the same rounding bin, is
+    always still usable as a warm-start *seed* for a fresh calibration --
+    correctness never depends on the cache, only speed.
     """
 
     def __init__(self, precision: int = 6) -> None:
         self.precision = precision
         self._store: dict[tuple[float, float, float], PupilMap] = {}
         self._fingerprint_at_store: dict[tuple[float, float, float], Any] = {}
+        self._field_at_store: dict[tuple[float, float, float], tuple[float, float]] = {}
         self._current_fingerprint: Any = None
 
     def _key(self, Hx: float, Hy: float, wl: float) -> tuple[float, float, float]:
@@ -125,7 +131,11 @@ class PupilMapCache:
 
     def get_fresh(self, Hx: float, Hy: float, wl: float) -> PupilMap | None:
         """Return the cached map only if the system hasn't changed since it
-        was stored -- an exact-reuse hit that skips recalibration entirely.
+        was stored and it was stored for exactly this field (Hx, Hy) --
+        an exact-reuse hit that skips recalibration entirely.
+
+        A map stored for a different field in the same rounding bin is not
+        fresh; :meth:`get_stale` still returns it as a warm-start seed.
         """
         key = self._key(Hx, Hy, wl)
         pmap = self._store.get(key)
@@ -133,10 +143,12 @@ class PupilMapCache:
             return None
         if self._fingerprint_at_store.get(key) != self._current_fingerprint:
             return None
+        if self._field_at_store.get(key) != (float(Hx), float(Hy)):
+            return None
         return pmap
 
     def get_stale(self, Hx: float, Hy: float, wl: float) -> PupilMap | None:
-        """Return the map for this exact key regardless of freshness."""
+        """Return the map for this rounded key regardless of freshness."""
         return self._store.get(self._key(Hx, Hy, wl))
 
     def nearest(self, Hx: float, Hy: float) -> PupilMap | None:
@@ -159,6 +171,7 @@ class PupilMapCache:
         key = self._key(Hx, Hy, wl)
         self._store[key] = pmap
         self._fingerprint_at_store[key] = self._current_fingerprint
+        self._field_at_store[key] = (float(Hx), float(Hy))
 
     def fingerprint(self, optic: Optic) -> Any:
         """Compute a lightweight hash of aiming-relevant system state.
