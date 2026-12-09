@@ -2,15 +2,26 @@ name: Docs
 
 # Builds, validates and deploys the Sphinx documentation.
 #
-# - Pull requests: full build + validation and a Vercel preview deployment for
-#   branches of this repository. Forks and Dependabot PRs get build +
-#   validation only, because GitHub withholds Actions secrets from both.
-# - Push to master: the validated artifact is deployed to the dedicated docs
-#   Vercel project (the origin behind https://www.optiland.org/docs/), then
-#   smoke-tested through both the origin alias and the first-party route.
-# - Weekly schedule / manual: external link check and production smoke test.
+# Vercel deployments are rationed (see #1296): every deploy uploads the whole
+# site, and deploying on every pull request and master push exceeded the
+# team's fair-use limits.
 #
-# API pages are generated from docstrings, so pushes to master always rebuild
+# - Pull requests: full build + validation. A Vercel preview deployment,
+#   without JupyterLite, only for PRs from this repository labelled
+#   "docs-preview" (adding the label starts it). Read the Docs also builds a
+#   preview of every PR. Forks and Dependabot PRs never deploy, because GitHub
+#   withholds Actions secrets from both.
+# - Push to master: build + validation only; nothing is deployed.
+# - Daily schedule: if the live site does not already serve the current master
+#   commit, build, deploy to the dedicated docs Vercel project (the origin
+#   behind https://www.optiland.org/docs/), then smoke-test through both the
+#   origin alias and the first-party route. Docs for master lag by at most a
+#   day.
+# - Manual run on master: build and deploy now, plus the link check and
+#   production smoke test.
+# - Weekly schedule: external link check and production smoke test.
+#
+# API pages are generated from docstrings, so master always rebuilds
 # regardless of which paths changed. Required secrets (environment
 # "docs-production", also available to preview deployments): VERCEL_TOKEN,
 # VERCEL_ORG_ID, VERCEL_DOCS_PROJECT_ID, DOCS_ORIGIN_URL.
@@ -18,6 +29,8 @@ name: Docs
 on:
   pull_request:
     branches: [master]
+    # "labeled" so that adding the docs-preview label starts a preview.
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "docs/**"
       - "optiland/**"
@@ -31,7 +44,8 @@ on:
     branches: [master]
   workflow_dispatch:
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: "17 5 * * 1" # weekly: link check and production smoke test
+    - cron: "41 3 * * *" # daily: production deployment when master changed
 
 permissions:
   contents: read
@@ -42,9 +56,40 @@ env:
   PYTHONIOENCODING: utf-8
 
 jobs:
+  freshness:
+    name: Check deployed version
+    if: github.event_name == 'schedule' && github.event.schedule == '41 3 * * *'
+    runs-on: ubuntu-latest
+    outputs:
+      stale: ${{ steps.check.outputs.stale }}
+    steps:
+      - name: Compare the live build with master
+        id: check
+        run: |
+          live=$(curl -fsSL "${DOCS_BASE_URL}_meta/build.json" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin)["source_commit"])' \
+            || true)
+          echo "Live: ${live:-unknown}, master: $GITHUB_SHA"
+          if [ "$live" = "$GITHUB_SHA" ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+            echo "The live docs already serve $GITHUB_SHA; nothing to deploy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build and validate
-    if: github.event_name != 'schedule'
+    needs: freshness
+    # Runs for every PR event except labels other than docs-preview, every
+    # master push, manual runs, and the daily schedule when master changed.
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'pull_request' &&
+          (github.event.action != 'labeled' || github.event.label.name == 'docs-preview')) ||
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'schedule' && needs.freshness.outputs.stale == 'true')
+      )
     runs-on: ubuntu-latest
     concurrency:
       group: docs-build-${{ github.ref }}
@@ -125,9 +170,11 @@ jobs:
   preview:
     name: Preview deployment
     needs: build
-    # Forks and Dependabot runs get no Actions secrets, so they cannot deploy.
+    # Opt-in with the docs-preview label. Forks and Dependabot runs get no
+    # Actions secrets, so they cannot deploy.
     if: >-
       github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'docs-preview') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
@@ -143,6 +190,9 @@ jobs:
         with:
           name: docs-site
           path: .vercel/output
+      - name: Leave JupyterLite out of the preview
+        # The in-browser shell is most of the upload; production keeps it.
+        run: rm -rf .vercel/output/static/lite
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -156,12 +206,14 @@ jobs:
       - name: Smoke test preview
         # Pull request runs build the merge ref, so the artifact is stamped
         # with github.sha (the merge commit), not the branch head.
-        run: python3 scripts/docs/smoke_test.py --base-url "${{ steps.deploy.outputs.url }}/" --expect-commit "${{ github.sha }}"
+        run: python3 scripts/docs/smoke_test.py --base-url "${{ steps.deploy.outputs.url }}/" --expect-commit "${{ github.sha }}" --allow-missing-jupyterlite
 
   deploy:
     name: Production deployment
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     environment:
       name: docs-production
@@ -214,7 +266,9 @@ jobs:
 
   linkcheck:
     name: External link check
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 5 * * 1') ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -248,7 +302,9 @@ jobs:
 
   production-smoke:
     name: Production smoke test
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 5 * * 1') ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
