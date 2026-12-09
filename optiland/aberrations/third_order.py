@@ -11,12 +11,30 @@ from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland._epoch import epoch_memo
+from optiland.geometries.even_asphere import EvenAsphere
+from optiland.geometries.odd_asphere import OddAsphere
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from optiland._types import BEArray
     from optiland.optic.context import OpticDataContext
+
+
+def _quartic_coefficient(geometry: Any) -> float:
+    """The r^4 coefficient of an even asphere's sag beyond that of the conic of the
+    same constant K at its paraxial curvature (0 for other geometries).
+
+    An r^2 term A2 moves the paraxial curvature from c to c' = c + 2 A2, so besides
+    A4 the base conic gives (1 + K) (c^3 - c'^3) / 8.
+    """
+    if not isinstance(geometry, EvenAsphere) or isinstance(geometry, OddAsphere):
+        return 0.0
+    coefficients = geometry.coefficients
+    quartic = coefficients[1] if len(coefficients) > 1 else 0.0
+    base_curvature = 1 / geometry.radius
+    paraxial_curvature = 1 / geometry.paraxial_radius
+    return quartic + (1 + geometry.k) * (base_curvature**3 - paraxial_curvature**3) / 8
 
 
 class ThirdOrderAberrations:
@@ -128,10 +146,13 @@ class ThirdOrderAberrations:
 
     def _get_conic_term(self, k: int, p_ya: int, p_yb: int) -> float:
         dn = self._n[k] - self._n[k - 1]
+        # To fourth order in r the sag of an even asphere is that of a conic of
+        # constant K plus A4 r^4, and a conic is (1 + K) C^3 r^4 / 8: an r^4 term A4
+        # therefore acts as a conic constant K + 8 A4 / C^3, in the same formula and
+        # also where C is 0 (_A4 also carries the effect of an r^2 term).
         S_conic = (
             dn
-            * self._K[k]
-            * (self._C[k] ** 3)
+            * (self._K[k] * (self._C[k] ** 3) + 8 * self._A4[k])
             * (self._ya[k] ** p_ya)
             * (self._yb[k] ** p_yb)
         )
@@ -200,6 +221,12 @@ class ThirdOrderAberrations:
         self._yb, self._ub = self._optic.paraxial.chief_ray()
         self._hp = self._inv / (self._n[-1] * self._ua[-1])
         self._K = self._optic.surfaces.conic
+        self._A4 = be.array(
+            [
+                _quartic_coefficient(getattr(surface, "geometry", None))
+                for surface in self._optic.surfaces
+            ]
+        )
 
         i_list, ip_list, B_list, Bp_list = [], [], [], []
         for k in range(1, self._N - 1):
