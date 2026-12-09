@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import optiland.backend as be
+from optiland.rays import RealRays
 
 from .base import BaseAnalysis
 
@@ -115,6 +116,30 @@ class FieldCurvature(BaseAnalysis):
             plt.show()
         return current_fig, ax
 
+    def _image_surface_rays(self):
+        """The rays of the last trace at the image surface, in that surface's own axes.
+
+        Traced coordinates are stored in the global frame. After a fold mirror the
+        image surface is rotated, global z no longer runs along the axis and the
+        parabasal intersections below would be found in the wrong plane.
+
+        Returns:
+            tuple: ``(x, y, z, L, M, N)``, each of shape ``(num rays,)``.
+        """
+        surfaces = self.optic.surfaces
+        rays = RealRays(
+            surfaces.x[-1, :],
+            surfaces.y[-1, :],
+            surfaces.z[-1, :],
+            surfaces.L[-1, :],
+            surfaces.M[-1, :],
+            surfaces.N[-1, :],
+            be.ones_like(surfaces.x[-1, :]),
+            be.ones_like(surfaces.x[-1, :]),
+        )
+        self.optic.image_surface.geometry.cs.localize(rays)
+        return rays.x, rays.y, rays.z, rays.L, rays.M, rays.N
+
     def _generate_data(self):
         """Generates field curvature data for each wavelength by calculating the
             tangential and sagittal intersections.
@@ -154,17 +179,13 @@ class FieldCurvature(BaseAnalysis):
 
         self.optic.trace_generic(Hx, Hy, Px, Py, wavelength=wavelength)
 
-        M1 = self.optic.surfaces.M[-1, ::2]
-        N1 = self.optic.surfaces.N[-1, ::2]
+        _, y, z, _, M, N = self._image_surface_rays()
 
-        M2 = self.optic.surfaces.M[-1, 1::2]
-        N2 = self.optic.surfaces.N[-1, 1::2]
+        M1, N1 = M[::2], N[::2]
+        M2, N2 = M[1::2], N[1::2]
 
-        y01 = self.optic.surfaces.y[-1, ::2]
-        z01 = self.optic.surfaces.z[-1, ::2]
-
-        y02 = self.optic.surfaces.y[-1, 1::2]
-        z02 = self.optic.surfaces.z[-1, 1::2]
+        y01, z01 = y[::2], z[::2]
+        y02, z02 = y[1::2], z[1::2]
 
         t1 = (M2 * z01 - M2 * z02 - N2 * y01 + N2 * y02) / (M1 * N2 - M2 * N1)
 
@@ -190,17 +211,13 @@ class FieldCurvature(BaseAnalysis):
 
         self.optic.trace_generic(Hx, Hy, Px, Py, wavelength=wavelength)
 
-        L1 = self.optic.surfaces.L[-1, ::2]
-        N1 = self.optic.surfaces.N[-1, ::2]
+        x, _, z, L, _, N = self._image_surface_rays()
 
-        L2 = self.optic.surfaces.L[-1, 1::2]
-        N2 = self.optic.surfaces.N[-1, 1::2]
+        L1, N1 = L[::2], N[::2]
+        L2, N2 = L[1::2], N[1::2]
 
-        x01 = self.optic.surfaces.x[-1, ::2]
-        z01 = self.optic.surfaces.z[-1, ::2]
-
-        x02 = self.optic.surfaces.x[-1, 1::2]
-        z02 = self.optic.surfaces.z[-1, 1::2]
+        x01, z01 = x[::2], z[::2]
+        x02, z02 = x[1::2], z[1::2]
 
         t2 = (L2 * z01 - L2 * z02 - N2 * x01 + N2 * x02) / (L1 * N2 - L2 * N1)
 
