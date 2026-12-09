@@ -532,11 +532,13 @@ class TestAsphereSeidels:
     def test_asphere_matches_the_conic_of_equal_fourth_order_sag(
         self, set_test_backend
     ):
+        """An r^4 term gives the Seidel sums of the equivalent conic."""
         asphere = self._singlet("asphere").aberrations.seidels()
         conic = self._singlet("conic").aberrations.seidels()
         assert_allclose(asphere, conic, rtol=1e-9)
 
     def test_asphere_differs_from_the_sphere(self, set_test_backend):
+        """The r^4 term changes the sums from those of the sphere."""
         asphere = self._singlet("asphere").aberrations.seidels()
         sphere = self._singlet("sphere").aberrations.seidels()
         assert not be.allclose(asphere[0], sphere[0])
@@ -544,6 +546,7 @@ class TestAsphereSeidels:
     def test_r2_term_matches_the_conic_at_the_paraxial_curvature(
         self, set_test_backend
     ):
+        """An r^2 term is allowed for through the paraxial curvature."""
         # A2 r^2 moves the vertex curvature to c' = c + 2 A2; the conic of curvature c'
         # with the same r^4 sag has (1 + K) c'^3 / 8 = c^3 / 8 + A4.
         radius, quadratic, quartic = 40.0, 2.0e-3, -2.0e-6
