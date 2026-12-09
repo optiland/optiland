@@ -18,7 +18,6 @@ Mirthe Bronkhorst 2026
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from line_profiler import profile
 import optiland.backend as be
 from optiland.interactions.base import BaseInteractionModel
 
