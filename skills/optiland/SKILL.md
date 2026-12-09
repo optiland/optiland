@@ -10,8 +10,8 @@ Optiland is an open-source Python library for optical design. A lens is an
 The same code runs on a NumPy backend (default) or a PyTorch backend
 (autograd, GPU).
 
-Documentation: https://www.optiland.org/docs/ (plain-text index for LLMs:
-https://www.optiland.org/docs/llms.txt).
+Documentation: https://docs.optiland.org/ (plain-text index for LLMs:
+https://docs.optiland.org/llms.txt).
 
 ## Before writing code
 
@@ -102,14 +102,14 @@ print("RMS spot radius, on axis [mm]:", rms[0][0])
 
 Further documentation:
 
-- Task index ("How do I …?"): https://www.optiland.org/docs/how_do_i.html
+- Task index ("How do I …?"): https://docs.optiland.org/how_do_i.html
 - Conventions (read when a result looks wrong):
-  https://www.optiland.org/docs/conventions.html
-- Cheat sheet: https://www.optiland.org/docs/cheat_sheet.html
+  https://docs.optiland.org/conventions.html
+- Cheat sheet: https://docs.optiland.org/cheat_sheet.html
 - Non-sequential tracing (illumination, stray light, ghosts):
-  https://www.optiland.org/docs/gallery/nonsequential/limitations_and_roadmap.html
+  https://docs.optiland.org/gallery/nonsequential/limitations_and_roadmap.html
 - Coming from OpticStudio or CODE V (term mapping):
-  https://www.optiland.org/docs/coming_from_other_tools.html
+  https://docs.optiland.org/coming_from_other_tools.html
 
 ## Reporting results
 

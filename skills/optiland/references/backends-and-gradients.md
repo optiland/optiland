@@ -51,7 +51,7 @@ print("d(RMS spot)/d(R1):", radius.grad.item())
 For gradient-based optimization of a whole design, use
 `minimize(problem, "adam")` on the torch backend, or wrap the lens in a
 PyTorch module:
-https://www.optiland.org/docs/examples/Tutorial_7b_Differentiable_Lens_Optimization.html.
+https://docs.optiland.org/examples/Tutorial_7b_Differentiable_Lens_Optimization.html.
 
 ## Back to NumPy
 

@@ -45,7 +45,7 @@ torch = ["torch"]
 [project.urls]
 Homepage = "https://github.com/optiland/optiland"
 Repository = "https://github.com/optiland/optiland"
-Documentation = "https://www.optiland.org/docs/"
+Documentation = "https://docs.optiland.org/"
 "Bug Tracker" = "https://github.com/optiland/optiland/issues"
 
 [project.scripts]
