@@ -83,3 +83,53 @@ Every build of this documentation publishes two plain-text files following the
 Give an assistant the ``llms.txt`` URL when it needs to find something in the
 documentation, or ``llms-full.txt`` when you want it to read everything at
 once.
+
+MCP server (experimental)
+-------------------------
+
+Assistants that speak the `Model Context Protocol
+<https://modelcontextprotocol.io>`__ can call Optiland directly, without
+writing or running code. The server is **experimental**: its tools may change
+or be removed in any release.
+
+It is an optional extra:
+
+.. code-block:: bash
+
+   pip install "optiland[mcp]"
+
+and runs over stdio with ``python -m optiland.mcp``. It offers these tools:
+
+* ``load_lens``: load a sample lens, or an Optiland JSON, Zemax, CODE V or
+  OSLO file;
+* ``describe_lens``: prescription, aperture, fields and wavelengths;
+* ``check_lens``: the findings of ``check_system`` with their fixes;
+* ``first_order``: focal length, f-number, pupils and magnification;
+* ``analyze``: spot diagram, ray fan or distortion results.
+
+No tool runs code you give it or writes files, and lens files can only be
+loaded from the ``--root`` directory (by default, the directory the server
+starts in) or below it. A lens file may itself name material data files
+elsewhere, so load only files you trust.
+
+For Claude Code:
+
+.. code-block:: bash
+
+   claude mcp add optiland -- python -m optiland.mcp --root /path/to/lenses
+
+For Claude Desktop and other clients that read a JSON configuration:
+
+.. code-block:: json
+
+   {
+     "mcpServers": {
+       "optiland": {
+         "command": "python",
+         "args": ["-m", "optiland.mcp", "--root", "/path/to/lenses"]
+       }
+     }
+   }
+
+``python`` must be the interpreter Optiland is installed in. Give its full path
+if your client does not start in that environment.

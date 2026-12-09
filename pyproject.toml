@@ -41,6 +41,7 @@ gui = [
     "qtconsole",
 ]
 torch = ["torch"]
+mcp = ["mcp>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/optiland/optiland"

@@ -1,0 +1,138 @@
+"""Tests for the experimental MCP server, calling its tools in-process."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+import sys
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from optiland.fileio import save_optiland_file  # noqa: E402
+from optiland.mcp.server import create_server  # noqa: E402
+from optiland.mcp.tools import LensSession  # noqa: E402
+from optiland.samples.objectives import CookeTriplet  # noqa: E402
+
+from .utils import assert_allclose  # noqa: E402
+
+
+def _dumps(result):
+    return json.dumps(result, allow_nan=False)
+
+
+@pytest.fixture
+def session(tmp_path):
+    return LensSession(tmp_path)
+
+
+@pytest.fixture
+def handle(set_test_backend, session):
+    return session.load_lens(sample="CookeTriplet")["handle"]
+
+
+def test_describe_check_and_first_order(session, handle):
+    description = session.describe_lens(handle)
+    _dumps(description)
+    assert description["wavelengths"]
+
+    report = session.check_lens(handle)
+    _dumps(report)
+    assert report["ok"]
+
+    properties = session.first_order(handle)
+    _dumps(properties)
+    assert_allclose(properties["EFL"], CookeTriplet().paraxial.f2())
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"),
+    [("spot", "SpotDiagram"), ("rayfan", "RayFan"), ("distortion", "Distortion")],
+)
+def test_analyze(session, handle, kind, name):
+    result = session.analyze(handle, kind, num_rings=2, num_points=5)
+    _dumps(result)
+    assert result["analysis"] == name
+
+
+def test_analyze_spot_points_are_opt_in(session, handle):
+    summary = session.analyze(handle, "spot", num_rings=2)
+    full = session.analyze(handle, "spot", num_rings=2, include_points=True)
+    assert "x" not in summary["results"]["spots"][0][0]
+    assert "x" in full["results"]["spots"][0][0]
+
+
+def test_analyze_rejects_bad_arguments(session, handle):
+    with pytest.raises(ValueError, match="kind"):
+        session.analyze(handle, "psf")
+    with pytest.raises(ValueError, match="num_rings"):
+        session.analyze(handle, "spot", num_rings=1000)
+    with pytest.raises(ValueError, match="num_points"):
+        session.analyze(handle, "rayfan", num_points=10**6)
+    with pytest.raises(ValueError, match="Unknown handle"):
+        session.first_order("lens-99")
+
+
+def test_load_from_file(set_test_backend, session, tmp_path):
+    save_optiland_file(CookeTriplet(), tmp_path / "lens.json")
+    assert session.load_lens(path="lens.json")["handle"] == "lens-1"
+    loaded = session.load_lens(path=str(tmp_path / "lens.json"))
+    assert loaded["handle"] == "lens-2"
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"path": "a.json", "sample": "CookeTriplet"}])
+def test_load_needs_exactly_one_source(session, kwargs):
+    with pytest.raises(ValueError, match="exactly one"):
+        session.load_lens(**kwargs)
+
+
+@pytest.mark.parametrize("name", ["NotASample", "__class__", "optic"])
+def test_load_rejects_unknown_sample(session, name):
+    with pytest.raises(ValueError, match="Unknown sample"):
+        session.load_lens(sample=name)
+
+
+def test_load_rejects_paths_outside_root(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    save_optiland_file(CookeTriplet(), tmp_path / "outside.json")
+    session = LensSession(root)
+    for path in (
+        "../outside.json",
+        str(tmp_path / "outside.json"),
+        "//server/share/lens.json",
+    ):
+        with pytest.raises(ValueError, match="outside the root"):
+            session.load_lens(path=path)
+
+
+def test_load_rejects_other_file_types(session, tmp_path):
+    (tmp_path / "lens.py").write_text("raise SystemExit")
+    with pytest.raises(ValueError, match="Unsupported file type"):
+        session.load_lens(path="lens.py")
+
+
+def test_server_registers_and_calls_tools(tmp_path):
+    server = create_server(tmp_path)
+    tools = asyncio.run(server.list_tools())
+    assert [tool.name for tool in tools] == [
+        "load_lens",
+        "describe_lens",
+        "check_lens",
+        "first_order",
+        "analyze",
+    ]
+    assert tools[-1].inputSchema["required"] == ["handle", "kind"]
+    result = asyncio.run(server.call_tool("load_lens", {"sample": "CookeTriplet"}))
+    assert "lens-1" in str(result)
+
+
+def test_core_does_not_import_the_server():
+    code = (
+        "import sys, optiland; "
+        "assert 'optiland.mcp' not in sys.modules; "
+        "assert 'mcp' not in sys.modules"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
