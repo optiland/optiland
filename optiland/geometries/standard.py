@@ -173,6 +173,12 @@ class StandardGeometry(BaseGeometry):
 
         """
         r2 = x**2 + y**2
+        if _is_radius_infinite(self.radius):
+            # A flat surface has no sag. Any expression that divides by the
+            # radius or multiplies by it would put inf into the autograd graph,
+            # and its backward pass would give NaN (inf * 0). The zero keeps the
+            # type and the shape that the expression gives, and r2 in the graph.
+            return be.zeros_like(self.radius) * r2
         return r2 / (
             self.radius * (1 + be.sqrt(1 - (1 + self.k) * r2 / self.radius**2))
         )
@@ -209,11 +215,17 @@ class StandardGeometry(BaseGeometry):
             tuple[be.ndarray, be.ndarray, be.ndarray]: The x, y, and z
             components of the surface normal vectors.
         """
-        r2 = x**2 + y**2
+        if _is_radius_infinite(self.radius):
+            # A flat surface has zero slopes (see ``sag``).
+            zero = be.zeros_like(self.radius)
+            dfdx = zero * x
+            dfdy = zero * y
+        else:
+            r2 = x**2 + y**2
 
-        denom = self.radius * be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
-        dfdx = x / denom
-        dfdy = y / denom
+            denom = self.radius * be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
+            dfdx = x / denom
+            dfdy = y / denom
         dfdz = -1
 
         mag = be.sqrt(dfdx**2 + dfdy**2 + dfdz**2)
