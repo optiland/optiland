@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 _GITHUB_URL = "https://github.com/optiland/optiland"
-_HELP_URL = "https://www.optiland.org/docs/"
+_HELP_URL = "https://docs.optiland.org/"
 
 _BTN_SIZE = QSize(30, 30)
 

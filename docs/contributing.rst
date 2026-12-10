@@ -178,7 +178,7 @@ Building the Documentation
 The documentation lives in ``docs/`` as reStructuredText pages, Jupyter
 notebooks (committed **with** their outputs; builds never execute them) and
 API pages generated from docstrings. It is published automatically at
-https://www.optiland.org/docs/ by the ``Docs`` GitHub Actions workflow on
+https://docs.optiland.org/ by the ``Docs`` GitHub Actions workflow on
 every push to ``master``, so a documentation change needs nothing beyond a
 normal pull request.
 

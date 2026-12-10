@@ -1,5 +1,5 @@
 ![Tests](https://github.com/optiland/optiland/actions/workflows/ci.yml/badge.svg?label=Tests)
-[![Docs](https://github.com/optiland/optiland/actions/workflows/docs.yml/badge.svg)](https://www.optiland.org/docs/)
+[![Docs](https://github.com/optiland/optiland/actions/workflows/docs.yml/badge.svg)](https://docs.optiland.org/)
 [![codecov](https://codecov.io/github/optiland/optiland/graph/badge.svg?token=KAOE152K5O)](https://codecov.io/github/optiland/optiland)
 [![Maintainability](https://qlty.sh/gh/optiland/projects/optiland/maintainability.svg)](https://qlty.sh/gh/optiland/projects/optiland)
 [![PyPI](https://img.shields.io/pypi/v/optiland)](https://pypi.org/project/optiland/)
@@ -9,7 +9,7 @@
 
 
 <div align="center">
-  <a href="https://www.optiland.org/docs/">
+  <a href="https://docs.optiland.org/">
     <img src="https://github.com/optiland/optiland/raw/master/docs/images/optiland.svg" alt="Optiland">
   </a>
 </div>
@@ -164,7 +164,7 @@ lens.draw()                         # 2D layout with traced rays
 Stuck? `from optiland.diagnostics import check_system; print(check_system(lens))` reports what
 is missing or inconsistent about a system, each finding with a runnable fix.
 
-→ [Start Here](https://www.optiland.org/docs/start_here.html) · [Conventions](https://www.optiland.org/docs/conventions.html) · [How do I …?](https://www.optiland.org/docs/how_do_i.html) · [5-minute quickstart](https://www.optiland.org/docs/quickstart.html) · [Example Gallery](https://www.optiland.org/docs/gallery/introduction.html) · [Full Learning Guide](https://www.optiland.org/docs/learning_guide.html)
+→ [Start Here](https://docs.optiland.org/start_here.html) · [Conventions](https://docs.optiland.org/conventions.html) · [How do I …?](https://docs.optiland.org/how_do_i.html) · [5-minute quickstart](https://docs.optiland.org/quickstart.html) · [Example Gallery](https://docs.optiland.org/gallery/introduction.html) · [Full Learning Guide](https://docs.optiland.org/learning_guide.html)
 
 
 ## Installation
@@ -186,7 +186,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cu126
 
 The [PyTorch installation selector](https://pytorch.org/get-started/locally/) tells you the right command for your system. On Apple Silicon or a non-NVIDIA GPU, use the CPU-only install above.
 
-Prefer not to install anything yet? [Try Optiland in your browser](https://www.optiland.org/docs/try_it.html). The [installation guide](https://www.optiland.org/docs/installation.html) covers conda, building from source and troubleshooting.
+Prefer not to install anything yet? [Try Optiland in your browser](https://docs.optiland.org/try_it.html). The [installation guide](https://docs.optiland.org/installation.html) covers conda, building from source and troubleshooting.
 
 ## Roadmap
 
@@ -200,7 +200,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 - [ ] **Agent benchmark** of graded lens-design tasks
 
 ### Physics & Core Engine
-- [x] **Non-Sequential Ray Tracing** (pre-release) — differentiable illumination, stray-light & ghost analysis, with coatings, required mirror reflectance, Beer–Lambert absorption, and self-diagnosing results. See the [Limitations & Roadmap](https://www.optiland.org/docs/gallery/nonsequential/limitations_and_roadmap.html) page (canonical) for the full capability envelope and these follow-ups:
+- [x] **Non-Sequential Ray Tracing** (pre-release) — differentiable illumination, stray-light & ghost analysis, with coatings, required mirror reflectance, Beer–Lambert absorption, and self-diagnosing results. See the [Limitations & Roadmap](https://docs.optiland.org/gallery/nonsequential/limitations_and_roadmap.html) page (canonical) for the full capability envelope and these follow-ups:
   - [ ] Reparameterization for visibility gradients (silhouette/vignetting)
   - [ ] Optimization-system integration (Variable/operand wiring)
   - [ ] Path Replay Backpropagation (constant-memory gradients)

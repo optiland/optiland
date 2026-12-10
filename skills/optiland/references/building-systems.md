@@ -174,8 +174,8 @@ the screen and asks for it.
 ## More
 
 - Multi-configuration and zoom systems: `optiland.multiconfig.MultiConfiguration`,
-  https://www.optiland.org/docs/examples/Tutorial_4c_Zoom_Lenses_and_Multi_Configuration.html
+  https://docs.optiland.org/examples/Tutorial_4c_Zoom_Lenses_and_Multi_Configuration.html
 - Tilts, decenters and fold mirrors:
-  https://www.optiland.org/docs/examples/Tutorial_4a_Tilts_Decenters_and_Asymmetric_Systems.html
+  https://docs.optiland.org/examples/Tutorial_4a_Tilts_Decenters_and_Asymmetric_Systems.html
 - Catalog (stock) lenses:
-  https://www.optiland.org/docs/examples/Tutorial_4d_Lens_Catalogue_Integration.html
+  https://docs.optiland.org/examples/Tutorial_4d_Lens_Catalogue_Integration.html

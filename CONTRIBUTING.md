@@ -1,6 +1,6 @@
 # Contributing to Optiland
 
-> For a deep dive into Optiland's architecture and step-by-step extension recipes, see the [Developer's Guide](https://www.optiland.org/docs/developers_guide/introduction.html).
+> For a deep dive into Optiland's architecture and step-by-step extension recipes, see the [Developer's Guide](https://docs.optiland.org/developers_guide/introduction.html).
 
 Thank you for your interest in contributing to **Optiland**! Contributions are welcome in many forms, including but not limited to:
 
@@ -188,7 +188,7 @@ Use inline comments sparingly and only when necessary to explain complex logic.
 The documentation lives in `docs/` as reStructuredText pages, Jupyter notebooks
 (committed **with** their outputs; builds never execute them) and API pages
 generated from docstrings. It is published automatically at
-<https://www.optiland.org/docs/> by the `Docs` workflow on every push to
+<https://docs.optiland.org/> by the `Docs` workflow on every push to
 `master`, so a documentation change needs nothing beyond a normal pull request.
 
 Build it locally with the same pinned environment the hosted build uses:
@@ -279,7 +279,7 @@ Once `optiland-my-surface` is installed alongside Optiland,
 to Optiland itself.
 
 The same mechanism works for material catalogs (`optiland.materials`) and analyses
-(`optiland.analyses`) — see the [Plugin Packages](https://www.optiland.org/docs/developers_guide/plugin_packages.html)
+(`optiland.analyses`) — see the [Plugin Packages](https://docs.optiland.org/developers_guide/plugin_packages.html)
 guide for full worked examples of all three.
 
 ## Dead-Code Audits

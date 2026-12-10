@@ -113,5 +113,5 @@ print("EFL after:", lens.paraxial.f2())
 After optimizing, re-run `check_system`, redraw the lens and check edge
 thicknesses before reporting a design.
 
-More: https://www.optiland.org/docs/optimization_guide.html and
-https://www.optiland.org/docs/optimization_merit_constraints.html
+More: https://docs.optiland.org/optimization_guide.html and
+https://docs.optiland.org/optimization_merit_constraints.html

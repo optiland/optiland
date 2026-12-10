@@ -2,13 +2,13 @@
 
 The checks are static: nothing is fetched over the network. Every internal
 ``href``/``src`` target is resolved against the build tree, canonical URLs
-and the sitemap are checked against the first-party base URL, and the Sphinx
+and the sitemap are checked against the canonical base URL, and the Sphinx
 warning log is compared with an explicit allowlist.
 
 Usage::
 
     python scripts/docs/validate_build.py docs/_build/html \
-        --base-url https://www.optiland.org/docs/ \
+        --base-url https://docs.optiland.org/ \
         --warnings docs/_build/warnings.log \
         --allowlist scripts/docs/warnings-allowlist.txt \
         --report docs/_build/validation.json
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("build_dir", type=Path)
     ap.add_argument(
         "--base-url",
-        default="https://www.optiland.org/docs/",
+        default="https://docs.optiland.org/",
         help="Canonical base URL (with trailing slash)",
     )
     ap.add_argument("--warnings", type=Path, help="Sphinx warning log written with -w")
