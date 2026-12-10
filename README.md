@@ -27,9 +27,9 @@
 
 ## Introduction
 
-**Optiland** is an open-source optical design package written in Python. You can use it to design, analyze and optimize everything from a single lens to a freeform three-mirror telescope, and do it in a notebook or a script.
+**Optiland** is an open-source optical design package written in Python. You can use it to design, analyze and optimize everything from a single lens to a multi-element freeform telescope, and do it in a notebook or a script.
 
-It does what you would expect from a lens design program: sequential ray tracing, paraxial and aberration analysis, wavefront, PSF and MTF calculations, local and global optimization, tolerancing, and glass selection with GlassExpert. Because it is plain Python, it also fits into research code. The same model runs on a **NumPy** backend for everyday CPU work or a **PyTorch** backend, which adds GPU acceleration and makes every ray trace differentiable.
+It covers sequential and nonsequential ray tracing, paraxial and aberration analysis, wavefront, PSF, and MTF calculations, local and global optimization, tolerancing, glass selection, and more. Because it is native Python, it drops straight into existing scientific workflows. You can run the same model on a NumPy backend for standard CPU work, or switch to PyTorch for GPU acceleration and end-to-end differentiability.
 
 Optiland is developed in the open by optical engineers, researchers and students, and new contributors are always welcome (see [Get Involved](#get-involved)).
 
@@ -188,7 +188,7 @@ Prefer not to install anything yet? [Try Optiland in your browser](https://www.o
 
 ## Roadmap
 
-Here is what has landed recently and what we would like to build next. We welcome contributions in any of these areas.
+Recent additions and upcoming priorities. Pull requests and issues in any of these areas are welcome.
 
 ### AI and agentic workflows
 - [x] **Agent skill and llms.txt** for AI coding assistants ([#1291](https://github.com/optiland/optiland/issues/1291))
