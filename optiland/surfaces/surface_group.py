@@ -579,7 +579,9 @@ class SurfaceGroup:
         abbe_numbers = []
         for surface in self.surfaces:
             if surface.material_post is not None:
-                abbe_numbers.append(be.atleast_1d(surface.material_post.abbe()))
+                abbe_numbers.append(
+                    be.atleast_1d(BaseMaterial._abbe_number(surface.material_post))
+                )
 
         abbe_numbers = be.ravel(be.array(abbe_numbers))
         return abbe_numbers

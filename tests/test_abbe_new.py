@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.materials import AbbeMaterial, AbbeMaterialE, Material
+from optiland.materials import (
+    AbbeMaterial,
+    AbbeMaterialE,
+    IdealMaterial,
+    Material,
+    ModelMaterial,
+    OffsetMaterial,
+)
 from optiland.materials.abbe import AbbePolynomialModel, BuchdahlDModel, BuchdahlEModel
+from optiland.materials.base import BaseMaterial
+from optiland.optic import Optic
 
 from .utils import assert_allclose
 
@@ -200,3 +210,161 @@ class TestAbbeMaterialE:
         assert mat.index == 1.5
         assert mat.abbe == 60.0
         assert isinstance(mat.model, BuchdahlEModel)
+
+
+def _abbe_material(kind):
+    """Return one of the three Abbe material flavours, with made-up values."""
+    if kind == "buchdahl":
+        return AbbeMaterial(1.52, 58.0, model="buchdahl")
+    if kind == "polynomial":
+        return AbbeMaterial(1.52, 58.0, model="polynomial")
+    return AbbeMaterialE(1.52, 58.0)
+
+
+def _scalar(value):
+    """First element of a backend array or tensor as a Python float."""
+    return float(np.ravel(be.to_numpy(value))[0])
+
+
+def _computed_vd(material):
+    """V_d = (n_d - 1) / (n_F - n_C) from the material's own indices."""
+    nd, nf, nc = (_scalar(material.n(w)) for w in (0.5875618, 0.4861327, 0.6562725))
+    return (nd - 1.0) / (nf - nc)
+
+
+def _lens(*materials):
+    """A made-up lens (not a design): one element per material, no real prescription."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=np.inf)
+    for i, material in enumerate(materials):
+        lens.surfaces.add(
+            index=2 * i + 1,
+            radius=20.0,
+            thickness=3.0,
+            material=material,
+            is_stop=(i == 0),
+        )
+        lens.surfaces.add(
+            index=2 * i + 2,
+            radius=-20.0,
+            thickness=1.0 if i < len(materials) - 1 else 40.0,
+        )
+    lens.surfaces.add(index=2 * len(materials) + 1)
+    lens.set_aperture("EPD", 5.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _expected_vd(kind, material):
+    """What a V_d reader must return: stored for AbbeMaterial, computed for E."""
+    if kind == "e_line":
+        # AbbeMaterialE stores V_e, so V_d is computed from its indices
+        value = _scalar(BaseMaterial.abbe(material))
+        assert abs(value - 58.0) > 1e-3
+        return value
+    return 58.0
+
+
+@pytest.mark.parametrize("kind", ["buchdahl", "polynomial", "e_line"])
+class TestAbbeMaterialShadowedMethod:
+    """The ``abbe`` property must not break the callers of ``BaseMaterial.abbe()``."""
+
+    def test_dpgf_on_material(self, set_test_backend, kind):
+        material = _abbe_material(kind)
+        vd = _computed_vd(material)
+        expected = _scalar(material.PgF()) - (0.6438 - 0.001682 * vd)
+        value = material.dPgF()
+        assert np.all(np.isfinite(be.to_numpy(value)))
+        assert_allclose(value, expected, rtol=1e-9, atol=1e-12)
+
+    def test_surface_group_abbe_and_dpgf(self, set_test_backend, kind):
+        material = _abbe_material(kind)
+        lens = _lens(material)
+        assert_allclose(
+            lens.surfaces.abbe()[1], _expected_vd(kind, material), rtol=1e-12, atol=0
+        )
+        # dPgF always uses the computed V_d
+        assert_allclose(lens.surfaces.dPgF()[1], material.dPgF())
+
+    def test_set_abbe(self, set_test_backend, kind):
+        material = _abbe_material(kind)
+        lens = _lens(material)
+        nd = _scalar(material.n(0.5875618))
+        lens.updater.set_abbe(57.0, 1)
+        new_material = lens.surfaces[1].material_post
+        assert isinstance(new_material, ModelMaterial)
+        assert_allclose(new_material.vd, 57.0)
+        assert_allclose(new_material.nd, nd)
+
+    def test_set_index(self, set_test_backend, kind):
+        material = _abbe_material(kind)
+        lens = _lens(material)
+        expected_vd = _expected_vd(kind, material)
+        dpgf = _scalar(material.dPgF())
+        lens.updater.set_index(1.53, 1)
+        new_material = lens.surfaces[1].material_post
+        assert isinstance(new_material, ModelMaterial)
+        assert_allclose(new_material.nd, 1.53)
+        # V_d as the readers give it, and dPgF still the one of the Abbe material
+        assert_allclose(new_material.vd, expected_vd, rtol=1e-12, atol=0)
+        assert_allclose(new_material.dPgF(), dpgf)
+
+    def test_catalog_surface_next_to_abbe_surface(self, set_test_backend, kind):
+        # SurfaceGroup.abbe() loops over all surfaces, so one Abbe material
+        # used to break set_abbe / set_index on the catalog surface as well.
+        lens = _lens(_abbe_material(kind), Material("N-SF5"))
+        catalog = lens.surfaces[3].material_post
+        nd = _scalar(catalog.n(0.5875618))
+
+        lens.updater.set_abbe(30.0, 3)
+        new_material = lens.surfaces[3].material_post
+        assert isinstance(new_material, ModelMaterial)
+        assert_allclose(new_material.vd, 30.0)
+        assert_allclose(new_material.nd, nd)
+
+        lens.updater.set_index(1.7, 3)
+        new_material = lens.surfaces[3].material_post
+        assert_allclose(new_material.nd, 1.7)
+        assert_allclose(new_material.vd, 30.0)
+        # the Abbe surface itself is left alone
+        assert isinstance(lens.surfaces[1].material_post, (AbbeMaterial, AbbeMaterialE))
+
+
+def test_mixed_lens_abbe_and_dpgf(set_test_backend):
+    """One Abbe material: its surface gives the stored number, the others V_d."""
+    catalog = [Material("N-SF5"), Material("N-BK7")]
+    lens = _lens(AbbeMaterial(1.52, 58.0, model="buchdahl"), *catalog)
+    abbe = be.to_numpy(lens.surfaces.abbe())
+    dpgf = be.to_numpy(lens.surfaces.dPgF())
+    assert_allclose(abbe[1], 58.0, rtol=0, atol=0)
+    for index, material in ((3, catalog[0]), (5, catalog[1])):
+        assert_allclose(abbe[index], BaseMaterial.abbe(material), rtol=1e-12, atol=0)
+        assert_allclose(dpgf[index], material.dPgF(), rtol=1e-12, atol=0)
+
+
+def test_abbe_number_helper(set_test_backend):
+    """AbbeMaterial: stored V_d. Every other material: V_d computed from n(w)."""
+    for model in ("buchdahl", "polynomial"):
+        assert_allclose(
+            BaseMaterial._abbe_number(AbbeMaterial(1.52, 58.0, model=model)),
+            58.0,
+            rtol=0,
+            atol=0,
+        )
+    for material in (AbbeMaterialE(1.52, 58.0), Material("N-BK7")):
+        assert_allclose(
+            BaseMaterial._abbe_number(material),
+            BaseMaterial.abbe(material),
+            rtol=0,
+            atol=0,
+        )
+    # a material without dispersion gives the Python float 0.0
+    for material in (
+        IdealMaterial(n=1.5),
+        OffsetMaterial(IdealMaterial(n=1.5), delta_nd=0.01),
+    ):
+        value = BaseMaterial._abbe_number(material)
+        assert isinstance(value, float)
+        assert value == 0.0
