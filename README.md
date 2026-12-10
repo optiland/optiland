@@ -126,6 +126,7 @@ Build a singlet, then let the optimizer reshape it for a 50 mm focal length and 
 from optiland.optic import Optic
 from optiland.optimization import OptimizationProblem, minimize
 
+# Build system
 lens = Optic()
 lens.surfaces.add(index=0, thickness=float("inf"))  # object
 lens.surfaces.add(index=1, radius=25.0, thickness=6.0, material="N-BK7", is_stop=True)
@@ -137,6 +138,7 @@ lens.fields.add(y=0)
 lens.fields.add(y=5)
 lens.wavelengths.add(value=0.587, is_primary=True)
 
+# Optimize
 spot = {"optic": lens, "surface_number": -1, "Hx": 0, "Hy": 0, "wavelength": 0.587,
         "distribution": "hexapolar", "num_rays": 6}
 problem = OptimizationProblem()
