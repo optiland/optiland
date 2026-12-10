@@ -232,3 +232,47 @@ def test_torch_requires_grad_inputs_return_numpy_without_mutation(set_test_backe
         assert tensor.requires_grad
         assert tensor.grad is None
         np.testing.assert_array_equal(be.to_numpy(tensor), be.to_numpy(snapshot))
+
+
+def _warped_samples() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Requested pupil grid and where its rays land after a smooth pupil warp."""
+    axis = np.linspace(-1, 1, 7)
+    x, y = (a.ravel() for a in np.meshgrid(axis, axis))
+    # Edge samples stay put, interior samples land elsewhere.
+    landed_x = x + 0.08 * np.sin(np.pi * x) * np.cos(0.5 * np.pi * y)
+    landed_y = y + 0.08 * np.sin(np.pi * y) * np.cos(0.5 * np.pi * x)
+    return x, y, landed_x, landed_y
+
+
+def test_map_uses_actual_ray_positions(set_test_backend):
+    """OPD values sit at the pupil position the ray landed at, not the requested one.
+
+    The OPD is a linear function of the landing position, so interpolating it on
+    the landing positions reproduces that function on the grid. Using the
+    requested positions would leave a visible error wherever a ray was displaced.
+    """
+    x, y, landed_x, landed_y = _warped_samples()
+    opd = 2.0 * landed_x - 3.0 * landed_y
+    analysis, _ = _make_analysis(opd, np.ones_like(x), x=landed_x, y=landed_y)
+    analysis.distribution = SimpleNamespace(x=be.array(x), y=be.array(y))
+    result = analysis.generate_opd_map(num_points=25)
+
+    inside = np.isfinite(result["z"])
+    assert inside.sum() > 300
+    expected = 2.0 * result["x"] - 3.0 * result["y"]
+    np.testing.assert_allclose(result["z"][inside], expected[inside], atol=1e-6)
+
+
+def test_actual_positions_are_scaled_to_the_requested_extent(set_test_backend):
+    """A pupil in lens units still fills the normalized grid out to the same edge."""
+    x, y, landed_x, landed_y = _warped_samples()
+    analysis, _ = _make_analysis(
+        np.zeros_like(x), np.ones_like(x), x=12.5 * landed_x + 1.0, y=12.5 * landed_y
+    )
+    analysis.distribution = SimpleNamespace(x=be.array(x), y=be.array(y))
+    result = analysis.generate_opd_map(num_points=9)
+
+    assert np.isfinite(result["z"][4, 4])
+    assert np.isfinite(result["z"][4, 0]) and np.isfinite(result["z"][4, 8])
+    assert np.isfinite(result["z"][0, 4]) and np.isfinite(result["z"][8, 4])
+

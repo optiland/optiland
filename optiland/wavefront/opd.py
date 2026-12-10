@@ -219,11 +219,44 @@ class OPD(Wavefront):
         fig.colorbar(surf, ax=ax, shrink=0.5, aspect=10, pad=0.15)
         fig.tight_layout()
 
+    @staticmethod
+    def _to_sampling_chart(actual: be.ndarray, intended: be.ndarray) -> np.ndarray:
+        """Expresses traced exit-pupil coordinates in the sampling distribution units.
+
+        The traced coordinates are in lens units. They are shifted and scaled so
+        that their extent along the axis matches the extent of the requested
+        pupil coordinates, which keeps the interpolation grid on the normalized
+        pupil while preserving where each ray landed inside it.
+
+        Args:
+            actual (be.ndarray): Exit-pupil coordinates of the traced rays.
+            intended (be.ndarray): Pupil coordinates requested by the distribution.
+
+        Returns:
+            np.ndarray: The traced coordinates in the units of the distribution.
+            The intended coordinates are returned unchanged when the traced ones
+            have no extent.
+        """
+        actual = np.asarray(be.to_numpy(actual), dtype=float)
+        intended = np.asarray(be.to_numpy(intended), dtype=float)
+        half_actual = (actual.max() - actual.min()) / 2
+        if not np.isfinite(half_actual) or half_actual <= 0:
+            return intended
+        mid_actual = (actual.max() + actual.min()) / 2
+        half_intended = (intended.max() - intended.min()) / 2
+        mid_intended = (intended.max() + intended.min()) / 2
+        return (actual - mid_actual) / half_actual * half_intended + mid_intended
+
     def generate_opd_map(self, num_points: int = 256) -> OPDData:
         """Generates the OPD map data.
 
         Interpolate retained OPD in waves. Positive intensity selects samples;
-        its magnitude does not scale the OPD values.
+        its magnitude does not scale the OPD values. Each OPD value is placed at
+        the exit-pupil position where its ray actually landed, expressed in the
+        normalized units of the sampling distribution, rather than at the
+        position the distribution requested. The two differ because of pupil
+        aberration and because ray aiming does not reach the requested
+        coordinates exactly.
 
         Args:
             num_points (int, optional): The number of points for interpolation
@@ -235,8 +268,8 @@ class OPD(Wavefront):
 
         """
         data = self.get_data(self.fields[0], self.wavelengths[0])
-        x = be.to_numpy(self.distribution.x)
-        y = be.to_numpy(self.distribution.y)
+        x = self._to_sampling_chart(data.pupil_x, self.distribution.x)
+        y = self._to_sampling_chart(data.pupil_y, self.distribution.y)
         z = be.to_numpy(data.opd)
         intensity = be.to_numpy(data.intensity)
 
