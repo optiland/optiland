@@ -12,7 +12,7 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.14588962
 repository-code: 'https://github.com/optiland/optiland'
-url: 'https://www.optiland.org/docs/'
+url: 'https://docs.optiland.org/'
 license: MIT
 version: 0.6.3
 date-released: '2026-10-11'

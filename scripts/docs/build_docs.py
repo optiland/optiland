@@ -43,9 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--canonical-base-url",
-        default=os.environ.get(
-            "OPTILAND_DOCS_BASE_URL", "https://www.optiland.org/docs/"
-        ),
+        default=os.environ.get("OPTILAND_DOCS_BASE_URL", "https://docs.optiland.org/"),
     )
     ap.add_argument("--git-sha", default=os.environ.get("OPTILAND_DOCS_GIT_SHA", ""))
     ap.add_argument("--builder", default="html")

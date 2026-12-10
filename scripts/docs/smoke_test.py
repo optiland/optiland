@@ -1,16 +1,14 @@
 """Smoke-test a deployed documentation site over HTTP.
 
 Checks a handful of representative pages and assets, the build identity in
-``_meta/build.json``, canonical URLs, the 404 page, and (for the first-party
-route) that responses are publicly cacheable and never redirect to Read the
+``_meta/build.json``, canonical URLs, the 404 page, and (for the production
+site) that responses are publicly cacheable and never redirect to Read the
 Docs.
 
 Usage::
 
-    python scripts/docs/smoke_test.py --base-url https://www.optiland.org/docs/ \
+    python scripts/docs/smoke_test.py --base-url https://docs.optiland.org/ \
         --expect-commit <sha> --first-party
-    python scripts/docs/smoke_test.py --base-url https://<origin>.vercel.app/ \
-        --expect-commit <sha>
 """
 
 from __future__ import annotations
@@ -95,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--expect-commit", help="Expected source_commit in _meta/build.json"
     )
-    ap.add_argument("--canonical-base", default="https://www.optiland.org/docs/")
+    ap.add_argument("--canonical-base", default="https://docs.optiland.org/")
     ap.add_argument(
         "--first-party",
         action="store_true",
@@ -104,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--allow-missing-jupyterlite",
         action="store_true",
-        help="Skip the JupyterLite assets (preview deployments leave them out)",
+        help="Skip the JupyterLite assets (for builds made without JupyterLite)",
     )
     args = ap.parse_args(argv)
 
