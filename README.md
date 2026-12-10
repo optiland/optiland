@@ -175,6 +175,7 @@ Optiland supports Python 3.11 to 3.14.
 pip install optiland            # core package (NumPy backend)
 pip install optiland[gui]       # + the desktop GUI
 pip install optiland[torch]     # + CPU-only PyTorch for the differentiable backend
+pip install optiland[mcp]       # + experimental MCP server for AI assistants
 ```
 
 **GPU support.** Install Optiland, then a CUDA build of PyTorch that matches your driver. For example, for CUDA 12.6:
@@ -195,7 +196,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 ### AI and agentic workflows
 - [x] **Agent skill and llms.txt** for AI coding assistants ([#1291](https://github.com/optiland/optiland/issues/1291))
 - [ ] **Command-line interface**, `python -m optiland` ([#1292](https://github.com/optiland/optiland/issues/1292), in progress)
-- [ ] **MCP server** for AI assistants ([#1307](https://github.com/optiland/optiland/issues/1307))
+- [x] **MCP server** for AI assistants, experimental ([#1307](https://github.com/optiland/optiland/issues/1307); [setup](https://www.optiland.org/docs/ai_assistants.html#mcp-server))
 - [ ] **Machine-readable analysis results** ([#1308](https://github.com/optiland/optiland/issues/1308))
 - [ ] **Agent benchmark** of graded lens-design tasks
 

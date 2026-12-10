@@ -1,7 +1,7 @@
 .. _ai_assistants:
 
 .. meta::
-   :description: Use Optiland with AI coding assistants: install the Optiland agent skill and point assistants at llms.txt.
+   :description: Use Optiland with AI assistants: install the Optiland agent skill, point assistants at llms.txt, or connect them to the Optiland MCP server.
 
 Using Optiland with AI Coding Assistants
 ========================================
@@ -12,9 +12,11 @@ names that do not exist. Optiland provides two things that help them get it
 right:
 
 * an **agent skill**, a small set of instructions and reference files that an
-  assistant loads when you ask it to work with Optiland, and
+  assistant loads when you ask it to work with Optiland,
 * **llms.txt** files, plain-text versions of this documentation that an
-  assistant can read in one request.
+  assistant can read in one request, and
+* an experimental **MCP server** (:ref:`mcp_server`) that lets any MCP client
+  load a lens and run analyses through tool calls, without writing code.
 
 Whatever an assistant writes, review it before you rely on the numbers: check
 the system with ``optiland.diagnostics.check_system(lens)``, draw it, and
@@ -84,41 +86,51 @@ Give an assistant the ``llms.txt`` URL when it needs to find something in the
 documentation, or ``llms-full.txt`` when you want it to read everything at
 once.
 
+.. _mcp_server:
+
 MCP server (experimental)
 -------------------------
 
 Assistants that speak the `Model Context Protocol
-<https://modelcontextprotocol.io>`__ can call Optiland directly, without
-writing or running code. The server is **experimental**: its tools may change
-or be removed in any release.
+<https://modelcontextprotocol.io>`__ (MCP), such as Claude Desktop, Claude
+Code, Cursor or VS Code, can call Optiland directly. The assistant loads a
+lens, inspects it and runs analyses through tools, and gets structured numbers
+back, without writing or running any Python. This also works in chat clients
+that have no Python sandbox.
 
-It is an optional extra:
+The server is **experimental**: its tools may change or be removed in any
+release.
+
+Install
+~~~~~~~
+
+The server is an optional extra:
 
 .. code-block:: bash
 
    pip install "optiland[mcp]"
 
-and runs over stdio with ``python -m optiland.mcp``. It offers these tools:
+It runs over stdio. Your MCP client starts it for you; you do not run it by
+hand. To check that it is installed, run:
 
-* ``load_lens``: load a sample lens, or an Optiland JSON, Zemax, CODE V or
-  OSLO file;
-* ``describe_lens``: prescription, aperture, fields and wavelengths;
-* ``check_lens``: the findings of ``check_system`` with their fixes;
-* ``first_order``: focal length, f-number, pupils and magnification;
-* ``analyze``: spot diagram, ray fan or distortion results.
+.. code-block:: bash
 
-No tool runs code you give it or writes files, and lens files can only be
-loaded from the ``--root`` directory (by default, the directory the server
-starts in) or below it. A lens file may itself name material data files
-elsewhere, so load only files you trust.
+   python -m optiland.mcp --help
 
-For Claude Code:
+The only option is ``--root``, the directory lens files may be loaded from. It
+defaults to the directory the server starts in.
+
+Connect a client
+~~~~~~~~~~~~~~~~
+
+**Claude Code:**
 
 .. code-block:: bash
 
    claude mcp add optiland -- python -m optiland.mcp --root /path/to/lenses
 
-For Claude Desktop and other clients that read a JSON configuration:
+**Claude Desktop, Cursor and other clients that read a JSON configuration**
+(for Claude Desktop, *Settings > Developer > Edit Config*):
 
 .. code-block:: json
 
@@ -131,5 +143,108 @@ For Claude Desktop and other clients that read a JSON configuration:
      }
    }
 
-``python`` must be the interpreter Optiland is installed in. Give its full path
-if your client does not start in that environment.
+``python`` must be the interpreter Optiland is installed in. Clients usually
+do not activate your virtual or conda environment, so give the full path, for
+example ``/home/me/.venvs/optics/bin/python`` or
+``C:\Users\me\.venvs\optics\Scripts\python.exe`` (in JSON, double each
+backslash). Restart the client after editing its configuration.
+
+Tools
+~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 38 40
+
+   * - Tool
+     - Arguments
+     - Returns
+   * - ``load_lens``
+     - ``sample``: a sample name such as ``"CookeTriplet"``, **or** ``path``:
+       an Optiland ``.json``, Zemax ``.zmx``, CODE V ``.seq`` or OSLO
+       ``.len`` file under ``--root``.
+     - ``handle`` (for example ``"lens-1"``), used by every other tool, and
+       ``num_surfaces``.
+   * - ``describe_lens``
+     - ``handle``
+     - The full system as saved by Optiland: surfaces, materials, aperture,
+       fields and wavelengths. Lengths in mm, wavelengths in µm. An infinite
+       radius or thickness is the string ``"Infinity"``.
+   * - ``check_lens``
+     - ``handle``
+     - ``ok`` and the findings of
+       :func:`~optiland.diagnostics.check_system`, each with a code, message
+       and suggested fix.
+   * - ``first_order``
+     - ``handle``
+     - ``EFL``, ``FNO``, ``EPD``, ``EPL`` (from the first surface), ``XPD``,
+       ``XPL`` and ``F2`` (back focal point, both from the image surface),
+       ``magnification`` and ``invariant``.
+   * - ``analyze``
+     - ``handle``; ``kind``: ``"spot"``, ``"rayfan"`` or ``"distortion"``;
+       ``num_rings`` (spot, 1 to 32, default 6); ``num_points`` (ray fan and
+       distortion, 3 to 257, default 21); ``include_points`` (spot, default
+       false).
+     - The analysis's ``to_dict()`` over all fields and wavelengths: RMS and
+       geometric spot radii, transverse ray errors, or distortion in percent
+       against field. Units are given in the result.
+
+Example session
+~~~~~~~~~~~~~~~
+
+Ask the assistant, for example, *"Load the Cooke triplet sample and tell me
+its focal length, f-number and on-axis RMS spot size."* It will make calls
+like these (results shortened):
+
+.. code-block:: text
+
+   load_lens(sample="CookeTriplet")
+   -> {"handle": "lens-1", "num_surfaces": 8}
+
+   first_order(handle="lens-1")
+   -> {"EFL": 49.9998, "FNO": 5.0, "EPD": 10, "EPL": 11.5122,
+       "XPD": 10.2337, "XPL": -50.9613, "F2": 0.2071, ...}
+
+   analyze(handle="lens-1", kind="spot")
+   -> {"analysis": "SpotDiagram",
+       "fields": [[0.0, 0.0], [0.0, 0.7], ...],
+       "wavelengths": [0.48, 0.55, 0.65],
+       "units": {"rms_radius": "mm", ...},
+       "results": {"spots": [[{"rms_radius": 0.00379,
+                               "geometric_radius": 0.00597}, ...], ...]}}
+
+``spots`` is ordered by field, then wavelength. Other useful prompts:
+
+* *"Load* ``designs/doublet.zmx`` *and check it for setup problems."*
+* *"Compare the distortion of two of the sample lenses."*
+* *"List the transverse ray errors at full field."*
+
+If a call fails, the tool returns the reason, for example an unknown sample
+name together with the list of available samples, and the assistant can
+correct itself.
+
+What the server can and cannot do
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* No tool runs code you give it, writes files, or uses the network.
+* Lens files can only be loaded from ``--root`` or below it. A lens file may
+  itself name material data files elsewhere, so load only files you trust.
+* Lenses live in memory for as long as the client keeps the server running.
+  Nothing is saved.
+* There are no tools yet to edit, optimize, save or plot a lens. For that,
+  have the assistant write Python with the agent skill above.
+
+Troubleshooting
+~~~~~~~~~~~~~~~
+
+* **The client shows no Optiland tools:** run the configured command yourself
+  in a terminal, for example ``/full/path/to/python -m optiland.mcp --help``.
+  If it reports that the server needs an extra, install ``optiland[mcp]`` into
+  that interpreter.
+* **"outside the root directory":** start the server with ``--root`` set to a
+  directory that contains your lens files.
+* **To try the tools without an assistant,** use the `MCP Inspector
+  <https://modelcontextprotocol.io/docs/tools/inspector>`__:
+  ``npx @modelcontextprotocol/inspector python -m optiland.mcp``.
+* The server writes log messages to stderr; most clients show them in their
+  MCP log.
