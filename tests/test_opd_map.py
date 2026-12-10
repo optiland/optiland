@@ -276,3 +276,11 @@ def test_actual_positions_are_scaled_to_the_requested_extent(set_test_backend):
     assert np.isfinite(result["z"][4, 0]) and np.isfinite(result["z"][4, 8])
     assert np.isfinite(result["z"][0, 4]) and np.isfinite(result["z"][8, 4])
 
+
+def test_degenerate_actual_positions_fall_back_to_requested(set_test_backend):
+    """Rays that all land at one position cannot define a chart; keep the request."""
+    x, y, _, _ = _warped_samples()
+    same = be.array(np.full_like(x, 3.0))
+    result = OPD._to_sampling_chart(same, be.array(x))
+    np.testing.assert_array_equal(result, x)
+
