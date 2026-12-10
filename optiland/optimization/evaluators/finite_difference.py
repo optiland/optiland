@@ -32,6 +32,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import sys
 from collections import OrderedDict
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -57,7 +58,9 @@ if TYPE_CHECKING:
     from optiland.optimization.evaluators.aim import AimPolicy
     from optiland.optimization.problem import OptimizationProblem
 
-_EPS = float(np.finfo(float).eps)
+# The stdlib value is the same and does not need numpy at import time
+# (the docs build mocks numpy).
+_EPS = sys.float_info.epsilon
 
 #: Default relative steps: optimal for smooth residuals in double precision.
 DEFAULT_REL_STEP = {"forward": _EPS**0.5, "central": _EPS ** (1.0 / 3.0)}
