@@ -74,9 +74,9 @@ llms.txt
 Every build of this documentation publishes two plain-text files following the
 `llms.txt <https://llmstxt.org>`__ convention:
 
-* `llms.txt <https://www.optiland.org/docs/llms.txt>`__: a short description of
+* `llms.txt <https://docs.optiland.org/llms.txt>`__: a short description of
   Optiland and a list of every documentation page with its URL.
-* `llms-full.txt <https://www.optiland.org/docs/llms-full.txt>`__: the guides,
+* `llms-full.txt <https://docs.optiland.org/llms-full.txt>`__: the guides,
   tutorials and gallery examples in a single file, with notebook code but
   without outputs.
 

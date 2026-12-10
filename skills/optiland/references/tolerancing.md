@@ -61,7 +61,7 @@ tol.add_compensator("thickness", surface_number=6)  # back focus
 
 `SensitivityAnalysis` scans perturbations added with `add_perturbation`
 and a sampler; see
-https://www.optiland.org/docs/gallery/tolerancing/sensitivity.html.
+https://docs.optiland.org/gallery/tolerancing/sensitivity.html.
 `InverseSensitivity` finds the tolerance that produces a given change in an
 operand.
 
@@ -86,4 +86,4 @@ tolerances only). On Windows and macOS, call it under
 `optiland.iso10110.DrawingSpec` and `ISO10110Report` produce fabrication
 drawings (PDF, DXF). `tol.add_tolerances_from_drawing(spec)` turns a drawing's
 tolerances into tolerances for analysis. See
-https://www.optiland.org/docs/examples/Tutorial_11a_ISO_10110_Drawings.html.
+https://docs.optiland.org/examples/Tutorial_11a_ISO_10110_Drawings.html.
