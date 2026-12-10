@@ -137,7 +137,6 @@ convention = "google"
 "optiland/tolerancing/**" = ["D102", "D107"]
 "optiland/prescription/**" = ["D102", "D107"]
 "optiland/interactions/**" = ["D102", "D107"]
-"optiland/psf/**" = ["D102", "D107"]
 "optiland/optic/**" = ["D102", "D107"]
 "optiland/distribution.py" = ["D102", "D107"]
 "optiland/mtf/**" = ["D102", "D107"]
