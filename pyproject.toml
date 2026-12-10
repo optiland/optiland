@@ -65,6 +65,10 @@ allow-direct-references = true
 [tool.hatch.build.targets.wheel]
 packages = ["optiland", "optiland_gui"]
 
+# The agent skill, for `python -m optiland skill` in an installed wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"skills/optiland" = "optiland/_skill"
+
 [tool.hatch.metadata.files]
 "optiland/database" = ["*.csv", "*.yml", "**/*.yml", "*.npy"]
 "optiland" = ["py.typed"]

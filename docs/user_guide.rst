@@ -109,6 +109,13 @@ most.
       Install the Optiland agent skill and point assistants such as Claude
       Code or Codex at the plain-text documentation.
 
+   .. grid-item-card:: Command Line
+      :link: command_line
+      :link-type: doc
+
+      Show version and backends, check a saved lens file and install the
+      agent skill without opening the GUI.
+
 .. toctree::
    :hidden:
    :maxdepth: 1
@@ -126,3 +133,4 @@ most.
    tolerancing_guide
    gui_quickstart
    ai_assistants
+   command_line
