@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.analysis import Distortion
 from optiland.coordinate_system import CoordinateSystem
 from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
@@ -765,6 +766,97 @@ def test_robust_aimer_reuses_pupil_map_across_pupil_distributions(set_test_backe
     pmap_second = aimer._cache.get_fresh(Hx, Hy, wl)
 
     assert pmap_second is pmap_first
+
+
+def _robust_cooke_triplet():
+    """CookeTriplet with a tight robust aimer, so that two solves of the same
+    field agree to about 1e-13 mm."""
+    optic = CookeTriplet()
+    optic.ray_tracer.set_aiming("robust", max_iter=50, tol=1e-10)
+    return optic
+
+
+def _chief_height_y(optic, Hy):
+    """y of the chief ray (Hx = 0, Px = Py = 0) at the image surface."""
+    rays = optic.ray_tracer.trace_generic(0.0, Hy, 0.0, 0.0, 0.55)
+    return float(be.to_numpy(rays.y)[0])
+
+
+def test_pupil_map_cache_fresh_only_for_the_stored_field(set_test_backend):
+    """A map stored for one field is not fresh for another field in the same
+    6-decimal bin, but it is still returned as a warm-start seed."""
+    optic = CookeTriplet()
+    aimer = RobustRayAimer(optic)
+    wl = optic.primary_wavelength
+    Hx, Hy = 0.0, 0.5
+    near_Hy = Hy + 1e-7  # same bin: round(near_Hy, 6) == round(Hy, 6)
+    assert round(near_Hy, 6) == round(Hy, 6)
+
+    aimer.aim_rays((Hx, Hy), wl, (be.array([0.0]), be.array([0.0])))
+    pmap = aimer._cache.get_fresh(Hx, Hy, wl)
+    assert isinstance(pmap, PupilMap)
+
+    assert aimer._cache.get_fresh(Hx, near_Hy, wl) is None
+    assert aimer._cache.get_stale(Hx, near_Hy, wl) is pmap
+    assert aimer._cache.get_fresh(Hx, Hy, wl) is pmap
+
+    # Same field, wavelength in the same bin: the field is what is compared,
+    # so the map is still fresh.
+    near_wl = wl + 1e-7
+    assert round(near_wl, 6) == round(wl, 6)
+    assert aimer._cache.get_fresh(Hx, Hy, near_wl) is pmap
+
+
+def test_robust_aimer_nearby_fields_get_their_own_rays(set_test_backend):
+    """Fields in the same 6-decimal rounding bin are traced for their own
+    field, in a later call and inside one call, and match a fresh lens."""
+    Hy, near_Hy = 0.5, 0.5 + 1e-7
+    assert round(near_Hy, 6) == round(Hy, 6)
+
+    y_fresh = _chief_height_y(_robust_cooke_triplet(), near_Hy)
+
+    # Later call on the same lens.
+    optic = _robust_cooke_triplet()
+    y_first = _chief_height_y(optic, Hy)
+    y_later = _chief_height_y(optic, near_Hy)
+    assert abs(y_later - y_first) > 1e-7
+    assert_allclose(y_later, y_fresh, rtol=1e-9, atol=1e-9)
+
+    # Both fields inside one call.
+    rays = _robust_cooke_triplet().ray_tracer.trace_generic(
+        be.zeros(2), be.array([Hy, near_Hy]), be.zeros(2), be.zeros(2), 0.55
+    )
+    y_pair = be.to_numpy(rays.y)
+    assert abs(y_pair[1] - y_pair[0]) > 1e-7
+    assert_allclose(y_pair[1], y_fresh, rtol=1e-9, atol=1e-9)
+
+
+def test_robust_aimer_returning_to_the_first_field_repeats_its_result(
+    set_test_backend,
+):
+    """After a field of the same rounding bin replaced the cached map, tracing
+    the first field again recalibrates it and gives the first result."""
+    optic = _robust_cooke_triplet()
+    y_first = _chief_height_y(optic, 0.5)
+    _chief_height_y(optic, 0.5 + 1e-7)
+    assert_allclose(_chief_height_y(optic, 0.5), y_first, rtol=1e-9, atol=1e-9)
+
+
+def test_distortion_robust_aiming_is_finite_and_matches_iterative(
+    set_test_backend,
+):
+    """Distortion fits its model at fields (0, 0), (0, 1e-10) and (1e-10, 0),
+    which share one rounding bin; with robust aiming it must stay finite and,
+    at a tight tolerance, agree with iterative aiming."""
+    robust = Distortion(_robust_cooke_triplet(), wavelengths="primary", num_points=8)
+    values = be.to_numpy(robust.data[0])
+    assert values.shape == (8,)
+    assert np.all(np.isfinite(values))
+
+    optic = CookeTriplet()
+    optic.ray_tracer.set_aiming("iterative", max_iter=50, tol=1e-10)
+    iterative = Distortion(optic, wavelengths="primary", num_points=8)
+    assert_allclose(values, be.to_numpy(iterative.data[0]), rtol=1e-7, atol=1e-8)
 
 
 @pytest.mark.parametrize(
