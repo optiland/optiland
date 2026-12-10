@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 
 import optiland.backend as be
 
+from .base import BaseAnalysis
 from .spot_diagram import SpotData, SpotDiagram
 
 if TYPE_CHECKING:
@@ -38,6 +39,10 @@ class EncircledEnergy(SpotDiagram):
             Encircled Energy curve. Defaults to 256.
 
     """
+
+    # SpotDiagram's results do not describe this analysis.
+    _results_dict = BaseAnalysis._results_dict
+    _results_units = BaseAnalysis._results_units
 
     def __init__(
         self,

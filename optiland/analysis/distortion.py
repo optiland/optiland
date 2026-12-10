@@ -7,14 +7,15 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 import optiland.backend as be
+from optiland.fields import AngleField
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 from .distortion_strategies import DistortionModel, create_distortion_model
 
 if TYPE_CHECKING:
@@ -120,6 +121,27 @@ class Distortion(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return distortion results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``distortion_type``, ``field`` (field values
+            along y, as plotted by ``view``) and ``distortion``, one list of
+            percentages per wavelength, matching ``field``.
+        """
+        field = be.linspace(1e-10, self.optic.fields.max_field, self.num_points)
+        return {
+            "distortion_type": self.distortion_type,
+            "field": _to_list(field),
+            "distortion": [_to_list(values) for values in self.data],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the distortion results."""
+        definition = self.optic.fields.require_definition()
+        angle = isinstance(definition, AngleField)
+        return {"field": "deg" if angle else "mm", "distortion": "%"}
 
     def _generate_data(self):
         """Generate data for analysis.
