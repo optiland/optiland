@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
+import optiland.backend as be
+from optiland.materials import AbbeMaterial, AbbeMaterialE
+from optiland.materials.base import BaseMaterial
+from optiland.optic import Optic
 from optiland.prescription.document import KeyValueBlock, TableBlock, TextBlock
 from optiland.prescription.sections.first_order import FirstOrderSection
 from optiland.prescription.sections.seidel import SeidelAberrationSection
@@ -12,6 +17,8 @@ from optiland.prescription.sections.surface_table import (
     SurfaceMaterialTableSection,
 )
 from optiland.prescription.sections.system_overview import SystemOverviewSection
+
+from ..utils import assert_allclose
 
 
 class TestSystemOverviewSection:
@@ -160,6 +167,45 @@ class TestSurfaceMaterialTableSection:
         for r in glass_rows:
             nd = r[nd_col]
             assert nd not in ("N/A", "—"), f"Expected nd for glass, got {nd!r}"
+
+
+class TestSurfaceMaterialTableAbbeMaterial:
+    @pytest.mark.parametrize("kind", ["abbe_material", "abbe_material_e"])
+    def test_vd_is_shown_for_abbe_material(self, set_test_backend, monkeypatch, kind):
+        # A made-up singlet whose glass is given by n_d and V_d.
+        # The table formatter cannot read tensors that track gradients (this
+        # holds for catalog glasses too), so build the lens without them.
+        # monkeypatch puts the setting back when the test ends.
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        if kind == "abbe_material":
+            material = AbbeMaterial(1.52, 58.0, model="buchdahl")
+        else:
+            material = AbbeMaterialE(1.52, 58.0)
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(
+            index=1, radius=20.0, thickness=3.0, material=material, is_stop=True
+        )
+        lens.surfaces.add(index=2, radius=-20.0, thickness=40.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 5.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(0.55, is_primary=True)
+
+        tbl = SurfaceMaterialTableSection().build(lens).blocks[0]
+        vd_col = tbl.headers.index("Vd")
+        vd = tbl.rows[1][vd_col]
+        assert vd != "N/A"
+        if kind == "abbe_material":
+            # AbbeMaterial: the stored V_d (the computed V_d differs from it)
+            expected = 58.0
+        else:
+            # AbbeMaterialE stores V_e: the table shows the computed V_d
+            expected = float(np.ravel(be.to_numpy(BaseMaterial.abbe(material)))[0])
+            assert abs(expected - 58.0) > 1e-3
+        assert_allclose(float(vd), expected, atol=5e-5)
 
 
 class TestSeidelAberrationSection:

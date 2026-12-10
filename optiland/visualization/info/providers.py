@@ -12,6 +12,8 @@ from __future__ import annotations
 import abc
 from typing import TYPE_CHECKING
 
+from optiland.materials.base import BaseMaterial
+
 if TYPE_CHECKING:
     from optiland.visualization.system.lens import Lens2D
     from optiland.visualization.system.ray_bundle import RayBundle
@@ -89,7 +91,9 @@ class LensInfoProvider(BaseInfoProvider):
         if hasattr(first_surf, "material_post"):
             material = first_surf.material_post
             nd = material.n(0.5875618).item()
-            vd = material.abbe().item()
+            vd = BaseMaterial._abbe_number(material)
+            # A material without dispersion gives the Python float 0.0.
+            vd = vd.item() if hasattr(vd, "item") else float(vd)
             info.append(f"Material: n_d={nd:.4f}, Vd={vd:.1f}")
 
         # Get Center Thickness (from first surface's thickness)

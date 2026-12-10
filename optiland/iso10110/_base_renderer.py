@@ -33,6 +33,7 @@ from optiland.iso10110._geometry import (
     _sym_transform,
     _to_float,
 )
+from optiland.materials.base import BaseMaterial
 
 
 class _BaseRenderer:
@@ -417,7 +418,8 @@ class _BaseRenderer:
             display_name = _mat_display_name(mat)
             try:
                 nd = float(np.asarray(be.to_numpy(be.array(mat.n(0.5876)))).flat[0])
-                vd = float(np.asarray(be.to_numpy(be.array(mat.abbe()))).flat[0])
+                vd = BaseMaterial._abbe_number(mat)
+                vd = float(np.asarray(be.to_numpy(be.array(vd))).flat[0])
                 # §5.10.1: n and ν must state the reference wavelength
                 lines = [
                     display_name,

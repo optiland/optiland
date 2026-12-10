@@ -332,6 +332,9 @@ class AbbeMaterial(_AbbeMaterialParameters, BaseMaterial):
 
     """
 
+    # The stored ``abbe`` number is V_d (see ``BaseMaterial._abbe_number``).
+    _abbe_is_vd = True
+
     def __init__(self, n, abbe, model=None):
         super().__init__()
 
@@ -401,6 +404,9 @@ class AbbeMaterialE(_AbbeMaterialParameters, BaseMaterial):
         model (BuchdahlEModel): The underlying model instance.
 
     """
+
+    # The stored ``abbe`` number is V_e, not V_d (see ``BaseMaterial._abbe_number``).
+    _abbe_is_vd = False
 
     def __init__(self, n, abbe):
         super().__init__()

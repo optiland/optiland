@@ -578,6 +578,32 @@ class BaseMaterial(ABC):
 
         return (nD - 1) / (nF - nC)
 
+    @staticmethod
+    def _abbe_number(material: BaseMaterial) -> float | be.ndarray:
+        """Return V_d of ``material`` for display and for the Abbe variable.
+
+        ``AbbeMaterial`` and ``AbbeMaterialE`` store the Abbe number they were
+        built from in an attribute named ``abbe``, which hides the method
+        :meth:`abbe`. The stored number is returned only when it is a V_d, which
+        is the case for ``AbbeMaterial`` (marked by ``_abbe_is_vd``), so that
+        reading it back gives the value that was entered. ``AbbeMaterialE``
+        stores V_e, so for it, and for every other material, V_d is computed
+        from the indices (:meth:`abbe`).
+
+        Args:
+            material (BaseMaterial): Any material.
+
+        Returns:
+            float | be.ndarray: V_d, stored or computed as described above. This
+            is the Python float 0.0 for a material without dispersion.
+        """
+        abbe = material.abbe
+        if callable(abbe):
+            return abbe()
+        if getattr(material, "_abbe_is_vd", False):
+            return abbe
+        return BaseMaterial.abbe(material)
+
     def PgF(self):
         """
         Calculate the partial dispersion between the F and C lines.
@@ -639,7 +665,8 @@ class BaseMaterial(ABC):
 
         """
         PgF = self.PgF()
-        Vd = self.abbe()
+        # Always the computed V_d: the Abbe materials hide the method ``abbe``.
+        Vd = BaseMaterial.abbe(self)
 
         if Vd == 0.0:
             return 0.0
