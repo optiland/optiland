@@ -14,6 +14,7 @@ pytest.importorskip("mcp")
 from optiland.fileio import save_optiland_file  # noqa: E402
 from optiland.mcp.server import create_server  # noqa: E402
 from optiland.mcp.tools import LensSession  # noqa: E402
+from optiland.optic import Optic  # noqa: E402
 from optiland.samples.objectives import CookeTriplet  # noqa: E402
 
 from .utils import assert_allclose  # noqa: E402
@@ -45,6 +46,17 @@ def test_describe_check_and_first_order(session, handle):
     properties = session.first_order(handle)
     _dumps(properties)
     assert_allclose(properties["EFL"], CookeTriplet().paraxial.f2())
+
+
+def test_check_reports_findings_for_an_incomplete_lens(session, tmp_path):
+    save_optiland_file(Optic(), tmp_path / "empty.json")
+    handle = session.load_lens(path="empty.json")["handle"]
+    report = session.check_lens(handle)
+    _dumps(report)
+    assert not report["ok"]
+    codes = {item["code"] for item in report["diagnostics"]}
+    assert "OPT001" in codes
+    assert all(item["fix"] for item in report["diagnostics"])
 
 
 @pytest.mark.parametrize(
@@ -125,8 +137,38 @@ def test_server_registers_and_calls_tools(tmp_path):
         "analyze",
     ]
     assert tools[-1].inputSchema["required"] == ["handle", "kind"]
+    assert all(tool.annotations.readOnlyHint for tool in tools)
     result = asyncio.run(server.call_tool("load_lens", {"sample": "CookeTriplet"}))
     assert "lens-1" in str(result)
+
+
+def test_stdio_round_trip(tmp_path):
+    """Drive ``python -m optiland.mcp`` as a client would, over stdio."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "optiland.mcp", "--root", str(tmp_path)],
+    )
+
+    async def run():
+        async with (
+            stdio_client(params) as (read, write),
+            ClientSession(read, write) as client,
+        ):
+            await client.initialize()
+            loaded = await client.call_tool("load_lens", {"sample": "CookeTriplet"})
+            handle = loaded.structuredContent["handle"]
+            spot = await client.call_tool("analyze", {"handle": handle, "kind": "spot"})
+            outside = await client.call_tool("load_lens", {"path": "../lens.json"})
+            return spot, outside
+
+    spot, outside = asyncio.run(run())
+    assert not spot.isError
+    assert spot.structuredContent["analysis"] == "SpotDiagram"
+    assert outside.isError
+    assert "outside the root" in outside.content[0].text
 
 
 def test_core_does_not_import_the_server():

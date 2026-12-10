@@ -1918,7 +1918,7 @@ dev = [
 requires-dist = [
     { name = "ezdxf", marker = "extra == 'manufacturing'", specifier = ">=1.0.0" },
     { name = "matplotlib" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.0,<2" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.22,<2" },
     { name = "numba", specifier = ">=0.60.0" },
     { name = "numpy" },
     { name = "pandas" },

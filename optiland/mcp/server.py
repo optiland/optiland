@@ -13,6 +13,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 from optiland.mcp.tools import LensSession
 
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _TOOLS = ("load_lens", "describe_lens", "check_lens", "first_order", "analyze")
+# No tool writes files or reaches the network; lenses live in the session.
+_ANNOTATIONS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
 
 def _quiet(tool: Callable[..., Any]) -> Callable[..., Any]:
@@ -47,5 +50,5 @@ def create_server(root: str | Path) -> FastMCP:
     session = LensSession(root)
     server = FastMCP("optiland")
     for name in _TOOLS:
-        server.add_tool(_quiet(getattr(session, name)))
+        server.add_tool(_quiet(getattr(session, name)), annotations=_ANNOTATIONS)
     return server
