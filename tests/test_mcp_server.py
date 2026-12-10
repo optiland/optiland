@@ -136,8 +136,8 @@ def test_server_registers_and_calls_tools(tmp_path):
         "first_order",
         "analyze",
     ]
-    assert tools[-1].inputSchema["required"] == ["handle", "kind"]
-    assert all(tool.annotations.readOnlyHint for tool in tools)
+    assert tools[-1].input_schema["required"] == ["handle", "kind"]
+    assert all(tool.annotations.read_only_hint for tool in tools)
     result = asyncio.run(server.call_tool("load_lens", {"sample": "CookeTriplet"}))
     assert "lens-1" in str(result)
 
@@ -159,15 +159,15 @@ def test_stdio_round_trip(tmp_path):
         ):
             await client.initialize()
             loaded = await client.call_tool("load_lens", {"sample": "CookeTriplet"})
-            handle = loaded.structuredContent["handle"]
+            handle = loaded.structured_content["handle"]
             spot = await client.call_tool("analyze", {"handle": handle, "kind": "spot"})
             outside = await client.call_tool("load_lens", {"path": "../lens.json"})
             return spot, outside
 
     spot, outside = asyncio.run(run())
-    assert not spot.isError
-    assert spot.structuredContent["analysis"] == "SpotDiagram"
-    assert outside.isError
+    assert not spot.is_error
+    assert spot.structured_content["analysis"] == "SpotDiagram"
+    assert outside.is_error
     assert "outside the root" in outside.content[0].text
 
 
