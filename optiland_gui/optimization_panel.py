@@ -3,7 +3,7 @@
 Provides a dockable panel for configuring and running optical-system
 optimisations.  The panel is divided into three tabs (Variables, Operands,
 Optimizer), a persistent live-updates section, Run/Stop buttons, and a
-scrollable results log.
+scrollable results log, all above a live monitor of the running optimization.
 
 Author: Manuel Fragata Mendes / Kramer Harrison, 2025
 """
@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import DEFAULT_TAB_POSITION
+from .widgets.optimization_monitor import OptimizationMonitor, OptimizationResultBar
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
@@ -675,8 +676,8 @@ class OptimizationPanel(QWidget):
         self.setWindowTitle("Optimization")
 
         self._iteration_count = 0
-        self._candidate_windows = []
-        self._preview = None
+        self._preview_context: dict | None = None
+        self._final_merit: float | None = None
         self.current_theme = "dark"
 
         self._init_ui()
@@ -702,10 +703,23 @@ class OptimizationPanel(QWidget):
         outer.setContentsMargins(4, 4, 4, 4)
         outer.setSpacing(6)
 
+        # Run / Stop and the run outcome stay above the splitter so they are
+        # reachable at any dock height.
+        run_layout = QHBoxLayout()
+        self.btnRun = QPushButton("▶  Run")
+        self.btnStop = QPushButton("■  Stop")
+        self.btnStop.setEnabled(False)
+        run_layout.addWidget(self.btnRun)
+        run_layout.addWidget(self.btnStop)
+        outer.addLayout(run_layout)
+
+        self.resultBar = OptimizationResultBar()
+        outer.addWidget(self.resultBar)
+
         splitter = QSplitter(Qt.Vertical)
         outer.addWidget(splitter, 1)
 
-        # Top half: tabs
+        # Top: definitions and live-update options
         top_widget = QWidget()
         top_layout = QVBoxLayout(top_widget)
         top_layout.setContentsMargins(0, 0, 0, 0)
@@ -716,24 +730,15 @@ class OptimizationPanel(QWidget):
         self._tabs.addTab(self._build_variables_tab(), "Variables")
         self._tabs.addTab(self._build_operands_tab(), "Operands")
         self._tabs.addTab(self._build_optimizer_tab(), "Optimizer")
-        top_layout.addWidget(self._tabs)
+        top_layout.addWidget(self._tabs, 1)
 
-        # Live updates
         top_layout.addWidget(self._build_live_updates_widget())
 
-        # Run / Stop
-        run_layout = QHBoxLayout()
-        self.btnRun = QPushButton("▶  Run")
-        self.btnStop = QPushButton("■  Stop")
-        self.btnStop.setEnabled(False)
-        self.btnCandidate = QPushButton("Open Candidate Separately")
-        self.btnCandidate.setEnabled(False)
-        run_layout.addWidget(self.btnRun)
-        run_layout.addWidget(self.btnStop)
-        run_layout.addWidget(self.btnCandidate)
-        top_layout.addLayout(run_layout)
-
         splitter.addWidget(top_widget)
+
+        # Middle: live monitor (merit, layout, variables)
+        self.monitor = OptimizationMonitor()
+        splitter.addWidget(self.monitor)
 
         # Bottom half: log
         log_widget = QWidget()
@@ -744,12 +749,19 @@ class OptimizationPanel(QWidget):
         self.txtLog = QTextEdit()
         self.txtLog.setReadOnly(True)
         self.txtLog.document().setMaximumBlockCount(1000)
-        self.txtLog.setMinimumHeight(80)
+        self.txtLog.setMinimumHeight(56)
         log_layout.addWidget(self.txtLog)
         splitter.addWidget(log_widget)
 
         splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(1, 4)
+        splitter.setStretchFactor(2, 1)
+        splitter.setChildrenCollapsible(False)
+        splitter.setSizes([200, 360, 90])
+        self.monitor.setMinimumHeight(140)
+        splitter.setObjectName("OptPanelSplitter")
+        self._splitter = splitter
+        self._saved_sizes: list[int] | None = None
 
     def _build_variables_tab(self) -> QWidget:
         """Build the Variables tab widget."""
@@ -768,6 +780,7 @@ class OptimizationPanel(QWidget):
             QTableWidget.SelectionBehavior.SelectRows
         )
         self.tblVariables.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tblVariables.setMinimumHeight(56)
         layout.addWidget(self.tblVariables)
 
         btn_layout = QHBoxLayout()
@@ -810,6 +823,7 @@ class OptimizationPanel(QWidget):
         self.tblOperands.horizontalHeader().setStretchLastSection(True)
         self.tblOperands.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tblOperands.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tblOperands.setMinimumHeight(56)
         layout.addWidget(self.tblOperands)
 
         btn_layout = QHBoxLayout()
@@ -893,18 +907,23 @@ class OptimizationPanel(QWidget):
         """Build the Live Updates section."""
         group = QGroupBox("Live Updates")
         layout = QGridLayout(group)
-        layout.setSpacing(12)
+        layout.setContentsMargins(8, 4, 8, 6)
+        layout.setHorizontalSpacing(12)
+        layout.setVerticalSpacing(4)
 
-        self.chkLiveViz = QCheckBox("Visualization")
+        self.chkLiveViz = QCheckBox("Live layout")
+        self.chkLiveViz.setToolTip("Draw the candidate lens while the optimizer runs.")
+        self.chkLiveViz.setChecked(True)
         self.chkLiveVars = QCheckBox("Variable Values")
         layout.addWidget(self.chkLiveViz, 0, 0)
         layout.addWidget(self.chkLiveVars, 0, 1)
 
-        frequency_label = QLabel("Frequency:")
+        frequency_label = QLabel("Layout refresh:")
         self.spnFrequency = SpinBox()
-        self.spnFrequency.setRange(1, 1000)
-        self.spnFrequency.setValue(10)
-        self.spnFrequency.setSuffix(" evals")
+        self.spnFrequency.setRange(1, 10)
+        self.spnFrequency.setValue(3)
+        self.spnFrequency.setSuffix(" /s")
+        self.spnFrequency.setToolTip("Layout updates per second while running.")
         frequency_label.setBuddy(self.spnFrequency)
         layout.addWidget(frequency_label, 1, 0)
         layout.addWidget(self.spnFrequency, 1, 1)
@@ -1011,8 +1030,12 @@ class OptimizationPanel(QWidget):
         service.completed.connect(self._on_optimization_finished)
         service.failed.connect(self._on_optimization_error)
         service.stateChanged.connect(self._on_optimization_state)
-        service.candidateAvailable.connect(self.btnCandidate.setEnabled)
-        self.btnCandidate.clicked.connect(self._open_candidate)
+        service.outcomeChanged.connect(self._on_outcome)
+        self.resultBar.applyClicked.connect(self._on_apply_clicked)
+        self.resultBar.applyConfirmed.connect(service.apply_candidate)
+        self.resultBar.discardClicked.connect(service.discard_candidate)
+        self.resultBar.undoClicked.connect(self._on_undo_applied)
+        self.connector.document_state.committed.connect(self._on_document_committed)
 
         # Connector signal → open add-variable dialog pre-filled
         self.connector.requestAddOptimizationVariable.connect(
@@ -1295,6 +1318,7 @@ class OptimizationPanel(QWidget):
 
         self.txtLog.clear()
         self._iteration_count = 0
+        self.resultBar.show_outcome({"state": "none"})
         self.txtLog.append("Starting optimization...")
         self.btnRun.setEnabled(False)
         self.btnStop.setEnabled(True)
@@ -1337,10 +1361,7 @@ class OptimizationPanel(QWidget):
             "enabled": self.chkLiveViz.isChecked(),
             "frequency": self.spnFrequency.value(),
         }
-        self._preview_context = {
-            "document_id": self.connector.document_state.token.document_id,
-            "surface_identities": tuple(self.connector.get_optic().surfaces),
-        }
+        self._begin_monitor()
         self.connector.run_optimization(cls, optimizer_kwargs)
 
     @Slot(dict)
@@ -1361,14 +1382,10 @@ class OptimizationPanel(QWidget):
             for row, value in enumerate(details.get("variables", [])):
                 if row < self.tblVariables.rowCount():
                     self.tblVariables.setItem(row, 2, QTableWidgetItem(f"{value:.4f}"))
-        if "preview" in details:
-            if self._preview is None:
-                from .optimization_preview import OptimizationPreview
-
-                self._preview = OptimizationPreview(self)
-            self._preview.current_theme = self.current_theme
-            self._preview.install(details["preview"], self._preview_context)
-            self._preview.show()
+        if not self.monitor.is_running:
+            # A run started elsewhere (e.g. a script): follow it anyway.
+            self._begin_monitor()
+        self.monitor.update_progress(details, self._preview_context)
         if "preview_error" in details:
             self.txtLog.append(
                 f"Candidate preview unavailable: {details['preview_error']}"
@@ -1379,6 +1396,9 @@ class OptimizationPanel(QWidget):
         self.txtLog.append(summary)
         if self.connector.is_optimization_running():
             return
+        self._restore_splitter()
+        self.monitor.finish(self._run_status(summary), self._final_merit)
+        self._final_merit = None
         self.btnRun.setEnabled(True)
         self.btnStop.setEnabled(False)
         self.btnStop.setText("■  Stop")
@@ -1395,40 +1415,76 @@ class OptimizationPanel(QWidget):
             self.btnStop.setText("Cancelling…")
             self.btnStop.setEnabled(False)
 
+    def _begin_monitor(self) -> None:
+        """Reset the monitor for a run that starts now."""
+        optic = self.connector.get_optic()
+        self._preview_context = {
+            "document_id": self.connector.document_state.token.document_id,
+            "surface_identities": tuple(optic.surfaces) if optic else (),
+        }
+        variables = self.connector.get_optimization_variables()
+        self.monitor.begin_run(
+            [self._variable_label(vd) for vd in variables],
+            [self.connector.get_variable_current_value(vd) for vd in variables],
+            live_layout=self.chkLiveViz.isChecked(),
+        )
+        self._focus_monitor()
+
+    def _focus_monitor(self) -> None:
+        """Give a short dock's spare height to the monitor for the run's duration."""
+        sizes = self._splitter.sizes()
+        if len(sizes) != 3 or sizes[1] >= 330:
+            return
+        top_min = self._splitter.widget(0).minimumSizeHint().height()
+        log_min = self._splitter.widget(2).minimumSizeHint().height()
+        spare = max(sizes[0] - top_min, 0) + max(sizes[2] - log_min, 0)
+        if spare <= 0:
+            return
+        self._saved_sizes = sizes
+        self._splitter.setSizes([top_min, sizes[1] + spare, log_min])
+
+    def _restore_splitter(self) -> None:
+        if self._saved_sizes is not None:
+            self._splitter.setSizes(self._saved_sizes)
+            self._saved_sizes = None
+
+    @staticmethod
+    def _variable_label(vd: dict) -> str:
+        coeff = f"[{vd['coeff_number']}]" if vd.get("coeff_number") is not None else ""
+        return f"S{vd.get('surface_number', '?')} {vd.get('type', '')}{coeff}"
+
+    @staticmethod
+    def _run_status(summary: str) -> str:
+        if summary.startswith("Optimization failed"):
+            return "failed"
+        if "cancelled" in summary.lower():
+            return "stopped"
+        return "finished"
+
+    @Slot(dict)
+    def _on_outcome(self, outcome: dict) -> None:
+        self.resultBar.show_outcome(outcome)
+        if outcome.get("state") != "none":
+            self._final_merit = outcome.get("final_merit")
+
     @Slot()
-    def _open_candidate(self) -> None:
-        from .main_window import MainWindow
-        from .services.job_records import BackendConfig
-
+    def _on_apply_clicked(self) -> None:
         service = self.connector._optimization_service
-        if service._candidate is None:
-            return
-        if service._candidate["candidate"].backend != BackendConfig.capture():
-            self.txtLog.append(
-                "Switch back to the calculation backend before opening this candidate."
-            )
-            return
-        try:
-            candidate = service._candidate["candidate"].restore()
-            window = MainWindow()
-        except Exception as exc:
-            self.txtLog.append(f"Could not open candidate: {exc}")
-            return
-        service.take_candidate()
-        window.connector._optic = candidate
-        candidate.name = (candidate.name or "System") + " — Optimization candidate"
-        window.connector.set_modified(True)
-        window.connector.opticLoaded.emit()
-        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        identity = id(window)
-        window.destroyed.connect(lambda: self._forget_candidate_window(identity))
-        self._candidate_windows.append(window)
-        window.show()
+        if service.candidate_is_stale:
+            self.resultBar.ask_confirm()
+        else:
+            service.apply_candidate()
 
-    def _forget_candidate_window(self, identity: int) -> None:
-        self._candidate_windows = [
-            window for window in self._candidate_windows if id(window) != identity
-        ]
+    @Slot()
+    def _on_undo_applied(self) -> None:
+        self.resultBar.show_outcome({"state": "none"})
+        self.connector.request_undo()
+
+    @Slot(object)
+    def _on_document_committed(self, _change: object) -> None:
+        """Keep Undo honest once the applied result is no longer the newest edit."""
+        service = self.connector._optimization_service
+        self.resultBar.set_undo_available(service.can_undo_applied)
 
     @Slot()
     def _on_stop(self) -> None:
@@ -1442,11 +1498,10 @@ class OptimizationPanel(QWidget):
     # ------------------------------------------------------------------
 
     def update_theme(self, theme_name: str) -> None:
-        """Propagate theme changes.  Reserved for future embedded plots.
+        """Propagate theme changes to the embedded monitor plots.
 
         Args:
             theme_name: ``"dark"`` or ``"light"``.
         """
         self.current_theme = theme_name
-        if self._preview is not None:
-            self._preview.update_theme(theme_name)
+        self.monitor.set_theme(theme_name)
