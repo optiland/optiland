@@ -51,7 +51,8 @@ class Surface2D(FaceColored):
         surface (Surface): The surface object containing the geometry.
         ray_extent (float): Local radial extent of valid incident ray samples.
         is_image_plane (bool): Use a schematic marker if this image endpoint
-            has no finite physical aperture. Defaults to False.
+            has no finite physical aperture and no valid ray samples.
+            Defaults to False.
 
     Attributes:
         surf (Surface): The surface object containing the geometry.
@@ -68,14 +69,15 @@ class Surface2D(FaceColored):
         self.surf = surface
         self.is_image_plane = is_image_plane
         extent = _finite_aperture_extent(surface)
+        has_rays = bool(be.isfinite(be.array(ray_extent))) and bool(ray_extent > 0)
         if extent is not None:
             self.extent = extent
             self.extent_source = "physical_aperture"
-        elif is_image_plane:
+        elif is_image_plane and not has_rays:
             self.extent = _schematic_image_extent(surface)
             self.extent_source = "schematic"
         else:
-            self.extent = ray_extent if be.isfinite(be.array(ray_extent)) else 0.0
+            self.extent = ray_extent if has_rays else 0.0
             self.extent_source = "ray_samples"
 
     # Maps projection name to the index of the viewing axis in global normal.
