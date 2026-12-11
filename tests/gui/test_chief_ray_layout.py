@@ -158,7 +158,8 @@ def test_one_ray_keeps_lens_outlines_and_image_marker(minimal_optic):
     assert data["extent"][1] > 4
     bodies = [p for p in data["primitives"] if p["role"] == "lens"]
     assert bodies and np.ptp(bodies[0]["xy"][:, 1]) > 8
-    assert data["extent_sources"][3] == "schematic"
+    # The undisplayed rim probes size the image plane as they size the lens.
+    assert data["extent_sources"][3] == "ray_samples"
 
 
 def test_blocked_chief_ends_at_first_blocker(minimal_optic):

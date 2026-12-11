@@ -12,7 +12,7 @@ from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.layout_tasks import prepare_2d, prepare_3d
 
 
-def test_prepared_image_marker_retains_schematic_extent_and_provenance(
+def test_prepared_image_marker_retains_extent_and_provenance(
     set_test_backend, minimal_optic
 ):
     minimal_optic.surfaces[2].aperture = RadialAperture(3)
@@ -21,7 +21,8 @@ def test_prepared_image_marker_retains_schematic_extent_and_provenance(
     def progress(*args):
         pass
 
-    for count in (3, 9):
+    # With 3 rays only the axial ray passes the stop, so no ray sizes the image.
+    for count, source in ((3, "schematic"), (9, "ray_samples")):
         data = prepare_2d(
             snapshot,
             {"num_rays": count, "distribution": "line_y"},
@@ -33,10 +34,15 @@ def test_prepared_image_marker_retains_schematic_extent_and_provenance(
             for primitive in data["primitives"]
             if primitive["role"] == "surface" and primitive["surfaces"] == (3,)
         )
-        assert "schematic image plane" in image["label"]
-        assert data["extent_sources"][3] == "schematic"
-        np.testing.assert_allclose(image["xy"][:, 1][[0, -1]], [-3, 3])
-        np.testing.assert_allclose(data["references"][3][1][[0, -1]], [-3, 3])
+        assert data["extent_sources"][3] == source
+        assert ("schematic image plane" in image["label"]) == (source == "schematic")
+        y = image["xy"][:, 1][[0, -1]]
+        if source == "schematic":
+            np.testing.assert_allclose(y, [-3, 3])
+        else:
+            assert 0 < y[1] < 3
+            np.testing.assert_allclose(y, [-y[1], y[1]])
+        np.testing.assert_allclose(data["references"][3][1][[0, -1]], y)
 
     data = prepare_3d(snapshot, {}, progress, threading.Event())
     image = next(mesh for mesh in data["meshes"] if mesh["surfaces"] == (3,))
