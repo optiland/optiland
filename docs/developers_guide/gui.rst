@@ -141,8 +141,36 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Provides Variables, Operands, and Optimizer tabs for building an `OptimizationProblem`
         against the current `Optic` instance.
     *   Lets users add/edit variables and operands (with dialogs for adding and auto-generating
-        operands), choose an optimizer and its settings, and run/stop the optimization with a
-        persistent live-updating merit-function view.
+        operands), choose an optimizer and its settings, and run/stop the optimization.
+    *   ``widgets/optimization_monitor.py`` provides ``OptimizationMonitor`` (merit history and
+        a variables table with sparklines, updated in place from
+        ``OptimizationService.progressChanged``) and ``OptimizationResultBar``.
+    *   The worker sends a 2D layout preview on a time-based cadence. ``MatplotlibViewer``
+        listens to the service directly and draws it with ``present_2d_preview`` over a ghost
+        of the starting design. The document is never modified by a preview; the viewer
+        returns to the document when the run ends or the document is edited.
+    *   Retained candidates are handled through ``OptimizationService.apply_candidate()`` and
+        ``discard_candidate()``. Apply uses the same undoable commit path as a converged run.
+        The GUI opens no top-level windows during optimization.
+
+*   **Surface Inspector (`surface_inspector.py`)**:
+
+    *   A dock that follows the lens editor selection and edits every parameter of a surface.
+    *   Parameters come from ``services/surface_parameters.py``: ``describe_surface`` returns
+        ``ParameterDescriptor`` objects (label, getter/setter, scalar or coefficient kind, and
+        the optimizer variable type and keyword arguments). This module has no Qt dependency
+        and is unit-tested on both backends. To expose a new geometry, add its descriptors
+        there.
+    *   Free/fixed state lives in the connector's optimization variable list
+        (``add_optimization_variable``, ``remove_optimization_variable``), which is the single
+        source of truth for the Optimization panel's Variables table.
+    *   ``widgets/free_gauge.py`` paints the range gauge used by both the Inspector and the
+        lens editor delegate, and ``LiveValueTracker`` shows live candidate values during a run.
+
+*   **Dash Panel (`dash_panel.py`)**:
+
+    *   Summary cards computed in one background job (``services/dash_tasks.py``) on the shared
+        calculation worker, debounced after document changes. A hidden Dash submits no work.
 
 *   **System Properties Panel (`system_properties_panel.py`)**:
 
@@ -152,6 +180,28 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   **Fields Editor**: Defines field points (e.g., angle or object height) and their vignetting factors.
     *   **Wavelengths Editor**: Manages the wavelengths used for analysis and their weights, including setting the primary wavelength.
     *   Changes made here are applied to the `Optic` object through the `OptilandConnector`.
+
+Workspaces
+~~~~~~~~~~
+
+Sidebar buttons activate *workspaces*: declarative dock arrangements defined in
+``panel_manager.py`` with ``WorkspaceSpec``, ``Split`` (weighted rows and
+columns) and ``Tabs``. ``DEFAULT_WORKSPACES`` holds the built-in ones, and
+``PanelManager.activate_workspace(name)`` applies one. Docks a workspace does
+not use are tabbed behind its focus dock and hidden, so saved layouts and the
+View menu still manage them.
+
+To add a workspace, create its dock and register both:
+
+.. code-block:: python
+
+   panel_manager.register_dock("my_dock", dock)
+   panel_manager.register_workspace(
+       "my_workspace", WorkspaceSpec("My workspace", layout, focus="my_dock")
+   )
+
+Name the workspace after the sidebar button that opens it, then remove that
+name from ``SidebarWidget._wip_buttons`` and call ``refresh_wip_state()``.
 
 Key Widgets
 ~~~~~~~~~~~~~~

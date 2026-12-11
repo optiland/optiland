@@ -15,6 +15,8 @@ The Optiland GUI provides a user-friendly way to:
 *   Visually inspect optical systems in 2D and 3D.
 *   Edit system parameters, including surface data (radius, thickness, material, etc.), aperture, field points, and wavelengths.
 *   Run various optical analyses (e.g., ray fans, spot diagrams, MTF).
+*   Inspect every parameter of a surface, including asphere and polynomial coefficients, and mark values as free for optimization.
+*   Optimize a design while watching the merit function and the lens evolve live.
 *   View analysis results graphically.
 *   Access an embedded Python terminal for advanced scripting and automation.
 
@@ -74,7 +76,7 @@ When you first open the Optiland GUI, you'll see a main window containing severa
     **middle-drag** pans, and the **mouse wheel** zooms around the pointer.
     Ordinary left-click is available for selection where the plot supports it
     and does not pan. These defaults also apply to sag plots, analysis plots
-    and optimizer candidate previews. There is currently no mouse-binding
+    and the live optimization preview. There is currently no mouse-binding
     settings window.
 
     Select **Zoom to rectangle** (a magnifier over a dotted rectangle) and
@@ -117,7 +119,62 @@ When you first open the Optiland GUI, you'll see a main window containing severa
        :align: center
        :width: 600px
 
-*   **Sidebar**: Located on the left, it provides quick navigation to show/hide the main panels like Lens Editor, Viewer, Analysis, etc.
+*   **Sidebar and workspaces**: Each sidebar button opens a *workspace*, a
+    panel arrangement tuned for one task:
+
+    *   **Dash**: a read-only system summary. Cards show first-order data
+        (EFL, F/#, image-space NA, BFL, total track, pupils, image height), a
+        small layout, a spot diagram, an FFT MTF, the aperture/field/wavelength
+        setup and, when operands exist, the merit function. Values are
+        computed in the background and refresh shortly after each edit.
+    *   **Design**: Lens Data Editor beside the System Viewer, with System
+        Properties and the Surface Inspector as tabs.
+    *   **Analysis**, **Optimization** and **Scripts**: the System Viewer and
+        Lens Data Editor beside the Analysis panel, Optimization panel or
+        Scripts Terminal.
+
+    Panels a workspace does not use are hidden, not closed; reopen any of them
+    from the **View** menu. **View > Workspace** lists the same workspaces.
+    Materials and Tolerancing are shown dimmed until they are available.
+
+*   **Surface Inspector**: Right-click a lens editor row and choose **Open in
+    Surface Inspector**, or use **View > Toggle Surface Inspector**. The
+    Inspector follows the selected surface and lists all of its parameters in
+    sections (Shape, Position, Material, Aperture), including radius, conic,
+    each aspheric/polynomial/Zernike coefficient and normalization radii. Use
+    the **+** and **-** buttons to add or remove coefficient terms. Edits can be
+    undone like any other lens edit.
+
+*   **Free parameters**: A value is either *fixed* or *free* for optimization.
+    Toggle it with the small button beside an Inspector row, or right-click a
+    lens editor cell and choose **Free for optimization** / **Fix**. Free values
+    are added to the Optimization panel's variables and show a thin accent
+    gauge below the value:
+
+    *   With bounds, the gauge spans *min* to *max* and a tick marks the current
+        value. The tick turns amber within 2 % of a bound, which usually means
+        the optimizer is pushing against that limit.
+    *   Without bounds, a dashed underline marks the value as free.
+
+    Set bounds in the Inspector's **Min** and **Max** columns. Free/fixed
+    toggles change the optimization variables, not the lens itself, so they are
+    not part of the undo history.
+
+*   **Optimization Panel**: Define variables, operands and the optimizer, then
+    click **Run**. The monitor below the setup tables shows the current merit
+    and the change from the start, a log-scale merit history, and each
+    variable's start value, current value, change and trend. While a run is in
+    progress, the System Viewer's **2D Layout** shows the live candidate over a
+    dashed outline of the starting design, labelled *Live optimization preview
+    · document unchanged*. Clear **Live layout** to turn this off, and set how
+    often it refreshes with **Refresh**. Editing the lens during a run pauses
+    the preview.
+
+    When a run converges, its result is applied and the result bar offers
+    **Undo**. When it stops without converging, or the lens changed while it
+    ran, the candidate is kept and the bar offers **Apply** or **Discard**.
+    Nothing opens in a separate window.
+
 *   **Python Terminal** (View > Python Terminal): An embedded IPython terminal for advanced users who want to interact with the optical system programmatically using Optiland's Python API.
 
 Command Palette (Ctrl+K)
