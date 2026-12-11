@@ -8,6 +8,7 @@ keeps each class focused on a single responsibility."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QRect, Qt
@@ -30,6 +31,115 @@ if TYPE_CHECKING:
 # Default theme applied before the user's preference is loaded.
 _DEFAULT_THEME = "dark"
 
+# Name of the workspace shown on first launch and by "Reset Window Layout".
+DEFAULT_WORKSPACE = "design"
+
+# Fraction of the screen's available area used for a freshly created window.
+_SCREEN_FILL = 0.88
+
+
+@dataclass(frozen=True)
+class Split:
+    """A row (``"h"``) or column (``"v"``) of weighted layout nodes.
+
+    Attributes:
+        orientation: ``"h"`` places the children side by side, ``"v"`` stacks
+            them top to bottom.
+        children: ``(weight, node)`` pairs. Weights are relative, so only
+            their ratios matter.
+    """
+
+    orientation: str
+    children: tuple[tuple[float, LayoutNode], ...]
+
+
+@dataclass(frozen=True)
+class Tabs:
+    """Several docks sharing one area as tabs.
+
+    Attributes:
+        keys: Dock keys; the first one is shown unless ``active`` says otherwise.
+        active: Key of the tab to raise. Defaults to the first key.
+    """
+
+    keys: tuple[str, ...]
+    active: str | None = None
+
+
+# A layout node is a dock key (``str``), a :class:`Tabs` group or a :class:`Split`.
+LayoutNode = str | Tabs | Split
+
+
+@dataclass(frozen=True)
+class WorkspaceSpec:
+    """A named dock arrangement that a sidebar button activates.
+
+    Docks that do not appear in ``layout`` are hidden while the workspace is
+    active; the View menu can still bring them back.
+
+    Attributes:
+        title: Human readable name, used in notifications.
+        layout: The arrangement of the main (non-sidebar) docks.
+        focus: Dock key that receives focus and is raised when the workspace
+            opens.
+    """
+
+    title: str
+    layout: LayoutNode
+    focus: str
+
+
+def _row(*children: tuple[float, LayoutNode]) -> Split:
+    return Split("h", tuple(children))
+
+
+def _column(*children: tuple[float, LayoutNode]) -> Split:
+    return Split("v", tuple(children))
+
+
+# Dock keys: "lens", "viewer", "properties", "analysis", "optimization",
+# "terminal". Extensions (for example a dash dock) add their own through
+# :meth:`PanelManager.register_dock` and :meth:`PanelManager.register_workspace`.
+_CONTEXT_COLUMN = _column((55, "viewer"), (45, "lens"))
+
+DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
+    "design": WorkspaceSpec(
+        "Design",
+        _row(
+            (46, "lens"),
+            (54, _column((64, "viewer"), (36, "properties"))),
+        ),
+        focus="lens",
+    ),
+    "analysis": WorkspaceSpec(
+        "Analysis", _row((34, _CONTEXT_COLUMN), (66, "analysis")), focus="analysis"
+    ),
+    "optimization": WorkspaceSpec(
+        "Optimization",
+        _row((34, _CONTEXT_COLUMN), (66, "optimization")),
+        focus="optimization",
+    ),
+    "scripts": WorkspaceSpec(
+        "Scripts", _row((34, _CONTEXT_COLUMN), (66, "terminal")), focus="terminal"
+    ),
+}
+
+
+def default_window_size(available_width: int, available_height: int) -> tuple[int, int]:
+    """Return an initial window size that scales with the screen.
+
+    Args:
+        available_width: Usable screen width in pixels.
+        available_height: Usable screen height in pixels.
+
+    Returns:
+        ``(width, height)``, never smaller than 1100 x 700.
+    """
+    return (
+        max(1100, int(available_width * _SCREEN_FILL)),
+        max(700, int(available_height * _SCREEN_FILL)),
+    )
+
 
 class PanelManager:
     """Manages the instantiation and layout of all GUI panels.
@@ -45,6 +155,9 @@ class PanelManager:
         self.connector = connector
         self.all_docks: list[QDockWidget] = []
         self.sidebar: QDockWidget | None = None
+        self.workspaces: dict[str, WorkspaceSpec] = dict(DEFAULT_WORKSPACES)
+        self.current_workspace: str | None = None
+        self._extra_docks: dict[str, QDockWidget] = {}
 
     def create_all_panels(self, parent_for_iface: QWidget) -> None:
         """Create instances of all panels and their containing dock widgets.
@@ -185,7 +298,221 @@ class PanelManager:
 
     def setup_default_layout(self) -> None:
         """Arrange the dock widgets into the application's default layout."""
-        self.arrange_workspace("four_panes")
+        self.activate_workspace(DEFAULT_WORKSPACE)
+
+    # ------------------------------------------------------------------
+    # Workspaces
+    # ------------------------------------------------------------------
+    def dock_registry(self) -> dict[str, QDockWidget]:
+        """Return the dock key to dock mapping used by workspace layouts."""
+        registry = {
+            "lens": getattr(self, "lens_editor_dock", None),
+            "viewer": getattr(self, "viewer_dock", None),
+            "properties": getattr(self, "system_properties_dock", None),
+            "analysis": getattr(self, "analysis_dock", None),
+            "optimization": getattr(self, "optimization_dock", None),
+            "terminal": getattr(self, "terminal_dock", None),
+        }
+        registry.update(self._extra_docks)
+        return {key: dock for key, dock in registry.items() if dock is not None}
+
+    def register_dock(self, key: str, dock: QDockWidget) -> None:
+        """Make an additional dock addressable from workspace layouts.
+
+        Use this for docks created outside :meth:`create_all_panels` (for
+        example a dash dock). The dock is appended to :attr:`all_docks` so
+        that layout resets, View-menu toggles and equalisation manage it.
+
+        Args:
+            key: Name used in :class:`WorkspaceSpec` layouts.
+            dock: The dock widget to manage.
+        """
+        self._extra_docks[key] = dock
+        if dock not in self.all_docks:
+            self.all_docks.append(dock)
+
+    def register_workspace(self, name: str, spec: WorkspaceSpec) -> None:
+        """Add or replace a workspace that :meth:`activate_workspace` can open.
+
+        The name should match the sidebar button name that activates it, as
+        in ``SidebarWidget.menuSelected``. To add a "dash" workspace: create
+        its dock, call :meth:`register_dock` ``("dash", dock)``, call this
+        method with ``WorkspaceSpec("Dash", "dash", focus="dash")`` (or any
+        layout built from :class:`Split` and :class:`Tabs`), and remove
+        ``"dash"`` from ``SidebarWidget._wip_buttons``.
+
+        Args:
+            name: Workspace name, equal to the sidebar button name.
+            spec: The arrangement.
+        """
+        self.workspaces[name] = spec
+
+    @staticmethod
+    def _leaf(node: LayoutNode) -> str:
+        """Return the first dock key of a layout node."""
+        if isinstance(node, str):
+            return node
+        if isinstance(node, Tabs):
+            return node.keys[0]
+        return PanelManager._leaf(node.children[0][1])
+
+    @staticmethod
+    def _keys(node: LayoutNode) -> list[str]:
+        if isinstance(node, str):
+            return [node]
+        if isinstance(node, Tabs):
+            return list(node.keys)
+        return [key for _, child in node.children for key in PanelManager._keys(child)]
+
+    def _subdivide(self, node: LayoutNode, docks: dict[str, QDockWidget]) -> None:
+        """Realise ``node`` once its first dock is already in place.
+
+        Sibling cells are created before any cell is subdivided, so that a
+        column split never ends up inside only one of its neighbours.
+        """
+        window = self.main_window
+        if isinstance(node, Tabs):
+            for key in node.keys[1:]:
+                window.tabifyDockWidget(docks[node.keys[0]], docks[key])
+            return
+        if isinstance(node, str):
+            return
+        orientation = Qt.Horizontal if node.orientation == "h" else Qt.Vertical
+        children = [child for _, child in node.children]
+        previous = docks[self._leaf(children[0])]
+        for child in children[1:]:
+            dock = docks[self._leaf(child)]
+            window.splitDockWidget(previous, dock, orientation)
+            previous = dock
+        for child in children:
+            self._subdivide(child, docks)
+
+    def _apply_sizes(
+        self,
+        node: LayoutNode,
+        docks: dict[str, QDockWidget],
+        width: float,
+        height: float,
+    ) -> None:
+        """Distribute ``width`` x ``height`` among a node's weighted children."""
+        if not isinstance(node, Split):
+            return
+        horizontal = node.orientation == "h"
+        total = sum(weight for weight, _ in node.children)
+        leads = [docks[self._leaf(child)] for _, child in node.children]
+        extent = width if horizontal else height
+        sizes = [max(1, int(extent * weight / total)) for weight, _ in node.children]
+        self.main_window.resizeDocks(
+            leads, sizes, Qt.Horizontal if horizontal else Qt.Vertical
+        )
+        for (_, child), size in zip(node.children, sizes, strict=True):
+            self._apply_sizes(
+                child,
+                docks,
+                size if horizontal else width,
+                height if horizontal else size,
+            )
+
+    def apply_workspace_sizes(self) -> None:
+        """Re-apply the current workspace's proportions to the window size.
+
+        Call this once the window has its final size (for example on first
+        show) so that dock sizes follow the screen rather than the size the
+        window had when the layout was built.
+        """
+        spec = self.workspaces.get(self.current_workspace or "")
+        if spec is None:
+            return
+        docks = self.dock_registry()
+        window = self.main_window
+        window.layout().activate()
+        sidebar_width = self.sidebar.width() if self.sidebar is not None else 0
+        # The sidebar spans the full dock-area height; fall back to the window.
+        height = self.sidebar.height() if self.sidebar is not None else 0
+        width = max(1, window.width() - sidebar_width)
+        self._apply_sizes(spec.layout, docks, width, height or window.height() - 140)
+        window.layout().activate()
+
+    def activate_workspace(self, name: str) -> None:
+        """Dock, show and size the panels of a named workspace.
+
+        Panels outside the workspace are hidden, not destroyed, so their
+        contents and results are retained. Everything else about a panel stays
+        owned by the panel itself.
+
+        Args:
+            name: A key of :attr:`workspaces`.
+
+        Raises:
+            ValueError: If ``name`` is not a registered workspace.
+        """
+        if name not in self.workspaces:
+            raise ValueError(f"Unknown workspace: {name}")
+        spec = self.workspaces[name]
+        docks = self.dock_registry()
+        window = self.main_window
+        updates_enabled = window.updatesEnabled()
+        window.setUpdatesEnabled(False)
+        try:
+            self._detach_all_docks()
+            window.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar)
+            window.addDockWidget(Qt.RightDockWidgetArea, docks[self._leaf(spec.layout)])
+            self._subdivide(spec.layout, docks)
+            self.sidebar.show()
+            for key in self._keys(spec.layout):
+                docks[key].show()
+            self._raise_tabs(spec.layout, docks)
+            docks[spec.focus].raise_()
+            self._park_unused_docks(spec, docks)
+            self._reset_terminal_docks()
+            self.current_workspace = name
+            self.apply_workspace_sizes()
+            sidebar_widget = getattr(self, "sidebar_content_widget", None)
+            if sidebar_widget is not None:
+                sidebar_widget.select(name)
+        finally:
+            window.setUpdatesEnabled(updates_enabled)
+
+    def _park_unused_docks(
+        self, spec: WorkspaceSpec, docks: dict[str, QDockWidget]
+    ) -> None:
+        """Hide the docks a workspace does not use, but keep them in the layout.
+
+        A parked dock is tabbed behind the focus dock and hidden. Staying in
+        the layout means saved workspaces record it as hidden, and the View
+        menu brings it back as a tab beside the focus dock.
+        """
+        used = set(self._keys(spec.layout))
+        anchor = docks[spec.focus]
+        for dock in self.all_docks:
+            if dock is self.sidebar or dock in (docks[key] for key in used):
+                continue
+            self.main_window.tabifyDockWidget(anchor, dock)
+            dock.hide()
+
+    def _detach_all_docks(self) -> None:
+        """Dock every panel and take it out of the layout, ready to rebuild it."""
+        for dock in self.all_docks:
+            dock.setFloating(False)
+            self.main_window.removeDockWidget(dock)
+
+    def _raise_tabs(self, node: LayoutNode, docks: dict[str, QDockWidget]) -> None:
+        if isinstance(node, Tabs):
+            docks[node.active or node.keys[0]].raise_()
+        elif isinstance(node, Split):
+            for _, child in node.children:
+                self._raise_tabs(child, docks)
+
+    def _reset_terminal_docks(self) -> None:
+        """Place the script editor and console side by side in the terminal."""
+        terminal = self.python_terminal
+        for dock in (terminal.editor_dock, terminal.console_dock):
+            dock.setFloating(False)
+            terminal.dock_area.removeDockWidget(dock)
+        terminal.dock_area.addDockWidget(Qt.LeftDockWidgetArea, terminal.editor_dock)
+        terminal.dock_area.addDockWidget(Qt.RightDockWidgetArea, terminal.console_dock)
+        terminal.editor_dock.show()
+        terminal.console_dock.show()
 
     def arrange_workspace(self, arrangement: str) -> None:
         """Arrange existing panels into two columns or four split panes.
@@ -200,9 +527,7 @@ class PanelManager:
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
         try:
-            for dock in self.all_docks:
-                dock.setFloating(False)
-                window.removeDockWidget(dock)
+            self._detach_all_docks()
             window.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar)
             window.addDockWidget(Qt.RightDockWidgetArea, self.lens_editor_dock)
             window.splitDockWidget(
@@ -227,19 +552,9 @@ class PanelManager:
             self.analysis_dock.raise_()
             if arrangement == "four_panes":
                 self.terminal_dock.raise_()
-            terminal = self.python_terminal
-            for dock in (terminal.editor_dock, terminal.console_dock):
-                dock.setFloating(False)
-                terminal.dock_area.removeDockWidget(dock)
-            terminal.dock_area.addDockWidget(
-                Qt.LeftDockWidgetArea, terminal.editor_dock
-            )
-            terminal.dock_area.addDockWidget(
-                Qt.RightDockWidgetArea, terminal.console_dock
-            )
-            terminal.editor_dock.show()
-            terminal.console_dock.show()
+            self._reset_terminal_docks()
             window.layout().activate()
+            self.current_workspace = None
             self.equalize_workspace()
         finally:
             window.setUpdatesEnabled(updates_enabled)
@@ -340,12 +655,18 @@ class PanelManager:
             tm.notify(message, "info")
 
     def on_sidebar_menu_selected(self, button_name: str) -> None:
-        """Show and raise the dock widget corresponding to a sidebar button.
+        """Open the workspace that a sidebar button stands for.
 
         Args:
             button_name: Internal name of the clicked sidebar button (e.g.
                 ``"analysis"``, ``"design"``).
         """
+        activate = getattr(self, "activate_workspace", None)
+        if activate is not None and button_name in self.workspaces:
+            activate(button_name)
+            return
+        # Without workspace support (minimal hosts), fall back to fronting
+        # the single dock that belongs to the button.
         dock_map = {
             "analysis": self.analysis_dock,
             "optimization": self.optimization_dock,

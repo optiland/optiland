@@ -962,4 +962,23 @@ QLabel#LivePreviewBadge {
 }
 QLabel#LivePreviewBadge[state="paused"] {
     border: 1px solid #FFB74D;
+/* ===== Workstream B: layout and navigation polish (append-only) ===== */
+QTreeWidget#SystemPropertiesNav {
+    background-color: #F8F9FA;
+    color: #212529;
+    border: 1px solid #CED4DA;
+    border-radius: 3px;
+    outline: 0;
+    padding: 4px;
+}
+QTreeWidget#SystemPropertiesNav::item {
+    padding: 6px 8px;
+    border-radius: 3px;
+}
+QTreeWidget#SystemPropertiesNav::item:hover:!selected {
+    background-color: #DEE2E6;
+}
+QTreeWidget#SystemPropertiesNav::item:selected {
+    background-color: #6C757D;
+    color: #F8F9FA;
 }
