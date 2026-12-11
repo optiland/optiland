@@ -505,6 +505,37 @@ class OptilandConnector(QObject):
         """
         self._surface_service.set_surface_geometry_params(row, params_dict)
 
+    def get_surface_parameters(self, row: int) -> list:
+        """Return the Surface Inspector parameter descriptors of a surface.
+
+        Args:
+            row: Surface index.
+        """
+        return self._surface_service.get_surface_parameters(row)
+
+    def set_surface_parameter(self, row: int, key: str, value: float) -> bool:
+        """Write one Surface Inspector parameter (undoable).
+
+        Args:
+            row: Surface index.
+            key: Descriptor key.
+            value: New numeric value.
+        """
+        return self._surface_service.set_surface_parameter(row, key, value)
+
+    def add_coefficient_term(self, row: int) -> bool:
+        """Append a coefficient term to a surface (undoable)."""
+        return self._surface_service.add_coefficient_term(row)
+
+    def remove_coefficient_term(self, row: int) -> bool:
+        """Remove the last coefficient term of a surface (undoable)."""
+        return self._surface_service.remove_coefficient_term(row)
+
+    @property
+    def optimization_service(self):
+        """The :class:`OptimizationService` that owns variables and runs."""
+        return self._optimization_service
+
     # ------------------------------------------------------------------
     # SystemService delegation
     # ------------------------------------------------------------------

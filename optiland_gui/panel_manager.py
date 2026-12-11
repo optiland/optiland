@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
 from .analysis_panel import AnalysisPanel
 from .lens_editor import LensEditor
 from .optimization_panel import OptimizationPanel
+from .surface_inspector import SurfaceInspector
 from .surface_interaction import SurfaceInteractionState
 from .system_properties_panel import SystemPropertiesPanel
 from .viewer_panel import ViewerPanel
@@ -75,6 +76,17 @@ class PanelManager:
             self.lens_editor, "LensEditorDock", "Lens Data Editor"
         )
 
+        # Surface Inspector: created hidden and kept out of ``all_docks`` so the
+        # workspace arrangements leave it alone; it opens beside the lens editor.
+        self.surface_inspector = SurfaceInspector(
+            self.connector, interaction_state=self.surface_interaction
+        )
+        self.surface_inspector_dock = self._create_dock(
+            self.surface_inspector, "SurfaceInspectorDock", "Surface Inspector"
+        )
+        self.surface_inspector_dock.hide()
+        self.lens_editor.inspectorRequested.connect(self.show_surface_inspector)
+
         self.system_properties = SystemPropertiesPanel(self.connector)
         self.system_properties_dock = self._create_dock(
             self.system_properties, "SystemPropertiesDock", "System Properties"
@@ -112,6 +124,22 @@ class PanelManager:
             self.optimization_dock,
             self.terminal_dock,
         ]
+
+    def show_surface_inspector(self, surface_index: int | None = None) -> None:
+        """Show the Surface Inspector dock beside the lens editor.
+
+        Args:
+            surface_index: Surface to inspect; ``None`` keeps the selection.
+        """
+        window = self.main_window
+        dock = self.surface_inspector_dock
+        if window.dockWidgetArea(dock) == Qt.DockWidgetArea.NoDockWidgetArea:
+            # Beside the properties panels, so it never squeezes the lens editor.
+            window.tabifyDockWidget(self.system_properties_dock, dock)
+        dock.show()
+        dock.raise_()
+        if surface_index is not None:
+            self.surface_inspector.set_surface(surface_index)
 
     def _create_dock(
         self,
