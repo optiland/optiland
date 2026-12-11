@@ -102,19 +102,25 @@ def test_new_plot_resets_old_extents(set_test_backend, ray_type, monkeypatch):
 
 
 @pytest.mark.parametrize("component_type", [Surface2D, Surface3D])
-def test_unbounded_image_uses_nearest_finite_aperture_only_as_display_scale(
+def test_unbounded_image_uses_nearest_finite_aperture_only_without_rays(
     set_test_backend, component_type
 ):
     optic = _optic()
     optic.surfaces[1].aperture = RadialAperture(9)
     optic.surfaces[2].aperture = RadialAperture(2.5)
-    for sampled_extent in (0, 0.1, 1e6, be.nan):
+    for sampled_extent in (0, be.nan):
         component = component_type(
             optic.surfaces[-1], sampled_extent, is_image_plane=True
         )
         assert component.extent == 2.5
         assert component.extent_source == "schematic"
         assert component.surf is optic.surfaces[-1]
+    for sampled_extent in (0.1, 1e6):
+        component = component_type(
+            optic.surfaces[-1], sampled_extent, is_image_plane=True
+        )
+        assert component.extent == sampled_extent
+        assert component.extent_source == "ray_samples"
     assert optic.surfaces[-1].aperture is None
     assert optic.surfaces[-1].semi_aperture is None
 
@@ -122,7 +128,7 @@ def test_unbounded_image_uses_nearest_finite_aperture_only_as_display_scale(
 def test_image_without_finite_apertures_has_documented_fallback(set_test_backend):
     optic = _optic()
     optic.surfaces[2].aperture = RadialAperture(be.inf, r_min=0.25)
-    component = Surface2D(optic.surfaces[-1], 1e9, is_image_plane=True)
+    component = Surface2D(optic.surfaces[-1], 0, is_image_plane=True)
     assert component.extent == 1.0
     assert component.extent_source == "schematic"
     info = SurfaceInfoProvider(optic.surfaces).get_info(component)
@@ -155,13 +161,13 @@ def test_computed_semi_aperture_does_not_define_physical_image_size(set_test_bac
     # update_paraxial() stores sampled marginal/chief heights in this field.
     optic.surfaces[-1].semi_aperture = 1e9
     optic.surfaces[-2].semi_aperture = 1e8
-    component = Surface2D(optic.surfaces[-1], 1e6, is_image_plane=True)
+    component = Surface2D(optic.surfaces[-1], 0, is_image_plane=True)
     assert component.extent == 1.0
     assert component.extent_source == "schematic"
 
 
 @pytest.mark.parametrize("num_rays", [3, 5, 8, 14])
-def test_image_marker_is_stable_and_included_in_default_limits(
+def test_image_marker_spans_rays_and_is_included_in_default_limits(
     set_test_backend, num_rays
 ):
     optic = _optic()
@@ -174,16 +180,35 @@ def test_image_marker_is_stable_and_included_in_default_limits(
             for component in viewer.system.components
             if isinstance(component, Surface2D) and component.surf is optic.surfaces[-1]
         )
-        assert image.extent == 3
-        line = next(
-            line for line in ax.lines if "schematic image plane" in line.get_label()
-        )
+        r = float(be.to_numpy(viewer.rays.r_extent)[-1])
+        assert r > 0
+        assert float(be.to_numpy(image.extent)) == pytest.approx(r)
+        assert image.extent_source == "ray_samples"
+        line = next(line for line in ax.lines if line.get_xdata()[0] == 3)
         np.testing.assert_allclose(
-            [line.get_ydata().min(), line.get_ydata().max()], [-3, 3]
+            [line.get_ydata().min(), line.get_ydata().max()], [-r, r]
         )
-        assert ax.get_ylim()[0] < -3 and ax.get_ylim()[1] > 3
-        np.testing.assert_allclose(line.get_xdata(), 3)
+        assert ax.get_ylim()[0] < -r and ax.get_ylim()[1] > r
         assert optic.surfaces[-1].aperture is None
+    finally:
+        plt.close(fig)
+
+
+def test_image_plane_spans_full_field_rays(set_test_backend):
+    from optiland.samples.objectives import DoubleGauss
+
+    viewer = OpticViewer(DoubleGauss())
+    fig, _, _ = viewer.view(show=False)
+    try:
+        image = next(
+            component
+            for component in viewer.system.components
+            if isinstance(component, Surface2D) and component.is_image_plane
+        )
+        r = float(be.to_numpy(viewer.rays.r_extent)[-1])
+        assert r > 20
+        assert float(be.to_numpy(image.extent)) == pytest.approx(r)
+        assert image.extent_source == "ray_samples"
     finally:
         plt.close(fig)
 
@@ -199,11 +224,16 @@ def test_dead_image_coordinates_do_not_expand_default_limits(set_test_backend):
     assert -10 < limits[0] < 0 < limits[1] < 10
 
 
-def test_three_dimensional_image_actor_uses_schematic_extent(set_test_backend):
+@pytest.mark.parametrize(
+    "sampled_extent,expected,source", [(0, 3, "schematic"), (5, 5, "ray_samples")]
+)
+def test_three_dimensional_image_actor_extent(
+    set_test_backend, sampled_extent, expected, source
+):
     optic = _optic()
     optic.surfaces[2].aperture = RadialAperture(3)
     rays = Rays3D(optic)
-    rays.r_extent = be.full(4, 1e6)
+    rays.r_extent = be.full(4, sampled_extent)
     system = OpticalSystem(optic, rays, projection="3d")
     system._identify_components()
     image = next(
@@ -212,10 +242,10 @@ def test_three_dimensional_image_actor_uses_schematic_extent(set_test_backend):
         if component.surf is optic.surfaces[-1]
     )
     assert isinstance(image, Surface3D)
-    assert image.extent_source == "schematic"
+    assert image.extent_source == source
     bounds = image.get_surface().GetBounds()
     np.testing.assert_allclose(bounds[4:], [3, 3])
-    assert max(abs(value) for value in bounds[:4]) == pytest.approx(3)
+    assert max(abs(value) for value in bounds[:4]) == pytest.approx(expected)
 
 
 def test_custom_surface_renderer_keeps_existing_positional_data(
@@ -257,18 +287,17 @@ def test_first_blocking_hit_cannot_override_physical_aperture_fit(
 
 
 @pytest.mark.parametrize("projection,tilt", [("YZ", "rx"), ("XZ", "ry")])
-def test_tilted_image_marker_is_not_cropped_at_vertex_z_limits(
+def test_tilted_image_plane_is_not_cropped_at_vertex_z_limits(
     set_test_backend, projection, tilt
 ):
     optic = _optic()
-    optic.surfaces[-2].aperture = RadialAperture(8)
+    optic.surfaces[-1].aperture = RadialAperture(8)
+    optic.surfaces[-1].comment = "Image"
     setattr(optic.surfaces[-1].geometry.cs, tilt, np.pi / 3)
     viewer = OpticViewer(optic)
     fig, ax, _ = viewer.view(num_rays=3, projection=projection, show=False)
     try:
-        line = next(
-            line for line in ax.lines if "schematic image plane" in line.get_label()
-        )
+        line = next(line for line in ax.lines if line.get_label() == "Surface Image")
         assert np.ptp(line.get_xdata()) > 10
         assert ax.get_xlim()[0] < np.min(line.get_xdata())
         assert ax.get_xlim()[1] > np.max(line.get_xdata())
