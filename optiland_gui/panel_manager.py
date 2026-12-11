@@ -15,6 +15,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
 
 from .analysis_panel import AnalysisPanel
+from .dash_panel import DashPanel
 from .lens_editor import LensEditor
 from .optimization_panel import OptimizationPanel
 from .surface_inspector import SurfaceInspector
@@ -97,9 +98,10 @@ def _column(*children: tuple[float, LayoutNode]) -> Split:
     return Split("v", tuple(children))
 
 
-# Dock keys: "lens", "viewer", "properties", "analysis", "optimization",
-# "terminal". Extensions (for example a dash dock) add their own through
-# :meth:`PanelManager.register_dock` and :meth:`PanelManager.register_workspace`.
+# Dock keys: "lens", "viewer", "properties", "inspector", "analysis",
+# "optimization", "terminal", "dash". The last two are registered through
+# :meth:`PanelManager.register_dock` and :meth:`PanelManager.register_workspace`,
+# which is also how extensions add their own.
 _CONTEXT_COLUMN = _column((55, "viewer"), (45, "lens"))
 
 DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
@@ -107,7 +109,13 @@ DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
         "Design",
         _row(
             (46, "lens"),
-            (54, _column((64, "viewer"), (36, "properties"))),
+            (
+                54,
+                _column(
+                    (64, "viewer"),
+                    (36, Tabs(("properties", "inspector"), active="properties")),
+                ),
+            ),
         ),
         focus="lens",
     ),
@@ -189,15 +197,14 @@ class PanelManager:
             self.lens_editor, "LensEditorDock", "Lens Data Editor"
         )
 
-        # Surface Inspector: created hidden and kept out of ``all_docks`` so the
-        # workspace arrangements leave it alone; it opens beside the lens editor.
+        # Surface Inspector: tabbed beside System Properties in the Design
+        # workspace; hidden in the others until the lens editor asks for it.
         self.surface_inspector = SurfaceInspector(
             self.connector, interaction_state=self.surface_interaction
         )
         self.surface_inspector_dock = self._create_dock(
             self.surface_inspector, "SurfaceInspectorDock", "Surface Inspector"
         )
-        self.surface_inspector_dock.hide()
         self.lens_editor.inspectorRequested.connect(self.show_surface_inspector)
 
         self.system_properties = SystemPropertiesPanel(self.connector)
@@ -237,6 +244,12 @@ class PanelManager:
             self.optimization_dock,
             self.terminal_dock,
         ]
+        self.register_dock("inspector", self.surface_inspector_dock)
+
+        self.dash_panel = DashPanel(self.connector)
+        self.dash_dock = self._create_dock(self.dash_panel, "DashDock", "Dash")
+        self.register_dock("dash", self.dash_dock)
+        self.register_workspace("dash", WorkspaceSpec("Dash", "dash", focus="dash"))
 
     def show_surface_inspector(self, surface_index: int | None = None) -> None:
         """Show the Surface Inspector dock beside the lens editor.
@@ -246,6 +259,14 @@ class PanelManager:
         """
         window = self.main_window
         dock = self.surface_inspector_dock
+        spec = self.workspaces.get(self.current_workspace or "")
+        if (
+            spec is not None
+            and "inspector" not in self._keys(spec.layout)
+            and "design" in self.workspaces
+        ):
+            # Only the Design workspace has room for it beside the lens editor.
+            self.activate_workspace("design")
         if window.dockWidgetArea(dock) == Qt.DockWidgetArea.NoDockWidgetArea:
             # Beside the properties panels, so it never squeezes the lens editor.
             window.tabifyDockWidget(self.system_properties_dock, dock)
@@ -348,6 +369,35 @@ class PanelManager:
         self.workspaces[name] = spec
 
     @staticmethod
+    def _prune(node: LayoutNode, docks: dict[str, QDockWidget]) -> LayoutNode | None:
+        """Drop dock keys that no dock backs, so minimal hosts still lay out.
+
+        Returns ``None`` when nothing of ``node`` remains.
+        """
+        if isinstance(node, str):
+            return node if node in docks else None
+        if isinstance(node, Tabs):
+            keys = tuple(key for key in node.keys if key in docks)
+            if not keys:
+                return None
+            active = node.active if node.active in keys else None
+            return keys[0] if len(keys) == 1 else Tabs(keys, active)
+        children = tuple(
+            (weight, kept)
+            for weight, child in node.children
+            if (kept := PanelManager._prune(child, docks)) is not None
+        )
+        if not children:
+            return None
+        return (
+            children[0][1] if len(children) == 1 else Split(node.orientation, children)
+        )
+
+    def _layout_of(self, spec: WorkspaceSpec, docks: dict[str, QDockWidget]):
+        """Return ``spec.layout`` restricted to the docks that exist."""
+        return self._prune(spec.layout, docks)
+
+    @staticmethod
     def _leaf(node: LayoutNode) -> str:
         """Return the first dock key of a layout node."""
         if isinstance(node, str):
@@ -430,7 +480,12 @@ class PanelManager:
         # The sidebar spans the full dock-area height; fall back to the window.
         height = self.sidebar.height() if self.sidebar is not None else 0
         width = max(1, window.width() - sidebar_width)
-        self._apply_sizes(spec.layout, docks, width, height or window.height() - 140)
+        self._apply_sizes(
+            self._layout_of(spec, docks),
+            docks,
+            width,
+            height or window.height() - 140,
+        )
         window.layout().activate()
 
     def activate_workspace(self, name: str) -> None:
@@ -450,20 +505,23 @@ class PanelManager:
             raise ValueError(f"Unknown workspace: {name}")
         spec = self.workspaces[name]
         docks = self.dock_registry()
+        layout = self._layout_of(spec, docks)
+        if layout is None or spec.focus not in docks:
+            raise ValueError(f"Workspace {name!r} has no available docks")
         window = self.main_window
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
         try:
             self._detach_all_docks()
             window.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar)
-            window.addDockWidget(Qt.RightDockWidgetArea, docks[self._leaf(spec.layout)])
-            self._subdivide(spec.layout, docks)
+            window.addDockWidget(Qt.RightDockWidgetArea, docks[self._leaf(layout)])
+            self._subdivide(layout, docks)
             self.sidebar.show()
-            for key in self._keys(spec.layout):
+            for key in self._keys(layout):
                 docks[key].show()
-            self._raise_tabs(spec.layout, docks)
+            self._raise_tabs(layout, docks)
             docks[spec.focus].raise_()
-            self._park_unused_docks(spec, docks)
+            self._park_unused_docks(layout, spec.focus, docks)
             self._reset_terminal_docks()
             self.current_workspace = name
             self.apply_workspace_sizes()
@@ -474,7 +532,7 @@ class PanelManager:
             window.setUpdatesEnabled(updates_enabled)
 
     def _park_unused_docks(
-        self, spec: WorkspaceSpec, docks: dict[str, QDockWidget]
+        self, layout: LayoutNode, focus: str, docks: dict[str, QDockWidget]
     ) -> None:
         """Hide the docks a workspace does not use, but keep them in the layout.
 
@@ -482,8 +540,8 @@ class PanelManager:
         the layout means saved workspaces record it as hidden, and the View
         menu brings it back as a tab beside the focus dock.
         """
-        used = set(self._keys(spec.layout))
-        anchor = docks[spec.focus]
+        used = set(self._keys(layout))
+        anchor = docks[focus]
         for dock in self.all_docks:
             if dock is self.sidebar or dock in (docks[key] for key in used):
                 continue
@@ -545,6 +603,8 @@ class PanelManager:
                 window.tabifyDockWidget(self.analysis_dock, self.terminal_dock)
             window.tabifyDockWidget(self.analysis_dock, self.system_properties_dock)
             window.tabifyDockWidget(self.analysis_dock, self.optimization_dock)
+            for extra in self._extra_docks.values():
+                window.tabifyDockWidget(self.analysis_dock, extra)
             for dock in self.all_docks:
                 dock.show()
             self.lens_editor_dock.raise_()
@@ -689,3 +749,4 @@ class PanelManager:
         self.viewer_panel.update_theme(theme_name)
         self.python_terminal.set_theme(theme_name)
         self.optimization_panel.update_theme(theme_name)
+        self.dash_panel.set_theme(theme_name)

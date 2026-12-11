@@ -941,3 +941,26 @@ QTreeWidget#SystemPropertiesNav::item:selected {
     background-color: #007ACC;
     color: #FFFFFF;
 }
+
+/* ===== Dash workspace (append-only) ===== */
+QWidget#DashPanel, QScrollArea#DashScroll, QWidget#DashContent {
+    background: transparent;
+    border: none;
+}
+QLabel#DashTitle { font-size: 14px; font-weight: 600; color: #E6E8EB; }
+QLabel#DashStatus { color: #8B929B; }
+QLabel#DashStatus[state="loading"] { color: #007ACC; }
+QLabel#DashStatus[state="error"] { color: #E57373; }
+QPushButton#DashRefresh { padding: 3px 12px; }
+QFrame#DashCard {
+    background-color: #262626;
+    border: 1px solid #3A3F46;
+    border-radius: 6px;
+}
+QFrame#DashCard QLabel { background: transparent; }
+QLabel#DashCardTitle { color: #8B929B; font-size: 10px; font-weight: 600; }
+QLabel#DashCardNote { color: #8B929B; padding: 16px 4px; }
+QLabel#DashCardNote[kind="error"] { color: #E57373; }
+QLabel#DashMetricLabel { color: #8B929B; font-size: 11px; }
+QLabel#DashMetricValue { color: #E6E8EB; font-size: 15px; font-weight: 600; }
+QLabel#DashSystemText { color: #B4BAC2; }

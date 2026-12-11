@@ -136,7 +136,6 @@ class SidebarWidget(QWidget):
         # a workspace that goes live is enabled by removing its name here and
         # calling :meth:`refresh_wip_state`.
         self._wip_buttons = [
-            "dash",
             "materials",
             "tolerancing",
         ]
