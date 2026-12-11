@@ -235,8 +235,14 @@ class _BaseRenderer:
             self._prim_vline(tick_x1, ca_y_bot, ca_y_top, role="aperture_bracket")
             label_x = tick_x1 + side * 1.0
             label_ha = "right" if si == 0 else "left"
+            # Keep the diameter labels clear of the optical axis. Alternate
+            # sides so each label remains close to its bracket without
+            # colliding with the axis line.
+            label_y = (ca_y_top + ca_y_bot) / 2 + (1 if si == 0 else -1) * (
+                self._text_height_mm("aperture_bracket_label") + 0.5
+            )
             self._prim_text(
-                (label_x, (ca_y_top + ca_y_bot) / 2),
+                (label_x, label_y),
                 f"Øₑ {ca_d:.2f}",
                 ha=label_ha,
                 va="center",
@@ -645,8 +651,16 @@ class _BaseRenderer:
                 self._prim_vline(xa, eth_y, th_y, role="dims")
                 self._prim_vline(xb, eth_y, th_y, role="dims")
                 self._prim_dim_arrow((xa, th_y), (xb, th_y), role="dims")
+                component_label_y = (
+                    et_dy
+                    + 1.5
+                    + self._text_height_mm("dim_et")
+                    + 1.0
+                    + self._text_height_mm("dim_component")
+                    + ci * (self._text_height_mm("dim_component") + 1.0)
+                )
                 self._prim_text(
-                    ((xa + xb) / 2, th_y + 2),
+                    ((xa + xb) / 2, component_label_y),
                     f"t{ci + 1} = {th:.2f}",
                     ha="center",
                     va="bottom",
@@ -654,6 +668,12 @@ class _BaseRenderer:
                 )
 
         return phys_d
+
+    def _text_height_mm(self, role: str) -> float:
+        """Return the configured text height in optical millimetres."""
+        height_base, scale_attr, *_ = self._TEXT_ROLE_STYLE[role]
+        height = height_base * getattr(self.style, scale_attr)
+        return height if self._plain_text else height * 25.4 / 72
 
     def _fmt_dim_text(self, value: str, tol_m: str) -> str:
         """Wrap *value* + tolerance markup identically to how the matplotlib
