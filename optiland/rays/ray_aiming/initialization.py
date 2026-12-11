@@ -10,6 +10,7 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import abc
+import math
 import warnings
 from typing import TYPE_CHECKING
 
@@ -37,21 +38,53 @@ class StopSizeStrategy(abc.ABC):
 class FloatByStopStrategy(StopSizeStrategy):
     """Strategy for 'Float By Stop Size' aperture type.
 
-    Simply returns the user-defined semi-diameter of the Stop Surface.
+    Returns the radius of the Stop Surface:
+
+    - if the stop has its own radial or rectangular physical aperture with a
+      finite outer limit, the radius of that aperture (an infinite outer
+      limit means "no limit" and is treated like any other aperture below);
+    - if the stop carries another kind of physical aperture (for example
+      elliptical), the larger of half the user-defined stop diameter and the
+      largest absolute value of the aperture extent, as
+      ``OpticUpdater.update_paraxial()`` would store it (half the stop
+      diameter alone if the extent is not finite);
+    - otherwise half of the user-defined stop diameter (the aperture value).
     """
 
     def calculate_stop_radius(self) -> float:
         stop_index = self.optic.surfaces.stop_index
         surface = self.optic.surfaces[stop_index]
 
-        # Check for explicit aperture object first
-        if surface.aperture and hasattr(surface.aperture, "r_max"):
-            return surface.aperture.r_max
-        elif surface.aperture and hasattr(surface.aperture, "x_max"):
-            return (surface.aperture.x_max + surface.aperture.y_max) / 2.0
+        # Check for explicit aperture object first. An infinite outer limit (e.g. the
+        # outer radius of a Zemax obscuration) means "no limit", as in
+        # update_paraxial(): such an aperture does not set the radius.
+        aperture = surface.aperture
+        if (
+            aperture
+            and hasattr(aperture, "r_max")
+            and math.isfinite(to_float(aperture.r_max))
+        ):
+            return aperture.r_max
+        elif (
+            aperture
+            and hasattr(aperture, "x_max")
+            and math.isfinite(to_float(aperture.x_max))
+            and math.isfinite(to_float(aperture.y_max))
+        ):
+            return (aperture.x_max + aperture.y_max) / 2.0
 
-        # Fallback to semi_aperture attribute
-        return float(surface.semi_aperture)
+        # Half the stop diameter (the aperture value). Unlike
+        # surface.semi_aperture it is always set and follows set_aperture().
+        radius = to_float(self.optic.aperture.value) / 2.0
+
+        # Another kind of physical aperture (e.g. elliptical): use its extent
+        # as update_paraxial() does, i.e. the larger of the two, but only if the
+        # extent is finite.
+        if surface.aperture:
+            extent = [abs(to_float(e)) for e in surface.aperture.extent]
+            if all(math.isfinite(e) for e in extent):
+                radius = max(radius, max(extent))
+        return radius
 
 
 class ParaxialReferenceStrategy(StopSizeStrategy):
