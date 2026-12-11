@@ -241,11 +241,7 @@ def test_candidate_preview_and_panel_slots_do_not_modify_live_document(
     panel = OptimizationPanel(connector)
     panel._refresh_variables_table()
     panel.chkLiveVars.setChecked(True)
-    panel._preview_context = {
-        "document_id": connector.document_state.token.document_id,
-        "surface_identities": tuple(original.surfaces),
-    }
-    service.preview_options = {"enabled": True, "frequency": 1}
+    service.preview_options = {"enabled": True, "frequency": 3}
     completed, errors, progress = [], [], []
     service.progressChanged.connect(progress.append)
     service.run(
@@ -256,43 +252,63 @@ def test_candidate_preview_and_panel_slots_do_not_modify_live_document(
     try:
         assert not errors
         assert any("preview" in item for item in progress)
-        assert panel._preview is not None
-        assert panel._preview.ax.lines
+        # The monitor follows a run that was not started from the panel.
+        assert panel.monitor.has_run
+        assert panel.monitor._viewer.ax.lines
+        assert panel.monitor._merits
         assert connector.get_optic() is original
         panel.update_theme("light")
-        assert panel._preview.current_theme == "light"
+        assert panel.monitor._viewer.current_theme == "light"
         assert panel.btnRun.isEnabled()
         assert not panel.btnStop.isEnabled()
-        assert panel.btnCandidate.isEnabled()
+        assert not panel.resultBar.isHidden()
+        assert not panel.resultBar.btnApply.isHidden()
     finally:
         panel.close()
 
 
-def test_separate_candidate_window_is_released_after_close(
-    qapp, owned_service, monkeypatch
-):
-    from PySide6.QtCore import QCoreApplication, QEvent
-    from PySide6.QtWidgets import QWidget
-
-    from optiland_gui.optimization_panel import OptimizationPanel
-
-    class CandidateWindow(QWidget):
-        def __init__(self):
-            super().__init__()
-            self.connector = OptilandConnector()
-
-    monkeypatch.setattr("optiland_gui.main_window.MainWindow", CandidateWindow)
+def test_retained_candidate_applies_as_one_undoable_step(qapp, owned_service):
     connector, service = owned_service
-    panel = OptimizationPanel(connector)
-    service._candidate = {"candidate": OpticSnapshot.capture(connector.get_optic())}
-    panel._open_candidate()
-    assert len(panel._candidate_windows) == 1
-    window = panel._candidate_windows[0]
-    assert window.connector.get_optic() is not connector.get_optic()
-    window.close()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    assert not panel._candidate_windows
-    panel.close()
+    original = connector.get_optic()
+    completed, errors, outcomes = [], [], []
+    service.outcomeChanged.connect(outcomes.append)
+    original.surfaces[1].comment = "User edit"
+    service.run(
+        DelayedOptimizer, {}, on_finished=completed.append, on_error=errors.append
+    )
+    connector.notify_change("metadata")
+    wait_for(qapp, lambda: completed or errors, timeout=25)
+    assert not errors
+    assert service.has_candidate and service.candidate_is_stale
+    assert outcomes[-1]["state"] == "retained" and outcomes[-1]["stale"]
+    assert service.apply_candidate()
+    assert not service.has_candidate
+    assert connector.get_optic() is not original
+    assert connector.get_optic().surfaces[1].thickness == 8.0
+    assert outcomes[-1]["state"] == "applied"
+    assert service.can_undo_applied
+    connector.undo()
+    assert connector.get_optic().surfaces[1].thickness == 5.0
+    assert not service.apply_candidate()
+
+
+def test_discard_candidate_leaves_document_alone(qapp, owned_service):
+    connector, service = owned_service
+    original = connector.get_optic()
+    completed, errors, available, outcomes = [], [], [], []
+    service.candidateAvailable.connect(available.append)
+    service.outcomeChanged.connect(outcomes.append)
+    service.run(
+        DelayedOptimizer, {}, on_finished=completed.append, on_error=errors.append
+    )
+    connector.notify_change("metadata")
+    wait_for(qapp, lambda: completed or errors, timeout=25)
+    assert service.has_candidate
+    service.discard_candidate()
+    assert not service.has_candidate
+    assert available[-1] is False and outcomes[-1] == {"state": "none"}
+    assert connector.get_optic() is original
+    assert not connector._undo_redo_manager.can_undo()
 
 
 def native_dls_parameters():

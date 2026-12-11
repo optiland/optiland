@@ -282,12 +282,10 @@ def optimize(
             "x": x,
         }
         preview = parameters.get("preview", {})
-        frequency = max(int(preview.get("frequency", 10)), 1)
-        if (
-            preview.get("enabled")
-            and counters["evaluations"] >= frequency
-            and now - last_preview >= 1.0
-        ):
+        # The layout refresh is time based; the first report carries the
+        # starting design so the monitor can draw it as a reference.
+        interval = 1.0 / max(float(preview.get("frequency", 3)), 0.1)
+        if preview.get("enabled") and now - last_preview >= interval:
             from .layout_tasks import prepare_2d
 
             try:

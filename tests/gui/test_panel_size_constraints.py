@@ -140,6 +140,8 @@ def test_live_update_keyboard_controls_preserve_preview_and_variable_options(
     optimization.show()
     optimization.activateWindow()
     qapp.processEvents()
+    assert optimization.chkLiveViz.isChecked()  # Live layout is on by default.
+    optimization.chkLiveViz.setChecked(False)
     optimization.chkLiveViz.setFocus()
     QTest.keyClick(optimization.chkLiveViz, Qt.Key_Space)
     assert optimization.chkLiveViz.isChecked()
@@ -149,7 +151,7 @@ def test_live_update_keyboard_controls_preserve_preview_and_variable_options(
     assert optimization.chkLiveVars.isChecked()
     QTest.keyClick(optimization.chkLiveVars, Qt.Key_Tab)
     assert qapp.focusWidget() is optimization.spnFrequency
-    optimization.spnFrequency.setValue(77)
+    optimization.spnFrequency.setValue(7)
 
     run = MagicMock()
     monkeypatch.setattr(connector, "run_optimization", run)
@@ -157,7 +159,7 @@ def test_live_update_keyboard_controls_preserve_preview_and_variable_options(
     run.assert_called_once()
     assert connector._optimization_service.preview_options == {
         "enabled": True,
-        "frequency": 77,
+        "frequency": 7,
     }
     optimization.tblVariables.setRowCount(1)
     optimization._on_optimization_progress(

@@ -7,7 +7,6 @@ import threading
 import pytest
 
 from optiland_gui.optimization_panel import OptimizationPanel
-from optiland_gui.optimization_preview import OptimizationPreview
 from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.layout_tasks import prepare_2d
 from optiland_gui.services.optimization_jobs import build_problem, optimize
@@ -34,9 +33,9 @@ def test_no_document_reports_error_to_signal_and_callback(qapp, owned_service):
     panel.close()
 
 
-def test_repeated_preview_keeps_navigation_without_changing_document(
-    qapp, minimal_optic
-):
+def test_monitor_redraws_layout_in_place_without_changing_document(qapp, minimal_optic):
+    from optiland_gui.widgets.optimization_monitor import OptimizationMonitor
+
     snapshot = OpticSnapshot.capture(minimal_optic)
     scene = prepare_2d(
         snapshot,
@@ -44,22 +43,79 @@ def test_repeated_preview_keeps_navigation_without_changing_document(
         lambda *args: None,
         threading.Event(),
     )
-    preview = OptimizationPreview(None)
-    preview.update_theme("light")
+    monitor = OptimizationMonitor()
+    monitor.set_theme("light")
     context = {
         "document_id": "candidate",
         "surface_identities": tuple(minimal_optic.surfaces),
     }
     try:
-        preview.install(scene, context)
-        preview.ax.set_xlim(-12, 17)
-        preview.ax.set_ylim(-7, 9)
-        preview.install(scene, context)
-        assert preview.ax.get_xlim() == (-12, 17)
-        assert preview.ax.get_ylim() == (-7, 9)
+        monitor.begin_run(["S1 thickness"], [5.0])
+        monitor.update_progress({"preview": scene, "merit": 2.0}, context)
+        axes = monitor._viewer.ax
+        first = monitor._ghost
+        monitor.update_progress(
+            {"preview": scene, "merit": 1.0, "evaluations": 4, "variables": [6.0]},
+            context,
+        )
+        # One axes is reused, the ghost stays the starting design, and the
+        # bounds never shrink between frames.
+        assert monitor._viewer.ax is axes
+        assert monitor._ghost is first
+        assert axes.lines and axes.patches
+        assert monitor.tblVars.item(0, 2).text() == "6"
+        assert monitor.tblVars.item(0, 3).text() == "+20.0"
         assert OpticSnapshot.capture(minimal_optic).data == snapshot.data
     finally:
-        preview.close()
+        monitor.close()
+
+
+def test_monitor_keeps_last_run_until_the_next_one(qapp):
+    from optiland_gui.widgets.optimization_monitor import OptimizationMonitor
+
+    monitor = OptimizationMonitor()
+    assert not monitor.has_run
+    monitor.update_progress({"merit": 1.0, "evaluations": 1})  # Ignored: no run.
+    assert not monitor._merits
+    monitor.begin_run(["a"], [1.0], live_layout=False)
+    for i, merit in enumerate([4.0, 2.0, 0.0, 1.0], start=1):
+        monitor.update_progress({"merit": merit, "evaluations": i, "variables": [i]})
+    assert monitor._best == (3.0, 0.0)  # A zero merit must not break the log axis.
+    assert monitor.lblChange.text().startswith("-75.0")
+    monitor.finish("finished", 1.0)
+    assert monitor.lblStatus.text() == "Finished" and monitor._merits
+    monitor.begin_run(["a"], [1.0])
+    assert not monitor._merits and monitor.lblStatus.text() == "Running"
+    monitor.close()
+
+
+def test_result_bar_confirms_a_stale_apply_inline(qapp):
+    from optiland_gui.widgets.optimization_monitor import OptimizationResultBar
+
+    bar = OptimizationResultBar()
+    clicks = []
+    bar.applyClicked.connect(lambda: clicks.append("apply"))
+    bar.applyConfirmed.connect(lambda: clicks.append("confirmed"))
+    bar.discardClicked.connect(lambda: clicks.append("discard"))
+    bar.show_outcome(
+        {"state": "retained", "initial_merit": 2.0, "final_merit": 1.0, "stale": True}
+    )
+    assert "Candidate retained" in bar.lblText.text() and "→" in bar.lblText.text()
+    bar.btnApply.click()
+    bar.ask_confirm()
+    assert "Apply anyway" in bar.btnApply.text()
+    bar.btnDiscard.click()  # Cancel returns to the plain message.
+    assert bar.btnApply.text() == "Apply" and "Candidate retained" in bar.lblText.text()
+    bar.ask_confirm()
+    bar.btnApply.click()
+    assert clicks == ["apply", "confirmed"]
+    bar.show_outcome(
+        {"state": "applied", "initial_merit": 2.0, "final_merit": 1.0, "stale": False}
+    )
+    assert bar.lblText.text().startswith("Applied") and not bar.btnUndo.isHidden()
+    assert bar.btnApply.isHidden() and bar.btnDiscard.isHidden()
+    bar.set_undo_available(False)
+    assert bar.btnUndo.isHidden()
 
 
 @pytest.mark.parametrize("converged", [True, False])
@@ -295,37 +351,16 @@ def test_algorithm_without_convergence_status_is_retained_from_panel(
     wait_for(qapp, lambda: completed or errors, timeout=25)
     assert not errors
     assert "without convergence" in completed[0] and "not reported" in completed[0]
-    assert panel.btnCandidate.isEnabled()
+    assert not panel.resultBar.isHidden()
+    assert panel.resultBar.btnApply.text() == "Apply"
     assert connector.get_optic() is original
     panel.close()
 
 
-def test_candidate_open_errors_retain_candidate_and_preview_error_is_visible(
-    qapp, owned_service, monkeypatch
-):
-    from dataclasses import replace
-
-    from optiland_gui.services.job_records import BackendConfig
-
+def test_preview_error_is_visible_and_stale_apply_asks_first(qapp, owned_service):
     connector, service = owned_service
     panel = OptimizationPanel(connector)
     panel.update_theme("light")
-    panel._open_candidate()  # There is no retained result yet.
-    snapshot = OpticSnapshot.capture(connector.get_optic())
-    service._candidate = {
-        "candidate": replace(snapshot, backend=BackendConfig("unavailable"))
-    }
-    panel._open_candidate()
-    assert "Switch back" in panel.txtLog.toPlainText()
-    service._candidate = {"candidate": snapshot}
-
-    def fail(_):
-        raise ValueError("restore unavailable")
-
-    monkeypatch.setattr(OpticSnapshot, "restore", fail)
-    panel._open_candidate()
-    assert "Could not open candidate" in panel.txtLog.toPlainText()
-    assert service._candidate is not None
     panel._on_optimization_progress(
         {
             "stage": "Optimizing",
@@ -334,10 +369,30 @@ def test_candidate_open_errors_retain_candidate_and_preview_error_is_visible(
         }
     )
     assert "Candidate preview unavailable: No layout" in panel.txtLog.toPlainText()
+    snapshot = OpticSnapshot.capture(connector.get_optic())
+    service._candidate = {
+        "candidate": snapshot,
+        "initial_merit": 2.0,
+        "final_merit": 1.0,
+    }
+    service._candidate_edit_token = connector.document_state.edit_token
+    panel._on_apply_clicked()  # Not stale: applied immediately.
+    assert not service.has_candidate
+    service._candidate = {
+        "candidate": snapshot,
+        "initial_merit": 2.0,
+        "final_merit": 1.0,
+    }
+    service._candidate_edit_token = None
+    panel._on_apply_clicked()  # Stale: asks, and applies nothing yet.
+    assert service.has_candidate
+    assert "Apply anyway?" in panel.resultBar.lblText.text()
+    panel.resultBar.btnApply.click()
+    assert not service.has_candidate
     panel.close()
 
 
-def test_panel_progress_reuses_preview_and_tolerates_pending_table_refresh(
+def test_panel_progress_feeds_the_monitor_and_tolerates_pending_table_refresh(
     qapp, owned_service
 ):
     connector, service = owned_service
@@ -349,19 +404,21 @@ def test_panel_progress_reuses_preview_and_tolerates_pending_table_refresh(
         threading.Event(),
     )
     panel = OptimizationPanel(connector)
-    panel._preview_context = {
-        "document_id": "candidate",
-        "surface_identities": tuple(optic.surfaces),
-    }
     panel.chkLiveVars.setChecked(True)
     panel.tblVariables.setRowCount(0)
-    payload = {"stage": "Optimizing", "variables": [8.0], "preview": scene}
+    payload = {
+        "stage": "Optimizing",
+        "variables": [8.0],
+        "preview": scene,
+        "merit": 1.0,
+        "evaluations": 1,
+        "elapsed": 0.1,
+    }
     panel._on_optimization_progress(payload)
-    preview = panel._preview
-    preview.ax.set_xlim(-12, 17)
+    axes = panel.monitor._viewer.ax
     panel._on_optimization_progress(payload)
-    assert panel._preview is preview
-    assert preview.ax.get_xlim() == (-12, 17)
+    assert panel.monitor._viewer.ax is axes
+    assert len(panel.monitor._merits) == 1  # Same evaluation count: replaced.
     assert panel.tblVariables.rowCount() == 0
     assert connector.get_optic() is optic
     panel.close()

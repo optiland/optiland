@@ -874,3 +874,59 @@ QRadioButton::indicator:checked:disabled {
     background-color: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
         stop:0 #FFFFFF, stop:0.35 #FFFFFF, stop:0.45 #6C757D, stop:1 #6C757D);
 }
+
+/* ==========================================================================
+   Optimization monitor (live merit / layout / variables) and result bar.
+   ========================================================================== */
+QScrollArea#OptMonitorScroll, QWidget#OptMonitorContent {
+    background: transparent;
+    border: none;
+}
+QLabel#OptMonitorEmpty {
+    color: #6C757D;
+    padding: 24px;
+}
+QFrame#OptMonitorHeader, QFrame#OptMonitorCard {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-radius: 4px;
+}
+QFrame#OptMonitorCard QLabel, QFrame#OptMonitorHeader QLabel {
+    background: transparent;
+}
+QLabel#OptMonitorSection {
+    color: #6C757D;
+    font-size: 11px;
+    font-weight: bold;
+}
+QLabel#OptMonitorMuted { color: #6C757D; }
+QLabel#OptMonitorMerit { font-size: 18px; font-weight: bold; }
+QLabel#OptMonitorChange { color: #6C757D; font-weight: bold; }
+QLabel#OptMonitorChange[trend="good"] { color: #4CAF50; }
+QLabel#OptMonitorStatus { font-weight: bold; color: #6C757D; }
+QLabel#OptMonitorStatus[state="running"] { color: #007ACC; }
+QLabel#OptMonitorStatus[state="done"] { color: #4CAF50; }
+QLabel#OptMonitorStatus[state="failed"] { color: #E57373; }
+QTableWidget#OptMonitorVariables::item {
+    padding: 0px 4px;
+    border-bottom: 1px solid #CED4DA;
+}
+QFrame#OptResultBar {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-left: 3px solid #6C757D;
+    border-radius: 4px;
+}
+QFrame#OptResultBar[state="applied"] { border-left: 3px solid #4CAF50; }
+QFrame#OptResultBar[state="retained"] { border-left: 3px solid #FFB74D; }
+QFrame#OptResultBar QLabel { background: transparent; }
+QFrame#OptResultBar QPushButton { padding: 3px 10px; }
+QFrame#OptResultBar QPushButton#OptResultPrimary {
+    background-color: #007ACC;
+    border: 1px solid #007ACC;
+    color: white;
+}
+QFrame#OptResultBar QPushButton#OptResultPrimary:hover { background-color: #1A8AD6; }
+QSplitter#OptPanelSplitter::handle {
+    border: none;
+}
