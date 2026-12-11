@@ -62,6 +62,14 @@ class RetainedAnalysisCanvas(FigureCanvasQTAgg):
         """Apply the latest geometry after a resize callback resizes this widget."""
         self.resizeEvent(QResizeEvent(self.size(), self.size()))
 
+    def refit(self):
+        """Fit the figure to the widget's current size.
+
+        Call after changing the canvas minimum size from outside a resize
+        event, so the figure cannot keep the size of an earlier resize.
+        """
+        self._apply_followup_resize()
+
     def _cancel_resize_frame(self):
         self._resize_quiet.stop()
         self._resize_progress.stop()
@@ -128,6 +136,11 @@ class RetainedAnalysisCanvas(FigureCanvasQTAgg):
                 size.height() * ratio / self.figure.dpi,
                 forward=False,
             )
+            # Plots that keep fixed margins re-place their axes at the new size,
+            # so hit testing is correct before the next render.
+            fit = getattr(self.figure, "_optiland_fit", None)
+            if fit is not None:
+                fit()
             QWidget.resizeEvent(self, event)
             if defer:
                 self._resize_quiet.start()

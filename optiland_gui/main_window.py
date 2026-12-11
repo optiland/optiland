@@ -25,7 +25,14 @@ from PySide6.QtCore import (
     QTimer,
     Slot,
 )
-from PySide6.QtGui import QAction, QIcon, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtGui import (
+    QAction,
+    QGuiApplication,
+    QIcon,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QDialog,
     QDockWidget,
@@ -54,7 +61,7 @@ from .config import (
     THEME_DARK_PATH,
 )
 from .optiland_connector import OptilandConnector
-from .panel_manager import PanelManager
+from .panel_manager import PanelManager, default_window_size
 from .utils import logging_handler as _log_handler
 from .utils.plot_theme import apply_plot_theme
 from .widgets.command_palette import (
@@ -78,6 +85,10 @@ except ImportError as e:
     _import_logging.getLogger(__name__).warning(
         "Could not import resources_rc.py: %s", e
     )
+
+# Bump when the dock arrangement changes incompatibly; saved workspace slots
+# from other versions are then ignored instead of restored.
+LAYOUT_VERSION = 2
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +199,22 @@ class MainWindow(FramelessWindow):
         """Sets up the main window's flags, title, and geometry."""
         self.setWindowTitle("Optiland GUI")
         self.setWindowIcon(QIcon(OPTILAND_ICON_PATH))
-        self.setGeometry(100, 100, 1600, 900)
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            width, height = default_window_size(available.width(), available.height())
+            width, height = (
+                min(width, available.width()),
+                min(height, available.height()),
+            )
+            self.setGeometry(
+                available.x() + (available.width() - width) // 2,
+                available.y() + (available.height() - height) // 2,
+                width,
+                height,
+            )
+        else:
+            self.setGeometry(100, 100, 1600, 900)
         self.setTabPosition(Qt.AllDockWidgetAreas, DEFAULT_TAB_POSITION)
 
     def _init_core_components(self):
@@ -339,6 +365,8 @@ class MainWindow(FramelessWindow):
                     if sidebar_dock.width() < 150:
                         self.resizeDocks([sidebar_dock], [150], Qt.Horizontal)
             self._initial_narrow_check_done = True
+            # The window now has its real size; make dock proportions follow it.
+            self.panel_manager.apply_workspace_sizes()
 
         dark_theme_action = self.action_manager.get_action("dark_theme")
         light_theme_action = self.action_manager.get_action("light_theme")
@@ -397,6 +425,14 @@ class MainWindow(FramelessWindow):
     def _populate_workspace_menu(self, menu) -> None:
         """Expose arrangement and named saved-workspace controls in View."""
         am = self.action_manager
+        for name, spec in self.panel_manager.workspaces.items():
+            action = menu.addAction(spec.title)
+            action.triggered.connect(
+                lambda checked=False, key=name: self.panel_manager.activate_workspace(
+                    key
+                )
+            )
+        menu.addSeparator()
         menu.addActions(
             am.get_actions("arrange_two_panes", "arrange_four_panes", "equalize_panes")
         )
@@ -791,6 +827,7 @@ class MainWindow(FramelessWindow):
             f"Layouts/Config{slot_number}Geometry", self.saveGeometry()
         )
         self.settings.setValue(f"Layouts/Config{slot_number}State", self.saveState())
+        self.settings.setValue(f"Layouts/Config{slot_number}Version", LAYOUT_VERSION)
         self.settings.setValue(
             f"Layouts/Config{slot_number}TerminalState",
             self.panel_manager.python_terminal.dock_area.saveState(),
@@ -821,6 +858,23 @@ class MainWindow(FramelessWindow):
         name = self._workspace_name(slot_number)
         geometry_key = f"Layouts/Config{slot_number}Geometry"
         state_key = f"Layouts/Config{slot_number}State"
+        version_key = f"Layouts/Config{slot_number}Version"
+        # Slots saved before versioning have no key and stay restorable.
+        saved_version = self.settings.value(version_key, LAYOUT_VERSION, type=int)
+        if (
+            self.settings.contains(geometry_key)
+            and self.settings.contains(state_key)
+            and saved_version != LAYOUT_VERSION
+        ):
+            # Dock arrangements from older releases no longer match the
+            # current panels; ignore them rather than restore a broken layout.
+            if self.toast_manager:
+                self.toast_manager.notify(
+                    f"{name} was saved with an older layout and was skipped. "
+                    "Save it again to keep your arrangement.",
+                    "info",
+                )
+            return False
         if self.settings.contains(geometry_key) and self.settings.contains(state_key):
             window_geometry = self.settings.value(geometry_key)
             dock_toolbar_state = self.settings.value(state_key)

@@ -833,3 +833,24 @@ QRadioButton::indicator:checked:disabled {
     background-color: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
         stop:0 #9AA0A8, stop:0.35 #9AA0A8, stop:0.45 #474B52, stop:1 #474B52);
 }
+
+/* ===== Workstream B: layout and navigation polish (append-only) ===== */
+QTreeWidget#SystemPropertiesNav {
+    background-color: #2E2E2E;
+    color: #E0E0E0;
+    border: 1px solid #4A4A4A;
+    border-radius: 3px;
+    outline: 0;
+    padding: 4px;
+}
+QTreeWidget#SystemPropertiesNav::item {
+    padding: 6px 8px;
+    border-radius: 3px;
+}
+QTreeWidget#SystemPropertiesNav::item:hover:!selected {
+    background-color: #3C3C3C;
+}
+QTreeWidget#SystemPropertiesNav::item:selected {
+    background-color: #007ACC;
+    color: #FFFFFF;
+}
