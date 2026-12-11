@@ -498,3 +498,44 @@ def test_param_that_no_batch_reaches_raises():
         RuntimeError, match=r"No gradient reached params at position\(s\) \[1\]"
     ):
         _loss(total).backward()
+
+
+# ---------------------------------------------------------------------------
+# Tests: iterators in batches
+# ---------------------------------------------------------------------------
+
+
+def test_batch_that_is_an_iterator_raises():
+    """chunked_vjp raises ValueError if a batch is an iterator.
+
+    The forward pass would use the iterator up, and the backward pass would
+    find it empty, so without the check theta.grad would come back as zero.
+    The error names the position of the iterator in batches.
+    """
+    batches = [slice(0, 30), iter(range(30, N_SAMPLES))]
+    with pytest.raises(
+        ValueError, match=r"batches at position\(s\) \[1\] are iterators"
+    ):
+        chunked_vjp(_batch_fn_that_must_not_run, batches, params=[_make_theta()])
+
+
+def test_batches_given_as_a_generator_work():
+    """batches itself can be a generator, as long as no batch is an iterator.
+
+    chunked_vjp copies batches into a list before the forward pass, so both
+    passes read the same batches. The check for iterators looks at each batch,
+    not at batches itself.
+    """
+    samples = _make_samples()
+    total_plain, grad_plain = _run_plain_autograd(samples)
+
+    theta = _make_theta()
+    total = chunked_vjp(
+        lambda batch: _reduce(samples[batch], theta),
+        (batch for batch in _batches(N_SAMPLES, 8)),
+        params=[theta],
+    )
+    _loss(total).backward()
+
+    torch.testing.assert_close(total.detach(), total_plain, rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(theta.grad, grad_plain, rtol=1e-12, atol=1e-12)

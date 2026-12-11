@@ -30,9 +30,10 @@ A tile of the image, fully illuminated, would be the wrong shape. This holds
 even when a batch's rays reach only part of the total: the contribution is
 still the whole image, zero outside the region those rays cover.
 
-``chunked_vjp`` passes each batch to ``batch_fn`` unchanged and never inspects
-it. It places no restriction on what ``batch_fn`` computes. Any reduction over
-rays can therefore be chunked, provided it is additive.
+``chunked_vjp`` passes each batch to ``batch_fn`` unchanged. Apart from
+rejecting a batch that is an iterator, it never looks inside a batch. It
+places no restriction on what ``batch_fn`` computes. Any reduction over rays
+can therefore be chunked, provided it is additive.
 
 Every ray is traced twice: once in the forward pass to accumulate the total,
 and once in the backward pass to differentiate it. Batch size does not change
@@ -91,7 +92,7 @@ contribution changes shape between the passes, and does not detect a
    or a count of surviving rays.
 
    :func:`chunked_vjp` cannot detect non-additive reductions. The module
-   never inspects the batches, so it cannot regroup the rays to check if a
+   never looks inside the batches, so it cannot regroup the rays to check if a
    different batching produces a different total. The contributions are just
    tensors; they do not record which operation produced them. Verifying
    additivity is the caller's responsibility.
@@ -108,9 +109,10 @@ contribution changes shape between the passes, and does not detect a
    processing each batch guarantees that these operations yield the exact same
    values in both passes.
 
-   The batch object must persist across passes. Do not pass a one-shot
-   iterator. Instead, generate all the rays once, then pass slices into that
-   array.
+   Each batch must be readable in both passes. ``chunked_vjp`` raises
+   ``ValueError`` if a batch is an iterator, such as a generator, which the
+   forward pass would use up. Instead, generate all the rays once, then pass
+   slices into that array.
 
 Relation to implicit differentiation
 ------------------------------------
@@ -131,6 +133,7 @@ Ashish Verma, 2026
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
 try:
@@ -464,9 +467,11 @@ def chunked_vjp(
             generate all the rays once, then pass slices into that array.
             Slices keep the ray set fixed, so the result does not change with
             batch size. Each batch is used once in the forward pass and once
-            in the backward pass. If the forward pass consumes a batch, the
-            backward pass sees it empty and the gradient comes back zero,
-            with no error raised.
+            in the backward pass, so ``chunked_vjp`` raises ``ValueError`` if
+            a batch is an iterator, which the forward pass would use up. It
+            does not detect other objects that empty themselves after one
+            pass. For such a batch, the backward pass sees it empty and the
+            gradient comes back zero, with no error raised.
         params: The tensors to differentiate with respect to. Each must
             require grad and be reachable from the graph ``batch_fn`` builds.
             ``params`` itself must be a sequence, even when it holds only one
@@ -483,11 +488,11 @@ def chunked_vjp(
             active backend is not torch. Raised during the later
             ``.backward()`` call if a tensor in ``params`` is unreachable from
             every graph ``batch_fn`` builds.
-        ValueError: Raised by this call if ``batches`` is empty, or if
-            ``params`` is empty, is a single tensor, or holds a tensor that
-            does not require grad. Raised by this call or during the later
-            ``.backward()`` call if the contributions ``batch_fn`` returns
-            differ in shape.
+        ValueError: Raised by this call if ``batches`` is empty or holds an
+            iterator, or if ``params`` is empty, is a single tensor, or holds
+            a tensor that does not require grad. Raised by this call or
+            during the later ``.backward()`` call if the contributions
+            ``batch_fn`` returns differ in shape.
 
     Warning:
         Valid only for a reduction that is additive over rays, and only for a
@@ -517,13 +522,27 @@ def chunked_vjp(
             "optiland.backend.set_backend('torch') first."
         )
 
-    # Copied into a list so that a generator can be iterated by both passes.
-    # Without the copy, the forward pass would exhaust the generator and the
-    # backward pass would run no batches. backward's connectivity check would
-    # then raise.
+    # Copied into a list so that batches itself can be a generator, which both
+    # passes then read through the list. Without the copy, the forward pass
+    # would exhaust the generator and the backward pass would run no batches.
+    # backward's connectivity check would then raise.
     batches = list(batches)
     if not batches:
         raise ValueError("batches is empty; there is nothing to reduce over.")
+
+    # Rejects a batch that is an iterator, such as a generator or the result
+    # of iter() or map(). The forward pass would use it up, the backward pass
+    # would find it empty, and the gradient would come back zero with no
+    # error. An object that empties itself in this way without being an
+    # iterator still passes this check.
+    iterators = [i for i, batch in enumerate(batches) if isinstance(batch, Iterator)]
+    if iterators:
+        raise ValueError(
+            f"batches at position(s) {iterators} are iterators. The forward "
+            "pass uses up an iterator, so the backward pass would find it empty "
+            "and the gradient would come back zero. Pass batches that can be "
+            "read more than once, such as index slices, lists or arrays."
+        )
 
     # Rejects a single tensor passed as params. Checked before params is
     # converted to a tuple, because after that conversion a tuple built from
