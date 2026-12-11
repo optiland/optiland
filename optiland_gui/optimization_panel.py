@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -654,6 +653,10 @@ class AutoGenerateOperandsDialog(QDialog):
 # Main panel
 # ---------------------------------------------------------------------------
 
+# The Variables and Operands tables show at least this many rows (header plus
+# four 30 px rows); the live monitor scrolls instead of squeezing them.
+_SETUP_TABLE_MIN_HEIGHT = 150
+
 
 class OptimizationPanel(QWidget):
     """Full optimization panel with Variables, Operands, and Optimizer tabs.
@@ -752,12 +755,12 @@ class OptimizationPanel(QWidget):
         log_layout.addWidget(self.txtLog)
         splitter.addWidget(log_widget)
 
-        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 4)
         splitter.setStretchFactor(2, 1)
         splitter.setChildrenCollapsible(False)
-        splitter.setSizes([200, 360, 90])
-        self.monitor.setMinimumHeight(140)
+        splitter.setSizes([280, 330, 90])
+        self.monitor.setMinimumHeight(150)
         splitter.setObjectName("OptPanelSplitter")
         self._splitter = splitter
         self._saved_sizes: list[int] | None = None
@@ -779,7 +782,7 @@ class OptimizationPanel(QWidget):
             QTableWidget.SelectionBehavior.SelectRows
         )
         self.tblVariables.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tblVariables.setMinimumHeight(56)
+        self.tblVariables.setMinimumHeight(_SETUP_TABLE_MIN_HEIGHT)
         layout.addWidget(self.tblVariables)
 
         btn_layout = QHBoxLayout()
@@ -822,7 +825,7 @@ class OptimizationPanel(QWidget):
         self.tblOperands.horizontalHeader().setStretchLastSection(True)
         self.tblOperands.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tblOperands.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tblOperands.setMinimumHeight(56)
+        self.tblOperands.setMinimumHeight(_SETUP_TABLE_MIN_HEIGHT)
         layout.addWidget(self.tblOperands)
 
         btn_layout = QHBoxLayout()
@@ -902,34 +905,34 @@ class OptimizationPanel(QWidget):
 
         return w
 
-    def _build_live_updates_widget(self) -> QGroupBox:
-        """Build the Live Updates section."""
-        group = QGroupBox("Live Updates")
-        layout = QGridLayout(group)
-        layout.setContentsMargins(8, 4, 8, 6)
-        layout.setHorizontalSpacing(12)
-        layout.setVerticalSpacing(4)
+    def _build_live_updates_widget(self) -> QWidget:
+        """Build the Live Updates options as one compact row."""
+        row = QWidget()
+        row.setObjectName("OptLiveUpdates")
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(4, 0, 4, 0)
+        layout.setSpacing(8)
 
         self.chkLiveViz = QCheckBox("Live layout")
         self.chkLiveViz.setToolTip(
             "Show the candidate in the System Viewer while the optimizer runs."
         )
         self.chkLiveViz.setChecked(True)
-        self.chkLiveVars = QCheckBox("Variable Values")
-        layout.addWidget(self.chkLiveViz, 0, 0)
-        layout.addWidget(self.chkLiveVars, 0, 1)
-
-        frequency_label = QLabel("Layout refresh:")
+        self.chkLiveVars = QCheckBox("Variables")
+        self.chkLiveVars.setToolTip(
+            "Show current variable values while the optimizer runs."
+        )
         self.spnFrequency = SpinBox()
         self.spnFrequency.setRange(1, 10)
         self.spnFrequency.setValue(3)
+        self.spnFrequency.setPrefix("Refresh ")
         self.spnFrequency.setSuffix(" /s")
         self.spnFrequency.setToolTip("Layout updates per second while running.")
-        frequency_label.setBuddy(self.spnFrequency)
-        layout.addWidget(frequency_label, 1, 0)
-        layout.addWidget(self.spnFrequency, 1, 1)
-
-        return group
+        layout.addWidget(self.chkLiveViz)
+        layout.addWidget(self.chkLiveVars)
+        layout.addStretch(1)
+        layout.addWidget(self.spnFrequency)
+        return row
 
     # ------------------------------------------------------------------
     # Optimizer settings form

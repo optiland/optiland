@@ -471,10 +471,15 @@ class LensEditor(QWidget):
         )
         # Prevent excessive column resizing
         self.tableWidget.horizontalHeader().setMinimumSectionSize(60)
-        self.tableWidget.horizontalHeader().setMaximumSectionSize(200)
-        self.tableWidget.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Interactive
-        )
+        header = self.tableWidget.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        # The last column absorbs spare width so a wide dock has no empty strip
+        # beside the columns. It may therefore exceed the 200 px cap that keeps
+        # the other columns compact.
+        header.setMaximumSectionSize(100000)
+        header.setStretchLastSection(True)
+        # "Standard" needs more than the default 100 px beside the combo arrow.
+        header.setDefaultSectionSize(110)
 
         # Prevent excessive row resizing
         self.tableWidget.verticalHeader().setMinimumSectionSize(30)

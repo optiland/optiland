@@ -404,8 +404,9 @@ class _Flow(QWidget):
                 row, column = row + 1, 0
         for index in range(max(columns, 3)):
             self._grid.setColumnStretch(index, 1 if index < columns else 0)
-        for index in range(row + 2):
-            self._grid.setRowStretch(index, 1 if index <= row else 0)
+        rows = row + (1 if column else 0)
+        for index in range(len(self._cards) + 1):
+            self._grid.setRowStretch(index, 1 if index < rows else 0)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

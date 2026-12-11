@@ -206,7 +206,7 @@ class OptimizationMonitor(QWidget):
 
         self._merit_figure = Figure(figsize=(3, 2), layout="constrained")
         self._merit_canvas = FigureCanvasQTAgg(self._merit_figure)
-        self._merit_canvas.setMinimumSize(120, 120)
+        self._merit_canvas.setMinimumSize(120, 160)
         self._merit_canvas.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )

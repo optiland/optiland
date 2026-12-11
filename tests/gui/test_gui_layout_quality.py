@@ -44,7 +44,9 @@ def test_workspace_shows_its_docks_and_parks_the_rest(qapp, workspace, name):
     qapp.processEvents()
     spec = manager.workspaces[name]
     docks = manager.dock_registry()
-    wanted = {docks[key].objectName() for key in manager._keys(spec.layout)}
+    # The test host provides only some docks; the layout ignores the others.
+    layout = manager._layout_of(spec, docks)
+    wanted = {docks[key].objectName() for key in manager._keys(layout)}
     assert visible_docks(workspace) == wanted | {manager.sidebar.objectName()}
     assert not any(dock.isFloating() for dock in manager.all_docks)
     assert manager.current_workspace == name
@@ -94,12 +96,13 @@ def test_coming_soon_buttons_are_subdued_with_a_tooltip(qapp):
         wip = item["name"] in sidebar._wip_buttons
         assert bool(item["widget"].property("wip")) == wip
         assert (item["widget"].toolTip() == "Coming soon") == wip
-    sidebar._wip_buttons.remove("dash")
+    assert "dash" not in sidebar._wip_buttons  # the Dash workspace is live
+    sidebar._wip_buttons.remove("tolerancing")
     sidebar.refresh_wip_state()
-    dash = sidebar.findChild(
-        type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-dash"
+    tolerancing = sidebar.findChild(
+        type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-tolerancing"
     )
-    assert not dash.property("wip") and dash.toolTip() == ""
+    assert not tolerancing.property("wip") and tolerancing.toolTip() == ""
 
 
 def test_default_window_size_scales_with_screen():
@@ -191,3 +194,15 @@ def test_strip_rewraps_only_when_it_removes_scrolling(qapp):
     assert view.best_shape(2 * cell_w + 1, 2 * cell_h + 200) == (2, 2)
     assert view.best_shape(10, 10) == (1, 4)
     view.deleteLater()
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_theme_stylesheets_have_balanced_braces(theme):
+    """An unclosed rule makes Qt discard the whole style sheet."""
+    from pathlib import Path
+
+    import optiland_gui
+
+    path = Path(optiland_gui.__file__).parent / "resources" / "styles"
+    text = (path / f"{theme}_theme.qss").read_text(encoding="utf-8")
+    assert text.count("{") == text.count("}")

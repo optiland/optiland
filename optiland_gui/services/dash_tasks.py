@@ -171,7 +171,7 @@ def merit_summary(optic, operands: list[dict], metadata: dict) -> dict | None:
     order = np.argsort(squared)[::-1][:3]
     top = [
         {
-            "label": str(operands[i].get("type", "operand")),
+            "label": f"{i + 1}. {operands[i].get('type', 'operand')}",
             "share": float(100.0 * squared[i] / total) if total > 0 else 0.0,
         }
         for i in order

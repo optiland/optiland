@@ -921,6 +921,7 @@ QLabel#LivePreviewBadge {
 }
 QLabel#LivePreviewBadge[state="paused"] {
     border: 1px solid #FFB74D;
+}
 /* ===== Workstream B: layout and navigation polish (append-only) ===== */
 QTreeWidget#SystemPropertiesNav {
     background-color: #2E2E2E;
@@ -957,10 +958,25 @@ QFrame#DashCard {
     border: 1px solid #3A3F46;
     border-radius: 6px;
 }
-QFrame#DashCard QLabel { background: transparent; }
+QFrame#DashCard QLabel, QFrame#DashCard QWidget { background: transparent; }
 QLabel#DashCardTitle { color: #8B929B; font-size: 10px; font-weight: 600; }
 QLabel#DashCardNote { color: #8B929B; padding: 16px 4px; }
 QLabel#DashCardNote[kind="error"] { color: #E57373; }
 QLabel#DashMetricLabel { color: #8B929B; font-size: 11px; }
 QLabel#DashMetricValue { color: #E6E8EB; font-size: 15px; font-weight: 600; }
 QLabel#DashSystemText { color: #B4BAC2; }
+
+/* ===== Integration fixes (append-only) ===== */
+/* The empty part of a header (beside the last column, below the last row)
+   and the table corner use the header colour instead of the platform white. */
+QTableView QHeaderView { background-color: #252525; }
+QTableView QTableCornerButton::section {
+    background-color: #252525;
+    border: 1px solid #4A4A4A;
+}
+/* The page-button strip beside an analysis plot keeps the panel background. */
+QScrollArea#PageButtonsScrollArea,
+QScrollArea#PageButtonsScrollArea > QWidget > QWidget {
+    background: transparent;
+    border: none;
+}

@@ -455,6 +455,7 @@ class AnalysisPanel(QWidget):
         page_buttons_container_widget = QWidget()
         self.vertical_page_buttons_layout = QVBoxLayout(page_buttons_container_widget)
         self.vertical_page_buttons_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.vertical_page_buttons_layout.setContentsMargins(2, 2, 2, 2)
         self.page_buttons_scroll_area.setWidget(page_buttons_container_widget)
 
         parent_layout.addWidget(self.page_buttons_scroll_area)
