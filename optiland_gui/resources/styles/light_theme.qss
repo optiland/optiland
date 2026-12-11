@@ -930,3 +930,21 @@ QFrame#OptResultBar QPushButton#OptResultPrimary:hover { background-color: #1A8A
 QSplitter#OptPanelSplitter::handle {
     border: none;
 }
+/* ===== Surface Inspector and free parameters (workstream C) ===== */
+QLabel#InspectorTitle { font-size: 14px; font-weight: 600; color: #1F2328; }
+QLabel#InspectorSubtitle { color: #6B7280; }
+QLabel#InspectorSectionTitle { color: #6B7280; font-size: 10px; font-weight: 600; }
+QLabel#InspectorFieldLabel { color: #4B5563; }
+QLabel#InspectorEmptyState { color: #6B7280; padding: 24px; }
+QWidget#InspectorBody { background: transparent; }
+QScrollArea#InspectorScroll { background: transparent; border: none; }
+QTableWidget#ParameterTable { background: transparent; border: none; gridline-color: transparent; }
+QTableWidget#ParameterTable QTableCornerButton::section { background: transparent; border: none; }
+QTableWidget#ParameterTable::item { padding: 0 6px; border-bottom: 1px solid #E5E7EB; }
+QTableWidget#ParameterTable::item:selected { background: rgba(0, 122, 204, 0.14); color: #1F2328; }
+QTableWidget#ParameterTable QHeaderView { background: transparent; border: none; }
+QTableWidget#ParameterTable QHeaderView::section { background: transparent; color: #6B7280; border: none; border-bottom: 1px solid #D1D5DB; padding: 2px 6px; font-size: 10px; }
+QToolButton#InspectorTermButton { border: 1px solid #D1D5DB; border-radius: 4px; color: #4B5563; }
+QToolButton#InspectorTermButton:hover { border-color: #007ACC; color: #007ACC; }
+QToolButton#FreeToggle { border: none; background: transparent; }
+QComboBox#InspectorTypeCombo { min-height: 22px; }

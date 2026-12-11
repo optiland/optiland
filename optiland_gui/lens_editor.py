@@ -49,7 +49,19 @@ from PySide6.QtWidgets import (
 
 from .config import DEFAULT_TAB_POSITION
 from .editor_hover_presentation import EditorHoverPresentation
+from .services.surface_parameters import (
+    free_descriptors,
+    get_descriptor,
+    set_free,
+)
 from .surface_interaction import EditorHoverTracker, SurfaceInteractionState
+from .widgets.free_gauge import (
+    GAUGE_ROLE,
+    GaugeCell,
+    LiveValueTracker,
+    paint_gauge,
+    parse_number,
+)
 from .widgets.spinbox_hit_areas import protect_spinbox_editor
 
 if TYPE_CHECKING:
@@ -237,22 +249,7 @@ class SurfaceTypeWidget(QWidget):
         self.type_button.setVisible(is_editable)
         self.type_edit.setReadOnly(not is_editable)
 
-        # Badge label shown when non-standard variable types are registered
-        self._var_badge = QLabel("V")
-        self._var_badge.setObjectName("VariableBadge")
-        self._var_badge.setFixedSize(16, 16)
-        self._var_badge.setAlignment(Qt.AlignCenter)
-        self._var_badge.setStyleSheet(
-            "QLabel#VariableBadge {"
-            "  background-color: #6488ea;"
-            "  color: #ffffff;"
-            "  border-radius: 3px;"
-            "  font-size: 9px;"
-            "  font-weight: bold;"
-            "}"
-        )
-        self._var_badge.setVisible(False)
-        self.layout.insertWidget(0, self._var_badge)
+        self._free_types: list[str] = []
 
     def _populate_surface_menu(self):
         if self.surface_menu.actions():
@@ -264,17 +261,19 @@ class SurfaceTypeWidget(QWidget):
             )
 
     def setHasVariables(self, types: list[str]) -> None:
-        """Show or hide the variable badge for non-standard variable types.
+        """Record which non-standard parameters of this surface are free.
+
+        Free values are shown by the range gauge on the value itself rather
+        than by a marker on the type cell, so this only adds a tooltip.
 
         Args:
             types: List of non-standard variable type strings registered for
                 this surface (e.g. ``["asphere_coeff", "index"]``).
         """
-        if types:
-            self._var_badge.setToolTip("Optimization variables: " + ", ".join(types))
-            self._var_badge.setVisible(True)
-        else:
-            self._var_badge.setVisible(False)
+        self._free_types = list(types)
+        self.type_edit.setToolTip(
+            "Free for optimization: " + ", ".join(types) if types else ""
+        )
 
     def refresh_type_info(self):
         """Update the stop/type label while retaining the existing controls."""
@@ -329,6 +328,11 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             # The editor is transparent over the row tint. Drawing the stored
             # display text here would show it behind the user's current draft.
             option.text = ""
+        else:
+            cell = index.data(GAUGE_ROLE)
+            live = self.editor.free_tracker.live
+            if isinstance(cell, GaugeCell) and (cell.surface, cell.key) in live:
+                option.text = f"{live[(cell.surface, cell.key)]:.4f}"
 
     def paint(
         self,
@@ -354,6 +358,20 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             color.setAlpha(255)
             painter.fillRect(marker, color)
 
+        cell = index.data(GAUGE_ROLE)
+        if isinstance(cell, GaugeCell):
+            tracker = self.editor.free_tracker
+            ident = (cell.surface, cell.key)
+            value = tracker.live.get(ident, parse_number(index.data(Qt.DisplayRole)))
+            paint_gauge(
+                painter,
+                option.rect,
+                cell,
+                value,
+                tracker.tint.get(ident, 0.0),
+                accent=self._ACCENT,
+            )
+
         if option.state & QStyle.State_HasFocus:
             painter.save()
             pen = QPen(self._ACCENT, 1.5)
@@ -367,6 +385,8 @@ class LensEditor(QWidget):
 
     loadingFinished = Signal()
     loadingFailed = Signal(str)
+    #: Emitted with a surface index when the user asks for the Surface Inspector.
+    inspectorRequested = Signal(int)
     _SYNCHRONOUS_ROWS = 64
     _BATCH_SECONDS = 0.008
 
@@ -385,6 +405,9 @@ class LensEditor(QWidget):
         self._load_timer.setSingleShot(True)
         self._load_timer.timeout.connect(self._load_table_batch)
 
+        self._free_map = None
+        self.free_tracker = LiveValueTracker.for_connector(connector)
+        self.free_tracker.changed.connect(self._on_live_values_changed)
         self._init_ui()
         self.hover_presentation = EditorHoverPresentation(self)
         self.setup_table()
@@ -476,6 +499,29 @@ class LensEditor(QWidget):
                 self._request_add_optimization_variable()
                 return True
         return super().eventFilter(source, event)
+
+    def _free_keys(self) -> dict[int, str]:
+        """Map LDE columns that can hold a free value to descriptor keys."""
+        c = self.connector
+        return {
+            c.COL_RADIUS: "radius",
+            c.COL_THICKNESS: "thickness",
+            c.COL_CONIC: "conic",
+            c.COL_MATERIAL: "index",
+        }
+
+    def _compute_free_map(self) -> dict:
+        try:
+            return free_descriptors(
+                self.connector.get_optic(), self.connector.get_optimization_variables()
+            )
+        except Exception:
+            return {}
+
+    @Slot()
+    def _on_live_values_changed(self) -> None:
+        """Repaint free cells while a run streams candidate values."""
+        self.tableWidget.viewport().update()
 
     def _request_add_optimization_variable(self) -> None:
         """Emit requestAddOptimizationVariable for the currently focused cell."""
@@ -667,22 +713,17 @@ class LensEditor(QWidget):
             if (is_obj_or_img and is_non_editable_header) or is_last_thickness:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
 
-            # Highlight cells that are registered optimization variables
-            _col_var_type = {
-                self.connector.COL_RADIUS: "radius",
-                self.connector.COL_THICKNESS: "thickness",
-                self.connector.COL_CONIC: "conic",
-            }
-            if col_idx in _col_var_type:
-                vtype = _col_var_type[col_idx]
-                for vd in self.connector.get_optimization_variables():
-                    if vd.get("surface_number") == row and vd.get("type") == vtype:
-                        item.setBackground(QBrush(QColor(100, 150, 255, 80)))
-                        item.setToolTip(
-                            f"Variable: min={vd.get('min_val')}, "
-                            f"max={vd.get('max_val')}"
-                        )
-                        break
+            # Free parameters carry a range gauge, painted by the delegate.
+            key = self._free_keys().get(col_idx)
+            if key is not None:
+                if self._free_map is None:
+                    self._free_map = self._compute_free_map()
+                entry = self._free_map.get((row, key))
+                if entry is not None:
+                    state = entry[1]
+                    cell = GaugeCell(row, key, state.min_val, state.max_val)
+                    item.setData(GAUGE_ROLE, cell)
+                    item.setToolTip(cell.tooltip)
 
             self.tableWidget.setItem(row, col_idx, item)
 
@@ -697,6 +738,7 @@ class LensEditor(QWidget):
     @Slot()
     def load_data(self):
         self._load_timer.stop()
+        self._free_map = None
         self._pending_table_state = self._capture_table_state()
         if not self._table_loading:
             self._table_was_enabled = self.tableWidget.isEnabled()
@@ -1010,6 +1052,20 @@ class LensEditor(QWidget):
         self._properties_changed()
         self._scroll_to_properties(source_row, scroll_position)
 
+    def _add_free_action(self, menu: QMenu, surface_index: int, ui_col: int) -> None:
+        """Add "Free for optimization" / "Fix" for the clicked value cell."""
+        key = self._free_keys().get(ui_col)
+        if key is None:
+            return
+        descriptor = get_descriptor(self.connector.get_optic(), surface_index, key)
+        if descriptor is None or not descriptor.can_free:
+            return
+        is_free = (surface_index, key) in self._compute_free_map()
+        action = menu.addAction("Fix" if is_free else "Free for optimization")
+        action.triggered.connect(
+            lambda _=False, d=descriptor, f=not is_free: set_free(self.connector, d, f)
+        )
+
     @Slot("QPoint")
     def show_context_menu(self, pos):
         ui_row = self.tableWidget.rowAt(pos.y())
@@ -1057,7 +1113,12 @@ class LensEditor(QWidget):
                 make_stop_action.setEnabled(False)
 
             menu.addSeparator()
+            inspect_action = menu.addAction("Open in Surface Inspector")
+            inspect_action.triggered.connect(
+                lambda _=False, si=surface_index: self.inspectorRequested.emit(si)
+            )
             ui_col = self.tableWidget.columnAt(pos.x())
+            self._add_free_action(menu, surface_index, ui_col)
             _col_var_type = {
                 self.connector.COL_RADIUS: "radius",
                 self.connector.COL_THICKNESS: "thickness",
