@@ -676,7 +676,6 @@ class OptimizationPanel(QWidget):
         self.setWindowTitle("Optimization")
 
         self._iteration_count = 0
-        self._preview_context: dict | None = None
         self._final_merit: float | None = None
         self.current_theme = "dark"
 
@@ -912,7 +911,9 @@ class OptimizationPanel(QWidget):
         layout.setVerticalSpacing(4)
 
         self.chkLiveViz = QCheckBox("Live layout")
-        self.chkLiveViz.setToolTip("Draw the candidate lens while the optimizer runs.")
+        self.chkLiveViz.setToolTip(
+            "Show the candidate in the System Viewer while the optimizer runs."
+        )
         self.chkLiveViz.setChecked(True)
         self.chkLiveVars = QCheckBox("Variable Values")
         layout.addWidget(self.chkLiveViz, 0, 0)
@@ -1385,7 +1386,7 @@ class OptimizationPanel(QWidget):
         if not self.monitor.is_running:
             # A run started elsewhere (e.g. a script): follow it anyway.
             self._begin_monitor()
-        self.monitor.update_progress(details, self._preview_context)
+        self.monitor.update_progress(details)
         if "preview_error" in details:
             self.txtLog.append(
                 f"Candidate preview unavailable: {details['preview_error']}"
@@ -1417,16 +1418,10 @@ class OptimizationPanel(QWidget):
 
     def _begin_monitor(self) -> None:
         """Reset the monitor for a run that starts now."""
-        optic = self.connector.get_optic()
-        self._preview_context = {
-            "document_id": self.connector.document_state.token.document_id,
-            "surface_identities": tuple(optic.surfaces) if optic else (),
-        }
         variables = self.connector.get_optimization_variables()
         self.monitor.begin_run(
             [self._variable_label(vd) for vd in variables],
             [self.connector.get_variable_current_value(vd) for vd in variables],
-            live_layout=self.chkLiveViz.isChecked(),
         )
         self._focus_monitor()
 

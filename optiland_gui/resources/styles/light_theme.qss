@@ -948,3 +948,18 @@ QToolButton#InspectorTermButton { border: 1px solid #D1D5DB; border-radius: 4px;
 QToolButton#InspectorTermButton:hover { border-color: #007ACC; color: #007ACC; }
 QToolButton#FreeToggle { border: none; background: transparent; }
 QComboBox#InspectorTypeCombo { min-height: 22px; }
+
+/* ==========================================================================
+   System Viewer: live optimization preview badge.
+   ========================================================================== */
+QLabel#LivePreviewBadge {
+    background-color: rgba(255,255,255,0.9);
+    color: #212529;
+    border: 1px solid #007ACC;
+    border-radius: 9px;
+    padding: 2px 10px;
+    font-size: 11px;
+}
+QLabel#LivePreviewBadge[state="paused"] {
+    border: 1px solid #FFB74D;
+}

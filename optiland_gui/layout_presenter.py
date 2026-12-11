@@ -84,7 +84,9 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
                 xytext=annotation["xytext"],
                 arrowprops=annotation["arrowprops"],
             )
-        viewer.ax.set_title(f"System: {data['name']} (2D)")
+        # The dock title already says "System Viewer": name the plot only when
+        # the optic actually has a name.
+        viewer.ax.set_title(f"{data['name']}" if data.get("name") else "")
         viewer.ax.set_xlabel("Z-axis (mm)")
         viewer.ax.set_ylabel("Y-axis (mm)")
         viewer.ax.grid(True, linestyle="--", alpha=0.7)
@@ -108,6 +110,51 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
         viewer._scene_document_id = context["document_id"]
     finally:
         viewer._is_plotting = False
+
+
+def present_2d_preview(viewer, data, context, ghost):
+    """Draw an optimizer candidate over a dashed ghost of the starting design.
+
+    The user's view is kept: with *Preserve Zoom* or after a manual zoom/pan the
+    limits stay as they are. Otherwise the view is fitted to the union of every
+    preview frame so far, so it only ever grows and never jumps between frames.
+    """
+    keep = viewer.preserve_zoom or viewer._user_initiated_view_change
+    present_2d(viewer, data, context, reset=not keep)
+    ax = viewer.ax
+    edge = get_active_theme().parameters.get("axes.edgecolor", "gray")
+    for item in ghost["primitives"]:
+        if item["kind"] == "polygon":
+            ax.add_patch(
+                Polygon(
+                    item["xy"],
+                    closed=True,
+                    fill=False,
+                    edgecolor=edge,
+                    linestyle="--",
+                    linewidth=1.0,
+                    alpha=0.6,
+                    zorder=3,
+                )
+            )
+    if not keep:
+        viewer._is_plotting = True
+        try:
+            ax.relim()
+            ax.autoscale_view()
+            x0, x1 = ax.get_xlim()
+            y0, y1 = ax.get_ylim()
+            old = getattr(viewer, "_preview_bounds", None)
+            if old is not None:
+                x0, x1 = min(x0, old[0]), max(x1, old[1])
+                y0, y1 = min(y0, old[2]), max(y1, old[3])
+            viewer._preview_bounds = (x0, x1, y0, y1)
+            ax.set_xlim(x0, x1)
+            ax.set_ylim(y0, y1)
+            ax.set_aspect("equal", adjustable="box")
+        finally:
+            viewer._is_plotting = False
+    viewer.canvas.draw_idle()
 
 
 def style_chief_rays(viewer):

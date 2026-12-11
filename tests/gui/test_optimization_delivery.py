@@ -33,41 +33,120 @@ def test_no_document_reports_error_to_signal_and_callback(qapp, owned_service):
     panel.close()
 
 
-def test_monitor_redraws_layout_in_place_without_changing_document(qapp, minimal_optic):
-    from optiland_gui.widgets.optimization_monitor import OptimizationMonitor
-
-    snapshot = OpticSnapshot.capture(minimal_optic)
-    scene = prepare_2d(
-        snapshot,
+def preview_scene(optic):
+    return prepare_2d(
+        OpticSnapshot.capture(optic),
         {"num_rays": 3, "distribution": "line_y"},
         lambda *args: None,
         threading.Event(),
     )
+
+
+def test_monitor_tracks_merit_and_variables_without_layout(qapp):
+    from optiland_gui.widgets.optimization_monitor import OptimizationMonitor
+
     monitor = OptimizationMonitor()
-    monitor.set_theme("light")
-    context = {
-        "document_id": "candidate",
-        "surface_identities": tuple(minimal_optic.surfaces),
-    }
     try:
+        monitor.set_theme("light")
         monitor.begin_run(["S1 thickness"], [5.0])
-        monitor.update_progress({"preview": scene, "merit": 2.0}, context)
-        axes = monitor._viewer.ax
-        first = monitor._ghost
+        monitor.update_progress({"merit": 2.0, "evaluations": 1})
         monitor.update_progress(
-            {"preview": scene, "merit": 1.0, "evaluations": 4, "variables": [6.0]},
-            context,
+            {"merit": 1.0, "evaluations": 4, "variables": [6.0], "preview": {}}
         )
-        # One axes is reused, the ghost stays the starting design, and the
-        # bounds never shrink between frames.
-        assert monitor._viewer.ax is axes
-        assert monitor._ghost is first
-        assert axes.lines and axes.patches
         assert monitor.tblVars.item(0, 2).text() == "6"
         assert monitor.tblVars.item(0, 3).text() == "+20.0"
-        assert OpticSnapshot.capture(minimal_optic).data == snapshot.data
+        assert not hasattr(monitor, "_layout_canvas")
     finally:
         monitor.close()
+
+
+def test_viewer_shows_candidate_over_ghost_then_returns_to_document(
+    qapp, owned_service
+):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, service = owned_service
+    optic = connector.get_optic()
+    scene = preview_scene(optic)
+    before = OpticSnapshot.capture(optic).data
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._on_optimization_progress({"preview": scene})
+        assert viewer._preview_active and not viewer.preview_badge.isHidden()
+        assert "document unchanged" in viewer.preview_badge.text()
+        assert viewer.ax.patches  # Candidate bodies and the dashed ghost.
+        dashed = [p for p in viewer.ax.patches if p.get_linestyle() == "--"]
+        assert dashed
+        # Document-driven refreshes do not repaint over the preview.
+        artists = list(viewer.ax.lines)
+        viewer._present_layout(scene, viewer._preview_context)
+        assert list(viewer.ax.lines) == artists
+        service.completed.emit("done")
+        assert not viewer._preview_active and viewer.preview_badge.isHidden()
+        assert OpticSnapshot.capture(optic).data == before
+    finally:
+        viewer.close()
+
+
+def test_viewer_preview_keeps_the_users_zoom_and_never_grows_smaller(
+    qapp, owned_service
+):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, _ = owned_service
+    scene = preview_scene(connector.get_optic())
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._on_optimization_progress({"preview": scene})
+        fitted = viewer.ax.get_xlim()
+        viewer._on_optimization_progress({"preview": scene})
+        assert viewer.ax.get_xlim() == pytest.approx(fitted)
+        assert not viewer._user_initiated_view_change
+        viewer.preserve_zoom = True
+        viewer.ax.set_xlim(-3, 4)
+        viewer._on_optimization_progress({"preview": scene})
+        assert viewer.ax.get_xlim() == (-3, 4)
+    finally:
+        viewer.close()
+
+
+def test_viewer_preview_pauses_when_the_document_is_edited(qapp, owned_service):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, service = owned_service
+    scene = preview_scene(connector.get_optic())
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._on_optimization_progress({"preview": scene})
+        connector.notify_change("metadata")
+        wait_for(qapp, lambda: viewer._preview_paused, timeout=5)
+        assert "paused" in viewer.preview_badge.text()
+        artists = list(viewer.ax.lines)
+        viewer._on_optimization_progress({"preview": scene})  # Ignored.
+        assert list(viewer.ax.lines) == artists
+        service.failed.emit("boom")
+        assert not viewer._preview_active and viewer.preview_badge.isHidden()
+    finally:
+        viewer.close()
+
+
+def test_viewer_title_is_blank_without_an_optic_name(qapp, owned_service):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, _ = owned_service
+    scene = preview_scene(connector.get_optic())
+    context = {
+        "document_id": "d",
+        "surface_identities": tuple(connector.get_optic().surfaces),
+    }
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._present_layout({**scene, "name": None}, context)
+        assert viewer.ax.get_title() == ""
+        viewer._present_layout({**scene, "name": "Cooke"}, context)
+        assert viewer.ax.get_title() == "Cooke"
+    finally:
+        viewer.close()
 
 
 def test_monitor_keeps_last_run_until_the_next_one(qapp):
@@ -77,7 +156,7 @@ def test_monitor_keeps_last_run_until_the_next_one(qapp):
     assert not monitor.has_run
     monitor.update_progress({"merit": 1.0, "evaluations": 1})  # Ignored: no run.
     assert not monitor._merits
-    monitor.begin_run(["a"], [1.0], live_layout=False)
+    monitor.begin_run(["a"], [1.0])
     for i, merit in enumerate([4.0, 2.0, 0.0, 1.0], start=1):
         monitor.update_progress({"merit": merit, "evaluations": i, "variables": [i]})
     assert monitor._best == (3.0, 0.0)  # A zero merit must not break the log axis.
@@ -415,9 +494,7 @@ def test_panel_progress_feeds_the_monitor_and_tolerates_pending_table_refresh(
         "elapsed": 0.1,
     }
     panel._on_optimization_progress(payload)
-    axes = panel.monitor._viewer.ax
     panel._on_optimization_progress(payload)
-    assert panel.monitor._viewer.ax is axes
     assert len(panel.monitor._merits) == 1  # Same evaluation count: replaced.
     assert panel.tblVariables.rowCount() == 0
     assert connector.get_optic() is optic

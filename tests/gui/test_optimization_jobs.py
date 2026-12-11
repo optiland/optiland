@@ -254,11 +254,10 @@ def test_candidate_preview_and_panel_slots_do_not_modify_live_document(
         assert any("preview" in item for item in progress)
         # The monitor follows a run that was not started from the panel.
         assert panel.monitor.has_run
-        assert panel.monitor._viewer.ax.lines
         assert panel.monitor._merits
         assert connector.get_optic() is original
         panel.update_theme("light")
-        assert panel.monitor._viewer.current_theme == "light"
+        assert panel.monitor._theme == "light"
         assert panel.btnRun.isEnabled()
         assert not panel.btnStop.isEnabled()
         assert not panel.resultBar.isHidden()

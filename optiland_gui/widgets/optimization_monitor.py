@@ -16,7 +16,6 @@ from typing import Any
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from matplotlib.patches import Polygon
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -37,8 +36,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-from optiland_gui.layout_presenter import present_2d
 
 ACCENT = "#007ACC"
 GOOD = "#4CAF50"
@@ -121,30 +118,8 @@ class SparklineDelegate(QStyledItemDelegate):
         return QSize(72, 22)
 
 
-class _NoToolbar:
-    """Stand-in for the navigation toolbar that ``present_2d`` expects."""
-
-    def finish_navigation(self) -> None:  # noqa: D102
-        return
-
-
-class _LayoutViewer:
-    """Minimal viewer protocol so ``present_2d`` can draw into the monitor."""
-
-    def __init__(self, figure: Figure, canvas: FigureCanvasQTAgg) -> None:
-        self.figure = figure
-        self.canvas = canvas
-        self.ax = figure.add_subplot()
-        self.toolbar = _NoToolbar()
-        self.current_theme = "dark"
-        self.preserve_zoom = False
-        self._preserve_next = False
-        self._user_initiated_view_change = False
-        self._is_plotting = False
-
-
 class OptimizationMonitor(QWidget):
-    """Merit history, live layout and variable table for one optimization run.
+    """Merit history and variable table for one optimization run.
 
     Call :meth:`begin_run` when a run starts and feed every progress message to
     :meth:`update_progress`. Call :meth:`finish` when the run ends; the last run
@@ -182,7 +157,6 @@ class OptimizationMonitor(QWidget):
         self._build_content()
         self._stack.setCurrentWidget(self._empty)
         self._style_merit_axes()
-        self._style_layout_axes()
 
     # ------------------------------------------------------------------
     # Construction
@@ -193,9 +167,6 @@ class OptimizationMonitor(QWidget):
         self._merits: list[float] = []
         self._start_merit: float | None = None
         self._best: tuple[float, float] | None = None
-        self._ghost: dict | None = None
-        self._last_scene: tuple[dict, dict] | None = None
-        self._bounds: list[float] | None = None
         self._start_values: list[float | None] = []
         self._var_history: list[list[float]] = []
         self._running = False
@@ -227,13 +198,15 @@ class OptimizationMonitor(QWidget):
         grid.setColumnStretch(0, 1)
         root.addWidget(header)
 
-        self._plots = QGridLayout()
-        self._plots.setContentsMargins(0, 0, 0, 0)
-        self._plots.setSpacing(6)
+        # Merit chart and variable table: stacked when narrow, side by side
+        # when wide (see _arrange_body).
+        self._body = QGridLayout()
+        self._body.setContentsMargins(0, 0, 0, 0)
+        self._body.setSpacing(6)
 
         self._merit_figure = Figure(figsize=(3, 2), layout="constrained")
         self._merit_canvas = FigureCanvasQTAgg(self._merit_figure)
-        self._merit_canvas.setMinimumSize(120, 100)
+        self._merit_canvas.setMinimumSize(120, 120)
         self._merit_canvas.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -248,15 +221,7 @@ class OptimizationMonitor(QWidget):
         self._merit_ax.set_yscale("log")
         self._merit_card = self._card("Merit", self._merit_canvas)
 
-        self._layout_figure = Figure(figsize=(3, 2), layout="constrained")
-        self._layout_canvas = FigureCanvasQTAgg(self._layout_figure)
-        self._layout_canvas.setMinimumSize(120, 100)
-        self._layout_canvas.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        self._viewer = _LayoutViewer(self._layout_figure, self._layout_canvas)
-        self._layout_card = self._card("Layout  ·  dashed = start", self._layout_canvas)
-        root.addLayout(self._plots, 3)
+        root.addLayout(self._body, 1)
 
         self.tblVars = QTableWidget(0, 5)
         self.tblVars.setObjectName("OptMonitorVariables")
@@ -278,9 +243,7 @@ class OptimizationMonitor(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
         self.tblVars.setColumnWidth(4, 72)
         self.tblVars.setMinimumHeight(70)
-        root.addWidget(self.tblVars, 2)
-
-        self._arrange_plots(wide=False)
+        self._arrange_body(wide=False)
 
     def _card(self, title: str, canvas: QWidget) -> QFrame:
         card = QFrame()
@@ -294,27 +257,27 @@ class OptimizationMonitor(QWidget):
         layout.addWidget(canvas, 1)
         return card
 
-    def _arrange_plots(self, wide: bool) -> None:
-        """Place the plot cards side by side when wide, stacked when narrow."""
+    def _arrange_body(self, wide: bool) -> None:
+        """Stack the chart above the table, or put them side by side."""
         if wide == self._wide:
             return
         self._wide = wide
-        for card in (self._merit_card, self._layout_card):
-            self._plots.removeWidget(card)
-        self._plots.addWidget(self._merit_card, 0, 0)
+        for widget in (self._merit_card, self.tblVars):
+            self._body.removeWidget(widget)
+        self._body.addWidget(self._merit_card, 0, 0)
         if wide:
-            self._plots.addWidget(self._layout_card, 0, 1)
+            self._body.addWidget(self.tblVars, 0, 1)
         else:
-            self._plots.addWidget(self._layout_card, 1, 0)
-        self._plots.setColumnStretch(0, 1)
-        self._plots.setColumnStretch(1, 1 if wide else 0)
-        self._plots.setRowStretch(0, 1)
-        self._plots.setRowStretch(1, 0 if wide else 1)
+            self._body.addWidget(self.tblVars, 1, 0)
+        self._body.setColumnStretch(0, 1)
+        self._body.setColumnStretch(1, 1 if wide else 0)
+        self._body.setRowStretch(0, 3 if not wide else 1)
+        self._body.setRowStretch(1, 2 if not wide else 0)
 
     def resizeEvent(self, event: Any) -> None:
-        """Switch between the stacked and side-by-side plot arrangement."""
+        """Switch between the stacked and side-by-side arrangement."""
         super().resizeEvent(event)
-        self._arrange_plots(self.width() >= _WIDE_LAYOUT_WIDTH)
+        self._arrange_body(self.width() >= _WIDE_LAYOUT_WIDTH)
 
     # ------------------------------------------------------------------
     # Public API
@@ -334,15 +297,12 @@ class OptimizationMonitor(QWidget):
         self,
         labels: list[str],
         start_values: list[float | None],
-        *,
-        live_layout: bool = True,
     ) -> None:
         """Clear the previous run and prepare for a new one.
 
         Args:
             labels: One display name per optimization variable.
             start_values: Each variable's physical value before the run.
-            live_layout: Whether layout previews will be delivered.
         """
         self._reset_data()
         self._running = True
@@ -351,9 +311,6 @@ class OptimizationMonitor(QWidget):
         self._merit_line.set_data([], [])
         self._best_marker.set_data([], [])
         self._start_line.set_visible(False)
-        self._layout_card.setVisible(live_layout)
-        self._viewer.ax.clear()
-        self._style_layout_axes()
         self._set_status("Running", "running")
         self.lblProgress.setText("")
         self.lblMerit.setText("—")
@@ -369,16 +326,14 @@ class OptimizationMonitor(QWidget):
             trend = QTableWidgetItem()
             self.tblVars.setItem(row, 4, trend)
         self._merit_canvas.draw_idle()
-        self._layout_canvas.draw_idle()
         self._stack.setCurrentWidget(self._scroll)
 
-    def update_progress(self, details: dict, context: dict | None = None) -> None:
+    def update_progress(self, details: dict) -> None:
         """Consume one progress message from the optimization service.
 
         Args:
-            details: The ``progressChanged`` payload.
-            context: Surface identities for ``present_2d``; needed to draw a
-                ``details["preview"]`` scene.
+            details: The ``progressChanged`` payload. Layout previews in it
+                belong to the System Viewer and are ignored here.
         """
         if not self.has_run:
             return
@@ -389,9 +344,6 @@ class OptimizationMonitor(QWidget):
         variables = details.get("variables")
         if variables:
             self._update_variables(variables)
-        scene = details.get("preview")
-        if scene is not None and context is not None:
-            self._draw_layout(scene, context)
 
     def finish(
         self, status: str = "finished", final_merit: float | None = None
@@ -417,14 +369,8 @@ class OptimizationMonitor(QWidget):
     def set_theme(self, theme: str) -> None:
         """Restyle both plots for ``"dark"`` or ``"light"`` and redraw them."""
         self._theme = theme if theme in _PALETTE else "dark"
-        self._viewer.current_theme = self._theme
         self._style_merit_axes()
-        if self._last_scene is not None:
-            self._draw_layout(*self._last_scene)
-        else:
-            self._style_layout_axes()
         self._merit_canvas.draw_idle()
-        self._layout_canvas.draw_idle()
 
     # ------------------------------------------------------------------
     # Merit history
@@ -523,61 +469,6 @@ class OptimizationMonitor(QWidget):
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
         self._start_line.set_color(pal["muted"])
-
-    def _style_layout_axes(self) -> None:
-        pal = _PALETTE[self._theme]
-        ax = self._viewer.ax
-        self._layout_figure.set_facecolor(pal["bg"])
-        ax.set_facecolor(pal["bg"])
-        ax.set_title("")
-        ax.set_xlabel("")
-        ax.set_ylabel("")
-        ax.grid(False)
-        ax.set_axis_off()
-
-    # ------------------------------------------------------------------
-    # Live layout
-    # ------------------------------------------------------------------
-
-    def _draw_layout(self, scene: dict, context: dict) -> None:
-        """Redraw the candidate over the ghost of the starting design."""
-        if self._ghost is None:
-            self._ghost = scene
-        self._last_scene = (scene, context)
-        viewer = self._viewer
-        viewer.current_theme = self._theme
-        present_2d(viewer, scene, context, reset=True)
-        self._style_layout_axes()
-        ax = viewer.ax
-        pal = _PALETTE[self._theme]
-        for item in self._ghost["primitives"]:
-            if item["kind"] != "polygon":
-                continue
-            ax.add_patch(
-                Polygon(
-                    item["xy"],
-                    closed=True,
-                    fill=False,
-                    edgecolor=pal["fg"],
-                    linestyle="--",
-                    linewidth=1.1,
-                    alpha=0.75,
-                    zorder=3,
-                )
-            )
-        ax.relim()
-        ax.autoscale_view()
-        x0, x1 = ax.get_xlim()
-        y0, y1 = ax.get_ylim()
-        if self._bounds is None:
-            self._bounds = [x0, x1, y0, y1]
-        else:
-            b = self._bounds
-            self._bounds = [min(b[0], x0), max(b[1], x1), min(b[2], y0), max(b[3], y1)]
-        ax.set_xlim(self._bounds[0], self._bounds[1])
-        ax.set_ylim(self._bounds[2], self._bounds[3])
-        ax.set_aspect("equal", adjustable="box")
-        self._layout_canvas.draw_idle()
 
 
 class OptimizationResultBar(QFrame):
