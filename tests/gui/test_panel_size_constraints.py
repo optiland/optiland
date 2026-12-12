@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import matplotlib
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QFont, QFontDatabase
@@ -20,14 +21,12 @@ from optiland_gui.system_properties_panel import SystemPropertiesPanel
 @pytest.fixture(params=[THEME_LIGHT_PATH, THEME_DARK_PATH], ids=["light", "dark"])
 def panels(qapp, request):
     original_style, original_font = qapp.style().objectName(), qapp.font()
-    font_path = Path("C:/Windows/Fonts/segoeui.ttf")
-    font_id = None
-    if "Segoe UI" not in QFontDatabase.families() and font_path.is_file():
-        # Windows' offscreen plugin may not enumerate installed system fonts.
-        font_id = QFontDatabase.addApplicationFont(str(font_path))
-        assert font_id >= 0
+    # Bundled with matplotlib, so metrics match on every OS and CI image.
+    font_path = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
+    font_id = QFontDatabase.addApplicationFont(str(font_path))
+    assert font_id >= 0
     qapp.setStyle("Fusion")
-    qapp.setFont(QFont("Segoe UI", 9))
+    qapp.setFont(QFont("DejaVu Sans", 9))
     connector = OptilandConnector()
     properties = SystemPropertiesPanel(connector)
     properties.load_properties()
@@ -47,8 +46,7 @@ def panels(qapp, request):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     qapp.setStyle(original_style)
     qapp.setFont(original_font)
-    if font_id is not None:
-        QFontDatabase.removeApplicationFont(font_id)
+    QFontDatabase.removeApplicationFont(font_id)
 
 
 def wavelength_buttons(editor):
