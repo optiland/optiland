@@ -54,6 +54,20 @@ _FIELD_TYPE_MAP: dict[type, str] = {
 }
 
 
+# Fixed width of the navigation list, and widest form field, in pixels.
+NAV_WIDTH = 140
+FIELD_MAX_WIDTH = 240
+
+
+def _style_form(form: QFormLayout) -> None:
+    """Give a form right-aligned labels and fields that do not sprawl."""
+    form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+    form.setHorizontalSpacing(12)
+    form.setVerticalSpacing(8)
+
+
 class SystemPropertiesPanel(QWidget):
     """
     A widget that provides a user interface for editing system properties.
@@ -100,18 +114,25 @@ class SystemPropertiesPanel(QWidget):
         """Initializes the main layout, navigation tree,
         and stacked widget."""
         main_layout = QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setContentsMargins(8, 8, 8, 8)
+        main_layout.setSpacing(8)
 
         self.navTree = QTreeWidget()
+        self.navTree.setObjectName("SystemPropertiesNav")
         self.navTree.setHeaderHidden(True)
-        self.navTree.setMinimumWidth(120)
+        self.navTree.setRootIsDecorated(False)
+        # A compact, fixed-width list: the editor beside it gets all spare room.
+        self.navTree.setFixedWidth(NAV_WIDTH)
+        self.navTree.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding
+        )
         main_layout.addWidget(self.navTree)
 
         self.stackedWidget = QStackedWidget()
         self.stackedWidget.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        main_layout.addWidget(self.stackedWidget)
+        main_layout.addWidget(self.stackedWidget, 1)
 
     def _create_editor_pages(self):
         """Creates and adds all the property editor pages to the
@@ -215,21 +236,24 @@ class ApertureEditor(PropertyEditorBase):
     def init_ui(self):
         """Initializes the UI for the aperture editor."""
         layout = QFormLayout(self)
-        layout.setContentsMargins(1, 1, 1, 1)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 12, 12, 12)
+        _style_form(layout)
 
         self.cmbApertureType = QComboBox()
+        self.cmbApertureType.setMaximumWidth(FIELD_MAX_WIDTH)
         self.cmbApertureType.addItems(self.connector.get_aperture_types())
         layout.addRow("Aperture Type:", self.cmbApertureType)
 
         self.spnApertureValue = DoubleSpinBox()
+        self.spnApertureValue.setMaximumWidth(FIELD_MAX_WIDTH)
         self.spnApertureValue.setDecimals(4)
         self.spnApertureValue.setRange(-1e9, 1e9)
         self.spnApertureValue.setSingleStep(0.1)
         layout.addRow("Value:", self.spnApertureValue)
 
         self.btnApplyAperture = QPushButton("Apply Aperture Changes")
-        layout.addRow(self.btnApplyAperture)
+        self.btnApplyAperture.setMaximumWidth(FIELD_MAX_WIDTH)
+        layout.addRow("", self.btnApplyAperture)
 
         self.cmbApertureType.currentTextChanged.connect(self.apply_aperture_changes)
         self.spnApertureValue.valueChanged.connect(self.apply_aperture_changes)
@@ -278,8 +302,8 @@ class FieldsEditor(PropertyEditorBase):
     def init_ui(self):
         """Initializes the UI for the fields editor."""
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 10, 10, 10)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(8)
 
         self._create_type_selector(main_layout)
         self._create_fields_table(main_layout)
@@ -293,7 +317,10 @@ class FieldsEditor(PropertyEditorBase):
     def _create_type_selector(self, parent_layout):
         """Creates the field type dropdown menu."""
         form_layout = QFormLayout()
+        _style_form(form_layout)
+        form_layout.setContentsMargins(0, 0, 0, 0)
         self.cmbFieldType = QComboBox()
+        self.cmbFieldType.setMaximumWidth(FIELD_MAX_WIDTH)
         for _display, key in self.connector.get_field_types():
             self.cmbFieldType.addItem(_display, userData=key)
         form_layout.addRow("Field Type:", self.cmbFieldType)
@@ -444,8 +471,8 @@ class WavelengthsEditor(PropertyEditorBase):
     def init_ui(self):
         """Initializes the UI for the wavelengths editor."""
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 10, 10, 10)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(8)
 
         self._create_wavelengths_table(main_layout)
         self._create_control_buttons(main_layout)
@@ -611,8 +638,8 @@ class PolarizationEditor(PropertyEditorBase):
     def init_ui(self) -> None:
         """Initializes the polarization editor UI."""
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 10, 10, 10)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(8)
 
         layout_mode = QHBoxLayout()
         layout_mode.addWidget(QLabel("Mode:"))
@@ -624,7 +651,7 @@ class PolarizationEditor(PropertyEditorBase):
 
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(8)
+        _style_form(form)
 
         self.spnEx = self._make_spinbox()
         self.spnEy = self._make_spinbox()
@@ -665,6 +692,7 @@ class PolarizationEditor(PropertyEditorBase):
     def _make_spinbox(self) -> QDoubleSpinBox:
         """Return a QDoubleSpinBox suitable for Ex / Ey amplitude."""
         spn = DoubleSpinBox()
+        spn.setMaximumWidth(FIELD_MAX_WIDTH)
         spn.setDecimals(6)
         spn.setRange(-1e9, 1e9)
         spn.setSingleStep(0.1)
@@ -673,6 +701,7 @@ class PolarizationEditor(PropertyEditorBase):
     def _make_angle_spinbox(self) -> QDoubleSpinBox:
         """Return a QDoubleSpinBox suitable for phase angles in degrees."""
         spn = DoubleSpinBox()
+        spn.setMaximumWidth(FIELD_MAX_WIDTH)
         spn.setDecimals(4)
         spn.setRange(-360.0, 360.0)
         spn.setSingleStep(1.0)

@@ -854,3 +854,112 @@ class SurfaceService:
         except Exception as exc:
             logger.warning("SurfaceService: Error setting geometry params: %s", exc)
             self._connector._restore_optic_state(old_state)
+
+    # ------------------------------------------------------------------
+    # Surface Inspector parameter API
+    # ------------------------------------------------------------------
+
+    _LDE_COLUMNS = {
+        "radius": "COL_RADIUS",
+        "thickness": "COL_THICKNESS",
+        "conic": "COL_CONIC",
+        "material": "COL_MATERIAL",
+        "semi_diameter": "COL_SEMI_DIAMETER",
+    }
+
+    def get_surface_parameters(self, row: int) -> list:
+        """Return the Surface Inspector descriptors of one surface.
+
+        Args:
+            row: Surface index.
+
+        Returns:
+            A list of
+            :class:`~optiland_gui.services.surface_parameters.ParameterDescriptor`.
+        """
+        from .surface_parameters import describe_surface
+
+        optic = self._connector._optic
+        return describe_surface(optic, row) if optic is not None else []
+
+    def set_surface_parameter(self, row: int, key: str, value: float) -> bool:
+        """Write one Inspector parameter with undo and a change notification.
+
+        Values that have a Lens Data Editor column go through the editor's own
+        write path, so both views always agree.
+
+        Args:
+            row: Surface index.
+            key: Descriptor key, e.g. ``"coeff:1"``.
+            value: The new numeric value.
+
+        Returns:
+            ``True`` if the value was applied.
+        """
+        from .surface_parameters import get_descriptor
+
+        c = self._connector
+        descriptor = get_descriptor(c._optic, row, key)
+        if descriptor is None or not descriptor.editable:
+            return False
+        if descriptor.lde_column is not None:
+            column = getattr(c, self._LDE_COLUMNS[descriptor.lde_column])
+            self.set_surface_data(row, column, repr(float(value)))
+            return True
+        return self._apply_structural_edit(
+            row, lambda optic: descriptor.setter(optic, float(value))
+        )
+
+    def add_coefficient_term(self, row: int) -> bool:
+        """Append one coefficient term (an order for 2D polynomials)."""
+        from .surface_parameters import add_term, supports_terms
+
+        if not supports_terms(self._connector._optic, row):
+            return False
+        return self._apply_structural_edit(row, lambda optic: add_term(optic, row))
+
+    def remove_coefficient_term(self, row: int) -> bool:
+        """Remove the last coefficient term and any variable that pointed to it."""
+        from .surface_parameters import (
+            describe_surface,
+            free_state,
+            remove_term,
+            supports_terms,
+        )
+
+        c = self._connector
+        if not supports_terms(c._optic, row):
+            return False
+        before = [d for d in describe_surface(c._optic, row) if d.kind == "coefficient"]
+        if not self._apply_structural_edit(row, lambda optic: remove_term(optic, row)):
+            return False
+        after = {d.key for d in describe_surface(c._optic, row)}
+        variables = c.get_optimization_variables()
+        stale = sorted(
+            (
+                state.index
+                for d in before
+                if d.key not in after
+                and (state := free_state(variables, d)) is not None
+            ),
+            reverse=True,
+        )
+        for index in stale:
+            c.remove_optimization_variable(index)
+        return True
+
+    def _apply_structural_edit(self, row: int, edit) -> bool:
+        """Run *edit(optic)* with undo capture, rollback and notification."""
+        c = self._connector
+        old_state = c._capture_optic_state()
+        try:
+            edit(c._optic)
+            c._optic.updater.update()
+            c._undo_redo_manager.add_state(old_state)
+            c.set_modified(True)
+            c.notify_change("optical", surface_indices=(row,))
+            return True
+        except Exception as exc:
+            logger.warning("SurfaceService: Error editing parameter: %s", exc)
+            c._restore_optic_state(old_state)
+            return False

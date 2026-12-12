@@ -45,7 +45,9 @@ def mock_connector(minimal_optic, qapp):
     return conn
 
 
-class TestSurfaceTypeWidgetBadge:
+class TestSurfaceTypeWidgetFreeTooltip:
+    """The type cell has no "V" marker; free values show a range gauge instead."""
+
     def _make_widget(self, mock_connector):
         from optiland_gui.lens_editor import SurfaceTypeWidget
 
@@ -56,74 +58,59 @@ class TestSurfaceTypeWidgetBadge:
         }
         return SurfaceTypeWidget(1, type_info, mock_connector)
 
-    def test_badge_hidden_by_default(self, qapp, mock_connector):
+    def test_no_marker_label(self, qapp, mock_connector):
         w = self._make_widget(mock_connector)
-        # isHidden() checks only the widget's own flag (parent need not be shown)
-        assert w._var_badge.isHidden()
+        assert not hasattr(w, "_var_badge")
+        assert w.type_edit.toolTip() == ""
 
-    def test_badge_shown_when_variables_set(self, qapp, mock_connector):
+    def test_tooltip_lists_free_types(self, qapp, mock_connector):
         w = self._make_widget(mock_connector)
         w.setHasVariables(["asphere_coeff"])
-        assert not w._var_badge.isHidden()
-        assert "asphere_coeff" in w._var_badge.toolTip()
+        assert "asphere_coeff" in w.type_edit.toolTip()
 
-    def test_badge_hidden_again_when_cleared(self, qapp, mock_connector):
+    def test_tooltip_cleared_again(self, qapp, mock_connector):
         w = self._make_widget(mock_connector)
         w.setHasVariables(["asphere_coeff"])
         w.setHasVariables([])
-        assert w._var_badge.isHidden()
+        assert w.type_edit.toolTip() == ""
 
 
 class TestLensEditorVariableHighlighting:
-    def test_no_highlight_when_no_variables(self, qapp, mock_connector):
-        from PySide6.QtGui import QColor
-
+    def test_no_gauge_when_no_variables(self, qapp, mock_connector):
         from optiland_gui.lens_editor import LensEditor
+        from optiland_gui.widgets.free_gauge import GAUGE_ROLE
 
         mock_connector.get_optimization_variables.return_value = []
         editor = LensEditor(mock_connector)
         editor.load_data()
 
-        # The highlight color used for variables is (100, 150, 255, 80).
-        highlight = QColor(100, 150, 255, 80)
         item = editor.tableWidget.item(1, mock_connector.COL_RADIUS)
-        if item is not None:
-            bg = item.background().color()
-            assert bg != highlight
+        assert item is not None
+        assert item.data(GAUGE_ROLE) is None
 
-    def test_radius_variable_highlights_radius_cell(self, qapp, mock_connector):
-        from PySide6.QtGui import QColor
-
+    def test_radius_variable_gets_range_gauge(self, qapp, mock_connector):
         from optiland_gui.lens_editor import LensEditor
+        from optiland_gui.widgets.free_gauge import GAUGE_ROLE, GaugeCell
 
         mock_connector.get_optimization_variables.return_value = [
-            {"surface_number": 1, "type": "radius", "min_val": None, "max_val": None}
+            {"surface_number": 1, "type": "radius", "min_val": 10.0, "max_val": 90.0}
         ]
         editor = LensEditor(mock_connector)
         editor.load_data()
 
         item = editor.tableWidget.item(1, mock_connector.COL_RADIUS)
         assert item is not None
-        # Blue highlight (100, 150, 255, 80) must be set
-        expected = QColor(100, 150, 255, 80)
-        assert item.background().color() == expected
+        assert item.data(GAUGE_ROLE) == GaugeCell(1, "radius", 10.0, 90.0)
+        assert item.toolTip() == "Free · bounds [10, 90]"
 
-    def test_asphere_variable_shows_badge_on_type_column(self, qapp, mock_connector):
-        from optiland_gui.lens_editor import LensEditor, SurfaceTypeWidget
+    def test_unbounded_variable_tooltip(self, qapp, mock_connector):
+        from optiland_gui.lens_editor import LensEditor
 
         mock_connector.get_optimization_variables.return_value = [
-            {
-                "surface_number": 1,
-                "type": "asphere_coeff",
-                "min_val": None,
-                "max_val": None,
-                "coeff_number": 0,
-            }
+            {"surface_number": 1, "type": "thickness", "min_val": None}
         ]
         editor = LensEditor(mock_connector)
         editor.load_data()
 
-        widget = editor.tableWidget.cellWidget(1, mock_connector.COL_TYPE)
-        assert isinstance(widget, SurfaceTypeWidget)
-        # isHidden() checks the widget's own flag — no need for parent to be shown
-        assert not widget._var_badge.isHidden()
+        item = editor.tableWidget.item(1, mock_connector.COL_THICKNESS)
+        assert item.toolTip() == "Free · unbounded"

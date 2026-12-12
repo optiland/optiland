@@ -126,6 +126,8 @@ def test_editor_hover_selection_embedded_header_and_leave(qapp, minimal_optic):
         horizontal_header = table.horizontalHeader().viewport()
         move_pointer(horizontal_header, horizontal_header.rect().center())
         assert state.hovered_surface is None
+        # The editor stretches its last column; drop that so blank space exists.
+        table.horizontalHeader().setStretchLastSection(False)
         for column in range(table.columnCount()):
             table.setColumnWidth(column, 60)
         QTest.qWait(5)

@@ -288,6 +288,49 @@ def _norm(item: dict) -> colors.Normalize:
     return cls(vmin=item["vmin"], vmax=item["vmax"])
 
 
+def _fills_canvas(prepared: dict) -> bool:
+    """Return whether a lone axes can keep fixed margins and fill the canvas.
+
+    A single rectilinear axes without colorbar or figure-level annotations only
+    needs its margins (tick labels, title, an outside legend) preserved; the
+    plot area itself may grow with the canvas.
+    """
+    axes = prepared["axes"]
+    return (
+        len(axes) == 1
+        and not prepared["subplot_grid"]
+        and not prepared["texts"]
+        and not prepared["legends"]
+        and not axes[0]["colorbar"]
+        and axes[0]["visible"]
+        and axes[0]["artist_visible"]
+    )
+
+
+def _fit_margins(figure: Figure, ax, margins: tuple) -> None:
+    """Place ``ax`` inside ``figure`` keeping its margins in inches.
+
+    Margins that would leave less than a third of the figure for the plot are
+    scaled down together, so tiny canvases degrade proportionally.
+    """
+    width, height = figure.get_size_inches()
+    left, bottom, right, top = margins
+    shrink = min(
+        1.0,
+        0.67 * width / max(left + right, 1e-9),
+        0.67 * height / max(bottom + top, 1e-9),
+    )
+    left, right, bottom, top = (m * shrink for m in (left, right, bottom, top))
+    ax.set_position(
+        (
+            left / width,
+            bottom / height,
+            1 - (left + right) / width,
+            1 - (bottom + top) / height,
+        )
+    )
+
+
 def draw_analysis_plot(figure: Figure, prepared: dict, theme: str = "dark") -> None:
     """Install detached geometry on the GUI-owned figure without optical work."""
     from optiland_gui.gui_plot_utils import apply_gui_matplotlib_styles
@@ -299,6 +342,8 @@ def draw_analysis_plot(figure: Figure, prepared: dict, theme: str = "dark") -> N
     background = "#1e1e1e" if dark else "white"
     figure.set_facecolor(background)
     layout = prepared["subplot_grid"]
+    single = _fills_canvas(prepared)
+    figure.__dict__.pop("_optiland_fit", None)
     if layout:
         figure.set_layout_engine("compressed")
         # Leave breathing room for the end ticks when AutoLocator changes
@@ -310,11 +355,26 @@ def draw_analysis_plot(figure: Figure, prepared: dict, theme: str = "dark") -> N
         figure.set_layout_engine("none")
     grid = figure.add_gridspec(layout["rows"], layout["columns"]) if layout else None
     for i, data in enumerate(prepared["axes"]):
-        ax = (
-            figure.add_subplot(grid[layout["cells"][i]])
-            if grid is not None
-            else figure.add_axes(data["position"])
-        )
+        if grid is not None:
+            ax = figure.add_subplot(grid[layout["cells"][i]])
+        else:
+            ax = figure.add_axes(data["position"])
+        if single:
+            # Margins in inches, from the geometry the analysis was captured at.
+            width, height = prepared["figsize"]
+            x0, y0, w, h = data["position"]
+            margins = (
+                x0 * width,
+                y0 * height,
+                (1 - x0 - w) * width,
+                (1 - y0 - h) * height,
+            )
+
+            def fit(ax=ax, margins=margins):
+                _fit_margins(figure, ax, margins)
+
+            figure._optiland_fit = fit
+            fit()
         ax.set_facecolor(background)
         for item in data["lines"]:
             style = {k: v for k, v in item.items() if k != "xy"}

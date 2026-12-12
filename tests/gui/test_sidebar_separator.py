@@ -88,7 +88,9 @@ def assert_single_separator(window):
             window.panel_manager.system_properties_dock,
             window.panel_manager.optimization_dock,
         )
-        if window.rect().intersects(QRect(dock.mapTo(window, QPoint()), dock.size()))
+        # Workspaces park the panels they do not use as hidden tabs.
+        if not dock.isHidden()
+        and window.rect().intersects(QRect(dock.mapTo(window, QPoint()), dock.size()))
     )
     separator = window.style().pixelMetric(
         QStyle.PM_DockWidgetSeparatorExtent, None, window

@@ -1,0 +1,234 @@
+"""Worker-side calculations for the Dash workspace.
+
+One job restores the detached prescription once and returns plain numbers and
+arrays only: a first-order summary, a 2D layout, a spot diagram, an FFT MTF and
+an optional merit summary. Every section is computed independently, so a
+failure in one (for example an optic without an aperture) is reported for that
+card alone and never hides the others.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+import optiland.backend as be
+from optiland_gui.services.job_records import check_cancelled
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from threading import Event
+
+    from optiland_gui.services.job_records import OpticSnapshot
+
+SECTIONS = ("first_order", "system", "layout", "spot", "mtf", "merit")
+
+
+def _scalar(value) -> float | None:
+    """Return ``value`` as a finite float, or ``None`` if it is not one."""
+    try:
+        result = float(np.asarray(be.to_numpy(value)).ravel()[0])
+    except Exception:
+        return None
+    return result if math.isfinite(result) else None
+
+
+def first_order_summary(optic) -> dict:
+    """Collect the paraxial first-order properties of ``optic``.
+
+    Args:
+        optic: A restored optical system.
+
+    Returns:
+        A dict of floats (``None`` where a quantity is undefined). ``epl`` is
+        measured from the first surface and ``xpl`` from the image surface, as
+        :class:`~optiland.paraxial.Paraxial` defines them.
+    """
+    paraxial = optic.paraxial
+    values = {
+        "efl": paraxial.f2,
+        "fno": paraxial.FNO,
+        "epl": paraxial.EPL,
+        "epd": paraxial.EPD,
+        "xpl": paraxial.XPL,
+        "xpd": paraxial.XPD,
+    }
+    result = {}
+    for key, getter in values.items():
+        try:
+            result[key] = _scalar(getter())
+        except Exception:
+            result[key] = None
+    result["ttl"] = _scalar(optic.total_track)
+    # Back focal length: last real surface to the image surface.
+    try:
+        z = np.asarray(be.to_numpy(optic.surfaces.positions)).ravel()
+        result["bfl"] = float(z[-1] - z[-2]) if len(z) > 2 else None
+    except Exception:
+        result["bfl"] = None
+    # Image-space numerical aperture from the paraxial marginal-ray slope.
+    try:
+        _, ua = paraxial.marginal_ray()
+        n_image = float(
+            np.asarray(be.to_numpy(optic.surfaces.n(optic.primary_wavelength)))[-1]
+        )
+        result["na"] = abs(n_image * float(np.asarray(be.to_numpy(ua))[-1].ravel()[0]))
+    except Exception:
+        result["na"] = None
+    try:
+        y_chief, _ = paraxial.chief_ray()
+        result["image_height"] = abs(_scalar(y_chief[-1]))
+    except Exception:
+        result["image_height"] = None
+    result["max_field"] = _scalar(optic.fields.max_field)
+    return result
+
+
+def system_summary(optic) -> dict:
+    """Describe the aperture, fields and wavelengths of ``optic``."""
+    wavelengths = [
+        {
+            "value": float(w.value),
+            "weight": float(w.weight),
+            "primary": bool(w.is_primary),
+        }
+        for w in optic.wavelengths.wavelengths
+    ]
+    fields = [
+        (float(be.to_numpy(f.x)), float(be.to_numpy(f.y))) for f in optic.fields.fields
+    ]
+    field_type = getattr(optic.fields.field_definition, "__class__", type(None))
+    aperture = optic.aperture
+    return {
+        "wavelengths": wavelengths,
+        "fields": fields,
+        "field_type": field_type.__name__.replace("Field", "").lower(),
+        "aperture_type": getattr(aperture, "ap_type", None) if aperture else None,
+        "aperture_value": _scalar(aperture.value) if aperture else None,
+        "num_surfaces": int(optic.surfaces.num_surfaces),
+    }
+
+
+def spot_summary(optic, num_rings: int = 5) -> dict:
+    """Return primary-wavelength spot points per field, in micrometres."""
+    from optiland.analysis import SpotDiagram
+
+    analysis = SpotDiagram(
+        optic, wavelengths="primary", num_rings=num_rings, coordinates="local"
+    )
+    fields = []
+    rms = analysis.rms_spot_radius()
+    centered = analysis._center_spots(analysis.data)
+    for index, field in enumerate(analysis.fields):
+        data = centered[index][0]
+        fields.append(
+            {
+                "field": tuple(float(v) for v in field.coord),
+                "x": np.asarray(be.to_numpy(data.x), dtype=float) * 1000.0,
+                "y": np.asarray(be.to_numpy(data.y), dtype=float) * 1000.0,
+                "rms": float(rms[index][0]) * 1000.0,
+            }
+        )
+    return {"fields": fields}
+
+
+def mtf_summary(optic, num_rays: int = 64) -> dict:
+    """Return tangential/sagittal FFT MTF curves for each field."""
+    from optiland.mtf import FFTMTF
+
+    analysis = FFTMTF(optic, num_rays=num_rays)
+    curves = []
+    for index, field in enumerate(analysis.resolved_fields):
+        axis = np.asarray(be.to_numpy(analysis.freq[index]), dtype=float)
+        tangential, sagittal = analysis.mtf[index]
+        curves.append(
+            {
+                "field": (float(field[0]), float(field[1])),
+                "freq": axis,
+                "tangential": np.asarray(be.to_numpy(tangential), dtype=float),
+                "sagittal": np.asarray(be.to_numpy(sagittal), dtype=float),
+            }
+        )
+    return {"curves": curves, "cutoff": float(analysis.max_freq)}
+
+
+def merit_summary(optic, operands: list[dict], metadata: dict) -> dict | None:
+    """Return the merit value and the largest operand contributions."""
+    if not operands:
+        return None
+    from optiland.optimization import OptimizationProblem
+    from optiland_gui.services.optimization_jobs import add_operands
+
+    problem = OptimizationProblem()
+    add_operands(problem, optic, operands, metadata)
+    residuals = np.asarray(be.to_numpy(problem.residual_vector()), dtype=float)
+    squared = residuals**2
+    total = float(squared.sum())
+    if not math.isfinite(total):
+        raise ValueError("The merit function is not finite.")
+    order = np.argsort(squared)[::-1][:3]
+    top = [
+        {
+            "label": f"{i + 1}. {operands[i].get('type', 'operand')}",
+            "share": float(100.0 * squared[i] / total) if total > 0 else 0.0,
+        }
+        for i in order
+    ]
+    return {"merit": total, "count": len(operands), "top": top}
+
+
+def prepare_dash(
+    snapshot: OpticSnapshot,
+    parameters: dict,
+    progress: Callable[..., None],
+    cancelled: Event,
+) -> dict:
+    """Compute every Dash section for one detached optical system.
+
+    Args:
+        snapshot: Detached prescription.
+        parameters: ``{"operands": [...], "operand_metadata": {...}}``.
+        progress: Worker progress reporter.
+        cancelled: Cancellation flag, checked between sections.
+
+    Returns:
+        ``{section: data}`` plus ``"errors": {section: message}``.
+    """
+    from optiland_gui.services.layout_tasks import prepare_2d
+
+    progress("Restoring optical snapshot")
+    optic = snapshot.restore()
+    optic.updater.update()
+    result: dict = {"errors": {}}
+    jobs = {
+        "first_order": lambda: first_order_summary(optic),
+        "system": lambda: system_summary(optic),
+        "layout": lambda: prepare_2d(
+            snapshot,
+            {"num_rays": 3, "distribution": "line_y"},
+            lambda *a, **k: None,
+            cancelled,
+        ),
+        "spot": lambda: spot_summary(optic),
+        "mtf": lambda: mtf_summary(optic),
+        "merit": lambda: merit_summary(
+            optic,
+            parameters.get("operands", []),
+            parameters.get("operand_metadata", {}),
+        ),
+    }
+    for index, (name, job) in enumerate(jobs.items()):
+        check_cancelled(cancelled)
+        progress(f"Computing {name.replace('_', ' ')}", index, len(jobs))
+        try:
+            result[name] = job()
+        except Exception as error:
+            from optiland_gui.services.job_records import CalculationCancelled
+
+            if isinstance(error, CalculationCancelled):
+                raise
+            result[name] = None
+            result["errors"][name] = f"{type(error).__name__}: {error}"[:300]
+    return result

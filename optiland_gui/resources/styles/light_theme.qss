@@ -874,3 +874,150 @@ QRadioButton::indicator:checked:disabled {
     background-color: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
         stop:0 #FFFFFF, stop:0.35 #FFFFFF, stop:0.45 #6C757D, stop:1 #6C757D);
 }
+
+/* ==========================================================================
+   Optimization monitor (live merit / layout / variables) and result bar.
+   ========================================================================== */
+QScrollArea#OptMonitorScroll, QWidget#OptMonitorContent {
+    background: transparent;
+    border: none;
+}
+QLabel#OptMonitorEmpty {
+    color: #6C757D;
+    padding: 24px;
+}
+QFrame#OptMonitorHeader, QFrame#OptMonitorCard {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-radius: 4px;
+}
+QFrame#OptMonitorCard QLabel, QFrame#OptMonitorHeader QLabel {
+    background: transparent;
+}
+QLabel#OptMonitorSection {
+    color: #6C757D;
+    font-size: 11px;
+    font-weight: bold;
+}
+QLabel#OptMonitorMuted { color: #6C757D; }
+QLabel#OptMonitorMerit { font-size: 18px; font-weight: bold; }
+QLabel#OptMonitorChange { color: #6C757D; font-weight: bold; }
+QLabel#OptMonitorChange[trend="good"] { color: #4CAF50; }
+QLabel#OptMonitorStatus { font-weight: bold; color: #6C757D; }
+QLabel#OptMonitorStatus[state="running"] { color: #007ACC; }
+QLabel#OptMonitorStatus[state="done"] { color: #4CAF50; }
+QLabel#OptMonitorStatus[state="failed"] { color: #E57373; }
+QTableWidget#OptMonitorVariables::item {
+    padding: 0px 4px;
+    border-bottom: 1px solid #CED4DA;
+}
+QFrame#OptResultBar {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-left: 3px solid #6C757D;
+    border-radius: 4px;
+}
+QFrame#OptResultBar[state="applied"] { border-left: 3px solid #4CAF50; }
+QFrame#OptResultBar[state="retained"] { border-left: 3px solid #FFB74D; }
+QFrame#OptResultBar QLabel { background: transparent; }
+QFrame#OptResultBar QPushButton { padding: 3px 10px; }
+QFrame#OptResultBar QPushButton#OptResultPrimary {
+    background-color: #007ACC;
+    border: 1px solid #007ACC;
+    color: white;
+}
+QFrame#OptResultBar QPushButton#OptResultPrimary:hover { background-color: #1A8AD6; }
+QSplitter#OptPanelSplitter::handle {
+    border: none;
+}
+/* ===== Surface Inspector and free parameters (workstream C) ===== */
+QLabel#InspectorTitle { font-size: 14px; font-weight: 600; color: #1F2328; }
+QLabel#InspectorSubtitle { color: #6B7280; }
+QLabel#InspectorSectionTitle { color: #6B7280; font-size: 10px; font-weight: 600; }
+QLabel#InspectorFieldLabel { color: #4B5563; }
+QLabel#InspectorEmptyState { color: #6B7280; padding: 24px; }
+QWidget#InspectorBody { background: transparent; }
+QScrollArea#InspectorScroll { background: transparent; border: none; }
+QTableWidget#ParameterTable { background: transparent; border: none; gridline-color: transparent; }
+QTableWidget#ParameterTable QTableCornerButton::section { background: transparent; border: none; }
+QTableWidget#ParameterTable::item { padding: 0 6px; border-bottom: 1px solid #E5E7EB; }
+QTableWidget#ParameterTable::item:selected { background: rgba(0, 122, 204, 0.14); color: #1F2328; }
+QTableWidget#ParameterTable QHeaderView { background: transparent; border: none; }
+QTableWidget#ParameterTable QHeaderView::section { background: transparent; color: #6B7280; border: none; border-bottom: 1px solid #D1D5DB; padding: 2px 6px; font-size: 10px; }
+QToolButton#InspectorTermButton { border: 1px solid #D1D5DB; border-radius: 4px; color: #4B5563; }
+QToolButton#InspectorTermButton:hover { border-color: #007ACC; color: #007ACC; }
+QToolButton#FreeToggle { border: none; background: transparent; }
+QComboBox#InspectorTypeCombo { min-height: 22px; }
+
+/* ==========================================================================
+   System Viewer: live optimization preview badge.
+   ========================================================================== */
+QLabel#LivePreviewBadge {
+    background-color: rgba(255,255,255,0.9);
+    color: #212529;
+    border: 1px solid #007ACC;
+    border-radius: 9px;
+    padding: 2px 10px;
+    font-size: 11px;
+}
+QLabel#LivePreviewBadge[state="paused"] {
+    border: 1px solid #FFB74D;
+}
+/* ===== Workstream B: layout and navigation polish (append-only) ===== */
+QTreeWidget#SystemPropertiesNav {
+    background-color: #F8F9FA;
+    color: #212529;
+    border: 1px solid #CED4DA;
+    border-radius: 3px;
+    outline: 0;
+    padding: 4px;
+}
+QTreeWidget#SystemPropertiesNav::item {
+    padding: 6px 8px;
+    border-radius: 3px;
+}
+QTreeWidget#SystemPropertiesNav::item:hover:!selected {
+    background-color: #DEE2E6;
+}
+QTreeWidget#SystemPropertiesNav::item:selected {
+    background-color: #6C757D;
+    color: #F8F9FA;
+}
+
+/* ===== Dash workspace (append-only) ===== */
+QWidget#DashPanel, QScrollArea#DashScroll, QWidget#DashContent {
+    background: transparent;
+    border: none;
+}
+QLabel#DashTitle { font-size: 14px; font-weight: 600; color: #212529; }
+QLabel#DashStatus { color: #6C757D; }
+QLabel#DashStatus[state="loading"] { color: #007ACC; }
+QLabel#DashStatus[state="error"] { color: #C62828; }
+QPushButton#DashRefresh { padding: 3px 12px; }
+QFrame#DashCard {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-radius: 6px;
+}
+QFrame#DashCard QLabel, QFrame#DashCard QWidget { background: transparent; }
+QLabel#DashCardTitle { color: #6C757D; font-size: 10px; font-weight: 600; }
+QLabel#DashCardNote { color: #6C757D; padding: 16px 4px; }
+QLabel#DashCardNote[kind="error"] { color: #C62828; }
+QLabel#DashMetricLabel { color: #6C757D; font-size: 11px; }
+QLabel#DashMetricValue { color: #212529; font-size: 15px; font-weight: 600; }
+QLabel#DashSystemText { color: #495057; }
+
+/* ===== Integration fixes (append-only) ===== */
+/* The empty part of a header (beside the last column, below the last row)
+   and the table corner use the header colour instead of the platform white. */
+QTableView QHeaderView { background-color: #E9ECEF; }
+QTableView QTableCornerButton::section {
+    background-color: #E9ECEF;
+    border: 1px solid #CED4DA;
+}
+/* The page-button strip beside an analysis plot keeps the panel background. */
+QScrollArea#PageButtonsScrollArea,
+QScrollArea#PageButtonsScrollArea > QWidget > QWidget {
+    background: transparent;
+    border: none;
+}
