@@ -8,6 +8,29 @@ Physical Optics
 
    Gaussian beam propagation example <../examples/gaussian_beam_propagation>
 
+Fresnel transform
+-----------------
+
+:func:`~optiland.physical_optics.angular_spectrum` returns the field on its
+input grid, so a beam that focuses or spreads into the far field needs a
+very large grid.
+:func:`~optiland.physical_optics.fresnel_transform` evaluates the paraxial
+Fresnel integral with one FFT and returns the field on a grid whose spacing
+scales with distance::
+
+   from optiland.physical_optics import fresnel_transform, gaussian_field
+
+   field = gaussian_field((256, 256), dx=0.01, wavelength=0.00155,
+                          waist_radius=0.2)
+   far = fresnel_transform(field, 500.0)
+   far.dx  # 0.30273... = (wavelength / n) * |z| / (N dx)
+
+Use it beyond the critical distance :math:`z_c = N \Delta x^2 n / \lambda`,
+where its input chirp is sampled without aliasing, and use
+``angular_spectrum`` below it.
+At :math:`z_c` both methods return the field on the same grid.
+The docstring states the paraxial validity range in full.
+
 Boundary occupancy diagnostic
 -----------------------------
 
