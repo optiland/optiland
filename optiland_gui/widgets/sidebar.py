@@ -12,7 +12,7 @@ Author: Manuel Fragata Mendes, 2025
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
-from PySide6.QtGui import QHideEvent, QIcon, QResizeEvent
+from PySide6.QtGui import QHideEvent, QIcon, QPainter, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDockWidget,
@@ -132,9 +132,10 @@ class SidebarWidget(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        # Buttons that are not yet implemented
+        # Buttons that are not yet implemented. They stay visible but subdued;
+        # a workspace that goes live is enabled by removing its name here and
+        # calling :meth:`refresh_wip_state`.
         self._wip_buttons = [
-            "dash",
             "materials",
             "tolerancing",
         ]
@@ -148,8 +149,8 @@ class SidebarWidget(QWidget):
         self._button_group.setExclusive(True)
 
         self._main_layout = QVBoxLayout(self)
-        self._main_layout.setContentsMargins(5, 10, 5, 10)
-        self._main_layout.setSpacing(5)
+        self._main_layout.setContentsMargins(4, 12, 4, 12)
+        self._main_layout.setSpacing(4)
 
         self._buttons_list: list[dict] = []
         self.current_theme = "dark"
@@ -188,6 +189,7 @@ class SidebarWidget(QWidget):
 
         self._main_layout.addStretch(1)
         self.update_icons()
+        self.refresh_wip_state()
 
         # Pre-select the "design" button as the default navigation target
         design_item = next(
@@ -213,10 +215,11 @@ class SidebarWidget(QWidget):
         )
 
         if button_name in self._wip_buttons:
-            self.showWipMessage.emit(
-                "This feature is currently under development. "
-                "Stay tuned for updates to the GUI!"
+            title = next(
+                (b["text"] for b in self._buttons_list if b["name"] == button_name),
+                button_name,
             )
+            self.showWipMessage.emit(f"{title} is under development and coming soon.")
             checked_button.setChecked(False)
             if self._last_checked_button:
                 self._last_checked_button.setChecked(True)
@@ -225,6 +228,59 @@ class SidebarWidget(QWidget):
         if button_name:
             self.menuSelected.emit(button_name)
             self._last_checked_button = checked_button
+
+    @staticmethod
+    def _dimmed(icon: QIcon, opacity: float = 0.4) -> QIcon:
+        """Return ``icon`` at reduced opacity, for coming-soon destinations."""
+        size = QSize(24, 24)
+        pixmap = icon.pixmap(size)
+        dimmed = QPixmap(pixmap.size())
+        dimmed.setDevicePixelRatio(pixmap.devicePixelRatio())
+        dimmed.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(dimmed)
+        painter.setOpacity(opacity)
+        painter.drawPixmap(0, 0, pixmap)
+        painter.end()
+        return QIcon(dimmed)
+
+    def refresh_wip_state(self) -> None:
+        """Subdue buttons listed in ``_wip_buttons`` and tooltip them.
+
+        Reads the current ``_wip_buttons`` list, so call it again after
+        removing a name from it.
+        """
+        for item in self._buttons_list:
+            button = item["widget"]
+            wip = item["name"] in self._wip_buttons
+            button.setProperty("wip", wip)
+            button.setToolTip("Coming soon" if wip else "")
+            # Properties are only re-polished on request.
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self.update_icons(self.current_theme)
+        self._apply_tooltips()
+
+    def _apply_tooltips(self) -> None:
+        """Collapsed buttons name themselves; coming-soon ones say so."""
+        for item in self._buttons_list:
+            if item["name"] in self._wip_buttons:
+                item["widget"].setToolTip("Coming soon")
+            elif self._is_collapsed:
+                item["widget"].setToolTip(item["text"])
+            else:
+                item["widget"].setToolTip("")
+
+    def select(self, name: str) -> None:
+        """Highlight a button without emitting :attr:`menuSelected`.
+
+        Args:
+            name: Internal button name, e.g. ``"analysis"``.
+        """
+        for item in self._buttons_list:
+            if item["name"] == name and name not in self._wip_buttons:
+                item["widget"].setChecked(True)
+                self._last_checked_button = item["widget"]
+                return
 
     def set_collapsed(self, collapsed: bool) -> None:
         """Set the collapsed state of the sidebar.
@@ -243,14 +299,13 @@ class SidebarWidget(QWidget):
             for item in self._buttons_list:
                 item["widget"].setText("")
                 item["widget"].setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-                item["widget"].setToolTip(item["text"])
         else:
             for item in self._buttons_list:
                 item["widget"].setText(item["text"])
                 item["widget"].setToolButtonStyle(
                     Qt.ToolButtonStyle.ToolButtonTextUnderIcon
                 )
-                item["widget"].setToolTip("")
+        self._apply_tooltips()
         self.updateGeometry()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -280,4 +335,7 @@ class SidebarWidget(QWidget):
         self.current_theme = theme
         for item in self._buttons_list:
             icon_path = f":/icons/{self.current_theme}/{item['icon_filename']}"
-            item["widget"].setIcon(QIcon(icon_path))
+            icon = QIcon(icon_path)
+            if item["name"] in self._wip_buttons:
+                icon = self._dimmed(icon)
+            item["widget"].setIcon(icon)

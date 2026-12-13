@@ -11,6 +11,7 @@ from matplotlib.backend_bases import MouseButton, cursors
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
+from shiboken6 import isValid
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -107,7 +108,11 @@ class PlotNavigationToolbar(NavigationToolbar2QT):
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.Type.PaletteChange and "zoom" in self._actions:
+        if event.type() != QEvent.Type.PaletteChange:
+            return
+        # Window teardown can change the palette after Qt deleted the actions.
+        action = self._actions.get("zoom")
+        if action is not None and isValid(action):
             self.update_icon_theme()
 
     def update_icon_theme(self) -> None:

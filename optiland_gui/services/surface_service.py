@@ -162,6 +162,7 @@ class SurfaceService:
         """
         if not (0 <= row < self.get_surface_count()):
             return {"display_text": "Error", "is_changeable": False}
+        self._ensure_types()
         surface = self._connector._optic.surfaces.surfaces[row]
         if row == 0:
             return {"display_text": "Object", "is_changeable": False}
@@ -247,13 +248,13 @@ class SurfaceService:
         geo = surface.geometry
         val = float("inf")
         if surface.surface_type == "paraxial":
-            val = surface.f
+            val = float(be.to_numpy(self._focal_length(surface)))
         elif surface.surface_type == "toroidal":
             val = getattr(geo, "R_yz", val)
         elif surface.surface_type == "biconic":
             val = getattr(geo, "Ry", val)
         else:
-            val = geo.radius
+            val = getattr(geo, "radius", val)
         return "inf" if val == float("inf") else f"{val:.4f}"
 
     def _get_dynamic_conic_data(self, surface: object) -> str:
@@ -309,6 +310,7 @@ class SurfaceService:
         """
         if not (0 <= row < self.get_surface_count()):
             return None
+        self._ensure_types()
         c = self._connector
         surface = c._optic.surfaces.surfaces[row]
         column_handlers = {
@@ -429,7 +431,7 @@ class SurfaceService:
         """
         val = float(value)
         if surface.surface_type == "paraxial":
-            surface.f = val
+            self._set_focal_length(surface, val)
         elif surface.surface_type == "toroidal":
             surface.geometry.R_yz = be.array(val)
             surface.geometry.c_yz = 1.0 / val if val != 0 else 0.0
@@ -477,6 +479,7 @@ class SurfaceService:
         """
         if not (0 <= row < self.get_surface_count()):
             return
+        self._ensure_types()
         if col_idx == self._connector.COL_COMMENT and not (
             self._connector._optic.pickups or self._connector._optic.solves
         ):
@@ -520,64 +523,117 @@ class SurfaceService:
             )
             self._connector._restore_optic_state(old_state)
 
-    def set_surface_type(self, row: int, new_type: str) -> None:
+    def _ensure_types(self) -> None:
+        """Restore ``surface_type`` on surfaces that lost it through undo/load."""
+        from .surface_types import ensure_surface_type
+
+        optic = self._connector._optic
+        if optic is not None and optic.surfaces is not None:
+            for surface in optic.surfaces.surfaces:
+                ensure_surface_type(surface)
+
+    @staticmethod
+    def _focal_length(surface: object) -> object:
+        """Return the focal length of a paraxial surface (``inf`` if unset)."""
+        model = getattr(surface, "interaction_model", None)
+        if hasattr(model, "f"):
+            return model.f
+        return getattr(surface, "f", float("inf"))
+
+    @staticmethod
+    def _set_focal_length(surface: object, value: float) -> None:
+        """Write the focal length of a paraxial surface."""
+        model = getattr(surface, "interaction_model", None)
+        if hasattr(model, "f"):
+            model.f = be.array(float(value))
+        else:
+            surface.f = float(value)
+
+    def _report_error(self, message: str) -> None:
+        """Tell the user about a refused operation through the toast system."""
+        logger.info("SurfaceService: %s", message)
+        manager = getattr(self._connector, "toast_manager", None)
+        if manager is not None:
+            manager.notify(message, "error")
+
+    def _swap_interaction_model(self, surface: object, target: str) -> None:
+        """Replace the interaction model, keeping reflectivity, coating, BSDF."""
+        from optiland.surfaces.factories.interaction_model_factory import (
+            InteractionModelFactory,
+        )
+
+        old = surface.interaction_model
+        kwargs = {"focal_length": float("inf")} if target == "thin_lens" else {}
+        surface.interaction_model = InteractionModelFactory().create(
+            parent_surface=surface,
+            interaction_type=target,
+            is_reflective=bool(old.is_reflective),
+            coating=getattr(old, "coating", None),
+            bsdf=getattr(old, "bsdf", None),
+            **kwargs,
+        )
+
+    def set_surface_type(self, row: int, new_type: str) -> bool:
         """Change the geometry type for a surface.
 
-        Preserves compatible parameters (radius, conic) where possible.
-        Captures an undo state before the change.
+        Preserves the vertex radius and conic and any coefficients that mean
+        the same in the new type; polynomial-like types are seeded with zero
+        terms so there is something to edit and free. Surfaces that need a
+        different interaction model (paraxial, grating) get one. Captures an
+        undo state before the change. A change that cannot be made leaves the
+        surface untouched and reports the reason as an error toast.
 
         Args:
             row: LDE row index of the surface to modify (Object and Image
                 surfaces are rejected).
             new_type: Surface type string, e.g. ``"biconic"``.
+
+        Returns:
+            ``True`` if the surface now has the requested type.
         """
+        from .surface_parameters import _semi_diameter
+        from .surface_types import geometry_kwargs, interaction_for
+
         if not (0 < row < self.get_surface_count() - 1):
-            return
+            return False
+        self._ensure_types()
         new_type = new_type.lower().strip()
-        if new_type not in self.AVAILABLE_SURFACE_TYPES:
-            return
+        if new_type not in self.get_geometry_types():
+            self._report_error(f"'{new_type}' is not a known surface type.")
+            return False
+
+        optic = self._connector._optic
+        surface = optic.surfaces.surfaces[row]
+        if surface.surface_type == new_type:
+            return True
 
         old_state = self._connector._capture_optic_state()
         try:
-            surface = self._connector._optic.surfaces.surfaces[row]
             old_geo = surface.geometry
-
-            config_kwargs = {
-                "radius": getattr(old_geo, "radius", float("inf")),
-                "conic": getattr(old_geo, "k", 0.0),
-            }
-
-            config_handlers = {
-                "biconic": self._get_biconic_config,
-                "toroidal": self._get_toroidal_config,
-                "even_asphere": self._get_polynomial_config,
-                "odd_asphere": self._get_polynomial_config,
-                "polynomial": self._get_polynomial_config,
-                "chebyshev": self._get_chebyshev_config,
-                "zernike": self._get_zernike_config,
-            }
-
-            handler = config_handlers.get(new_type)
-            if handler:
-                config_kwargs = handler(old_geo)
-
+            kwargs = geometry_kwargs(new_type, old_geo, _semi_diameter(optic, row))
             new_geo = GeometryFactory.create(
-                surface_type=new_type, cs=old_geo.cs, **config_kwargs
+                surface_type=new_type, cs=old_geo.cs, **kwargs
             )
-
             surface.geometry = new_geo
             surface.surface_type = new_type
-            if new_type == "paraxial" and not hasattr(surface, "f"):
-                surface.f = float("inf")
+            current = getattr(surface.interaction_model, "interaction_type", "")
+            target = interaction_for(new_type, current)
+            if target is not None:
+                self._swap_interaction_model(surface, target)
+            if hasattr(new_geo, "fit_surface") and getattr(new_geo, "P", 1) is None:
+                new_geo.fit_surface()
 
-            self._connector._optic.updater.update()
+            optic.updater.update()
             self._connector._undo_redo_manager.add_state(old_state)
             self._connector.set_modified(True)
             self._connector.notify_change("structure", surface_indices=(row,))
-
+            return True
         except Exception as exc:
             logger.warning("SurfaceService: Error setting surface type: %s", exc)
             self._connector._restore_optic_state(old_state)
+            label = new_type.replace("_", " ")
+            self._report_error(f"Could not change surface {row} to {label}: {exc}")
+            return False
 
     def add_surface(self, index: int = -1) -> None:
         """Insert a new standard surface before the image surface.
@@ -691,88 +747,6 @@ class SurfaceService:
         )
         surface.geometry = new_geo
 
-    def _get_biconic_config(self, old_geo: object) -> dict:
-        """Build a geometry-factory config dict for a biconic surface.
-
-        Args:
-            old_geo: The current geometry object (used to preserve values).
-
-        Returns:
-            A dict of keyword arguments for
-            :class:`~optiland.geometries.BiconicGeometry`.
-        """
-        if hasattr(old_geo, "Rx"):
-            return {
-                "radius_x": getattr(old_geo, "Rx", 100.0),
-                "radius_y": getattr(old_geo, "Ry", 100.0),
-                "conic_x": getattr(old_geo, "kx", 0.0),
-                "conic_y": getattr(old_geo, "ky", 0.0),
-            }
-        return {"radius_x": 100.0, "radius_y": 100.0}
-
-    def _get_toroidal_config(self, old_geo: object) -> dict:
-        """Build a geometry-factory config dict for a toroidal surface.
-
-        Args:
-            old_geo: The current geometry object.
-
-        Returns:
-            A dict of keyword arguments for the toroidal geometry factory.
-        """
-        if hasattr(old_geo, "R_rot"):
-            return {
-                "radius": getattr(old_geo, "R_rot", 100.0),
-                "radius_y": getattr(old_geo, "R_yz", 100.0),
-                "conic": getattr(old_geo, "k_yz", 0.0),
-                "toroidal_coeffs_poly_y": getattr(old_geo, "coeffs_poly_y", []),
-            }
-        return {"radius": 100.0, "radius_y": 100.0}
-
-    def _get_polynomial_config(self, old_geo: object) -> dict:
-        """Build a geometry-factory config dict for polynomial-based surfaces.
-
-        Args:
-            old_geo: The current geometry object.
-
-        Returns:
-            A dict with ``radius``, ``conic``, and ``coefficients`` keys.
-        """
-        config = {
-            "radius": getattr(old_geo, "radius", float("inf")),
-            "conic": getattr(old_geo, "k", 0.0),
-            "coefficients": getattr(old_geo, "c", []),
-        }
-        if config["radius"] == float("inf"):
-            config["radius"] = 100.0
-        return config
-
-    def _get_chebyshev_config(self, old_geo: object) -> dict:
-        """Build a geometry-factory config dict for a Chebyshev surface.
-
-        Args:
-            old_geo: The current geometry object.
-
-        Returns:
-            A polynomial config dict extended with ``norm_x`` and ``norm_y``.
-        """
-        config = self._get_polynomial_config(old_geo)
-        config["norm_x"] = getattr(old_geo, "norm_x", 1.0)
-        config["norm_y"] = getattr(old_geo, "norm_y", 1.0)
-        return config
-
-    def _get_zernike_config(self, old_geo: object) -> dict:
-        """Build a geometry-factory config dict for a Zernike surface.
-
-        Args:
-            old_geo: The current geometry object.
-
-        Returns:
-            A polynomial config dict extended with ``norm_radius``.
-        """
-        config = self._get_polynomial_config(old_geo)
-        config["norm_radius"] = getattr(old_geo, "norm_radius", 1.0)
-        return config
-
     # ------------------------------------------------------------------
     # Public geometry-params API
     # ------------------------------------------------------------------
@@ -854,3 +828,113 @@ class SurfaceService:
         except Exception as exc:
             logger.warning("SurfaceService: Error setting geometry params: %s", exc)
             self._connector._restore_optic_state(old_state)
+
+    # ------------------------------------------------------------------
+    # Surface Inspector parameter API
+    # ------------------------------------------------------------------
+
+    _LDE_COLUMNS = {
+        "radius": "COL_RADIUS",
+        "thickness": "COL_THICKNESS",
+        "conic": "COL_CONIC",
+        "material": "COL_MATERIAL",
+        "semi_diameter": "COL_SEMI_DIAMETER",
+    }
+
+    def get_surface_parameters(self, row: int) -> list:
+        """Return the Surface Inspector descriptors of one surface.
+
+        Args:
+            row: Surface index.
+
+        Returns:
+            A list of
+            :class:`~optiland_gui.services.surface_parameters.ParameterDescriptor`.
+        """
+        from .surface_parameters import describe_surface
+
+        self._ensure_types()
+        optic = self._connector._optic
+        return describe_surface(optic, row) if optic is not None else []
+
+    def set_surface_parameter(self, row: int, key: str, value: float) -> bool:
+        """Write one Inspector parameter with undo and a change notification.
+
+        Values that have a Lens Data Editor column go through the editor's own
+        write path, so both views always agree.
+
+        Args:
+            row: Surface index.
+            key: Descriptor key, e.g. ``"coeff:1"``.
+            value: The new numeric value.
+
+        Returns:
+            ``True`` if the value was applied.
+        """
+        from .surface_parameters import get_descriptor
+
+        c = self._connector
+        descriptor = get_descriptor(c._optic, row, key)
+        if descriptor is None or not descriptor.editable:
+            return False
+        if descriptor.lde_column is not None:
+            column = getattr(c, self._LDE_COLUMNS[descriptor.lde_column])
+            self.set_surface_data(row, column, repr(float(value)))
+            return True
+        return self._apply_structural_edit(
+            row, lambda optic: descriptor.setter(optic, float(value))
+        )
+
+    def add_coefficient_term(self, row: int) -> bool:
+        """Append one coefficient term (an order for 2D polynomials)."""
+        from .surface_parameters import add_term, supports_terms
+
+        if not supports_terms(self._connector._optic, row):
+            return False
+        return self._apply_structural_edit(row, lambda optic: add_term(optic, row))
+
+    def remove_coefficient_term(self, row: int) -> bool:
+        """Remove the last coefficient term and any variable that pointed to it."""
+        from .surface_parameters import (
+            describe_surface,
+            free_state,
+            remove_term,
+            supports_terms,
+        )
+
+        c = self._connector
+        if not supports_terms(c._optic, row):
+            return False
+        before = [d for d in describe_surface(c._optic, row) if d.kind == "coefficient"]
+        if not self._apply_structural_edit(row, lambda optic: remove_term(optic, row)):
+            return False
+        after = {d.key for d in describe_surface(c._optic, row)}
+        variables = c.get_optimization_variables()
+        stale = sorted(
+            (
+                state.index
+                for d in before
+                if d.key not in after
+                and (state := free_state(variables, d)) is not None
+            ),
+            reverse=True,
+        )
+        for index in stale:
+            c.remove_optimization_variable(index)
+        return True
+
+    def _apply_structural_edit(self, row: int, edit) -> bool:
+        """Run *edit(optic)* with undo capture, rollback and notification."""
+        c = self._connector
+        old_state = c._capture_optic_state()
+        try:
+            edit(c._optic)
+            c._optic.updater.update()
+            c._undo_redo_manager.add_state(old_state)
+            c.set_modified(True)
+            c.notify_change("optical", surface_indices=(row,))
+            return True
+        except Exception as exc:
+            logger.warning("SurfaceService: Error editing parameter: %s", exc)
+            c._restore_optic_state(old_state)
+            return False

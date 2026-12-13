@@ -16,6 +16,8 @@ from PySide6.QtCore import QObject, Signal, Slot
 from .job_records import JobRequest, JobResult, OpticSnapshot
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland.optic import Optic
 
 logger = logging.getLogger(__name__)
@@ -79,6 +81,9 @@ class OptimizationService(QObject):
     failed = Signal(str)
     stateChanged = Signal(str)
     candidateAvailable = Signal(bool)
+    #: Outcome of the latest run for the result bar: ``{"state": "none" |
+    #: "applied" | "retained", "initial_merit", "final_merit", "stale"}``.
+    outcomeChanged = Signal(dict)
 
     # ------------------------------------------------------------------
     # Catalog constants
@@ -232,9 +237,15 @@ class OptimizationService(QObject):
         self._request = None
         self._stopping = False
         self._candidate = None
+        self._candidate_edit_token = None
+        self._applied_edit_token = None
         self._preview: CandidatePreview | None = None
         self._callbacks = (None, None, None)
-        self.preview_options = {"enabled": False, "frequency": 10}
+        #: ``frequency`` is the live-layout refresh rate in frames per second.
+        self.preview_options = {"enabled": False, "frequency": 3}
+        #: Returns the System Viewer's ``num_rays``/``distribution``, so the
+        #: live preview draws the same ray set as the layout.
+        self.layout_options_provider: Callable[[], dict] | None = None
         jobs = connector.calculation_jobs
         jobs.progress.connect(self._on_progress)
         jobs.finished.connect(self._on_finished)
@@ -853,7 +864,9 @@ class OptimizationService(QObject):
 
         self._stopping = False
         self._candidate = None
+        self._applied_edit_token = None
         self.candidateAvailable.emit(False)
+        self.outcomeChanged.emit({"state": "none"})
         try:
             if "<locals>" in optimizer_cls.__qualname__:
                 raise ValueError(
@@ -878,7 +891,7 @@ class OptimizationService(QObject):
                         f"{optimizer_cls.__module__}:{optimizer_cls.__qualname__}"
                     ),
                     "optimizer_kwargs": optimizer_kwargs,
-                    "preview": self.preview_options,
+                    "preview": self._preview_parameters(),
                 },
                 cancel_on_document_change=False,
                 context={"edit_token": self._connector.document_state.edit_token},
@@ -886,6 +899,17 @@ class OptimizationService(QObject):
             self.stateChanged.emit("queued")
         except Exception as exc:
             self._emit_error(str(exc))
+
+    def _preview_parameters(self) -> dict:
+        """Preview options plus the viewer's current layout ray settings."""
+        layout = {}
+        if self.layout_options_provider is not None:
+            try:
+                layout = dict(self.layout_options_provider())
+            except Exception as exc:
+                logger.debug("OptimizationService: no layout options: %s", exc)
+        wanted = {k: layout[k] for k in ("num_rays", "distribution") if k in layout}
+        return {**wanted, **self.preview_options}
 
     def stop(self) -> None:
         """Request cancellation of an in-progress run."""
@@ -962,10 +986,14 @@ class OptimizationService(QObject):
                     )
                     return
                 self._commit(candidate, pickle.loads(request.snapshot.data))
+                self._applied_edit_token = self._connector.document_state.edit_token
+                self.outcomeChanged.emit(self._outcome("applied", data))
                 outcome = "Optimization converged and was applied."
             else:
                 self._candidate = data
+                self._candidate_edit_token = request.context["edit_token"]
                 self.candidateAvailable.emit(True)
+                self.outcomeChanged.emit(self._outcome("retained", data))
                 outcome = (
                     "Document or optimization definitions changed; "
                     "candidate retained for separate review."
@@ -996,14 +1024,77 @@ class OptimizationService(QObject):
         self._connector.set_modified(True)
         self._connector.notify_change("replacement")
 
+    def _outcome(self, state: str, data: dict) -> dict:
+        return {
+            "state": state,
+            "initial_merit": data["initial_merit"],
+            "final_merit": data["final_merit"],
+            "stale": self.candidate_is_stale,
+        }
+
     def _definitions_match(self, request: JobRequest) -> bool:
         return (
             self._variables == request.parameters["variables"]
             and self._operands == request.parameters["operands"]
         )
 
+    @property
+    def has_candidate(self) -> bool:
+        """``True`` while a finished run's candidate awaits Apply or Discard."""
+        return self._candidate is not None
+
+    @property
+    def candidate_is_stale(self) -> bool:
+        """``True`` if the document was edited since the retained run started."""
+        return (
+            self._candidate is not None
+            and self._connector.document_state.edit_token != self._candidate_edit_token
+        )
+
+    @property
+    def can_undo_applied(self) -> bool:
+        """``True`` while the last applied result is still the newest edit."""
+        return (
+            self._applied_edit_token is not None
+            and self._connector.document_state.edit_token == self._applied_edit_token
+            and self._connector._undo_redo_manager.can_undo()
+        )
+
+    def apply_candidate(self) -> bool:
+        """Apply the retained candidate to the document as one undoable step.
+
+        Returns:
+            ``True`` if a candidate was applied, ``False`` if none is retained
+            or it could not be restored (it then stays retained).
+        """
+        if self._candidate is None or self.is_running:
+            return False
+        data = self._candidate
+        try:
+            candidate = data["candidate"].restore()
+            previous = self._connector._capture_optic_state()
+        except Exception as exc:
+            logger.warning("OptimizationService: cannot apply candidate: %s", exc)
+            return False
+        self._candidate = None
+        self.candidateAvailable.emit(False)
+        self._commit(candidate, previous)
+        self._applied_edit_token = self._connector.document_state.edit_token
+        self.outcomeChanged.emit(self._outcome("applied", data))
+        return True
+
+    def discard_candidate(self) -> None:
+        """Drop the retained candidate without touching the document."""
+        if self._candidate is None:
+            return
+        self._candidate = None
+        self.candidateAvailable.emit(False)
+        self.outcomeChanged.emit({"state": "none"})
+
     def take_candidate(self) -> dict | None:
         """Detach the retained candidate for an explicit separate-document review."""
         candidate, self._candidate = self._candidate, None
         self.candidateAvailable.emit(False)
+        if candidate is not None:
+            self.outcomeChanged.emit({"state": "none"})
         return candidate

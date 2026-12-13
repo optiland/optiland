@@ -47,3 +47,11 @@ QSplitter::handle:horizontal:hover {
     /* Example: padding: 8px; if different padding needed when collapsed */
     /* text-align: center; /* If icon should be centered when text is hidden */
 }
+
+/* Coming-soon destinations keep the standard hover background but dim their label. */
+QToolButton[objectName^="sidebar-btn-"][wip="true"] {
+    color: #8A8A8A;
+}
+QToolButton[objectName^="sidebar-btn-"][wip="true"]:hover {
+    color: #8A8A8A;
+}

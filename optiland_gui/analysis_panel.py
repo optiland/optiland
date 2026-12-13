@@ -246,8 +246,8 @@ class AnalysisPanel(QWidget):
     def _setup_main_layout(self):
         """Sets up the main QVBoxLayout for the panel."""
         self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(10, 10, 10, 10)
-        self.main_layout.setSpacing(10)
+        self.main_layout.setContentsMargins(12, 12, 12, 12)
+        self.main_layout.setSpacing(8)
 
     def _setup_top_bar(self):
         """Creates the top bar with analysis selection and control buttons."""
@@ -455,6 +455,7 @@ class AnalysisPanel(QWidget):
         page_buttons_container_widget = QWidget()
         self.vertical_page_buttons_layout = QVBoxLayout(page_buttons_container_widget)
         self.vertical_page_buttons_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.vertical_page_buttons_layout.setContentsMargins(2, 2, 2, 2)
         self.page_buttons_scroll_area.setWidget(page_buttons_container_widget)
 
         parent_layout.addWidget(self.page_buttons_scroll_area)
@@ -1247,9 +1248,23 @@ class AnalysisPanel(QWidget):
                 self._set_widget_value(widget, value, param_name)
         self._settings_edited()
 
+    def _initial_figsize(self, page_data):
+        """Return the first figure size in inches, matching the plot area.
+
+        The canvas refits to its widget on every resize; starting from the
+        container's real size avoids a first draw at the analysis' own
+        (arbitrary) figure size. Falls back to that size before the panel has
+        been laid out.
+        """
+        dpi = 100
+        size = self.plot_container_widget.size()
+        if size.width() >= 100 and size.height() >= 100:
+            return (size.width() / dpi, size.height() / dpi)
+        return page_data.get("figsize", (7, 5))
+
     def _create_new_plot_canvas(self, page_data):
         """Creates a new FigureCanvas and connects mouse interaction events."""
-        fig = Figure(figsize=page_data.get("figsize", (7, 5)), dpi=100)
+        fig = Figure(figsize=self._initial_figsize(page_data), dpi=100)
         canvas = RetainedAnalysisCanvas(fig)
         canvas.setFocusPolicy(Qt.FocusPolicy.ClickFocus | Qt.FocusPolicy.StrongFocus)
 
