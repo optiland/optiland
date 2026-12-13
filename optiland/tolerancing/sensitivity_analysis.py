@@ -62,8 +62,8 @@ class SensitivityAnalysis:
     def run(
         self,
         *,
-        callback: Callable[[int, int, dict | None], None] | None = None,
-    ):
+        callback: Callable[[int, int, dict], None] | None = None,
+    ) -> None:
         """Run the sensitivity analysis.
 
         This method performs a sensitivity analysis by iterating over the

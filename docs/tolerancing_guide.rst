@@ -397,7 +397,7 @@ called as ``callback(index, total, row)`` while the run advances:
      - One call per
      - ``row``
    * - ``SensitivityAnalysis``
-     - trial (each tolerance at each limit)
+     - trial (each tolerance at each limit, each value of a perturbation sweep)
      - the result row
    * - ``InverseSensitivity``
      - side of each tolerance

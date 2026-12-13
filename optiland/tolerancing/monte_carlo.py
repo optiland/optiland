@@ -73,8 +73,8 @@ class MonteCarlo:
         seed: int | None = None,
         workers: int = 1,
         *,
-        callback: Callable[[int, int, dict | None], None] | None = None,
-    ):
+        callback: Callable[[int, int, dict], None] | None = None,
+    ) -> None:
         """Executes the Monte Carlo simulation for a specified number of
         iterations.
 
@@ -173,7 +173,7 @@ class MonteCarlo:
         num_iterations: int,
         seed: int | None,
         workers: int,
-        callback: Callable[[int, int, dict | None], None] | None,
+        callback: Callable[[int, int, dict], None] | None,
     ) -> list[dict]:
         """Run the trials in ``workers`` processes, in contiguous chunks.
 
@@ -452,7 +452,7 @@ def _run_trials(
     tolerancing: Tolerancing,
     operand_names: list[str],
     generators: list[np.random.Generator | None],
-    callback: Callable[[int, int, dict | None], None] | None = None,
+    callback: Callable[[int, int, dict], None] | None = None,
 ) -> list[dict]:
     """Run one trial per generator and return one result row per trial.
 

@@ -112,7 +112,7 @@ class InverseSensitivity:
     def run(
         self,
         *,
-        callback: Callable[[int, int, dict | None], None] | None = None,
+        callback: Callable[[int, int, dict], None] | None = None,
     ) -> None:
         """Run the inverse sensitivity search for every tolerance.
 
