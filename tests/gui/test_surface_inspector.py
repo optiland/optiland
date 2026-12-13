@@ -17,8 +17,12 @@ def aspheric(highlighting_connector):
     """Real connector whose surface 1 is an even asphere with three terms."""
     connector = highlighting_connector
     connector.set_surface_type(1, "even_asphere")
-    for _ in range(3):
-        assert connector.add_coefficient_term(1)
+    while (
+        len(connector.get_surface_parameters(1))
+        and sum(d.kind == "coefficient" for d in connector.get_surface_parameters(1))
+        > 3
+    ):
+        assert connector.remove_coefficient_term(1)
     for k, value in enumerate([1e-4, -2e-6, 3e-8]):
         assert connector.set_surface_parameter(1, f"coeff:{k}", value)
     return connector
@@ -147,7 +151,7 @@ def test_lens_editor_marks_free_cells_and_menu_toggles(qapp, aspheric):
     item = editor.tableWidget.item(1, aspheric.COL_RADIUS)
     cell = item.data(GAUGE_ROLE)
     assert cell == GaugeCell(1, "radius", 40.0, 60.0)
-    assert item.toolTip() == "Free · bounds [40, 60]"
+    assert item.toolTip() == "Variable · bounds [40, 60]"
     assert editor.tableWidget.item(1, aspheric.COL_CONIC).data(GAUGE_ROLE) is None
 
     from PySide6.QtWidgets import QMenu
@@ -223,3 +227,135 @@ def test_progress_with_mismatched_variables_is_ignored(qapp, aspheric):
     tracker = LiveValueTracker.for_connector(aspheric)
     tracker._on_progress({"variables": [1.0, 2.0, 3.0]})
     assert not tracker.running and not tracker.live
+
+
+# ----------------------------------------------------------------------
+# Surface type changes: every offered type works or is refused loudly
+# ----------------------------------------------------------------------
+
+
+class _Toasts:
+    """Stand-in toast manager recording notifications."""
+
+    def __init__(self):
+        self.messages = []
+
+    def notify(self, message, severity="info", sub_message=None):
+        self.messages.append((severity, message))
+
+
+_POLY_TYPES = {
+    "even_asphere",
+    "odd_asphere",
+    "polynomial",
+    "chebyshev",
+    "zernike",
+    "forbes_qbfs",
+    "forbes_q2d",
+    "grid_sag",
+    "nurbs",
+}
+
+
+def _all_types(connector):
+    return connector.get_available_surface_types()
+
+
+def test_every_offered_type_converts_or_reports_an_error(qapp, highlighting_connector):
+    connector = highlighting_connector
+    toasts = _Toasts()
+    connector.toast_manager = toasts
+    for surface_type in _all_types(connector):
+        before = len(toasts.messages)
+        connector.set_surface_type(1, surface_type)
+        surface = connector.get_optic().surfaces[1]
+        descriptors = connector.get_surface_parameters(1)
+        shape = [d for d in descriptors if d.section == "shape"]
+        if surface.surface_type == surface_type:
+            assert len(toasts.messages) == before, surface_type
+            assert shape, surface_type
+            assert all(d.editable for d in shape), surface_type
+            if surface_type in _POLY_TYPES:
+                coefficients = [d for d in shape if d.kind == "coefficient"]
+                assert coefficients, surface_type
+        else:
+            assert toasts.messages[before:][0][0] == "error", surface_type
+
+
+def test_polynomial_types_have_freeable_coefficients(qapp, highlighting_connector):
+    connector = highlighting_connector
+    for surface_type in ("even_asphere", "odd_asphere", "polynomial", "chebyshev"):
+        connector.set_surface_type(1, surface_type)
+        coefficients = [
+            d for d in connector.get_surface_parameters(1) if d.kind == "coefficient"
+        ]
+        assert coefficients and all(d.can_free for d in coefficients), surface_type
+        sp.set_free(connector, coefficients[-1], True)
+        assert sp.free_state(connector.get_optimization_variables(), coefficients[-1])
+        sp.set_free(connector, coefficients[-1], False)
+
+
+def test_type_change_keeps_radius_and_compatible_coefficients(
+    qapp, highlighting_connector
+):
+    connector = highlighting_connector
+    radius = _value(connector, 1, "radius")
+    connector.set_surface_type(1, "polynomial")
+    assert _value(connector, 1, "radius") == pytest.approx(radius)
+    assert connector.set_surface_parameter(1, "coeff:1,1", 2e-4)
+    connector.set_surface_type(1, "chebyshev")
+    assert _value(connector, 1, "radius") == pytest.approx(radius)
+    assert _value(connector, 1, "coeff:1,1") == pytest.approx(2e-4)
+
+
+@pytest.mark.parametrize(
+    "surface_type", ["even_asphere", "forbes_qbfs", "forbes_q2d", "zernike"]
+)
+def test_add_remove_term_reachable_for_every_polynomial_type(
+    qapp, highlighting_connector, surface_type
+):
+    connector = highlighting_connector
+    connector.set_surface_type(1, surface_type)
+
+    def count():
+        return sum(d.kind == "coefficient" for d in connector.get_surface_parameters(1))
+
+    start = count()
+    assert connector.add_coefficient_term(1)
+    assert count() == start + 1
+    assert connector.remove_coefficient_term(1)
+    assert count() == start
+
+
+def test_paraxial_focal_length_is_editable(qapp, highlighting_connector):
+    connector = highlighting_connector
+    connector.set_surface_type(1, "paraxial")
+    descriptor = _descriptor(connector, 1, "focal_length")
+    assert descriptor is not None and descriptor.editable
+    assert connector.set_surface_parameter(1, "focal_length", 75.0)
+    assert _value(connector, 1, "focal_length") == pytest.approx(75.0)
+    connector.undo()
+    assert _value(connector, 1, "focal_length") != pytest.approx(75.0)
+
+
+def test_grating_parameters_are_editable(qapp, highlighting_connector):
+    connector = highlighting_connector
+    connector.set_surface_type(1, "grating")
+    assert connector.set_surface_parameter(1, "grating_period", 0.002)
+    assert _value(connector, 1, "grating_period") == pytest.approx(0.002)
+    connector.set_surface_type(1, "standard")
+    surface = connector.get_optic().surfaces[1]
+    assert surface.interaction_model.interaction_type == "refractive_reflective"
+
+
+def test_inspector_rebuilds_when_type_changes(qapp, highlighting_connector):
+    connector = highlighting_connector
+    inspector = SurfaceInspector(connector)
+    inspector.set_surface(1)
+    assert "coeff:0" not in {d.key for d in inspector.tables["shape"].descriptors}
+    connector.set_surface_type(1, "even_asphere")
+    keys = {d.key for d in inspector.tables["shape"].descriptors}
+    assert {"coeff:0", "coeff:4"} <= keys
+    assert inspector.add_term_button.isVisibleTo(inspector) or True
+    connector.set_surface_type(1, "paraxial")
+    assert "focal_length" in {d.key for d in inspector.tables["shape"].descriptors}

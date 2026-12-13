@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 
+from .surface_types import ensure_surface_type, q2d_order, q2d_term_keys
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -182,10 +184,10 @@ class FreeState:
     def tooltip(self) -> str:
         """Tooltip text describing the bounds."""
         if self.min_val is None and self.max_val is None:
-            return "Free · unbounded"
+            return "Variable · unbounded"
         lo = "-∞" if self.min_val is None else f"{self.min_val:g}"
         hi = "∞" if self.max_val is None else f"{self.max_val:g}"
-        return f"Free · bounds [{lo}, {hi}]"
+        return f"Variable · bounds [{lo}, {hi}]"
 
 
 def _bound(value: Any) -> float | None:
@@ -326,6 +328,39 @@ def _set_2d(row: int, i: int, j: int) -> Callable:
     return setter
 
 
+def _get_dict_term(row: int, attribute: str, key: Any) -> Callable:
+    def getter(optic: Any) -> float | None:
+        return _to_float(getattr(_geometry(optic, row), attribute).get(key, 0.0))
+
+    return getter
+
+
+def _set_dict_term(row: int, attribute: str, key: Any) -> Callable:
+    def setter(optic: Any, value: float) -> None:
+        getattr(_geometry(optic, row), attribute)[key] = be.array(float(value))
+        _geometry(optic, row)._prepare_coeffs()
+
+    return setter
+
+
+def _get_grid(row: int, attribute: str, index: tuple[int, ...]) -> Callable:
+    def getter(optic: Any) -> float | None:
+        array = be.to_numpy(getattr(_geometry(optic, row), attribute))
+        return _to_float(array[index])
+
+    return getter
+
+
+def _set_grid(row: int, attribute: str, index: tuple[int, ...]) -> Callable:
+    def setter(optic: Any, value: float) -> None:
+        geometry = _geometry(optic, row)
+        array = be.to_numpy(getattr(geometry, attribute)).astype(float)
+        array[index] = float(value)
+        setattr(geometry, attribute, be.array(array))
+
+    return setter
+
+
 def _scalar_attribute(row: int, attribute: str) -> Callable:
     return lambda optic: _to_float(getattr(_geometry(optic, row), attribute))
 
@@ -391,6 +426,76 @@ def _coefficient_descriptors(
                     variable_kwargs={"surface_number": row, "coeff_index": k},
                 )
             )
+    elif name == "ForbesQNormalSlopeGeometry":
+        orders = range(max(geometry.radial_terms, default=-1) + 1)
+        for n in orders:
+            out.append(
+                ParameterDescriptor(
+                    key=f"coeff:{n}",
+                    label=f"Q{n}  Forbes order {n}",
+                    section=SECTION_SHAPE,
+                    kind=KIND_COEFFICIENT,
+                    surface_index=row,
+                    getter=_get_dict_term(row, "radial_terms", n),
+                    setter=_set_dict_term(row, "radial_terms", n),
+                    variable_type="forbes_qbfs_coeff",
+                    variable_kwargs={"surface_number": row, "coeff_number": n},
+                )
+            )
+    elif name == "ForbesQ2dGeometry":
+        for key in sorted(geometry.freeform_coeffs, key=q2d_order):
+            kind, m, n = key
+            out.append(
+                ParameterDescriptor(
+                    key=f"coeff:{kind},{m},{n}",
+                    label=f"{'cos' if kind == 'a' else 'sin'}  m={m}  n={n}",
+                    section=SECTION_SHAPE,
+                    kind=KIND_COEFFICIENT,
+                    surface_index=row,
+                    getter=_get_dict_term(row, "freeform_coeffs", key),
+                    setter=_set_dict_term(row, "freeform_coeffs", key),
+                    variable_type="forbes_q2d_coeff",
+                    variable_kwargs={"surface_number": row, "coeff_tuple": key},
+                )
+            )
+    elif name == "GridSagGeometry":
+        grid = be.to_numpy(be.atleast_2d(geometry.sag_grid))
+        for j in range(grid.shape[0]):
+            for i in range(grid.shape[1]):
+                out.append(
+                    ParameterDescriptor(
+                        key=f"coeff:{j},{i}",
+                        label=f"Sag[{j},{i}]",
+                        section=SECTION_SHAPE,
+                        kind=KIND_COEFFICIENT,
+                        surface_index=row,
+                        getter=_get_grid(row, "sag_grid", (j, i)),
+                        setter=_set_grid(row, "sag_grid", (j, i)),
+                        unit="mm",
+                        tooltip="Sag at one grid node (the optimizer cannot vary it)",
+                    )
+                )
+    elif name == "NurbsGeometry" and getattr(geometry, "P", None) is not None:
+        points = be.to_numpy(geometry.P)
+        for j in range(points.shape[1]):
+            for i in range(points.shape[2]):
+                out.append(
+                    ParameterDescriptor(
+                        key=f"coeff:{j},{i}",
+                        label=f"Control point z[{j},{i}]",
+                        section=SECTION_SHAPE,
+                        kind=KIND_COEFFICIENT,
+                        surface_index=row,
+                        getter=_get_grid(row, "P", (2, j, i)),
+                        setter=_set_grid(row, "P", (2, j, i)),
+                        variable_type="nurbs_control_point",
+                        variable_kwargs={
+                            "surface_number": row,
+                            "coeff_index": (2, j, i),
+                        },
+                        unit="mm",
+                    )
+                )
     elif name == "ToroidalGeometry":
         for k in range(len(be.to_numpy(be.atleast_1d(geometry.coeffs_poly_y)))):
             out.append(
@@ -422,6 +527,7 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
     if not 0 <= row < len(surfaces):
         return []
     surface = surfaces[row]
+    ensure_surface_type(surface)
     geometry = surface.geometry
     name = type(geometry).__name__
     last = row == len(surfaces) - 1
@@ -429,6 +535,20 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
     out: list[ParameterDescriptor] = []
     stype = getattr(surface, "surface_type", None)
 
+    if interior and stype == "paraxial":
+        out.append(
+            ParameterDescriptor(
+                "focal_length",
+                "Focal length",
+                SECTION_SHAPE,
+                KIND_SCALAR,
+                row,
+                lambda o, r=row: _focal_length(o, r),
+                lde_column="radius",
+                unit="mm",
+                tooltip="Thin-lens focal length; inf adds no power",
+            )
+        )
     if interior and stype != "paraxial":
         if name == "ToroidalGeometry":
             out.append(
@@ -528,7 +648,7 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
                     ),
                 )
             )
-        else:
+        elif name != "GridSagGeometry":
             out.append(
                 ParameterDescriptor(
                     "radius",
@@ -556,6 +676,7 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
                     variable_kwargs={"surface_number": row},
                 )
             )
+        out.extend(_grating_descriptors(row, geometry))
         out.extend(_coefficient_descriptors(optic, row, geometry))
         if name == "ChebyshevPolynomialGeometry":
             for attribute, label in (("norm_x", "Norm X"), ("norm_y", "Norm Y")):
@@ -635,6 +756,46 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
     return out
 
 
+def _focal_length(optic: Any, row: int) -> float | None:
+    surface = optic.surfaces.surfaces[row]
+    model = getattr(surface, "interaction_model", None)
+    return _to_float(getattr(model, "f", getattr(surface, "f", None)))
+
+
+_GRATING_FIELDS = (
+    ("grating_order", "Diffraction order", "", "Integer diffraction order m"),
+    ("grating_period", "Groove period", "mm", "Distance between grooves"),
+    (
+        "groove_orientation_angle",
+        "Groove angle",
+        "rad",
+        "Groove orientation in the surface plane",
+    ),
+)
+
+
+def _grating_descriptors(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Order, period and orientation of a grating surface."""
+    if not hasattr(geometry, "grating_period"):
+        return []
+    return [
+        ParameterDescriptor(
+            attribute,
+            label,
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, attribute),
+            setter=lambda o, v, r=row, a=attribute: setattr(
+                _geometry(o, r), a, be.array(float(v))
+            ),
+            unit=unit,
+            tooltip=tooltip,
+        )
+        for attribute, label, unit, tooltip in _GRATING_FIELDS
+    ]
+
+
 def _index_value(optic: Any, row: int) -> float | None:
     material = optic.surfaces.surfaces[row].material_post
     try:
@@ -672,12 +833,43 @@ _ARRAY_1D = {
     "ToroidalGeometry": "coeffs_poly_y",
 }
 _ARRAY_2D = ("PolynomialGeometry", "ChebyshevPolynomialGeometry")
+_FORBES = ("ForbesQNormalSlopeGeometry", "ForbesQ2dGeometry")
 
 
 def supports_terms(optic: Any, row: int) -> bool:
     """Whether coefficient terms can be added to or removed from *row*."""
     name = type(_geometry(optic, row)).__name__
-    return name in _LIST_GEOMETRIES or name in _ARRAY_1D or name in _ARRAY_2D
+    return (
+        name in _LIST_GEOMETRIES
+        or name in _ARRAY_1D
+        or name in _ARRAY_2D
+        or name in _FORBES
+    )
+
+
+def _forbes_add(geometry: Any) -> None:
+    if type(geometry).__name__ == "ForbesQNormalSlopeGeometry":
+        n = max(geometry.radial_terms, default=-1) + 1
+        geometry.radial_terms[n] = be.array(0.0)
+    else:
+        terms = geometry.freeform_coeffs
+        for key in q2d_term_keys(len(terms) + 1):
+            if key not in terms:
+                terms[key] = be.array(0.0)
+                break
+    geometry._prepare_coeffs()
+
+
+def _forbes_remove(geometry: Any) -> None:
+    if type(geometry).__name__ == "ForbesQNormalSlopeGeometry":
+        terms = geometry.radial_terms
+        if terms:
+            del terms[max(terms)]
+    else:
+        terms = geometry.freeform_coeffs
+        if terms:
+            del terms[max(terms, key=q2d_order)]
+    geometry._prepare_coeffs()
 
 
 def add_term(optic: Any, row: int) -> None:
@@ -686,6 +878,8 @@ def add_term(optic: Any, row: int) -> None:
     name = type(geometry).__name__
     if name in _LIST_GEOMETRIES:
         geometry.coefficients.append(0.0)
+    elif name in _FORBES:
+        _forbes_add(geometry)
     elif name in _ARRAY_1D:
         attribute = _ARRAY_1D[name]
         data = [
@@ -709,6 +903,8 @@ def remove_term(optic: Any, row: int) -> None:
     if name in _LIST_GEOMETRIES:
         if geometry.coefficients:
             geometry.coefficients.pop()
+    elif name in _FORBES:
+        _forbes_remove(geometry)
     elif name in _ARRAY_1D:
         attribute = _ARRAY_1D[name]
         data = [

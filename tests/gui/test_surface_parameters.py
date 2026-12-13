@@ -225,10 +225,10 @@ class TestFreeState:
         state = sp.free_state(variables, descriptor)
         assert (state.index, state.min_val, state.max_val) == (1, 10.0, None)
         assert not state.bounded
-        assert state.tooltip == "Free · bounds [10, ∞]"
+        assert state.tooltip == "Variable · bounds [10, ∞]"
         assert sp.free_state([], descriptor) is None
-        assert sp.FreeState(0, None, None).tooltip == "Free · unbounded"
-        assert sp.FreeState(0, -1, 2).tooltip == "Free · bounds [-1, 2]"
+        assert sp.FreeState(0, None, None).tooltip == "Variable · unbounded"
+        assert sp.FreeState(0, -1, 2).tooltip == "Variable · bounds [-1, 2]"
 
     def test_free_descriptors_maps_surface_and_key(self, set_test_backend):
         optic = _optic_with(GEOMETRIES["even"])

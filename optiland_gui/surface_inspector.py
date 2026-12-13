@@ -54,7 +54,9 @@ from .widgets.free_gauge import (
     GaugeCell,
     LiveValueTracker,
     paint_gauge,
+    paint_value_text,
     parse_number,
+    text_padding,
 )
 
 if TYPE_CHECKING:
@@ -66,6 +68,21 @@ _SECTION_TITLES = {
     SECTION_MATERIAL: "Material",
     SECTION_APERTURE: "Aperture",
 }
+
+#: Dropdown wording for types whose key does not title-case well.
+_TYPE_NAMES = {
+    "forbes_qbfs": "Forbes Q (slope-orthogonal)",
+    "forbes_q2d": "Forbes Q-2D (freeform)",
+    "grid_sag": "Grid sag",
+    "nurbs": "NURBS",
+    "paraxial": "Paraxial (thin lens)",
+}
+
+
+def type_display_name(surface_type: str) -> str:
+    """Human readable name of a surface type key for the type dropdown."""
+    return _TYPE_NAMES.get(surface_type, surface_type.replace("_", " ").title())
+
 
 _COL_LABEL, _COL_VALUE, _COL_MIN, _COL_MAX, _COL_FREE = range(5)
 _ROW_HEIGHT = 26
@@ -83,11 +100,12 @@ def format_value(value: float | None) -> str:
 
 
 class _ValueDelegate(QStyledItemDelegate):
-    """Paints the free-parameter gauge under a value cell."""
+    """Paints the free-parameter marker under a value cell."""
 
     def __init__(self, table: ParameterTable) -> None:
         super().__init__(table)
         self._table = table
+        self._blank_text = False
 
     def initStyleOption(self, option: QStyleOptionViewItem, index: QModelIndex) -> None:
         super().initStyleOption(option, index)
@@ -95,19 +113,48 @@ class _ValueDelegate(QStyledItemDelegate):
         live = self._table.tracker.live
         if isinstance(cell, GaugeCell) and (cell.surface, cell.key) in live:
             option.text = format_value(live[(cell.surface, cell.key)])
+        if self._blank_text:
+            option.text = ""
+
+    def updateEditorGeometry(  # noqa: N802 - Qt API
+        self, editor: Any, option: QStyleOptionViewItem, index: QModelIndex
+    ) -> None:
+        """Keep the editor clear of the variable marker."""
+        super().updateEditorGeometry(editor, option, index)
+        cell = index.data(GAUGE_ROLE)
+        if isinstance(cell, GaugeCell):
+            left, right = text_padding(cell)
+            editor.setGeometry(editor.geometry().adjusted(left, 0, -right, 0))
 
     def paint(
         self, painter: Any, option: QStyleOptionViewItem, index: QModelIndex
     ) -> None:
-        super().paint(painter, option, index)
         cell = index.data(GAUGE_ROLE)
-        if isinstance(cell, GaugeCell):
-            tracker = self._table.tracker
-            ident = (cell.surface, cell.key)
-            value = tracker.live.get(ident, parse_number(index.data(Qt.DisplayRole)))
-            paint_gauge(
-                painter, option.rect, cell, value, tracker.tint.get(ident, 0.0), ACCENT
-            )
+        if not isinstance(cell, GaugeCell):
+            super().paint(painter, option, index)
+            return
+        probe = QStyleOptionViewItem(option)
+        self.initStyleOption(probe, index)
+        text = probe.text
+        self._blank_text = True
+        try:
+            super().paint(painter, option, index)
+        finally:
+            self._blank_text = False
+        if text:
+            paint_value_text(painter, option, cell, text)
+        tracker = self._table.tracker
+        ident = (cell.surface, cell.key)
+        value = tracker.live.get(ident, parse_number(index.data(Qt.DisplayRole)))
+        paint_gauge(
+            painter,
+            option.rect,
+            cell,
+            value,
+            tracker.tint.get(ident, 0.0),
+            ACCENT,
+            option=option,
+        )
 
 
 class ParameterTable(QTableWidget):
@@ -157,7 +204,7 @@ class ParameterTable(QTableWidget):
         self.setColumnWidth(_COL_VALUE, 92)
         self.setColumnWidth(_COL_MIN, 62)
         self.setColumnWidth(_COL_MAX, 62)
-        self.setColumnWidth(_COL_FREE, 30)
+        self.setColumnWidth(_COL_FREE, 38)
         self.itemChanged.connect(self._on_item_changed)
         tracker.changed.connect(self.viewport().update)
 
@@ -394,10 +441,13 @@ class SurfaceInspector(QWidget):
             return
         descriptors = self.connector.get_surface_parameters(self.row)
         variables = self.connector.get_optimization_variables()
+        surface = optic.surfaces.surfaces[self.row]
         signature = (
             self.row,
             id(optic),
-            tuple(d.key for d in descriptors),
+            surface.surface_type,
+            type(surface.geometry).__name__,
+            tuple((d.key, d.label) for d in descriptors),
             tuple(
                 (s.min_val, s.max_val) if s else None
                 for s in (free_state(variables, d) for d in descriptors)
@@ -459,7 +509,7 @@ class SurfaceInspector(QWidget):
         title = QLabel(f"Surface {row}")
         title.setObjectName("InspectorTitle")
         lay.addWidget(title)
-        kind = QLabel(info.get("display_text", ""))
+        kind = QLabel(info.get("display_text", "").replace("_", " "))
         kind.setObjectName("InspectorSubtitle")
         lay.addWidget(kind)
         lay.addStretch(1)
@@ -467,7 +517,7 @@ class SurfaceInspector(QWidget):
             combo = QComboBox()
             combo.setObjectName("InspectorTypeCombo")
             types = self.connector.get_available_surface_types()
-            combo.addItems([t.replace("_", " ").title() for t in types])
+            combo.addItems([type_display_name(t) for t in types])
             current = (
                 self.connector.get_optic().surfaces.surfaces[row].surface_type
                 or "standard"
@@ -477,10 +527,18 @@ class SurfaceInspector(QWidget):
             combo.setToolTip("Surface type")
             combo.setMinimumWidth(140)
             combo.activated.connect(
-                lambda i, t=types, r=row: self.connector.set_surface_type(r, t[i])
+                lambda i, t=types, r=row: self._change_type(r, t[i])
             )
             lay.addWidget(combo)
         return box
+
+    def _change_type(self, row: int, new_type: str) -> None:
+        """Change the surface type and rebuild, even if the change was refused."""
+        self.connector.set_surface_type(row, new_type)
+        # A refused change leaves the document alone, so the dropdown would keep
+        # showing the rejected type; rebuilding puts the real one back.
+        self._signature = None
+        self.refresh()
 
     def _build_section_header(self, section: str) -> QWidget:
         box = QWidget()
@@ -497,10 +555,14 @@ class SurfaceInspector(QWidget):
             and row is not None
             and supports_terms(self.connector.get_optic(), row)
         ):
-            add = self._small_button("+", "Add a coefficient term")
-            add.clicked.connect(lambda: self.connector.add_coefficient_term(row))
-            remove = self._small_button("−", "Remove the last coefficient term")
+            remove = self._small_button(
+                "\u2212 Term", "Remove the last coefficient term"
+            )
             remove.clicked.connect(lambda: self.connector.remove_coefficient_term(row))
+            add = self._small_button("+ Term", "Add a coefficient term")
+            add.clicked.connect(lambda: self.connector.add_coefficient_term(row))
+            self.remove_term_button = remove
+            self.add_term_button = add
             lay.addWidget(remove)
             lay.addWidget(add)
         return box
@@ -512,7 +574,8 @@ class SurfaceInspector(QWidget):
         button.setText(text)
         button.setToolTip(tooltip)
         button.setAutoRaise(True)
-        button.setFixedSize(24, 22)
+        button.setFixedHeight(22)
+        button.setMinimumWidth(52)
         return button
 
     def _build_material_row(self, row: int) -> QWidget:
