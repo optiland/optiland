@@ -101,7 +101,7 @@ class TestLensEditorVariableHighlighting:
         item = editor.tableWidget.item(1, mock_connector.COL_RADIUS)
         assert item is not None
         assert item.data(GAUGE_ROLE) == GaugeCell(1, "radius", 10.0, 90.0)
-        assert item.toolTip() == "Free · bounds [10, 90]"
+        assert item.toolTip() == "Variable · bounds [10, 90]"
 
     def test_unbounded_variable_tooltip(self, qapp, mock_connector):
         from optiland_gui.lens_editor import LensEditor
@@ -113,4 +113,4 @@ class TestLensEditorVariableHighlighting:
         editor.load_data()
 
         item = editor.tableWidget.item(1, mock_connector.COL_THICKNESS)
-        assert item.toolTip() == "Free · unbounded"
+        assert item.toolTip() == "Variable · unbounded"

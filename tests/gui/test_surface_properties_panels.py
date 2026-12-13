@@ -165,8 +165,16 @@ def test_structural_changes_retain_each_owner(editor):
     assert not editor.open_prop_source_rows
 
 
-def test_type_tool_and_keyboard_close_share_state(editor, qapp):
+def test_type_tool_opens_the_surface_inspector(editor):
+    requested = []
+    editor.inspectorRequested.connect(requested.append)
     editor.tableWidget.cellWidget(1, 0).props_button.click()
+    assert requested == [1]
+    assert not editor.open_prop_source_rows
+
+
+def test_menu_toggle_and_keyboard_close_share_state(editor, qapp):
+    editor.toggle_properties_widget(1)
     editor.toggle_properties_widget(2)
     close = panel(editor, 2).close_button
     assert "surface 2" in close.accessibleName()
@@ -177,7 +185,7 @@ def test_type_tool_and_keyboard_close_share_state(editor, qapp):
     assert editor.open_prop_source_rows == {1}
     assert editor.tableWidget.hasFocus()
     assert editor.map_ui_row_to_surface_index(editor.tableWidget.currentRow()) == 2
-    editor.tableWidget.cellWidget(1, 0).props_button.click()
+    editor.toggle_properties_widget(1)
     assert not editor.open_prop_source_rows
 
 

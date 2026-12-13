@@ -60,7 +60,9 @@ from .widgets.free_gauge import (
     GaugeCell,
     LiveValueTracker,
     paint_gauge,
+    paint_value_text,
     parse_number,
+    text_padding,
 )
 from .widgets.spinbox_hit_areas import protect_spinbox_editor
 
@@ -203,6 +205,11 @@ class SurfacePropertiesWidget(QWidget):
                 widget.setText(f"{value:.6f}")
 
 
+def _type_label(text: str) -> str:
+    """Readable label for a surface type key or display text."""
+    return text.replace("_", " ").title()
+
+
 class SurfaceTypeWidget(QWidget):
     """A custom widget for the 'Type' column, allowing text edit and dropdown."""
 
@@ -229,14 +236,15 @@ class SurfaceTypeWidget(QWidget):
         self.props_button.setIcon(QIcon(":/icons/dark/tool.svg"))
         self.props_button.setFixedSize(20, 20)
         self.props_button.setIconSize(QSize(16, 16))
-        self.props_button.setToolTip("Show/Hide Surface Properties")
+        self.props_button.setToolTip("Open in Surface Inspector")
         self.props_button.clicked.connect(self.propertiesIconClicked.emit)
         self.layout.addWidget(self.props_button)
 
         # Every row exposes the properties panel, including its empty state.
 
-        self.type_edit = QLineEdit(current_type_info["display_text"])
+        self.type_edit = QLineEdit()
         self.type_edit.setObjectName("SurfaceTypeLineEdit")
+        self._show_type_text(current_type_info["display_text"])
         self.type_edit.editingFinished.connect(self.text_changed)
         self.layout.addWidget(self.type_edit, 1)
         self.layout.addWidget(self.type_button)
@@ -255,7 +263,7 @@ class SurfaceTypeWidget(QWidget):
         if self.surface_menu.actions():
             return
         for surf_type in self.connector.get_available_surface_types():
-            action = self.surface_menu.addAction(surf_type.title())
+            action = self.surface_menu.addAction(_type_label(surf_type))
             action.triggered.connect(
                 lambda checked=False, t=surf_type: self.type_selected(t)
             )
@@ -279,20 +287,26 @@ class SurfaceTypeWidget(QWidget):
         """Update the stop/type label while retaining the existing controls."""
         info = self.connector.get_surface_type_info(self.row)
         if not self.type_edit.hasFocus():
-            self.type_edit.setText(info["display_text"])
+            self._show_type_text(info["display_text"])
         self.props_button.setVisible(True)
 
     def type_selected(self, new_type):
-        self.type_edit.setText(new_type.title())
+        self._show_type_text(new_type)
         self.surfaceTypeChanged.emit(new_type)
+
+    def _show_type_text(self, text: str) -> None:
+        """Show a readable type label from its start, even when it is clipped."""
+        self.type_edit.setText(_type_label(text))
+        self.type_edit.setCursorPosition(0)
 
     def text_changed(self):
         new_type = self.type_edit.text()
-        if new_type.lower().strip() in self.connector.get_available_surface_types():
-            self.surfaceTypeChanged.emit(new_type)
+        key = new_type.lower().strip().replace(" ", "_")
+        if key in self.connector.get_available_surface_types():
+            self.surfaceTypeChanged.emit(key)
         else:
             type_info = self.connector.get_surface_type_info(self.row)
-            self.type_edit.setText(type_info["display_text"])
+            self._show_type_text(type_info["display_text"])
 
 
 class _AccentFocusDelegate(QStyledItemDelegate):
@@ -307,6 +321,7 @@ class _AccentFocusDelegate(QStyledItemDelegate):
     def __init__(self, editor: LensEditor) -> None:
         super().__init__(editor.tableWidget)
         self.editor = editor
+        self._blank_text = False
 
     def createEditor(
         self, parent: QWidget, option: QStyleOptionViewItem, index: QModelIndex
@@ -322,17 +337,33 @@ class _AccentFocusDelegate(QStyledItemDelegate):
         self.editor.hover_presentation.unregister_editor(editor)
         super().destroyEditor(editor, index)
 
+    def updateEditorGeometry(
+        self, editor: QWidget, option: QStyleOptionViewItem, index: QModelIndex
+    ) -> None:
+        super().updateEditorGeometry(editor, option, index)
+        cell = index.data(GAUGE_ROLE)
+        if isinstance(cell, GaugeCell):
+            left, right = text_padding(cell)
+            editor.setGeometry(editor.geometry().adjusted(left, 0, -right, 0))
+
+    def _live_text(self, index: QModelIndex) -> str | None:
+        """Live candidate text of a free cell during a run, else ``None``."""
+        cell = index.data(GAUGE_ROLE)
+        live = self.editor.free_tracker.live
+        if isinstance(cell, GaugeCell) and (cell.surface, cell.key) in live:
+            return f"{live[(cell.surface, cell.key)]:.4f}"
+        return None
+
     def initStyleOption(self, option: QStyleOptionViewItem, index: QModelIndex) -> None:
         super().initStyleOption(option, index)
-        if self.editor.hover_presentation.is_editing(index):
+        if self._blank_text or self.editor.hover_presentation.is_editing(index):
             # The editor is transparent over the row tint. Drawing the stored
             # display text here would show it behind the user's current draft.
             option.text = ""
         else:
-            cell = index.data(GAUGE_ROLE)
-            live = self.editor.free_tracker.live
-            if isinstance(cell, GaugeCell) and (cell.surface, cell.key) in live:
-                option.text = f"{live[(cell.surface, cell.key)]:.4f}"
+            live = self._live_text(index)
+            if live is not None:
+                option.text = live
 
     def paint(
         self,
@@ -343,23 +374,28 @@ class _AccentFocusDelegate(QStyledItemDelegate):
         base = QStyleOptionViewItem(option)
         # The table-wide QSS hover rule must not compete with shared row state.
         base.state &= ~QStyle.State_MouseOver
-        super().paint(painter, base, index)
+        cell = index.data(GAUGE_ROLE)
+        free = isinstance(cell, GaugeCell)
+        if free:
+            # Free cells draw their own text so it can clear the marker/meter.
+            probe = QStyleOptionViewItem(base)
+            self.initStyleOption(probe, index)
+            text = probe.text
+            self._blank_text = True
+            try:
+                super().paint(painter, base, index)
+            finally:
+                self._blank_text = False
+            self._paint_cell(painter, base, index)
+            if text:
+                paint_value_text(painter, option, cell, text)
+        else:
+            super().paint(painter, base, index)
         tint = self.editor.hover_presentation.tint(index.row(), index.column())
         if tint is not None:
             painter.fillRect(option.rect.adjusted(0, 0, -1, -1), tint)
 
-        # Theme item backgrounds can mask optimization-variable brushes. Keep
-        # their color visible as an inset marker, including on a selected row.
-        background = index.data(Qt.BackgroundRole)
-        if isinstance(background, QBrush) and background.style() != Qt.NoBrush:
-            marker = option.rect.adjusted(2, 3, -2, -3)
-            marker.setWidth(3)
-            color = background.color()
-            color.setAlpha(255)
-            painter.fillRect(marker, color)
-
-        cell = index.data(GAUGE_ROLE)
-        if isinstance(cell, GaugeCell):
+        if free:
             tracker = self.editor.free_tracker
             ident = (cell.surface, cell.key)
             value = tracker.live.get(ident, parse_number(index.data(Qt.DisplayRole)))
@@ -369,7 +405,7 @@ class _AccentFocusDelegate(QStyledItemDelegate):
                 cell,
                 value,
                 tracker.tint.get(ident, 0.0),
-                accent=self._ACCENT,
+                option=option,
             )
 
         if option.state & QStyle.State_HasFocus:
@@ -378,6 +414,18 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             painter.setPen(pen)
             painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
             painter.restore()
+
+    def _paint_cell(
+        self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex
+    ) -> None:
+        """Paint the flash marker of a cell (see ``LensEditor._flash_cell``)."""
+        background = index.data(Qt.BackgroundRole)
+        if isinstance(background, QBrush) and background.style() != Qt.NoBrush:
+            marker = option.rect.adjusted(2, 3, -2, -3)
+            marker.setWidth(3)
+            color = background.color()
+            color.setAlpha(255)
+            painter.fillRect(marker, color)
 
 
 class LensEditor(QWidget):
@@ -480,6 +528,8 @@ class LensEditor(QWidget):
         header.setStretchLastSection(True)
         # "Standard" needs more than the default 100 px beside the combo arrow.
         header.setDefaultSectionSize(110)
+        # The Type column holds labels such as "Stop (Even Asphere)".
+        header.resizeSection(0, 160)
 
         # Prevent excessive row resizing
         self.tableWidget.verticalHeader().setMinimumSectionSize(30)
@@ -681,8 +731,10 @@ class LensEditor(QWidget):
             widget.surfaceTypeChanged.connect(
                 lambda nt, r=row: self.connector.set_surface_type(r, nt)
             )
+            # The tool button opens the Surface Inspector, which edits every
+            # parameter of the surface; the inline panel stays in the menu.
             widget.propertiesIconClicked.connect(
-                lambda r=row: self.toggle_properties_widget(r)
+                lambda r=row: self.inspectorRequested.emit(r)
             )
             self.tableWidget.setCellWidget(row, col_idx, widget)
 
@@ -728,7 +780,7 @@ class LensEditor(QWidget):
                     state = entry[1]
                     cell = GaugeCell(row, key, state.min_val, state.max_val)
                     item.setData(GAUGE_ROLE, cell)
-                    item.setToolTip(cell.tooltip)
+                    item.setToolTip(cell.describe(parse_number(item.text())))
 
             self.tableWidget.setItem(row, col_idx, item)
 
@@ -1098,8 +1150,6 @@ class LensEditor(QWidget):
             props_action.triggered.connect(
                 lambda: self.toggle_properties_widget(surface_index)
             )
-            editor_action = menu.addAction("Surface Editor (WIP)")
-            editor_action.setEnabled(False)
 
             is_obj_or_img = (surface_index == 0) or (
                 surface_index == self.connector.get_surface_count() - 1
