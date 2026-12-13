@@ -145,10 +145,14 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   ``widgets/optimization_monitor.py`` provides ``OptimizationMonitor`` (merit history and
         a variables table with sparklines, updated in place from
         ``OptimizationService.progressChanged``) and ``OptimizationResultBar``.
-    *   The worker sends a 2D layout preview on a time-based cadence. ``MatplotlibViewer``
-        listens to the service directly and draws it with ``present_2d_preview`` over a ghost
-        of the starting design. The document is never modified by a preview; the viewer
-        returns to the document when the run ends or the document is edited.
+    *   The worker sends a 2D layout preview of the starting design and of accepted
+        iterates only (never line-search or finite-difference trial points), on a time-based
+        cadence. It traces the viewer's own ray settings, which ``MatplotlibViewer`` supplies
+        through ``OptimizationService.layout_options_provider``. The viewer draws each frame
+        with ``present_2d_preview`` over a ghost of the starting design, keeping its artists
+        and tweening geometry and axis limits between frames with a ``QVariantAnimation``.
+        The document is never modified by a preview; the viewer returns to the document when
+        the run ends or the document is edited.
     *   Retained candidates are handled through ``OptimizationService.apply_candidate()`` and
         ``discard_candidate()``. Apply uses the same undoable commit path as a converged run.
         The GUI opens no top-level windows during optimization.
@@ -164,8 +168,12 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Free/fixed state lives in the connector's optimization variable list
         (``add_optimization_variable``, ``remove_optimization_variable``), which is the single
         source of truth for the Optimization panel's Variables table.
-    *   ``widgets/free_gauge.py`` paints the range gauge used by both the Inspector and the
-        lens editor delegate, and ``LiveValueTracker`` shows live candidate values during a run.
+    *   ``services/surface_types.py`` builds the geometry for a surface type change, seeding
+        zero-valued terms for polynomial types and keeping compatible values. A change that
+        cannot be made is refused with an error toast and the previous state is restored.
+    *   ``widgets/free_gauge.py`` paints the free-variable marker (a violet pill, plus a
+        bounds meter when bounded) used by both the Inspector and the lens editor delegate,
+        and ``LiveValueTracker`` shows live candidate values during a run.
 
 *   **Dash Panel (`dash_panel.py`)**:
 

@@ -1021,3 +1021,225 @@ QScrollArea#PageButtonsScrollArea > QWidget > QWidget {
     background: transparent;
     border: none;
 }
+
+/* ---- Surface Inspector term buttons ---- */
+/* ===== Workstream B: Surface Inspector term buttons (light) ===== */
+QToolButton#InspectorTermButton { padding: 0 8px; font-size: 11px; background: #FFFFFF; }
+QToolButton#InspectorTermButton:hover { background: rgba(0, 122, 204, 0.10); }
+QToolButton#InspectorTermButton:disabled { color: #A0A6AE; border-color: #E5E7EB; }
+
+/* ---- Dash hero, tiles and cards ---- */
+/* ===== Workstream D: Dash redesign (light) ===== */
+QWidget#DashPanel QLabel#DashTitle { font-size: 15px; font-weight: 600; color: #212529; }
+QWidget#DashPanel QLabel#DashSectionTitle {
+    color: #6C757D; font-size: 10px; font-weight: 700; letter-spacing: 1px;
+}
+QWidget#DashPanel QLabel#DashBaselineNote { color: #6C757D; font-size: 11px; }
+QWidget#DashPanel QPushButton#DashLinkButton {
+    background: transparent; border: none; color: #0B6FB8;
+    padding: 2px 6px; font-size: 11px;
+}
+QWidget#DashPanel QPushButton#DashLinkButton:hover { color: #08507F; text-decoration: underline; }
+
+QWidget#DashPanel QFrame#MetricTile {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #FFFFFF, stop:1 #F6F8FA);
+    border: 1px solid #DEE2E6;
+    border-radius: 8px;
+}
+QWidget#DashPanel QFrame#MetricTile:hover { border-color: #B9C3CD; }
+QWidget#DashPanel QFrame#MetricTile QLabel, QWidget#DashPanel QFrame#MetricTile QWidget {
+    background: transparent;
+}
+QLabel#MetricTileCaption { color: #6C757D; font-size: 10px; font-weight: 600; letter-spacing: 0.6px; }
+QLabel#MetricTileValue { color: #14181C; font-size: 24px; font-weight: 600; }
+QLabel#MetricTileUnit { padding-bottom: 4px; color: #6C757D; font-size: 12px; }
+
+QWidget#DashPanel QFrame#DashCard {
+    background-color: #FFFFFF;
+    border: 1px solid #DEE2E6;
+    border-bottom: 2px solid #CDD3D9;
+    border-radius: 10px;
+}
+QWidget#DashPanel QFrame#DashCard:hover { border-color: #B9C3CD; border-bottom-color: #CDD3D9; }
+QWidget#DashPanel QLabel#DashCardTitle { color: #5F6872; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+QWidget#DashPanel QToolButton#DashCardAction {
+    background: transparent; border: none; border-radius: 4px;
+    color: #8A939C; font-size: 11px; padding: 2px 6px;
+}
+QWidget#DashPanel QToolButton#DashCardAction:hover { color: #0B6FB8; background: rgba(11, 111, 184, 0.10); }
+QWidget#DashPanel QLabel#DashMetricValue { color: #14181C; font-size: 15px; font-weight: 600; }
+
+/* ---- System Properties nav and pages ---- */
+/* ===== Workstream E: System Properties pages (light) ===== */
+QTreeWidget#SystemPropertiesNav {
+    qproperty-itemColor: #343A40;
+    qproperty-mutedColor: #6C757D;
+    qproperty-selectedTextColor: #0B2E4F;
+    qproperty-accentColor: #0B6EBF;
+    padding: 4px 2px;
+}
+QTreeWidget#SystemPropertiesNav::item {
+    padding: 0px;
+    margin: 1px 0px;
+    border-radius: 4px;
+}
+QTreeWidget#SystemPropertiesNav::item:hover:!selected {
+    background-color: #E9ECEF;
+}
+QTreeWidget#SystemPropertiesNav::item:selected {
+    background-color: #DCEBF8;
+    color: #0B2E4F;
+}
+
+QLabel#SysPropTitle { font-size: 15px; font-weight: 600; color: #212529; }
+QLabel#SysPropHint { font-size: 11px; color: #6C757D; }
+QLabel#SysPropCaption {
+    font-size: 10px; font-weight: 600; color: #6C757D; letter-spacing: 1px;
+}
+QLabel#SysPropValue { font-size: 16px; font-weight: 600; color: #212529; }
+QFrame#SysPropTile {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-radius: 5px;
+}
+QFrame#SysPropTile QLabel { background: transparent; border: none; }
+
+QTableWidget#SysPropTable {
+    background-color: #FFFFFF;
+    alternate-background-color: #F4F6F8;
+    gridline-color: #E3E7EB;
+    border: 1px solid #CED4DA;
+    border-radius: 4px;
+    selection-background-color: #DCEBF8;
+    selection-color: #0B2E4F;
+}
+QTableWidget#SysPropTable QHeaderView::section {
+    background-color: #F1F3F5;
+    color: #495057;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 6px;
+    border: none;
+    border-bottom: 1px solid #CED4DA;
+}
+QPushButton#SysPropPresets { padding: 4px 12px; }
+
+FieldMap#FieldMap {
+    qproperty-lineColor: #C4CAD1;
+    qproperty-textColor: #6C757D;
+    qproperty-dotColor: #0B6EBF;
+}
+SpectrumStrip#SpectrumStrip {
+    qproperty-textColor: #6C757D;
+    qproperty-markerColor: #212529;
+    qproperty-outlineColor: #F8F9FA;
+}
+
+/* ---- Merit function editor and monitor ---- */
+/* Workstream F: merit-function editor, variables table, monitor numbers. */
+QTableWidget#OptOperandsTable, QTableWidget#OptVariablesTable {
+    alternate-background-color: #F4F6F8;
+    selection-background-color: rgba(108, 117, 125, 56);
+    selection-color: #212529;
+}
+QTableWidget#OptOperandsTable::item, QTableWidget#OptVariablesTable::item {
+    padding: 0px 4px;
+    border: none;
+}
+QTableWidget#OptOperandsTable::item:selected, QTableWidget#OptVariablesTable::item:selected {
+    background-color: rgba(0, 122, 204, 41);
+    color: #212529;
+}
+QTableWidget#OptOperandsTable QHeaderView::section, QTableWidget#OptVariablesTable QHeaderView::section {
+    background-color: #F1F3F5;
+    color: #6C757D;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 6px;
+    border: none;
+    border-bottom: 1px solid #CED4DA;
+}
+QTableWidget#OptOperandsTable QLineEdit, QTableWidget#OptOperandsTable QDoubleSpinBox {
+    border: 1px solid #007ACC;
+    border-radius: 2px;
+    padding: 0px 4px;
+    background-color: #FFFFFF;
+}
+QFrame#MeritSummary {
+    background-color: #FFFFFF;
+    border: 1px solid #CED4DA;
+    border-radius: 6px;
+}
+QFrame#MeritSummary QLabel { background: transparent; }
+QLabel#MeritSummaryTotal { font-size: 22px; font-weight: 600; color: #212529; }
+QLabel#MeritSummaryCaption { color: #6C757D; font-size: 11px; }
+QLabel#MeritSummaryErrors { color: #C62828; font-size: 11px; font-weight: 600; }
+QFrame#MeritSummary QLabel#MeritChip {
+    background-color: rgba(0, 122, 204, 26);
+    color: #0B5C96;
+    border: 1px solid rgba(0, 122, 204, 89);
+    border-radius: 9px;
+    padding: 1px 8px;
+    font-size: 11px;
+}
+QPushButton#btnAddOperand, QPushButton#btnDuplicateOperand, QPushButton#btnRemoveOperand,
+QPushButton#btnAutoGenerate, QPushButton#btnAddVariable, QPushButton#btnRemoveVariable,
+QPushButton#btnSortOperands {
+    background-color: transparent;
+    color: #343A40;
+    border: 1px solid #CED4DA;
+    border-radius: 4px;
+    padding: 3px 8px;
+}
+QPushButton#btnAddOperand:hover, QPushButton#btnDuplicateOperand:hover, QPushButton#btnRemoveOperand:hover,
+QPushButton#btnAutoGenerate:hover, QPushButton#btnAddVariable:hover, QPushButton#btnRemoveVariable:hover,
+QPushButton#btnSortOperands:hover {
+    background-color: #E9ECEF;
+}
+QPushButton#btnSortOperands:checked {
+    background-color: rgba(0, 122, 204, 36);
+    border-color: #007ACC;
+    color: #212529;
+}
+QListWidget#OperandSearchResults {
+    border: 1px solid #CED4DA;
+    border-radius: 4px;
+}
+
+/* Monitor: big merit number, improvement chip, premium chart card. */
+QLabel#OptMonitorMerit { font-size: 28px; font-weight: 600; color: #212529; }
+QLabel#OptMonitorChange {
+    background-color: rgba(108, 117, 125, 38);
+    color: #6C757D;
+    border-radius: 9px;
+    padding: 1px 9px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel#OptMonitorChange[trend="good"] { background-color: rgba(46, 160, 67, 41); color: #1E7B34; }
+QLabel#OptMonitorChange[trend="worse"] { background-color: rgba(200, 60, 60, 38); color: #B02A2A; }
+QLabel#OptMonitorStatus {
+    background-color: rgba(108, 117, 125, 38);
+    border-radius: 8px;
+    padding: 1px 9px;
+    font-size: 11px;
+}
+QLabel#OptMonitorStatus[state="running"] { background-color: rgba(0, 122, 204, 36); color: #0A6AB0; }
+QLabel#OptMonitorStatus[state="done"] { background-color: rgba(46, 160, 67, 41); color: #1E7B34; }
+QLabel#OptMonitorStatus[state="failed"] { background-color: rgba(200, 60, 60, 38); color: #B02A2A; }
+QFrame#OptMonitorCard { border-radius: 6px; }
+QTableWidget#OptMonitorVariables {
+    alternate-background-color: #F4F6F8;
+    selection-background-color: transparent;
+}
+QTableWidget#OptMonitorVariables::item { border: none; }
+QTableWidget#OptMonitorVariables QHeaderView::section {
+    background-color: #F1F3F5;
+    color: #6C757D;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 6px;
+    border: none;
+    border-bottom: 1px solid #CED4DA;
+}
