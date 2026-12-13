@@ -13,8 +13,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -42,6 +44,21 @@ from PySide6.QtWidgets import (
 )
 
 from .config import DEFAULT_TAB_POSITION
+from .widgets.merit_table import (
+    CATEGORY_COLORS,
+    MeritSummary,
+    NumberEditDelegate,
+    OperandTypeDelegate,
+    RangeBarDelegate,
+    ShareBarDelegate,
+    draw_icon,
+    filter_operand_types,
+    fraction_in_range,
+    operand_display_name,
+    operand_field_summary,
+    order_by_share,
+    summarize_operands,
+)
 from .widgets.optimization_monitor import OptimizationMonitor, OptimizationResultBar
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
@@ -278,6 +295,21 @@ class AddOperandDialog(QDialog):
         layout.addLayout(self.dynamic_form)
         layout.addLayout(self.bottom_form)
 
+        # Type-ahead search across every category
+        self.txtSearch = QLineEdit(self)
+        self.txtSearch.setPlaceholderText("Search operands (name, code or category)")
+        self.txtSearch.setClearButtonEnabled(True)
+        self.lstSearch = QListWidget(self)
+        self.lstSearch.setObjectName("OperandSearchResults")
+        self.lstSearch.setMaximumHeight(150)
+        self.lstSearch.setVisible(False)
+        self.txtSearch.textChanged.connect(self._on_search_edited)
+        self.txtSearch.returnPressed.connect(self._on_search_enter)
+        self.lstSearch.itemActivated.connect(self._on_search_picked)
+        self.lstSearch.itemClicked.connect(self._on_search_picked)
+        self.top_form.addRow("Search:", self.txtSearch)
+        self.top_form.addRow("", self.lstSearch)
+
         # Category
         categories = list(connector.get_operand_categories().keys())
         self.cmbCategory = QComboBox(self)
@@ -337,6 +369,63 @@ class AddOperandDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        """Keep Enter in the search box from accepting the dialog."""
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.txtSearch.hasFocus():
+            self._on_search_enter()
+            return
+        super().keyPressEvent(event)
+
+    def search_matches(self, query: str) -> list[tuple[str, str]]:
+        """Return ``(category, type)`` pairs matching a search query."""
+        return filter_operand_types(query, self._connector.get_operand_categories())
+
+    @Slot(str)
+    def _on_search_edited(self, text: str) -> None:
+        """Fill the result list from the typed query; hide it when empty."""
+        self.lstSearch.clear()
+        if not text.strip():
+            self.lstSearch.setVisible(False)
+            return
+        for category, key in self.search_matches(text):
+            name = operand_display_name(key)
+            label = f"{name}   {key}" if name != key else key
+            item = QListWidgetItem(f"{label}   ·   {category}")
+            item.setData(Qt.UserRole, (category, key))
+            self.lstSearch.addItem(item)
+        if self.lstSearch.count():
+            self.lstSearch.setCurrentRow(0)
+        else:
+            self.lstSearch.addItem(QListWidgetItem("No matching operand"))
+            self.lstSearch.item(0).setFlags(Qt.NoItemFlags)
+        self.lstSearch.setVisible(True)
+
+    @Slot()
+    def _on_search_enter(self) -> None:
+        """Pick the highlighted result with Enter instead of closing the dialog."""
+        item = self.lstSearch.currentItem()
+        if item is not None:
+            self._on_search_picked(item)
+
+    @Slot(QListWidgetItem)
+    def _on_search_picked(self, item: QListWidgetItem) -> None:
+        """Select the category and type chosen from the result list."""
+        entry = item.data(Qt.UserRole)
+        if not entry:
+            return
+        self.select_operand(*entry)
+        self.txtSearch.clear()
+
+    def select_operand(self, category: str, key: str) -> None:
+        """Select an operand type (and its category) in the form."""
+        index = self.cmbCategory.findText(category)
+        if index >= 0:
+            self.cmbCategory.setCurrentIndex(index)
+            self._on_category_changed(category)
+        type_index = self.cmbType.findText(key)
+        if type_index >= 0:
+            self.cmbType.setCurrentIndex(type_index)
 
     @Slot(str)
     def _on_category_changed(self, category: str) -> None:
@@ -681,6 +770,10 @@ class OptimizationPanel(QWidget):
         self._iteration_count = 0
         self._final_merit: float | None = None
         self.current_theme = "dark"
+        # Table row -> operand index (identity unless sorted by contribution).
+        self._order: list[int] = []
+        self._row_of: dict[int, int] = {}
+        self._sort_by_share = False
 
         self._init_ui()
         from .services.operand_previews import OperandPreviews
@@ -693,6 +786,7 @@ class OptimizationPanel(QWidget):
         self._operand_previews.rowsChanged.connect(self._queue_operand_rows)
         self._operand_previews.statusChanged.connect(self._operand_status_changed)
         self._connect_signals()
+        self._refresh_variables_table()
         self._refresh_operands_table()
 
     # ------------------------------------------------------------------
@@ -759,11 +853,36 @@ class OptimizationPanel(QWidget):
         splitter.setStretchFactor(1, 4)
         splitter.setStretchFactor(2, 1)
         splitter.setChildrenCollapsible(False)
-        splitter.setSizes([280, 330, 90])
+        splitter.setSizes([340, 300, 90])
         self.monitor.setMinimumHeight(150)
         splitter.setObjectName("OptPanelSplitter")
         self._splitter = splitter
         self._saved_sizes: list[int] | None = None
+
+    def _make_tool_button(
+        self, text: str, icon: str, tooltip: str, object_name: str
+    ) -> QPushButton:
+        """Create a compact icon button for a table action row."""
+        button = QPushButton(text)
+        button.setObjectName(object_name)
+        button.setProperty("flat", True)
+        button.setIcon(draw_icon(icon, "#9AA7B5"))
+        button.setToolTip(tooltip)
+        return button
+
+    def _style_setup_table(self, table: QTableWidget) -> None:
+        """Apply the shared dense look to the Variables and Operands tables."""
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setShowGrid(False)
+        table.setAlternatingRowColors(True)
+        table.setWordWrap(False)
+        table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(26)
+        table.horizontalHeader().setHighlightSections(False)
+        table.setMinimumHeight(_SETUP_TABLE_MIN_HEIGHT)
 
     def _build_variables_tab(self) -> QWidget:
         """Build the Variables tab widget."""
@@ -773,21 +892,35 @@ class OptimizationPanel(QWidget):
         layout.setSpacing(4)
 
         self.tblVariables = QTableWidget()
-        self.tblVariables.setColumnCount(5)
+        self.tblVariables.setObjectName("OptVariablesTable")
+        self.tblVariables.setColumnCount(6)
         self.tblVariables.setHorizontalHeaderLabels(
-            ["Surface", "Type", "Current Value", "Min", "Max"]
+            ["Surface", "Type", "Current Value", "Min", "Max", "Range"]
         )
-        self.tblVariables.horizontalHeader().setStretchLastSection(True)
-        self.tblVariables.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-        self.tblVariables.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tblVariables.setMinimumHeight(_SETUP_TABLE_MIN_HEIGHT)
+        self._style_setup_table(self.tblVariables)
+        header = self.tblVariables.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col in (2, 3, 4):
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self.tblVariables.setColumnWidth(5, 84)
+        self._range_delegate = RangeBarDelegate(self.tblVariables)
+        self.tblVariables.setItemDelegateForColumn(5, self._range_delegate)
         layout.addWidget(self.tblVariables)
 
         btn_layout = QHBoxLayout()
-        self.btnAddVariable = QPushButton("+ Add Variable")
-        self.btnRemoveVariable = QPushButton("- Remove Selected")
+        btn_layout.setSpacing(4)
+        self.btnAddVariable = self._make_tool_button(
+            "Add", "add", "Add an optimization variable", "btnAddVariable"
+        )
+        self.btnRemoveVariable = self._make_tool_button(
+            "Remove",
+            "remove",
+            "Remove the selected variable",
+            "btnRemoveVariable",
+        )
         self.btnRefreshVariables = QPushButton()
         self.btnRefreshVariables.setToolTip("Refresh current values")
         self.btnRefreshVariables.setFixedSize(25, 25)
@@ -802,13 +935,17 @@ class OptimizationPanel(QWidget):
         return w
 
     def _build_operands_tab(self) -> QWidget:
-        """Build the Operands tab widget."""
+        """Build the Operands (merit function) tab widget."""
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
 
+        self.meritSummary = MeritSummary()
+        layout.addWidget(self.meritSummary)
+
         self.tblOperands = QTableWidget()
+        self.tblOperands.setObjectName("OptOperandsTable")
         self.tblOperands.setColumnCount(7)
         self.tblOperands.setHorizontalHeaderLabels(
             [
@@ -821,27 +958,76 @@ class OptimizationPanel(QWidget):
                 "% of Merit",
             ]
         )
-        self.tblOperands.setColumnWidth(2, 220)
-        self.tblOperands.horizontalHeader().setStretchLastSection(True)
-        self.tblOperands.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.tblOperands.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tblOperands.setMinimumHeight(_SETUP_TABLE_MIN_HEIGHT)
+        self._style_setup_table(self.tblOperands)
+        header = self.tblOperands.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionsMovable(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
+        for col, width in (
+            (0, 84),
+            (2, 92),
+            (3, 78),
+            (4, 50),
+            (5, 160),
+            (6, 76),
+        ):
+            if col not in (0, 5):
+                header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            self.tblOperands.setColumnWidth(col, width)
+        header.setSectionsClickable(True)
+        header.setToolTip("Click % of Merit to sort by contribution.")
+        # Visual order puts what matters first; logical columns are unchanged.
+        for logical, visual in ((1, 0), (2, 1), (3, 2), (4, 3), (6, 4)):
+            header.moveSection(header.visualIndex(logical), visual)
+        self._type_delegate = OperandTypeDelegate(self.tblOperands)
+        self._share_delegate = ShareBarDelegate(self.tblOperands)
+        self._target_delegate = NumberEditDelegate(6, parent=self.tblOperands)
+        self._weight_delegate = NumberEditDelegate(4, 0.0, 1e9, self.tblOperands)
+        self.tblOperands.setItemDelegateForColumn(1, self._type_delegate)
+        self.tblOperands.setItemDelegateForColumn(3, self._target_delegate)
+        self.tblOperands.setItemDelegateForColumn(4, self._weight_delegate)
+        self.tblOperands.setItemDelegateForColumn(6, self._share_delegate)
+        self._target_delegate.valueCommitted.connect(self._on_operand_cell_edited)
+        self._weight_delegate.valueCommitted.connect(self._on_operand_cell_edited)
         layout.addWidget(self.tblOperands)
 
         btn_layout = QHBoxLayout()
-        self.btnAddOperand = QPushButton("+ Add Operand")
-        self.btnAutoGenerateOperands = QPushButton("Auto-Generate")
-        self.btnRemoveOperand = QPushButton("- Remove Selected")
+        btn_layout.setSpacing(4)
+        self.btnAddOperand = self._make_tool_button(
+            "Add", "add", "Add an operand (searchable)", "btnAddOperand"
+        )
+        self.btnDuplicateOperand = self._make_tool_button(
+            "", "copy", "Duplicate the selected operand", "btnDuplicateOperand"
+        )
+        self.btnRemoveOperand = self._make_tool_button(
+            "", "remove", "Remove the selected operand", "btnRemoveOperand"
+        )
+        self.btnAutoGenerateOperands = self._make_tool_button(
+            "Auto", "wand", "Auto-generate image quality operands", "btnAutoGenerate"
+        )
         self.btnRefreshOperands = QPushButton()
         self.btnRefreshOperands.setToolTip("Refresh current values")
         self.btnRefreshOperands.setFixedSize(25, 25)
         self.btnRefreshOperands.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        self.btnSortOperands = QPushButton("Sort by %")
+        self.btnSortOperands.setObjectName("btnSortOperands")
+        self.btnSortOperands.setCheckable(True)
+        self.btnSortOperands.setToolTip(
+            "Order operands by their contribution to the merit (largest first)."
+        )
 
-        btn_layout.addWidget(self.btnAddOperand)
-        btn_layout.addWidget(self.btnAutoGenerateOperands)
-        btn_layout.addWidget(self.btnRemoveOperand)
-        btn_layout.addWidget(self.btnRefreshOperands)
+        for button in (
+            self.btnAddOperand,
+            self.btnDuplicateOperand,
+            self.btnRemoveOperand,
+            self.btnAutoGenerateOperands,
+            self.btnRefreshOperands,
+        ):
+            btn_layout.addWidget(button)
         btn_layout.addStretch()
+        btn_layout.addWidget(self.btnSortOperands)
         layout.addLayout(btn_layout)
 
         progress_layout = QHBoxLayout()
@@ -910,7 +1096,9 @@ class OptimizationPanel(QWidget):
         row = QWidget()
         row.setObjectName("OptLiveUpdates")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(4, 0, 4, 0)
+        # No side margins: the parent layout already insets the row, and the
+        # row must fit narrow docks under any platform's font metrics.
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
         self.chkLiveViz = QCheckBox("Live layout")
@@ -926,7 +1114,7 @@ class OptimizationPanel(QWidget):
         self.spnFrequency.setRange(1, 10)
         self.spnFrequency.setValue(3)
         self.spnFrequency.setPrefix("Refresh ")
-        self.spnFrequency.setSuffix(" /s")
+        self.spnFrequency.setSuffix("/s")
         self.spnFrequency.setToolTip("Layout updates per second while running.")
         layout.addWidget(self.chkLiveViz)
         layout.addWidget(self.chkLiveVars)
@@ -1022,6 +1210,11 @@ class OptimizationPanel(QWidget):
         self.btnAddOperand.clicked.connect(self._on_add_operand)
         self.btnAutoGenerateOperands.clicked.connect(self._on_auto_generate_operands)
         self.btnRemoveOperand.clicked.connect(self._on_remove_operand)
+        self.btnDuplicateOperand.clicked.connect(self._on_duplicate_operand)
+        self.btnSortOperands.toggled.connect(self._on_sort_toggled)
+        self.tblOperands.horizontalHeader().sectionClicked.connect(
+            self._on_operand_header_clicked
+        )
         self.btnRefreshOperands.clicked.connect(self._refresh_operands_current_values)
         self.btnStopOperandRefresh.clicked.connect(self._operand_previews.stop)
         self._tabs.currentChanged.connect(self._operand_visibility_changed)
@@ -1096,31 +1289,55 @@ class OptimizationPanel(QWidget):
                 self.connector.set_optimization_variable(row, dlg.get_variable_dict())
                 self._refresh_variables_table()
 
+    @staticmethod
+    def _bound_text(value: object) -> str:
+        return "—" if value is None or value == "" else str(value)
+
+    def _set_number_item(self, table: QTableWidget, row: int, col: int, text: str):
+        """Set a right-aligned, read-only numeric cell."""
+        item = QTableWidgetItem(text)
+        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+        table.setItem(row, col, item)
+        return item
+
     @Slot()
     def _refresh_variables_table(self) -> None:
         """Reload the Variables table from the connector."""
         variables = self.connector.get_optimization_variables()
         self.tblVariables.setRowCount(len(variables))
         for i, vd in enumerate(variables):
-            self.tblVariables.setVerticalHeaderItem(i, QTableWidgetItem(str(i)))
             cur_val = self.connector.get_variable_current_value(vd)
             cur_str = f"{cur_val:.4f}" if cur_val is not None else "N/A"
             coeff_str = (
                 f" [{vd['coeff_number']}]" if vd.get("coeff_number") is not None else ""
             )
-            self.tblVariables.setItem(
-                i, 0, QTableWidgetItem(str(vd.get("surface_number", "")))
+            surf = QTableWidgetItem(str(vd.get("surface_number", "")))
+            surf.setTextAlignment(Qt.AlignCenter)
+            self.tblVariables.setItem(i, 0, surf)
+            type_item = QTableWidgetItem(vd.get("type", "") + coeff_str)
+            type_item.setToolTip(f"Surface {vd.get('surface_number', '?')}")
+            self.tblVariables.setItem(i, 1, type_item)
+            self._set_number_item(self.tblVariables, i, 2, cur_str)
+            self._set_number_item(
+                self.tblVariables, i, 3, self._bound_text(vd.get("min_val"))
             )
-            self.tblVariables.setItem(
-                i, 1, QTableWidgetItem(vd.get("type", "") + coeff_str)
+            self._set_number_item(
+                self.tblVariables, i, 4, self._bound_text(vd.get("max_val"))
             )
-            self.tblVariables.setItem(i, 2, QTableWidgetItem(cur_str))
-            self.tblVariables.setItem(
-                i, 3, QTableWidgetItem(str(vd.get("min_val", "")))
-            )
-            self.tblVariables.setItem(
-                i, 4, QTableWidgetItem(str(vd.get("max_val", "")))
-            )
+            self._set_range_item(i, vd, cur_val)
+
+    def _set_range_item(self, row: int, vd: dict, value: float | None) -> None:
+        """Store the position-in-range fraction for the Range bar column."""
+        fraction = fraction_in_range(value, vd.get("min_val"), vd.get("max_val"))
+        item = QTableWidgetItem()
+        item.setData(Qt.UserRole, fraction)
+        item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+        if fraction is not None:
+            item.setToolTip(f"{fraction * 100:.0f}% of the allowed range")
+        else:
+            item.setToolTip("No finite bounds")
+        self.tblVariables.setItem(row, 5, item)
 
     def _refresh_variables_current_values(self) -> None:
         """Update only the Current Value column (cheaper than full refresh)."""
@@ -1130,7 +1347,8 @@ class OptimizationPanel(QWidget):
                 break
             cur_val = self.connector.get_variable_current_value(vd)
             cur_str = f"{cur_val:.4f}" if cur_val is not None else "N/A"
-            self.tblVariables.setItem(i, 2, QTableWidgetItem(cur_str))
+            self._set_number_item(self.tblVariables, i, 2, cur_str)
+            self._set_range_item(i, vd, cur_val)
 
     # ------------------------------------------------------------------
     # Slots — Operands
@@ -1182,48 +1400,141 @@ class OptimizationPanel(QWidget):
 
             self._refresh_operands_table()
 
+    def _operand_at(self, row: int) -> int:
+        """Return the operand index shown on a table row (``-1`` if none)."""
+        if 0 <= row < len(self._order):
+            return self._order[row]
+        return -1
+
+    def selected_operand_index(self) -> int:
+        """Return the operand index of the selected row, or ``-1``."""
+        return self._operand_at(self.tblOperands.currentRow())
+
     @Slot()
     def _on_remove_operand(self) -> None:
-        row = self.tblOperands.currentRow()
-        if row < 0:
+        index = self.selected_operand_index()
+        if index < 0:
             return
-        self.connector.remove_optimization_operand(row)
+        self.connector.remove_optimization_operand(index)
         self._refresh_operands_table()
+
+    @Slot()
+    def _on_duplicate_operand(self) -> None:
+        """Append a copy of the selected operand."""
+        import copy
+
+        index = self.selected_operand_index()
+        operands = self.connector.get_optimization_operands()
+        if not 0 <= index < len(operands):
+            return
+        self.connector.add_optimization_operand(copy.deepcopy(operands[index]))
+        self._refresh_operands_table()
+        self.tblOperands.selectRow(self._row_of.get(len(operands), len(operands)))
 
     @Slot(QTableWidgetItem)
     def _on_operand_double_clicked(self, item: QTableWidgetItem) -> None:
-        """Edit the double-clicked operand."""
-        row = item.row()
+        """Edit numbers inline; open the full dialog for every other cell."""
+        if item.column() in (3, 4):
+            self.tblOperands.editItem(item)
+            return
+        index = self._operand_at(item.row())
         operands = self.connector.get_optimization_operands()
-        if 0 <= row < len(operands):
-            od = operands[row]
-            dlg = AddOperandDialog(self.connector, initial_od=od, parent=self)
+        if 0 <= index < len(operands):
+            dlg = AddOperandDialog(
+                self.connector, initial_od=operands[index], parent=self
+            )
             if dlg.exec() == QDialog.Accepted:
-                self.connector.set_optimization_operand(row, dlg.get_operand_dict())
+                self.connector.set_optimization_operand(index, dlg.get_operand_dict())
                 self._refresh_operands_table()
+
+    @Slot(int, int, float)
+    def _on_operand_cell_edited(self, row: int, column: int, value: float) -> None:
+        """Commit an inline Target (column 3) or Weight (column 4) edit."""
+        index = self._operand_at(row)
+        operands = self.connector.get_optimization_operands()
+        if not 0 <= index < len(operands):
+            return
+        key = "target" if column == 3 else "weight"
+        if operands[index].get(key) == value:
+            return
+        self.connector.set_optimization_operand(index, {**operands[index], key: value})
+        self._refresh_operands_table()
+
+    @Slot(bool)
+    def _on_sort_toggled(self, checked: bool) -> None:
+        """Order rows by contribution (largest first) or by definition."""
+        self._sort_by_share = checked
+        self._refresh_operands_table()
+
+    @Slot(int)
+    def _on_operand_header_clicked(self, section: int) -> None:
+        """Clicking the % of Merit header toggles the contribution sort."""
+        if section == 6:
+            self.btnSortOperands.toggle()
+
+    def _compute_order(self, count: int) -> list[int]:
+        rows = self._operand_previews.rows
+        if self._sort_by_share and len(rows) == count:
+            return order_by_share(rows, count)
+        return list(range(count))
+
+    def _decorate_operand_row(self, row: int, index: int, od: dict) -> None:
+        """Create the static cells of one operand row."""
+        table = self.tblOperands
+        category = od.get("category", "")
+        type_key = od.get("type", "")
+        params = od.get("input_data", {}) or {}
+        param_str = ", ".join(f"{k}={v}" for k, v in params.items())
+        target = od.get("target")
+
+        cat_item = QTableWidgetItem(category)
+        cat_item.setForeground(QColor(CATEGORY_COLORS.get(category, "#8D969F")))
+        cat_item.setFlags(cat_item.flags() & ~Qt.ItemIsEditable)
+        table.setItem(row, 0, cat_item)
+
+        type_item = QTableWidgetItem(operand_display_name(type_key))
+        type_item.setData(Qt.UserRole, category)
+        type_item.setData(Qt.UserRole + 1, operand_field_summary(od) or type_key)
+        type_item.setToolTip(
+            f"{type_key} · {category}" + (f"\n{param_str}" if param_str else "")
+        )
+        type_item.setFlags(type_item.flags() & ~Qt.ItemIsEditable)
+        table.setItem(row, 1, type_item)
+
+        value_item = self._set_number_item(table, row, 2, "—")
+        value_item.setFlags(value_item.flags() & ~Qt.ItemIsEditable)
+
+        target_item = QTableWidgetItem(f"{target:.6f}" if target is not None else "—")
+        target_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        target_item.setToolTip("Double-click to edit")
+        table.setItem(row, 3, target_item)
+
+        weight = od.get("weight", 1.0)
+        weight_item = QTableWidgetItem(str(weight))
+        weight_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        weight_item.setToolTip("Double-click to edit")
+        table.setItem(row, 4, weight_item)
+
+        param_item = QTableWidgetItem(param_str)
+        param_item.setToolTip(param_str)
+        param_item.setFlags(param_item.flags() & ~Qt.ItemIsEditable)
+        table.setItem(row, 5, param_item)
+        share_item = QTableWidgetItem("—")
+        share_item.setFlags(share_item.flags() & ~Qt.ItemIsEditable)
+        table.setItem(row, 6, share_item)
 
     @Slot()
     def _refresh_operands_table(self) -> None:
         """Rebuild changed definitions without calculating any operand on Qt."""
         operands = self.connector.get_optimization_operands()
-        self.tblOperands.setRowCount(len(operands))
-        for i, od in enumerate(operands):
-            self.tblOperands.setVerticalHeaderItem(i, QTableWidgetItem(str(i)))
-            target_str = f"{od['target']:.6f}" if od.get("target") is not None else "—"
-
-            self.tblOperands.setItem(i, 0, QTableWidgetItem(od.get("category", "")))
-            self.tblOperands.setItem(i, 1, QTableWidgetItem(od.get("type", "")))
-            self.tblOperands.setItem(i, 2, QTableWidgetItem("—"))
-            self.tblOperands.setItem(i, 3, QTableWidgetItem(target_str))
-            self.tblOperands.setItem(i, 4, QTableWidgetItem(str(od.get("weight", 1.0))))
-
-            # Format parameters for display
-            params = od.get("input_data", {})
-            param_str = ", ".join(f"{k}={v}" for k, v in params.items())
-            self.tblOperands.setItem(i, 5, QTableWidgetItem(param_str))
-            self.tblOperands.setItem(i, 6, QTableWidgetItem("—"))
         self._operand_previews.refresh()
+        self._order = self._compute_order(len(operands))
+        self._row_of = {index: row for row, index in enumerate(self._order)}
+        self.tblOperands.setRowCount(len(operands))
+        for row, index in enumerate(self._order):
+            self._decorate_operand_row(row, index, operands[index])
         self._queue_operand_rows(list(range(len(operands))))
+        self._update_merit_summary()
 
     def _refresh_operands_current_values(self) -> None:
         """Explicitly refresh a frozen operand batch in the calculation worker."""
@@ -1234,19 +1545,33 @@ class OptimizationPanel(QWidget):
         self._operand_rows_pending.update(indices)
         self._operand_install_timer.start(0)
 
+    def _update_merit_summary(self) -> None:
+        """Refresh the header above the operand table from the preview rows."""
+        operands = self.connector.get_optimization_operands()
+        self.meritSummary.set_summary(
+            summarize_operands(operands, self._operand_previews.rows)
+        )
+
     @Slot()
     def _install_operand_rows(self):
         """Bound each paint update and preserve selection, scroll and definitions."""
         from .services.operand_previews import definition_key
 
         previews = self._operand_previews
-        if definition_key(self.connector.get_optimization_operands()) != previews._key:
+        operands = self.connector.get_optimization_operands()
+        if definition_key(operands) != previews._key:
             self._operand_rows_pending.clear()
             self._refresh_operands_table()
             return
+        muted = QColor("#8D969F")
         for index in sorted(self._operand_rows_pending)[:128]:
             self._operand_rows_pending.discard(index)
-            if index >= len(previews.rows) or index >= self.tblOperands.rowCount():
+            table_row = self._row_of.get(index)
+            if (
+                table_row is None
+                or index >= len(previews.rows)
+                or table_row >= self.tblOperands.rowCount()
+            ):
                 continue
             row = previews.rows[index]
             value, state, error = row["value"], row["state"], row["error"]
@@ -1259,11 +1584,18 @@ class OptimizationPanel(QWidget):
                     "error": " (stale; error)",
                 }.get(state, "")
                 text = f"{value:.6f}{suffix}"
-            item = self.tblOperands.item(index, 2)
+            item = self.tblOperands.item(table_row, 2)
             if item is None:
                 item = QTableWidgetItem()
-                self.tblOperands.setItem(index, 2, item)
+                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.tblOperands.setItem(table_row, 2, item)
             item.setText(text)
+            if state == "error":
+                item.setForeground(QColor("#E57373"))
+            elif state == "current":
+                item.setData(Qt.ForegroundRole, None)
+            else:
+                item.setForeground(muted)
             item.setToolTip(
                 error
                 or (
@@ -1273,15 +1605,31 @@ class OptimizationPanel(QWidget):
                 )
             )
             share = row.get("share")
-            share_item = self.tblOperands.item(index, 6)
+            current_share = share if share is not None and state == "current" else None
+            share_item = self.tblOperands.item(table_row, 6)
             if share_item is None:
                 share_item = QTableWidgetItem()
-                self.tblOperands.setItem(index, 6, share_item)
+                self.tblOperands.setItem(table_row, 6, share_item)
             share_item.setText(
                 f"{share:.2f}" if share is not None and state == "current" else "—"
             )
+            share_item.setData(
+                Qt.UserRole,
+                None if current_share is None else current_share / 100.0,
+            )
+            share_item.setToolTip(
+                ""
+                if current_share is None
+                else f"{current_share:.2f}% of the merit function"
+            )
         if self._operand_rows_pending:
             self._operand_install_timer.start(0)
+            return
+        self._update_merit_summary()
+        if self._sort_by_share:
+            new_order = self._compute_order(len(operands))
+            if new_order != self._order:
+                self._refresh_operands_table()
 
     @Slot(str, int, int)
     def _operand_status_changed(self, status, completed, total):
@@ -1297,6 +1645,20 @@ class OptimizationPanel(QWidget):
         self._operand_previews.set_visible(
             self.isVisible() and self._tabs.currentIndex() == 1
         )
+
+    def _update_operand_columns(self) -> None:
+        """Show Category only when the dock is wide enough.
+
+        The raw Parameters column stays hidden: the Type cell already names
+        the field and wavelength, and its tooltip lists every parameter.
+        """
+        wide = self.width() >= 640
+        self.tblOperands.setColumnHidden(0, not wide)
+        self.tblOperands.setColumnHidden(5, True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_operand_columns()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1385,7 +1747,7 @@ class OptimizationPanel(QWidget):
             )
             for row, value in enumerate(details.get("variables", [])):
                 if row < self.tblVariables.rowCount():
-                    self.tblVariables.setItem(row, 2, QTableWidgetItem(f"{value:.4f}"))
+                    self._set_number_item(self.tblVariables, row, 2, f"{value:.4f}")
         if not self.monitor.is_running:
             # A run started elsewhere (e.g. a script): follow it anyway.
             self._begin_monitor()
@@ -1503,3 +1865,11 @@ class OptimizationPanel(QWidget):
         """
         self.current_theme = theme_name
         self.monitor.set_theme(theme_name)
+        for delegate in (
+            self._type_delegate,
+            self._share_delegate,
+            self._range_delegate,
+        ):
+            delegate.theme = theme_name
+        self.tblOperands.viewport().update()
+        self.tblVariables.viewport().update()

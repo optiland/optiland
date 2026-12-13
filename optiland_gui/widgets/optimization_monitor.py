@@ -14,8 +14,6 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -37,28 +35,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .merit_chart import MeritChart
+
 ACCENT = "#007ACC"
 GOOD = "#4CAF50"
-
-#: Plot colors per theme: figure background, text, muted lines, grid.
-_PALETTE = {
-    "dark": {
-        "bg": "#202020",
-        "fg": "#E0E0E0",
-        "muted": "#8D969F",
-        "grid": "#3A3A3A",
-    },
-    "light": {
-        "bg": "#F8F9FA",
-        "fg": "#212529",
-        "muted": "#6C757D",
-        "grid": "#DEE2E6",
-    },
-}
+_THEMES = ("dark", "light")
 
 _HISTORY_LIMIT = 240
 _WIDE_LAYOUT_WIDTH = 620
-_FLOOR = 1e-300
 
 
 def _fmt(value: float | None) -> str:
@@ -156,7 +140,6 @@ class OptimizationMonitor(QWidget):
         self._stack.addWidget(self._scroll)
         self._build_content()
         self._stack.setCurrentWidget(self._empty)
-        self._style_merit_axes()
 
     # ------------------------------------------------------------------
     # Construction
@@ -191,10 +174,16 @@ class OptimizationMonitor(QWidget):
         self.lblMerit.setObjectName("OptMonitorMerit")
         self.lblChange = QLabel("")
         self.lblChange.setObjectName("OptMonitorChange")
-        grid.addWidget(self.lblStatus, 0, 0)
+        self.lblChange.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        grid.addWidget(self.lblStatus, 0, 0, Qt.AlignmentFlag.AlignLeft)
         grid.addWidget(self.lblProgress, 0, 1, Qt.AlignmentFlag.AlignRight)
         grid.addWidget(self.lblMerit, 1, 0)
-        grid.addWidget(self.lblChange, 1, 1, Qt.AlignmentFlag.AlignRight)
+        grid.addWidget(
+            self.lblChange,
+            1,
+            1,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
         grid.setColumnStretch(0, 1)
         root.addWidget(header)
 
@@ -204,22 +193,8 @@ class OptimizationMonitor(QWidget):
         self._body.setContentsMargins(0, 0, 0, 0)
         self._body.setSpacing(6)
 
-        self._merit_figure = Figure(figsize=(3, 2), layout="constrained")
-        self._merit_canvas = FigureCanvasQTAgg(self._merit_figure)
-        self._merit_canvas.setMinimumSize(120, 160)
-        self._merit_canvas.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        self._merit_ax = self._merit_figure.add_subplot()
-        (self._merit_line,) = self._merit_ax.plot([], [], color=ACCENT, lw=1.6)
-        self._start_line = self._merit_ax.axhline(
-            1.0, color="gray", ls="--", lw=1.0, visible=False
-        )
-        (self._best_marker,) = self._merit_ax.plot(
-            [], [], "o", color=GOOD, ms=6, mec="none"
-        )
-        self._merit_ax.set_yscale("log")
-        self._merit_card = self._card("Merit", self._merit_canvas)
+        self._chart = MeritChart()
+        self._merit_card = self._card("Merit history", self._chart)
 
         root.addLayout(self._body, 1)
 
@@ -233,6 +208,7 @@ class OptimizationMonitor(QWidget):
         self.tblVars.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tblVars.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.tblVars.setShowGrid(False)
+        self.tblVars.setAlternatingRowColors(True)
         self.tblVars.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.tblVars.setItemDelegateForColumn(4, SparklineDelegate(self.tblVars))
         hdr = self.tblVars.horizontalHeader()
@@ -308,9 +284,7 @@ class OptimizationMonitor(QWidget):
         self._running = True
         self._start_values = list(start_values)
         self._var_history = [[v] if v is not None else [] for v in self._start_values]
-        self._merit_line.set_data([], [])
-        self._best_marker.set_data([], [])
-        self._start_line.set_visible(False)
+        self._chart.clear()
         self._set_status("Running", "running")
         self.lblProgress.setText("")
         self.lblMerit.setText("—")
@@ -325,7 +299,6 @@ class OptimizationMonitor(QWidget):
             self._set_cell(row, 3, "—", align_right=True)
             trend = QTableWidgetItem()
             self.tblVars.setItem(row, 4, trend)
-        self._merit_canvas.draw_idle()
         self._stack.setCurrentWidget(self._scroll)
 
     def update_progress(self, details: dict) -> None:
@@ -367,10 +340,9 @@ class OptimizationMonitor(QWidget):
             self._show_merit(final_merit)
 
     def set_theme(self, theme: str) -> None:
-        """Restyle both plots for ``"dark"`` or ``"light"`` and redraw them."""
-        self._theme = theme if theme in _PALETTE else "dark"
-        self._style_merit_axes()
-        self._merit_canvas.draw_idle()
+        """Restyle the chart and trend lines for ``"dark"`` or ``"light"``."""
+        self._theme = theme if theme in _THEMES else "dark"
+        self._chart.set_theme(self._theme)
 
     # ------------------------------------------------------------------
     # Merit history
@@ -384,8 +356,6 @@ class OptimizationMonitor(QWidget):
     def _add_merit(self, evals: float, merit: float) -> None:
         if self._start_merit is None:
             self._start_merit = merit
-            self._start_line.set_ydata([max(merit, _FLOOR)] * 2)
-            self._start_line.set_visible(True)
         if self._evals and evals <= self._evals[-1]:
             self._merits[-1] = merit
         else:
@@ -397,12 +367,7 @@ class OptimizationMonitor(QWidget):
             self._merits = self._merits[keep] + [self._merits[-1]]
         index = min(range(len(self._merits)), key=self._merits.__getitem__)
         self._best = (self._evals[index], self._merits[index])
-        ys = [max(m, _FLOOR) for m in self._merits]
-        self._merit_line.set_data(self._evals, ys)
-        self._best_marker.set_data([self._best[0]], [max(self._best[1], _FLOOR)])
-        self._merit_ax.relim()
-        self._merit_ax.autoscale_view()
-        self._merit_canvas.draw_idle()
+        self._chart.set_data(self._evals, self._merits, self._start_merit, self._best)
 
     def _update_header(self, details: dict) -> None:
         self._show_merit(self._merits[-1])
@@ -419,7 +384,9 @@ class OptimizationMonitor(QWidget):
         if start and start > 0:
             pct = (merit - start) / start * 100.0
             self.lblChange.setText(f"{pct:+.1f} % vs start")
-            self.lblChange.setProperty("trend", "good" if pct < 0 else "flat")
+            self.lblChange.setProperty(
+                "trend", "good" if pct < 0 else ("worse" if pct > 0 else "flat")
+            )
             _repolish(self.lblChange)
 
     # ------------------------------------------------------------------
@@ -450,25 +417,6 @@ class OptimizationMonitor(QWidget):
             self.tblVars.item(row, 3).setText(delta)
             self.tblVars.item(row, 4).setData(Qt.ItemDataRole.UserRole, list(history))
         self.tblVars.viewport().update()
-
-    # ------------------------------------------------------------------
-    # Plot styling
-    # ------------------------------------------------------------------
-
-    def _style_merit_axes(self) -> None:
-        pal = _PALETTE[self._theme]
-        fig, ax = self._merit_figure, self._merit_ax
-        fig.set_facecolor(pal["bg"])
-        ax.set_facecolor(pal["bg"])
-        ax.grid(True, which="major", color=pal["grid"], lw=0.6)
-        ax.tick_params(colors=pal["muted"], labelsize=7, length=2)
-        ax.tick_params(axis="y", which="minor", labelleft=False)
-        ax.set_xlabel("Evaluation", color=pal["muted"], fontsize=7, labelpad=1)
-        for spine in ax.spines.values():
-            spine.set_color(pal["grid"])
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        self._start_line.set_color(pal["muted"])
 
 
 class OptimizationResultBar(QFrame):
