@@ -108,14 +108,10 @@ DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
     "design": WorkspaceSpec(
         "Design",
         _row(
-            (46, "lens"),
-            (
-                54,
-                _column(
-                    (64, "viewer"),
-                    (36, Tabs(("properties", "inspector"), active="properties")),
-                ),
-            ),
+            # The Surface Inspector sits under the lens editor so its
+            # coefficients are always in view while a surface is selected.
+            (46, _column((58, "lens"), (42, "inspector"))),
+            (54, _column((64, "viewer"), (36, "properties"))),
         ),
         focus="lens",
     ),
@@ -197,8 +193,8 @@ class PanelManager:
             self.lens_editor, "LensEditorDock", "Lens Data Editor"
         )
 
-        # Surface Inspector: tabbed beside System Properties in the Design
-        # workspace; hidden in the others until the lens editor asks for it.
+        # Surface Inspector: below the lens editor in the Design workspace;
+        # hidden in the others until the lens editor asks for it.
         self.surface_inspector = SurfaceInspector(
             self.connector, interaction_state=self.surface_interaction
         )
@@ -250,6 +246,37 @@ class PanelManager:
         self.dash_dock = self._create_dock(self.dash_panel, "DashDock", "Dash")
         self.register_dock("dash", self.dash_dock)
         self.register_workspace("dash", WorkspaceSpec("Dash", "dash", focus="dash"))
+        self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
+
+    #: Dash card key -> (workspace, analysis display name or ``None``).
+    DASH_TARGETS: dict[str, tuple[str, str | None]] = {
+        "layout": ("design", None),
+        "spot": ("analysis", "Spot Diagram"),
+        "mtf": ("analysis", "FFT MTF"),
+        "merit": ("optimization", None),
+    }
+
+    def open_dash_analysis(self, key: str) -> None:
+        """Open the full view behind a Dash card.
+
+        Args:
+            key: Card key emitted by ``DashPanel.analysisRequested``
+                (``"layout"``, ``"spot"``, ``"mtf"`` or ``"merit"``).
+        """
+        target = self.DASH_TARGETS.get(key)
+        if target is None or target[0] not in self.workspaces:
+            return
+        workspace, analysis = target
+        self.activate_workspace(workspace)
+        if analysis is None:
+            return
+        combo = self.analysis_panel.analysisTypeCombo
+        index = combo.findText(analysis)
+        if index < 0:
+            return
+        if combo.currentIndex() != index:
+            combo.setCurrentIndex(index)
+        self.analysis_panel.run_analysis_slot()
 
     def show_surface_inspector(self, surface_index: int | None = None) -> None:
         """Show the Surface Inspector dock beside the lens editor.

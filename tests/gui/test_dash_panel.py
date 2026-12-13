@@ -168,7 +168,7 @@ def test_edit_refreshes_values_and_operands_show_merit(qapp, dash):
     dash.show()
     wait_for(qapp, lambda: dash.state == "ready", timeout=60)
     assert dash.cards["merit"].isVisible()
-    assert "1 operand" in dash.merit_label.text()
+    assert dash.merit_metrics.values["count"].text() == "1"
     before = dash.metrics.values["efl"].text()
     dash.connector.get_optic().updater.set_radius(80.0, 1)
     dash.connector.notify_change("optical")

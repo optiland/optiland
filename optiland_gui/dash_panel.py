@@ -14,21 +14,42 @@ import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from optiland_gui.services.job_records import OpticSnapshot
+from optiland_gui.widgets.merit_table import operand_display_name
+from optiland_gui.widgets.metric_tile import (
+    HealthChip,
+    MetricSpec,
+    MetricTile,
+    ReflowGrid,
+    SkeletonWidget,
+)
+from optiland_gui.widgets.spectrum_strip import SpectrumStrip
 
 if TYPE_CHECKING:
     from optiland_gui.optiland_connector import OptilandConnector
@@ -56,6 +77,51 @@ THEMES: dict[str, dict[str, Any]] = {
         "lens": "#9DB4C8",
         "series": ["#0277BD", "#EF6C00", "#2E7D32", "#C62828", "#6A1B9A"],
     },
+}
+
+#: The hero strip: what a lens designer checks first. ``better`` decides the
+#: colour of the change chip; specifications (EFL, F/#, field, BFL) have none.
+HERO_SPECS: tuple[MetricSpec, ...] = (
+    MetricSpec("efl", "EFL", "mm", 2, None, "Effective focal length"),
+    MetricSpec("fno", "F/#", "", 2, None, "Paraxial F-number (focal length / pupil)"),
+    MetricSpec("field", "Max field", "\u00b0", 1, None, "Largest field coordinate"),
+    MetricSpec("ttl", "Total track", "mm", 2, "lower", "First to image surface"),
+    MetricSpec("bfl", "Back focus", "mm", 2, None, "Last surface to image"),
+    MetricSpec(
+        "rms_axis",
+        "RMS spot \u00b7 axis",
+        "\u00b5m",
+        2,
+        "lower",
+        "RMS spot radius on axis, primary wavelength",
+    ),
+    MetricSpec(
+        "rms_edge",
+        "RMS spot \u00b7 edge",
+        "\u00b5m",
+        2,
+        "lower",
+        "RMS spot radius at the largest field, primary wavelength",
+    ),
+    MetricSpec(
+        "mtf",
+        "MTF \u00b7 30 lp/mm",
+        "",
+        3,
+        "higher",
+        "Mean of tangential and sagittal FFT MTF on axis at 30 cycles/mm",
+    ),
+)
+#: Length of the per-metric history kept for the sparklines.
+HISTORY_LENGTH = 40
+#: Health chips in display order.
+HEALTH_ORDER = ("vignetting", "rays", "thickness", "edge", "glass")
+HEALTH_LABELS = {
+    "vignetting": "Vignetting",
+    "rays": "Ray failures",
+    "thickness": "Negative thickness",
+    "edge": "Thin edge",
+    "glass": "Glass range",
 }
 
 # Width (px) at which the grid gains a column.
@@ -257,7 +323,8 @@ class MtfPlot(_MiniPlot):
         grid = QPen(QColor(self.colors["grid"]), 1.0)
         painter.setPen(grid)
         for level in (0.0, 0.5, 1.0):
-            y = plot.bottom() - plot.height() * level
+            painter.setPen(grid)  # ``_text`` below changes the pen
+            y = round(plot.bottom() - plot.height() * level) + 0.5
             painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
             self._text(
                 painter,
@@ -296,25 +363,70 @@ class MtfPlot(_MiniPlot):
 
 
 class DashCard(QFrame):
-    """A titled card with a body widget and a loading / error state line."""
+    """A titled card with a body widget, a loading skeleton and an error line.
 
-    def __init__(self, title: str, body: QWidget, parent: QWidget | None = None):
+    The header row holds the title and, when ``key`` is given, a small button
+    that asks for the matching full analysis (:attr:`openRequested`).
+
+    Args:
+        title: Card title.
+        body: The content widget.
+        parent: Optional parent widget.
+        key: Identifier emitted by :attr:`openRequested`; empty for no button.
+    """
+
+    openRequested = Signal(str)  # noqa: N815
+
+    FADE_MS = 240
+
+    def __init__(
+        self,
+        title: str,
+        body: QWidget,
+        parent: QWidget | None = None,
+        key: str = "",
+    ):
         super().__init__(parent)
         self.setObjectName("DashCard")
         self.body = body
+        self.key = key
+        self.state = "body"
+        self._fade: QPropertyAnimation | None = None
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 12)
+        layout.setContentsMargins(14, 10, 14, 14)
         layout.setSpacing(8)
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(6)
         self.title = QLabel(title.upper())
         self.title.setObjectName("DashCardTitle")
+        header.addWidget(self.title, 1)
+        self.action = QToolButton()
+        self.action.setObjectName("DashCardAction")
+        self.action.setText("Open  \u2197")
+        self.action.setToolTip(f"Open the full {title.lower()} analysis")
+        self.action.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.action.setAutoRaise(True)
+        self.action.clicked.connect(lambda: self.openRequested.emit(self.key))
+        self.action.setVisible(bool(key))
+        header.addWidget(self.action)
         self.note = QLabel("")
         self.note.setObjectName("DashCardNote")
         self.note.setWordWrap(True)
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.hide()
-        layout.addWidget(self.title)
+        self.skeleton = SkeletonWidget()
+        self.skeleton.hide()
+        layout.addLayout(header)
         layout.addWidget(self.note, 1)
+        layout.addWidget(self.skeleton, 1)
         layout.addWidget(body, 1)
+
+    def _set_state(self, state: str) -> None:
+        self.state = state
+        self.note.setVisible(state == "note")
+        self.skeleton.setVisible(state == "skeleton")
+        self.body.setVisible(state == "body")
 
     def show_state(self, text: str, kind: str) -> None:
         """Replace the body with a message (``kind``: ``loading`` or ``error``)."""
@@ -323,13 +435,52 @@ class DashCard(QFrame):
         style = self.note.style()
         style.unpolish(self.note)
         style.polish(self.note)
-        self.note.show()
-        self.body.hide()
+        self._set_state("note")
 
-    def show_body(self) -> None:
-        """Show the card content again."""
-        self.note.hide()
-        self.body.show()
+    def show_skeleton(self) -> None:
+        """Replace the body with a shimmering placeholder."""
+        if self.state != "skeleton":
+            self._set_state("skeleton")
+
+    def show_body(self, animate: bool = True) -> None:
+        """Show the card content; it fades in if it was not showing already."""
+        landing = self.state != "body"
+        self._set_state("body")
+        if landing and animate and self.isVisible():
+            self._fade_in()
+
+    def _fade_in(self) -> None:
+        effect = QGraphicsOpacityEffect(self.body)
+        effect.setOpacity(0.0)
+        self.body.setGraphicsEffect(effect)
+        animation = QPropertyAnimation(effect, b"opacity", self)
+        animation.setDuration(self.FADE_MS)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.finished.connect(lambda: self.body.setGraphicsEffect(None))
+        self._fade = animation
+        animation.start()
+
+    def set_theme(self, theme: str) -> None:
+        """Switch the skeleton to the colours of ``"dark"`` or ``"light"``."""
+        self.skeleton.set_theme(theme)
+
+
+_APERTURE_NAMES = {
+    "EPD": ("Entrance pupil Ø", " mm"),
+    "imageFNO": ("Image F/#", ""),
+    "objectNA": ("Object NA", ""),
+    "float_by_stop_size": ("Stop semi-diameter", " mm"),
+}
+
+
+def _aperture_text(kind: str | None, value: float | None) -> str:
+    """Readable aperture, e.g. ``"Entrance pupil Ø 10 mm"``."""
+    if not kind or value is None:
+        return "not set"
+    name, unit = _APERTURE_NAMES.get(kind, (kind, ""))
+    return f"{name} {value:g}{unit}"
 
 
 class _Metrics(QWidget):
@@ -352,6 +503,7 @@ class _Metrics(QWidget):
             value = QLabel("—")
             value.setObjectName("DashMetricValue")
             value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            value.setWordWrap(True)
             column.addWidget(caption)
             column.addWidget(value)
             grid.addWidget(tile, index // 2, index % 2)
@@ -370,12 +522,19 @@ class _Flow(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("DashContent")
+        self.setObjectName("DashCards")
         self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(16, 8, 16, 16)
+        self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(12)
+        # Never let the cards' content pin the width: the grid reflows instead.
+        self._grid.setSizeConstraint(QGridLayout.SizeConstraint.SetNoConstraint)
         self._cards: list[DashCard] = []
         self._columns = 0
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """Allow shrinking to a single column."""
+        hint = super().minimumSizeHint()
+        return QSize(min(hint.width(), _COLUMN_WIDTH - 40), hint.height())
 
     def add_card(self, card: DashCard) -> None:
         """Append ``card``; it is placed on the next reflow."""
@@ -421,6 +580,8 @@ class DashPanel(QWidget):
         parent: Optional parent widget.
     """
 
+    analysisRequested = Signal(str)  # noqa: N815
+
     def __init__(
         self, connector: OptilandConnector, parent: QWidget | None = None
     ) -> None:
@@ -434,6 +595,9 @@ class DashPanel(QWidget):
         self._operand_key: Any = None
         self.last_result: dict | None = None
         self.state = "idle"
+        self.baseline: dict[str, float | None] | None = None
+        self.history: dict[str, list[float]] = {}
+        self._new_document = True
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -458,8 +622,58 @@ class DashPanel(QWidget):
         self.scroll.setObjectName("DashScroll")
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        content.setObjectName("DashContent")
+        column = QVBoxLayout(content)
+        column.setContentsMargins(16, 4, 16, 16)
+        column.setSpacing(10)
+
+        hero_header = QHBoxLayout()
+        hero_header.setContentsMargins(0, 0, 0, 0)
+        self.hero_title = QLabel("KEY METRICS")
+        self.hero_title.setObjectName("DashSectionTitle")
+        self.baseline_note = QLabel("Change vs. when opened")
+        self.baseline_note.setObjectName("DashBaselineNote")
+        # The note yields its space first when the panel is narrow.
+        self.baseline_note.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self.baseline_note.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.baseline_button = QPushButton("Reset baseline")
+        self.baseline_button.setObjectName("DashLinkButton")
+        self.baseline_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.baseline_button.setToolTip(
+            "Use the current values as the reference for the change chips"
+        )
+        self.baseline_button.clicked.connect(self.reset_baseline)
+        hero_header.addWidget(self.hero_title)
+        hero_header.addStretch(1)
+        hero_header.addWidget(self.baseline_note)
+        hero_header.addWidget(self.baseline_button)
+        column.addLayout(hero_header)
+
+        self.hero = ReflowGrid(min_cell=150, allowed=(2, 4, 8), spacing=10)
+        self.hero.setObjectName("DashHero")
+        self.tiles: dict[str, MetricTile] = {}
+        for spec in HERO_SPECS:
+            tile = MetricTile(spec)
+            self.tiles[spec.key] = tile
+            self.hero.add(tile)
+        column.addWidget(self.hero)
+
+        self.health = ReflowGrid(min_cell=125, max_columns=5, spacing=8)
+        self.health.setObjectName("DashHealth")
+        self.chips: dict[str, HealthChip] = {}
+        for key in HEALTH_ORDER:
+            chip = HealthChip(key, HEALTH_LABELS[key])
+            chip.hide()
+            self.chips[key] = chip
+        column.addWidget(self.health)
         self.flow = _Flow()
-        self.scroll.setWidget(self.flow)
+        column.addWidget(self.flow, 1)
+        self.scroll.setWidget(content)
         outer.addWidget(self.scroll, 1)
 
         self.metrics = _Metrics(
@@ -480,25 +694,46 @@ class DashPanel(QWidget):
         self.layout_plot = LayoutPlot()
         self.spot_plot = SpotPlot()
         self.mtf_plot = MtfPlot()
-        self.system_label = QLabel("")
-        self.system_label.setObjectName("DashSystemText")
-        self.system_label.setWordWrap(True)
-        self.system_label.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.merit_label = QLabel("")
-        self.merit_label.setObjectName("DashSystemText")
-        self.merit_label.setWordWrap(True)
-        self.merit_label.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.system_metrics = _Metrics(
+            [
+                ("aperture", "Aperture"),
+                ("surfaces", "Surfaces"),
+                ("fields", "Fields"),
+                ("wavelengths", "Wavelengths (µm)"),
+            ]
+        )
+        self.spectrum = SpectrumStrip()
+        system_body = QWidget()
+        system_column = QVBoxLayout(system_body)
+        system_column.setContentsMargins(0, 0, 0, 0)
+        system_column.setSpacing(12)
+        system_column.addWidget(self.system_metrics)
+        system_column.addWidget(self.spectrum)
+        system_column.addStretch(1)
+        self.merit_metrics = _Metrics(
+            [
+                ("merit", "Merit"),
+                ("count", "Operands"),
+                ("top", "Largest contributors"),
+            ]
+        )
+        merit_body = QWidget()
+        merit_column = QVBoxLayout(merit_body)
+        merit_column.setContentsMargins(0, 0, 0, 0)
+        merit_column.addWidget(self.merit_metrics)
+        merit_column.addStretch(1)
 
         self.cards: dict[str, DashCard] = {
             "first_order": DashCard("First-order", self.metrics),
-            "layout": DashCard("Layout", self.layout_plot),
-            "spot": DashCard("Spot diagram", self.spot_plot),
-            "mtf": DashCard("FFT MTF", self.mtf_plot),
-            "system": DashCard("Aperture, fields and wavelengths", self.system_label),
-            "merit": DashCard("Merit function", self.merit_label),
+            "layout": DashCard("Layout", self.layout_plot, key="layout"),
+            "spot": DashCard("Spot diagram", self.spot_plot, key="spot"),
+            "mtf": DashCard("FFT MTF", self.mtf_plot, key="mtf"),
+            "system": DashCard("Aperture, fields and wavelengths", system_body),
+            "merit": DashCard("Merit function", merit_body, key="merit"),
         }
         for card in self.cards.values():
             card.wanted = True
+            card.openRequested.connect(self.analysisRequested)
             self.flow.add_card(card)
         self.cards["merit"].wanted = False
         self.cards["merit"].hide()
@@ -513,6 +748,7 @@ class DashPanel(QWidget):
         self.jobs = connector.calculation_jobs
         self.jobs.finished.connect(self._on_finished)
         connector.document_state.committed.connect(self._on_document_committed)
+        connector.opticLoaded.connect(self._on_optic_loaded)
         connector.opticLoaded.connect(self.refresh)
         self.set_theme(self.theme)
 
@@ -543,6 +779,11 @@ class DashPanel(QWidget):
     def _operands_changed(self) -> bool:
         return repr(self._operands()) != self._operand_key
 
+    @Slot()
+    def _on_optic_loaded(self) -> None:
+        """A different document was opened: the next result becomes the baseline."""
+        self._new_document = True
+
     @Slot(object)
     def _on_document_committed(self, change) -> None:
         if getattr(change, "affects_optics", True):
@@ -559,6 +800,10 @@ class DashPanel(QWidget):
         if not self.isVisible():
             return
         self._set_state("loading")
+        if self.last_result is None and self.connector.get_optic() is not None:
+            for card in self.cards.values():
+                if card.wanted:
+                    card.show_skeleton()
         if immediate:
             self._timer.stop()
             self._submit()
@@ -595,7 +840,8 @@ class DashPanel(QWidget):
         self._set_state("loading")
         if self.last_result is None:
             for card in self.cards.values():
-                card.show_state("Calculating…", "loading")
+                if card.wanted:
+                    card.show_skeleton()
 
     @Slot(object)
     def _on_finished(self, result: JobResult) -> None:
@@ -664,6 +910,8 @@ class DashPanel(QWidget):
         section("spot", self.spot_plot.set_data)
         section("mtf", self.mtf_plot.set_data)
         section("system", self._present_system)
+        self._present_hero(data.get("hero"), data.get("system"))
+        self._present_health(data.get("health"))
         merit = data.get("merit")
         merit_card = self.cards["merit"]
         merit_card.wanted = merit is not None or "merit" in errors
@@ -671,6 +919,59 @@ class DashPanel(QWidget):
         if merit_card.wanted:
             section("merit", self._present_merit)
         self.flow.reflow(force=True)
+
+    def _present_hero(self, hero: dict | None, system: dict | None) -> None:
+        """Update the hero tiles, history and baseline from a finished result."""
+        if not hero:
+            for tile in self.tiles.values():
+                tile.update_metric(None, None, [], animate=False)
+            return
+        first = self.baseline is None or self._new_document
+        if first:
+            self.baseline = dict(hero)
+            self.history = {}
+            self._new_document = False
+        field_type = (system or {}).get("field_type", "angle")
+        self.tiles["field"].set_unit("\u00b0" if field_type == "angle" else "mm")
+        for key, tile in self.tiles.items():
+            value = hero.get(key)
+            series = self.history.setdefault(key, [])
+            if value is not None and (not series or abs(series[-1] - value) > 1e-12):
+                series.append(value)
+                del series[:-HISTORY_LENGTH]
+            tile.update_metric(
+                value, (self.baseline or {}).get(key), series, animate=not first
+            )
+
+    @Slot()
+    def reset_baseline(self) -> None:
+        """Use the current values as the reference for the change chips."""
+        if not self.last_result or not self.last_result.get("hero"):
+            return
+        self.baseline = dict(self.last_result["hero"])
+        for key, tile in self.tiles.items():
+            tile.finish_animation()
+            tile.update_metric(
+                self.baseline.get(key),
+                self.baseline.get(key),
+                self.history.get(key, []),
+                animate=False,
+            )
+
+    def _present_health(self, checks: list[dict] | None) -> None:
+        """Show one chip per check that applies to this system."""
+        shown = []
+        for check in checks or []:
+            chip = self.chips.get(check["key"])
+            if chip is None:
+                continue
+            chip.set_state(check["level"], check["detail"])
+            shown.append(chip)
+        order = [c for key in HEALTH_ORDER if (c := self.chips[key]) in shown]
+        self.health.set_items(order)  # parents the chips before they are shown
+        for chip in self.chips.values():
+            chip.setVisible(chip in order)
+        self.health.setVisible(bool(order))
 
     def _present_first_order(self, d: dict) -> None:
         self.metrics.set_values(
@@ -690,36 +991,50 @@ class DashPanel(QWidget):
         )
 
     def _present_system(self, d: dict) -> None:
-        waves = ", ".join(
-            f"{w['value']:g}µm{'*' if w['primary'] else ''}" for w in d["wavelengths"]
-        )
+        angle = d["field_type"] == "angle"
+        unit = "°" if angle else " mm"
         fields = ", ".join(
-            f"{y:g}" if x == 0 else f"({x:g}, {y:g})" for x, y in d["fields"]
+            f"{y:g}{unit}" if x == 0 else f"({x:g}, {y:g}){unit}"
+            for x, y in d["fields"]
         )
-        aperture = (
-            f"{d['aperture_type']} {d['aperture_value']:g}"
-            if d["aperture_type"] and d["aperture_value"] is not None
-            else "not set"
+        kind = "angle" if angle else d["field_type"].replace("_", " ")
+        waves = ", ".join(
+            f"{w['value']:.4g}{' ★' if w['primary'] else ''}" for w in d["wavelengths"]
         )
-        self.system_label.setText(
-            f"Aperture: {aperture}\n"
-            f"Fields ({d['field_type']}): {fields or 'none'}\n"
-            f"Wavelengths: {waves or 'none'}  (* primary)\n"
-            f"Surfaces: {d['num_surfaces']}"
+        self.system_metrics.set_values(
+            {
+                "aperture": _aperture_text(d["aperture_type"], d["aperture_value"]),
+                "surfaces": str(d["num_surfaces"]),
+                "fields": f"{fields} ({kind})" if fields else "none",
+                "wavelengths": waves or "none",
+            }
         )
+        primary = next((i for i, w in enumerate(d["wavelengths"]) if w["primary"]), -1)
+        self.spectrum.set_wavelengths([w["value"] for w in d["wavelengths"]], primary)
 
     def _present_merit(self, d: dict) -> None:
-        lines = [
-            f"Merit {d['merit']:.4g} from {d['count']} operand"
-            f"{'s' if d['count'] != 1 else ''}"
-        ]
-        lines += [f"{t['label']}: {t['share']:.0f}%" for t in d["top"]]
-        self.merit_label.setText("\n".join(lines))
+        top = "\n".join(
+            f"{t['share']:.0f}%  {operand_display_name(t['label'].split('. ', 1)[-1])}"
+            for t in d["top"]
+        )
+        self.merit_metrics.set_values(
+            {
+                "merit": f"{d['merit']:.4g}",
+                "count": str(d["count"]),
+                "top": top or "—",
+            }
+        )
 
     def set_theme(self, theme: str) -> None:
         """Apply plot colours for ``"dark"`` or ``"light"``."""
         self.theme = theme
         for plot in (self.layout_plot, self.spot_plot, self.mtf_plot):
             plot.set_theme(theme)
+        for tile in self.tiles.values():
+            tile.set_theme(theme)
+        for chip in self.chips.values():
+            chip.set_theme(theme)
+        for card in self.cards.values():
+            card.set_theme(theme)
 
     update_theme = set_theme
