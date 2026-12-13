@@ -849,7 +849,7 @@ class FieldsEditor(PropertyEditorBase):
         finite = [(x, y) for x, y in points if math.isfinite(x) and math.isfinite(y)]
         self.fieldMap.set_points(finite, weights[: len(finite)], unit)
         self.lblFieldInfo.setText(
-            f"{fields_summary(optic)}. Dots are normalised to the largest "
+            f"{fields_summary(optic)}. Dots are normalized to the largest "
             f"field; a hollow dot has zero weight."
         )
 
