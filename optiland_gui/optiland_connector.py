@@ -10,6 +10,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import logging
 import pickle
 from contextlib import contextmanager
 
@@ -23,11 +24,20 @@ from optiland_gui.services.file_service import (
     SpecialFloatEncoder,  # re-exported for backward compat
     json_inf_nan_hook,  # re-exported for backward compat
 )
-from optiland_gui.services.history_service import HistoryService
+from optiland_gui.services.gui_state import GuiStateRegistry
+from optiland_gui.services.history_service import (
+    HistoryService,
+    same_state,
+    split_history_state,
+    wrap_history_state,
+)
 from optiland_gui.services.optimization_service import OptimizationService
 from optiland_gui.services.surface_service import SurfaceService
 from optiland_gui.services.system_service import SystemService
+from optiland_gui.services.tolerancing_lane import TolerancingLane
 from optiland_gui.undo_redo_manager import UndoRedoManager
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "OptilandConnector",
@@ -57,6 +67,9 @@ class OptilandConnector(QObject):
     redoStackAvailabilityChanged = Signal(bool)
     optimizationVariablesChanged = Signal()
     requestAddOptimizationVariable = Signal(int, str)  # surface_index, suggested_type
+    #: ``{old surface number: new number, or None if deleted}``; unchanged
+    #: surfaces are absent.
+    surfacesRemapped = Signal(object)
 
     # ------------------------------------------------------------------
     # Class-level constants (used by LensEditor and other panels)
@@ -89,8 +102,17 @@ class OptilandConnector(QObject):
         self.opticChanged.connect(self._on_optic_changed)
         self.calculation_jobs = CalculationJobs(self.document_state, self)
 
+        self.tolerancing_lane = TolerancingLane(self.document_state, self)
+        self.gui_state = GuiStateRegistry()
+        self._gui_edit_depth = 0
+
         self._optic = Optic("Default System")
-        self._undo_redo_manager = UndoRedoManager(self)
+        self._undo_redo_manager = UndoRedoManager(
+            self,
+            wrap_state=lambda state: wrap_history_state(
+                state, self.gui_state.capture()
+            ),
+        )
         self.history = HistoryService(self)
 
         # Instantiate services — order does not matter; each receives *self*.
@@ -100,6 +122,10 @@ class OptilandConnector(QObject):
         self._system_service = SystemService(self)
         self._analysis_runner = AnalysisRunner(self)
         self._optimization_service = OptimizationService(self)
+        self.gui_state.register(self._optimization_service)
+        self._optimization_service.definitionsRestored.connect(
+            self.optimizationVariablesChanged
+        )
 
         self._initialize_optic_structure(self._optic, is_specific_new_system=True)
         self._is_modified = False
@@ -279,12 +305,15 @@ class OptilandConnector(QObject):
         """Restore the optic from a previously captured state dict.
 
         Args:
-            state_data: A dict returned by :meth:`_capture_optic_state`.
+            state_data: A dict returned by :meth:`_capture_optic_state`, or a
+                history entry.
         """
-        candidate = Optic.from_dict(state_data)
+        optic_state, gui = split_history_state(state_data)
+        candidate = Optic.from_dict(optic_state)
         self._initialize_optic_structure(candidate, is_specific_new_system=False)
         self._optic = candidate
         self.notify_change("replacement")
+        self._restore_gui_state(gui)
 
     # ------------------------------------------------------------------
     # Undo / Redo
@@ -303,13 +332,94 @@ class OptilandConnector(QObject):
         if state is None:
             return
         current = self._capture_optic_state()
-        candidate = Optic.from_dict(state)
+        optic_state, gui = split_history_state(state)
+        if gui is not None and same_state(optic_state, current):
+            self._apply_gui_history(direction, current)
+            return
+        candidate = Optic.from_dict(optic_state)
         self._initialize_optic_structure(candidate, is_specific_new_system=False)
         self._undo_redo_manager.move(direction, current, notify=False)
         self._optic = candidate
         self.notify_change("replacement")
+        self._restore_gui_state(gui)
         self.set_modified(True)
         self._undo_redo_manager.emit_availability()
+
+    def _apply_gui_history(self, direction: str, current: dict | None = None) -> None:
+        """Apply a history step whose lens equals the current one."""
+        if current is None:
+            current = self._capture_optic_state()
+        state = self._undo_redo_manager.move(direction, current, notify=False)
+        self._restore_gui_state(split_history_state(state)[1])
+        self._record_gui_edit()
+        self._undo_redo_manager.emit_availability()
+
+    def _restore_gui_state(self, gui: dict | None) -> None:
+        """Restore the GUI setup of a history entry; None leaves it alone."""
+        if gui is None:
+            return
+        if "optimization" in gui:
+            # The algorithm and its settings are preferences, not edits.
+            choice = self._optimization_service.optimizer_state()
+            gui = {**gui, "optimization": {**gui["optimization"], **choice}}
+        for warning in self.gui_state.restore(gui):
+            logger.warning("History: %s", warning)
+
+    def _record_gui_edit(self) -> None:
+        self.set_modified(True)
+        self.document_state.record("gui")
+
+    @contextmanager
+    def gui_state_edit(self, label: str):
+        """Make the GUI-state changes of the block one undo step.
+
+        The document is marked modified, but optical calculations stay valid.
+        Nested blocks join the outer step. A block that changes nothing records
+        nothing, and one that raises is rolled back.
+
+        Args:
+            label: What the edit does.
+        """
+        if self._gui_edit_depth:
+            yield
+            return
+        before = self.gui_state.capture()
+        optic_state = self._capture_optic_state()
+        self._gui_edit_depth += 1
+        try:
+            yield
+        except Exception:
+            self._restore_gui_state(before)
+            raise
+        finally:
+            self._gui_edit_depth -= 1
+        if same_state(before, self.gui_state.capture()):
+            return
+        logger.debug("GUI state edit: %s", label)
+        self._undo_redo_manager.add_state({"optic": optic_state, "gui": before})
+        self._record_gui_edit()
+
+    def remap_surfaces(self, mapping: dict[int, int | None]) -> None:
+        """Make the GUI setup follow inserted, deleted or moved surfaces.
+
+        Call after recording the structural edit in the history, so that one
+        undo restores both.
+
+        Args:
+            mapping: Old surface number to new number, or None if deleted.
+        """
+        if not mapping:
+            return
+        removals = self.gui_state.remap_surfaces(mapping)
+        self.surfacesRemapped.emit(mapping)
+        deleted = ", ".join(f"S{old}" for old, new in mapping.items() if new is None)
+        toast = getattr(self, "toast_manager", None)
+        if removals and toast is not None:
+            text = "; ".join(
+                item if "removed" in item else f"{item} removed with {deleted}"
+                for item in removals
+            )
+            toast.notify(text, "info", sub_message="Ctrl+Z to undo")
 
     def request_undo(self):
         """Prepare Undo asynchronously for an interactive GUI action."""
@@ -611,7 +721,8 @@ class OptilandConnector(QObject):
         Args:
             var_dict: Variable descriptor dict (surface_number, type, etc.).
         """
-        self._optimization_service.add_variable(var_dict)
+        with self.gui_state_edit("Add variable"):
+            self._optimization_service.add_variable(var_dict)
         self.optimizationVariablesChanged.emit()
 
     def remove_optimization_variable(self, index: int) -> None:
@@ -620,7 +731,8 @@ class OptilandConnector(QObject):
         Args:
             index: Zero-based index of the variable to remove.
         """
-        self._optimization_service.remove_variable(index)
+        with self.gui_state_edit("Remove variable"):
+            self._optimization_service.remove_variable(index)
         self.optimizationVariablesChanged.emit()
 
     def get_optimization_variables(self) -> list[dict]:
@@ -629,7 +741,8 @@ class OptilandConnector(QObject):
 
     def set_optimization_variable(self, index: int, var_dict: dict) -> None:
         """Replace an optimization variable at *index*."""
-        self._optimization_service.set_variable(index, var_dict)
+        with self.gui_state_edit("Edit variable"):
+            self._optimization_service.set_variable(index, var_dict)
         self.optimizationVariablesChanged.emit()
 
     def get_variable_current_value(self, var_dict: dict) -> float | None:
@@ -649,7 +762,8 @@ class OptilandConnector(QObject):
         Args:
             op_dict: Operand descriptor dict (type, category, etc.).
         """
-        self._optimization_service.add_operand(op_dict)
+        with self.gui_state_edit("Add operand"):
+            self._optimization_service.add_operand(op_dict)
 
     def remove_optimization_operand(self, index: int) -> None:
         """Remove an operand by index.
@@ -657,7 +771,8 @@ class OptilandConnector(QObject):
         Args:
             index: Zero-based index.
         """
-        self._optimization_service.remove_operand(index)
+        with self.gui_state_edit("Remove operand"):
+            self._optimization_service.remove_operand(index)
 
     def get_optimization_operands(self) -> list[dict]:
         """Return the current list of optimization operand descriptors."""
@@ -665,7 +780,8 @@ class OptilandConnector(QObject):
 
     def set_optimization_operand(self, index: int, op_dict: dict) -> None:
         """Replace an optimization operand at *index*."""
-        self._optimization_service.set_operand(index, op_dict)
+        with self.gui_state_edit("Edit operand"):
+            self._optimization_service.set_operand(index, op_dict)
 
     def get_operand_current_value(self, op_dict: dict) -> float | None:
         """Return the live optic value for an operand descriptor."""

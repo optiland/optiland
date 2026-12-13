@@ -12,8 +12,12 @@ Authors:
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -34,13 +38,21 @@ class UndoRedoManager(QObject):
 
     Args:
         parent: Optional parent :class:`~PySide6.QtCore.QObject`.
+        wrap_state: Applied to every state that enters either stack, so the
+            owner can attach data that travels with it.
     """
 
     undoStackAvailabilityChanged = Signal(bool)
     redoStackAvailabilityChanged = Signal(bool)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+        *,
+        wrap_state: Callable[[object], object] | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._wrap_state = wrap_state or (lambda state: state)
         self._undo_stack: list = []
         self._redo_stack: list = []
         self.revision = 0
@@ -63,7 +75,7 @@ class UndoRedoManager(QObject):
         if not source:
             return None
         state = source.pop()
-        destination.append(current_state)
+        destination.append(self._wrap_state(current_state))
         self.revision += 1
         if notify:
             self.emit_availability()
@@ -79,7 +91,7 @@ class UndoRedoManager(QObject):
             state_data: The state to save (must be serialisable via
                 :meth:`~optiland.optic.Optic.to_dict`).
         """
-        self._undo_stack.append(state_data)
+        self._undo_stack.append(self._wrap_state(state_data))
         self._redo_stack.clear()
         self.revision += 1
         self.undoStackAvailabilityChanged.emit(self.can_undo())

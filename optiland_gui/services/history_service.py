@@ -4,10 +4,58 @@ from __future__ import annotations
 
 import pickle
 
+import numpy as np
 from PySide6.QtCore import QObject, Signal, Slot
 
 from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.prepared_optic import PreparedOptic
+
+
+def wrap_history_state(state: object, gui: dict) -> dict:
+    """Return a history entry holding the optic and the GUI setup.
+
+    Args:
+        state: An optic dict, or an entry that is already wrapped.
+        gui: The GUI setup that belongs to a plain optic dict.
+    """
+    if isinstance(state, dict) and state.keys() == {"optic", "gui"}:
+        return state
+    return {"optic": state, "gui": gui}
+
+
+def split_history_state(state: dict) -> tuple[dict, dict | None]:
+    """Return ``(optic dict, GUI setup)``; legacy plain optic dicts have no GUI."""
+    if state.keys() == {"optic", "gui"}:
+        return state["optic"], state["gui"]
+    return state, None
+
+
+def same_state(first: object, second: object) -> bool:
+    """Compare two serialized states that may hold arrays and NaN values."""
+    if isinstance(first, dict):
+        return (
+            isinstance(second, dict)
+            and first.keys() == second.keys()
+            and all(same_state(value, second[key]) for key, value in first.items())
+        )
+    if isinstance(first, list | tuple):
+        return (
+            isinstance(second, list | tuple)
+            and len(first) == len(second)
+            and all(map(same_state, first, second))
+        )
+    if first is second:
+        return True
+    try:
+        if hasattr(first, "shape") or hasattr(second, "shape"):
+            return np.shape(first) == np.shape(second) and bool(
+                np.all(np.asarray(first) == np.asarray(second))
+            )
+        if first != first:  # NaN
+            return second != second
+        return bool(first == second) or pickle.dumps(first) == pickle.dumps(second)
+    except Exception:  # incomparable values are treated as different
+        return False
 
 
 class HistoryService(QObject):
@@ -30,9 +78,17 @@ class HistoryService(QObject):
         state = manager.peek(direction)
         if state is None:
             return None
+        optic_state, gui = split_history_state(state)
+        if gui is not None and same_state(
+            optic_state, self.connector._capture_optic_state()
+        ):
+            self._apply_gui_only(direction)
+            return None
         try:
             current = OpticSnapshot.capture(self.connector.get_optic())
-            snapshot = OpticSnapshot(pickle.dumps(state, protocol=5), current.backend)
+            snapshot = OpticSnapshot(
+                pickle.dumps(optic_state, protocol=5), current.backend
+            )
             context = (
                 self.connector.document_state.edit_token,
                 manager.revision,
@@ -54,6 +110,16 @@ class HistoryService(QObject):
         self.busy = True
         self.state_changed.emit(True, f"Preparing {direction}…")
         return self.request
+
+    def _apply_gui_only(self, direction):
+        """Apply a step that leaves the lens alone, without a worker job."""
+        if self.request is not None:
+            self.request, self.busy = None, False
+            self.cancel()
+        self.connector._apply_gui_history(direction)
+        message = f"{direction.title()} applied"
+        self.state_changed.emit(False, message)
+        self.finished.emit("succeeded", message)
 
     @Slot()
     def cancel(self):
@@ -87,6 +153,7 @@ class HistoryService(QObject):
                     manager.move(direction, current, notify=False)
                     self.connector._optic = candidate
                     self.connector.notify_change("replacement")
+                    self.connector._restore_gui_state(split_history_state(expected)[1])
                     self.connector.set_modified(True)
                     manager.emit_availability()
                     message = f"{direction.title()} applied"

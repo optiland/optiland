@@ -352,7 +352,7 @@ class SystemPropertiesPanel(QWidget):
     def _on_document_change(self, change):
         if "polarization" in change.categories:
             self.polarizationEditor.load_data()
-        if change.categories <= {"polarization", "presentation"}:
+        if change.categories <= {"polarization", "presentation", "gui"}:
             self.refresh_summaries()
             return
         if change.structural or (change.affects_optics and not change.surface_indices):

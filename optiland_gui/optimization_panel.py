@@ -1196,6 +1196,42 @@ class OptimizationPanel(QWidget):
                 kwargs[name] = widget.text()
         return kwargs
 
+    def _optimizer_state(self) -> dict:
+        """The algorithm and settings, as saved with the lens."""
+        cls = self.cmbAlgorithm.currentData()
+        return {
+            "optimizer": cls.__qualname__ if cls else None,
+            "settings": self._collect_optimizer_kwargs(),
+        }
+
+    @Slot()
+    def _on_definitions_restored(self) -> None:
+        """Show definitions replaced by a file load, undo or surface remap."""
+        saved = self.connector._optimization_service.restored_optimizer
+        names = [
+            getattr(self.cmbAlgorithm.itemData(i), "__qualname__", None)
+            for i in range(self.cmbAlgorithm.count())
+        ]
+        name = saved["optimizer"]
+        # Index 1 is the default; index 0 is a group header.
+        index = names.index(name) if name and name in names else 1
+        if index != self.cmbAlgorithm.currentIndex():
+            self.cmbAlgorithm.setCurrentIndex(index)
+        elif not saved["settings"]:
+            self._rebuild_optimizer_settings()
+        for key, value in saved["settings"].items():
+            widget = self._optimizer_param_widgets.get(key)
+            if isinstance(widget, QSpinBox | QDoubleSpinBox):
+                if isinstance(value, int | float):
+                    widget.setValue(value)
+            elif isinstance(widget, QComboBox):
+                widget.setCurrentText(str(value))
+            elif isinstance(widget, QCheckBox):
+                widget.setChecked(bool(value))
+            elif isinstance(widget, QLineEdit):
+                widget.setText(str(value))
+        self._refresh_operands_table()
+
     # ------------------------------------------------------------------
     # Signal connections
     # ------------------------------------------------------------------
@@ -1228,6 +1264,8 @@ class OptimizationPanel(QWidget):
         service.failed.connect(self._on_optimization_error)
         service.stateChanged.connect(self._on_optimization_state)
         service.outcomeChanged.connect(self._on_outcome)
+        service.definitionsRestored.connect(self._on_definitions_restored)
+        service.optimizer_state_provider = self._optimizer_state
         self.resultBar.applyClicked.connect(self._on_apply_clicked)
         self.resultBar.applyConfirmed.connect(service.apply_candidate)
         self.resultBar.discardClicked.connect(service.discard_candidate)

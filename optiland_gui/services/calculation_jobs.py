@@ -103,7 +103,7 @@ class DocumentState(QObject):
         surface_indices, columns = tuple(surface_indices), tuple(columns)
         self._surface_indices.update(surface_indices)
         self._columns.update(columns)
-        if category not in {"presentation", "polarization"}:
+        if category not in {"presentation", "polarization", "gui"}:
             self._all_surfaces |= not surface_indices
             self._all_columns |= not columns
         if not self._transaction_depth:
@@ -189,11 +189,14 @@ class CalculationJobs(QObject):
         max_pending: int = 16,
         cancel_grace_ms: int = 1000,
         worker_command: list[str] | None = None,
+        stale_progress: bool = False,
     ) -> None:
         super().__init__(parent)
         self.document = document
         self.max_pending = max_pending
         self._cancel_grace_ms = cancel_grace_ms
+        self._stale_progress = stale_progress
+        self._releasing = False
         self._command = worker_command or [
             sys.executable,
             "-u",
@@ -415,7 +418,9 @@ class CalculationJobs(QObject):
         if request is None or message.get("job_id") != request.job_id:
             return
         if message["event"] == "progress":
-            if not self._cancelling and self.is_current(request):
+            if not self._cancelling and (
+                self._stale_progress or self.is_current(request)
+            ):
                 self.progress.emit(request, message)
         elif message["event"] == "result":
             self._kill_timer.stop()
@@ -484,6 +489,7 @@ class CalculationJobs(QObject):
         self._ready = False
         self._kill_timer.stop()
         process.deleteLater()
+        releasing, self._releasing = self._releasing, False
         if self._active is not None:
             request, self._active = self._active, None
             self._terminal(
@@ -492,7 +498,7 @@ class CalculationJobs(QObject):
                 error=self._stderr or "Calculation worker exited unexpectedly.",
                 infrastructure_error=not self._cancelling,
             )
-        elif not self._closed and self._pending:
+        elif not self._closed and not releasing and self._pending:
             # A failed launch must not loop forever, or leave queued controls busy.
             pending, self._pending = self._pending, deque()
             for request in pending:
@@ -507,6 +513,17 @@ class CalculationJobs(QObject):
             self.stopped.emit()
         else:
             QTimer.singleShot(0, self._dispatch)
+
+    @Slot()
+    def release_worker(self) -> None:
+        """Stop an idle worker process; the next submit starts a new one."""
+        if self._closed or not self._ready or self.running:
+            return
+        # Not ready: jobs submitted now wait for the replacement process.
+        self._ready = False
+        self._releasing = True
+        self._send({"command": "shutdown"})
+        self._kill_timer.start(self._cancel_grace_ms)
 
     @Slot()
     def shutdown(self) -> None:

@@ -963,9 +963,14 @@ class MainWindow(FramelessWindow):
             event.ignore()
             if not getattr(self, "_calculation_shutdown_requested", False):
                 self._calculation_shutdown_requested = True
-                jobs = self.connector.calculation_jobs
-                jobs.stopped.connect(self._calculations_stopped)
-                jobs.shutdown()
+                lanes = [self.connector.calculation_jobs]
+                tolerancing = getattr(self.connector, "tolerancing_lane", None)
+                if tolerancing is not None:
+                    lanes.append(tolerancing)
+                self._running_lanes = len(lanes)
+                for lane in lanes:
+                    lane.stopped.connect(self._calculations_stopped)
+                    lane.shutdown()
             return
         logger.debug("Closing application.")
         if hasattr(self, "panel_manager") and self.panel_manager.python_terminal:
@@ -974,6 +979,9 @@ class MainWindow(FramelessWindow):
 
     @Slot()
     def _calculations_stopped(self) -> None:
+        self._running_lanes -= 1
+        if self._running_lanes:
+            return
         self._calculation_shutdown_complete = True
         QTimer.singleShot(0, self.close)
 

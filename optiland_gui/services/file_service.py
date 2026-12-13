@@ -144,6 +144,7 @@ class FileService:
         self._current_filepath = None
         self._connector.set_modified(False)
         self._connector.notify_change("replacement")
+        self._restore_gui(None)
 
     def load(self, filepath: str) -> None:
         """Load an optical system from *filepath*.
@@ -157,6 +158,7 @@ class FileService:
         """
         self.operations.cancel_pending()
         try:
+            gui = None
             _name, extension = os.path.splitext(filepath)
             if extension.lower() == ".zmx":
                 candidate = load_zemax_file(filepath)
@@ -165,8 +167,11 @@ class FileService:
                 with open(filepath, encoding="utf-8") as f:
                     data = json.load(f, object_hook=json_inf_nan_hook)
                 candidate = Optic.from_dict(data)
+                gui = data.get("gui")
                 current_filepath = filepath
-            self._publish_candidate(candidate, current_filepath, modified=False)
+            self._publish_candidate(
+                candidate, current_filepath, modified=False, gui=gui
+            )
             self._toast(f"Opened \u2014 {os.path.basename(filepath)}", "info")
         except Exception as e:
             self._toast(f"Load failed: {e}", "error", sub=filepath)
@@ -182,6 +187,7 @@ class FileService:
         """
         try:
             data = self._connector._capture_optic_state()
+            data["gui"] = self._connector.gui_state.capture()
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4, cls=SpecialFloatEncoder)
             self._current_filepath = filepath
@@ -285,7 +291,14 @@ class FileService:
         """
         return self._current_filepath
 
-    def _publish_candidate(self, candidate, filepath, *, modified, validated=False):
+    def _restore_gui(self, data: dict | None) -> None:
+        """Restore the GUI setup saved with a lens; problems only warn."""
+        for warning in self._connector.gui_state.restore(data):
+            self._toast(warning, "warning")
+
+    def _publish_candidate(
+        self, candidate, filepath, *, modified, validated=False, gui=None
+    ):
         """Validate before changing document ownership, history or path state."""
         if not validated:
             self._connector._initialize_optic_structure(candidate)
@@ -294,3 +307,4 @@ class FileService:
         self._current_filepath = filepath
         self._connector.set_modified(modified)
         self._connector.notify_change("replacement")
+        self._restore_gui(gui)
