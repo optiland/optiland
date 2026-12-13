@@ -610,7 +610,7 @@ class SurfaceInspector(QWidget):
     # ------------------------------------------------------------------
 
     def _on_document_change(self, change: Any) -> None:
-        if change.categories <= {"polarization", "presentation"}:
+        if change.categories <= {"polarization", "presentation", "gui"}:
             return
         if self.row is None:
             return

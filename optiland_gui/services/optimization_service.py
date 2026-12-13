@@ -6,6 +6,7 @@ runs the optimizer in the shared isolated calculation process.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import pickle
@@ -21,6 +22,21 @@ if TYPE_CHECKING:
     from optiland.optic import Optic
 
 logger = logging.getLogger(__name__)
+
+
+def _remap_inputs(values: dict, mapping: dict[int, int | None]) -> bool:
+    """Remap the surface numbers of a definition in place.
+
+    Returns:
+        False if a referenced surface was deleted.
+    """
+    for key, old in list(values.items()):
+        is_surface = key == "surface_number" or key.endswith("_surface_idx")
+        if is_surface and old in mapping:
+            if mapping[old] is None:
+                return False
+            values[key] = mapping[old]
+    return True
 
 
 class CandidatePreview:
@@ -84,6 +100,12 @@ class OptimizationService(QObject):
     #: Outcome of the latest run for the result bar: ``{"state": "none" |
     #: "applied" | "retained", "initial_merit", "final_merit", "stale"}``.
     outcomeChanged = Signal(dict)
+    #: The definitions were replaced by a file load, undo or surface remap.
+    definitionsRestored = Signal()
+
+    #: Section of the GUI state saved with the lens.
+    name = "optimization"
+    schema = 1
 
     # ------------------------------------------------------------------
     # Catalog constants
@@ -234,6 +256,9 @@ class OptimizationService(QObject):
         self._connector = connector
         self._variables: list[dict] = []
         self._operands: list[dict] = []
+        self._optimizer: dict = {"optimizer": None, "settings": {}}
+        #: Returns the panel's current algorithm and settings.
+        self.optimizer_state_provider: Callable[[], dict] | None = None
         self._request = None
         self._stopping = False
         self._candidate = None
@@ -526,6 +551,127 @@ class OptimizationService(QObject):
         """Replace an operand at *index* with *op_dict*."""
         if 0 <= index < len(self._operands):
             self._operands[index] = dict(op_dict)
+
+    # ------------------------------------------------------------------
+    # GUI state section
+    # ------------------------------------------------------------------
+
+    def optimizer_state(self) -> dict:
+        """Return ``{"optimizer": class name or None, "settings": {...}}``."""
+        if self.optimizer_state_provider is not None:
+            try:
+                return self.optimizer_state_provider()
+            except RuntimeError as exc:  # the panel's widgets are gone
+                logger.debug("OptimizationService: no optimizer state: %s", exc)
+        return copy.deepcopy(self._optimizer)
+
+    @property
+    def restored_optimizer(self) -> dict:
+        """The optimizer choice of the last restored state."""
+        return copy.deepcopy(self._optimizer)
+
+    def capture(self) -> dict:
+        """Return the definitions and optimizer choice for saving and undo."""
+        return {
+            "variables": copy.deepcopy(self._variables),
+            "operands": copy.deepcopy(self._operands),
+            **self.optimizer_state(),
+        }
+
+    def restore(self, data: dict | None) -> None:
+        """Replace the definitions with a captured state.
+
+        Args:
+            data: Output of ``capture``; None empties the section.
+
+        Raises:
+            ValueError: If the data is malformed. Nothing is changed then.
+        """
+        data = {} if data is None else data
+        variables = data.get("variables", [])
+        operands = data.get("operands", [])
+        optimizer = data.get("optimizer")
+        settings = data.get("settings", {})
+        if not (
+            isinstance(variables, list)
+            and all(
+                isinstance(v, dict)
+                and isinstance(v.get("type"), str)
+                and isinstance(v.get("surface_number"), int)
+                for v in variables
+            )
+            and isinstance(operands, list)
+            and all(
+                isinstance(o, dict) and isinstance(o.get("type"), str) for o in operands
+            )
+            and isinstance(optimizer, str | None)
+            and isinstance(settings, dict)
+        ):
+            raise ValueError("Malformed optimization setup.")
+        before = self.capture()
+        # JSON turns tuple arguments (coeff_tuple, coeff_index) into lists.
+        self._variables = [
+            {
+                key: tuple(value) if isinstance(value, list) else copy.deepcopy(value)
+                for key, value in variable.items()
+            }
+            for variable in variables
+        ]
+        self._operands = copy.deepcopy(operands)
+        self._optimizer = {"optimizer": optimizer, "settings": dict(settings)}
+        after = {"variables": self._variables, "operands": operands, **self._optimizer}
+        if before != after:
+            self.definitionsRestored.emit()
+
+    def remap_surfaces(self, mapping: dict[int, int | None]) -> list[str]:
+        """Follow surfaces; drop definitions that lose a surface.
+
+        Args:
+            mapping: Old surface number to new number, or None if deleted.
+
+        Returns:
+            What was removed, such as ``["2 optimization variables"]``.
+        """
+        variables, operands, changed = [], [], False
+        for variable in self._variables:
+            values = dict(variable)
+            if _remap_inputs(values, mapping):
+                changed |= values != variable
+                variables.append(values)
+        for operand in self._operands:
+            entry = dict(operand)
+            inputs = entry.get("input_data")
+            as_text = not isinstance(inputs, dict)
+            if as_text:
+                try:
+                    inputs = json.loads(entry.get("input_data_str") or "{}")
+                except json.JSONDecodeError:
+                    inputs = None
+            if isinstance(inputs, dict):
+                remapped = dict(inputs)
+                if not _remap_inputs(remapped, mapping):
+                    continue
+                if remapped != inputs:
+                    changed = True
+                    if as_text:
+                        entry["input_data_str"] = json.dumps(remapped)
+                    else:
+                        entry["input_data"] = remapped
+            operands.append(entry)
+
+        removals = []
+        for count, noun in (
+            (len(self._variables) - len(variables), "optimization variable"),
+            (len(self._operands) - len(operands), "operand"),
+        ):
+            if count:
+                removals.append(f"{count} {noun}{'s' if count > 1 else ''}")
+        self._variables, self._operands = variables, operands
+        if changed or removals:
+            # Listeners reapply the optimizer choice: hand them the current one.
+            self._optimizer = self.optimizer_state()
+            self.definitionsRestored.emit()
+        return removals
 
     def _resolve_wavelength(self, wave_val: str | float) -> float | str:
         """Resolve 'primary' to the actual wavelength float."""

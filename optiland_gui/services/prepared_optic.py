@@ -20,6 +20,8 @@ class PreparedOptic:
     data: bytes
     backend: BackendConfig
     component_types: tuple
+    #: The file's ``"gui"`` entry, carried next to the model.
+    gui: dict | None = None
 
     @classmethod
     def capture(cls, optic):

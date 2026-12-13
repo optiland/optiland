@@ -659,6 +659,9 @@ class SurfaceService:
         self._connector._optic.updater.update()
         self._connector._undo_redo_manager.add_state(old_state)
         self._connector.set_modified(True)
+        self._connector.remap_surfaces(
+            {old: old + 1 for old in range(insert_idx, num_rows)}
+        )
         self._connector.notify_change("structure", surface_indices=(insert_idx,))
 
     def remove_surface(self, lde_row_index: int) -> None:
@@ -674,11 +677,17 @@ class SurfaceService:
             return
 
         old_state = self._connector._capture_optic_state()
+        num_rows = self.get_surface_count()
+        mapping: dict[int, int | None] = {
+            old: old - 1 for old in range(lde_row_index + 1, num_rows)
+        }
+        mapping[lde_row_index] = None
         try:
             self._connector._optic.surfaces.remove(lde_row_index)
             self._connector._optic.updater.update()
             self._connector._undo_redo_manager.add_state(old_state)
             self._connector.set_modified(True)
+            self._connector.remap_surfaces(mapping)
             self._connector.notify_change("structure", surface_indices=(lde_row_index,))
         except Exception:
             self._connector._restore_optic_state(old_state)
@@ -919,8 +928,11 @@ class SurfaceService:
             ),
             reverse=True,
         )
+        # Part of the edit's history step, which already holds the variables.
         for index in stale:
-            c.remove_optimization_variable(index)
+            c.optimization_service.remove_variable(index)
+        if stale:
+            c.optimizationVariablesChanged.emit()
         return True
 
     def _apply_structural_edit(self, row: int, edit) -> bool:

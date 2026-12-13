@@ -627,7 +627,7 @@ class LensEditor(QWidget):
 
     def _on_document_change(self, change):
         """Keep local data updates from replacing active editors or selection."""
-        if change.categories <= {"polarization", "presentation"}:
+        if change.categories <= {"polarization", "presentation", "gui"}:
             if "presentation" in change.categories:
                 self.tableWidget.viewport().update()
             return

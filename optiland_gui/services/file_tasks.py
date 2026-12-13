@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from optiland.fileio import load_codev_file, load_zemax_file
 from optiland.optic import Optic
@@ -18,11 +19,12 @@ def load_file(snapshot, parameters, progress, cancelled):
     parameters["backend"].apply()
     progress("Reading optical file")
     file_format = parameters["format"]
+    gui = None
     if file_format == "optiland":
         with open(parameters["path"], encoding="utf-8") as stream:
-            candidate = Optic.from_dict(
-                json.load(stream, object_hook=json_inf_nan_hook)
-            )
+            data = json.load(stream, object_hook=json_inf_nan_hook)
+        gui = data.get("gui")
+        candidate = Optic.from_dict(data)
     elif file_format == "zemax":
         candidate = load_zemax_file(parameters["path"])
     elif file_format == "codev":
@@ -35,4 +37,4 @@ def load_file(snapshot, parameters, progress, cancelled):
     progress("Validating optical document")
     initialize_loaded_optic(candidate)
     check_cancelled(cancelled)
-    return PreparedOptic.capture(candidate)
+    return replace(PreparedOptic.capture(candidate), gui=gui)

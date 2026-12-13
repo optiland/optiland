@@ -148,6 +148,7 @@ class FileOperations(QObject):
                 operation.path if native else None,
                 modified=not native,
                 validated=True,
+                gui=snapshot.gui,
             )
             self._notify(f"Opened — {Path(operation.path).name}", "info")
             return True

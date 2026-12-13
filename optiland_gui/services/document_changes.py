@@ -9,7 +9,15 @@ if TYPE_CHECKING:
     from .job_records import DocumentToken
 
 CHANGE_CATEGORIES = frozenset(
-    {"optical", "structure", "replacement", "metadata", "presentation", "polarization"}
+    {
+        "optical",
+        "structure",
+        "replacement",
+        "metadata",
+        "presentation",
+        "polarization",
+        "gui",
+    }
 )
 OPTICAL_CATEGORIES = frozenset({"optical", "structure", "replacement", "polarization"})
 
