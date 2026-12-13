@@ -10,6 +10,10 @@ import pytest
 from optiland_gui.optiland_connector import OptilandConnector
 from tests.gui.test_calculation_jobs import wait_for
 
+# A cold calculation worker imports optiland before its first job: 10-15 s
+# measured on a slow laptop, against the 15 s default of wait_for.
+WORKER_TIMEOUT = 60
+
 
 class RowsSection:
     """A stand-in tolerancing section: a list of toleranced surface numbers."""
@@ -145,7 +149,7 @@ def test_background_load_carries_gui_state(qapp, connector, tmp_path):
     connector.new_system()
 
     connector.file_operations.request_load(path)
-    wait_for(qapp, lambda: not connector.file_operations.busy)
+    wait_for(qapp, lambda: not connector.file_operations.busy, WORKER_TIMEOUT)
 
     assert rows(connector).surfaces == [1, 2]
     assert len(connector.get_optimization_variables()) == 1
@@ -207,7 +211,7 @@ def test_interactive_undo_of_a_lens_edit_restores_both(qapp, connector):
     assert rows(connector).surfaces == [3]
 
     assert connector.request_undo() is not None
-    wait_for(qapp, lambda: not connector.history.busy)
+    wait_for(qapp, lambda: not connector.history.busy, WORKER_TIMEOUT)
 
     assert connector.get_surface_count() == 4
     assert rows(connector).surfaces == [2]
@@ -289,3 +293,42 @@ def test_panel_follows_restored_definitions_and_optimizer(connector, tmp_path):
     assert panel.cmbAlgorithm.currentIndex() == 3
     assert panel.tblVariables.rowCount() == 1
     panel.deleteLater()
+
+
+@pytest.mark.parametrize("edit", ["add_surface", "remove_surface"])
+def test_surface_remap_keeps_the_optimizer_choice(connector, edit):
+    from optiland_gui.optimization_panel import OptimizationPanel
+
+    panel = OptimizationPanel(connector)
+    connector.add_optimization_variable({"surface_number": 2, "type": "radius"})
+    panel.cmbAlgorithm.setCurrentIndex(2)
+    panel._optimizer_param_widgets["maxiter"].setValue(17)
+
+    getattr(connector, edit)(1)
+
+    assert panel.cmbAlgorithm.currentIndex() == 2
+    assert panel._collect_optimizer_kwargs()["maxiter"] == 17
+    panel.deleteLater()
+
+
+def test_tuple_variable_arguments_survive_save_and_load(connector, tmp_path):
+    connector.add_optimization_variable(
+        {"surface_number": 1, "type": "forbes_q2d_coeff", "coeff_tuple": ("a", 1, 2)}
+    )
+    path = str(tmp_path / "lens.json")
+    connector.save_optic_to_file(path)
+
+    connector.load_optic_from_file(path)
+
+    variable = connector.get_optimization_variables()[0]
+    assert variable["coeff_tuple"] == ("a", 1, 2)
+
+
+def test_same_state_compares_grad_tracking_tensors():
+    torch = pytest.importorskip("torch")
+    from optiland_gui.services.history_service import same_state
+
+    first = torch.tensor([1.0, float("nan")], requires_grad=True)
+
+    assert same_state({"radius": first}, {"radius": first.clone()})
+    assert not same_state(first, torch.tensor([2.0, float("nan")]))

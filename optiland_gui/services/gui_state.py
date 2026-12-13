@@ -84,7 +84,10 @@ class GuiStateRegistry:
             data = None
         if data is not None:
             schema = data.get("schema")
-            if not isinstance(schema, int) or schema > self.SCHEMA:
+            if not isinstance(schema, int):
+                warnings.append("Saved GUI setup is unreadable and was skipped")
+                data = None
+            elif schema > self.SCHEMA:
                 warnings.append(newer)
                 data = None
 

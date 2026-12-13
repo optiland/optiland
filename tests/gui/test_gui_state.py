@@ -59,6 +59,14 @@ def test_newer_schema_is_skipped_with_one_warning():
     assert sections[1].data == {}
 
 
+@pytest.mark.parametrize("data", [{}, {"schema": "1"}, {"schema": None}])
+def test_missing_or_non_int_schema_is_unreadable(data):
+    registry, sections = _registry()
+    warnings = registry.restore(data)
+    assert warnings == ["Saved GUI setup is unreadable and was skipped"]
+    assert [s.data for s in sections] == [{}, {}]
+
+
 @pytest.mark.parametrize("payload", [{"schema": 1, "bad": True}, "junk", {}])
 def test_bad_section_leaves_others(payload):
     registry, (first, second) = _registry()

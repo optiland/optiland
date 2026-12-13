@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import pickle
 from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
@@ -36,6 +37,9 @@ from optiland_gui.services.surface_service import SurfaceService
 from optiland_gui.services.system_service import SystemService
 from optiland_gui.services.tolerancing_lane import TolerancingLane
 from optiland_gui.undo_redo_manager import UndoRedoManager
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -370,7 +374,7 @@ class OptilandConnector(QObject):
         self.document_state.record("gui")
 
     @contextmanager
-    def gui_state_edit(self, label: str):
+    def gui_state_edit(self, label: str) -> Iterator[None]:
         """Make the GUI-state changes of the block one undo step.
 
         The document is marked modified, but optical calculations stay valid.

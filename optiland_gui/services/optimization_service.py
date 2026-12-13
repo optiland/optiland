@@ -609,10 +609,17 @@ class OptimizationService(QObject):
         ):
             raise ValueError("Malformed optimization setup.")
         before = self.capture()
-        self._variables = copy.deepcopy(variables)
+        # JSON turns tuple arguments (coeff_tuple, coeff_index) into lists.
+        self._variables = [
+            {
+                key: tuple(value) if isinstance(value, list) else copy.deepcopy(value)
+                for key, value in variable.items()
+            }
+            for variable in variables
+        ]
         self._operands = copy.deepcopy(operands)
         self._optimizer = {"optimizer": optimizer, "settings": dict(settings)}
-        after = {"variables": variables, "operands": operands, **self._optimizer}
+        after = {"variables": self._variables, "operands": operands, **self._optimizer}
         if before != after:
             self.definitionsRestored.emit()
 
@@ -661,6 +668,8 @@ class OptimizationService(QObject):
                 removals.append(f"{count} {noun}{'s' if count > 1 else ''}")
         self._variables, self._operands = variables, operands
         if changed or removals:
+            # Listeners reapply the optimizer choice: hand them the current one.
+            self._optimizer = self.optimizer_state()
             self.definitionsRestored.emit()
         return removals
 

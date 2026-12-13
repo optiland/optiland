@@ -297,7 +297,13 @@ class FileService:
             self._toast(warning, "warning")
 
     def _publish_candidate(
-        self, candidate, filepath, *, modified, validated=False, gui=None
+        self,
+        candidate,
+        filepath,
+        *,
+        modified,
+        validated=False,
+        gui: dict | None = None,
     ):
         """Validate before changing document ownership, history or path state."""
         if not validated:

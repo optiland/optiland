@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pickle
 
-import numpy as np
 from PySide6.QtCore import QObject, Signal, Slot
 
+import optiland.backend as be
 from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.prepared_optic import PreparedOptic
 
@@ -48,9 +48,10 @@ def same_state(first: object, second: object) -> bool:
         return True
     try:
         if hasattr(first, "shape") or hasattr(second, "shape"):
-            return np.shape(first) == np.shape(second) and bool(
-                np.all(np.asarray(first) == np.asarray(second))
-            )
+            # to_numpy detaches tensors that track gradients.
+            a, b = be.to_numpy(first), be.to_numpy(second)
+            equal = (a == b) | ((a != a) & (b != b))  # NaN equals NaN
+            return a.shape == b.shape and bool(equal.all())
         if first != first:  # NaN
             return second != second
         return bool(first == second) or pickle.dumps(first) == pickle.dumps(second)
@@ -111,7 +112,7 @@ class HistoryService(QObject):
         self.state_changed.emit(True, f"Preparing {direction}…")
         return self.request
 
-    def _apply_gui_only(self, direction):
+    def _apply_gui_only(self, direction: str) -> None:
         """Apply a step that leaves the lens alone, without a worker job."""
         if self.request is not None:
             self.request, self.busy = None, False
