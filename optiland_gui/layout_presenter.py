@@ -34,6 +34,8 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
         if hasattr(viewer, "clear_2d_highlights"):
             viewer.clear_2d_highlights()
         viewer.ax.clear()
+        if hasattr(viewer, "connect_limit_callbacks"):
+            viewer.connect_limit_callbacks()
         background = matplotlib.rcParams["figure.facecolor"]
         viewer.figure.set_facecolor(background)
         viewer.ax.set_facecolor(background)
@@ -82,7 +84,10 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
                 "",
                 xy=annotation["xy"],
                 xytext=annotation["xytext"],
-                arrowprops=annotation["arrowprops"],
+                arrowprops={
+                    **annotation["arrowprops"],
+                    "facecolor": theme.get("axes.edgecolor", "gray"),
+                },
             )
         # The dock title already says "System Viewer": name the plot only when
         # the optic actually has a name.
@@ -112,49 +117,290 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
         viewer._is_plotting = False
 
 
-def present_2d_preview(viewer, data, context, ghost):
-    """Draw an optimizer candidate over a dashed ghost of the starting design.
+#: Tween length bounds in milliseconds; the actual length follows the refresh rate.
+PREVIEW_TWEEN_MIN_MS = 120
+PREVIEW_TWEEN_MAX_MS = 250
+#: Fraction of the axis span added around the fitted view.
+PREVIEW_MARGIN = 0.06
 
-    The user's view is kept: with *Preserve Zoom* or after a manual zoom/pan the
-    limits stay as they are. Otherwise the view is fitted to the union of every
-    preview frame so far, so it only ever grows and never jumps between frames.
-    """
-    keep = viewer.preserve_zoom or viewer._user_initiated_view_change
+
+class _PreviewState:
+    """Artists and geometry the live preview keeps between frames."""
+
+    def __init__(self, ax, theme, signature):
+        self.ax = ax
+        self.theme = theme
+        self.signature = signature
+        self.polygons = []  # (artist, current xy)
+        self.lines = []
+        self.ghost = []
+        self.bounds = None  # fitted view target (x0, x1, y0, y1)
+        self.keep = False
+        self.anim = None
+        self.start = None
+        self.end = None
+        self.start_view = None
+        self.end_view = None
+
+
+def _signature(data):
+    return tuple((item["kind"], item.get("role")) for item in data["primitives"])
+
+
+def _extent(arrays):
+    """Return ``(x0, x1, y0, y1)`` of finite points over *arrays*, or ``None``."""
+    import numpy as np
+
+    boxes = []
+    for xy in arrays:
+        xy = np.asarray(xy, dtype=float)
+        xy = xy[np.isfinite(xy).all(axis=1)] if xy.size else xy
+        if len(xy):
+            boxes.append((*xy.min(axis=0), *xy.max(axis=0)))
+    if not boxes:
+        return None
+    x0, y0, x1, y1 = (
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    )
+    return x0, x1, y0, y1
+
+
+def _with_margin(box):
+    x0, x1, y0, y1 = box
+    mx = max(x1 - x0, 1e-9) * PREVIEW_MARGIN
+    my = max(y1 - y0, 1e-9) * PREVIEW_MARGIN
+    return x0 - mx, x1 + mx, y0 - my, y1 + my
+
+
+def _union(a, b):
+    return min(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), max(a[3], b[3])
+
+
+def _contains(outer, inner):
+    return (
+        inner[0] >= outer[0]
+        and inner[1] <= outer[1]
+        and inner[2] >= outer[2]
+        and inner[3] <= outer[3]
+    )
+
+
+def _frame_arrays(data, ghost):
+    import numpy as np
+
+    arrays = [np.asarray(item["xy"], dtype=float) for item in data["primitives"]]
+    arrays += [
+        np.asarray(item["xy"], dtype=float)
+        for item in ghost["primitives"]
+        if item["kind"] == "polygon"
+    ]
+    return arrays
+
+
+def _resample(xy, count):
+    """Resample a polyline to *count* vertices by normalized index position."""
+    import numpy as np
+
+    n = len(xy)
+    if n == count:
+        return xy
+    src = np.linspace(0.0, 1.0, n)
+    dst = np.linspace(0.0, 1.0, count)
+    return np.column_stack([np.interp(dst, src, xy[:, k]) for k in range(2)])
+
+
+def _set_view(viewer, ax, box):
+    # The viewer reads limit changes as user navigation unless told otherwise.
+    viewer._is_plotting = True
+    try:
+        ax.set_xlim(box[0], box[1])
+        ax.set_ylim(box[2], box[3])
+    finally:
+        viewer._is_plotting = False
+
+
+def reset_preview_state(viewer):
+    """Forget retained preview artists; the next frame rebuilds the canvas."""
+    state = getattr(viewer, "_preview_state", None)
+    if state is not None and state.anim is not None:
+        state.anim.stop()
+    viewer._preview_state = None
+    viewer._preview_bounds = None
+
+
+def _tween_duration(viewer):
+    service = getattr(getattr(viewer, "connector", None), "_optimization_service", None)
+    options = getattr(service, "preview_options", None) or {}
+    try:
+        interval = 1000.0 / max(float(options.get("frequency", 3)), 0.1)
+    except (TypeError, ValueError):
+        interval = 330.0
+    return int(min(max(0.9 * interval, PREVIEW_TWEEN_MIN_MS), PREVIEW_TWEEN_MAX_MS))
+
+
+def _apply_tween(viewer, state, t):
+    """Write the geometry at eased progress *t* in ``[0, 1]`` to the artists."""
+    if state.ax is not viewer.ax or viewer._preview_state is not state:
+        return
+    for slot, (artist, _xy) in enumerate(state.polygons):
+        a, b = state.start["polygons"][slot], state.end["polygons"][slot]
+        xy = b if a is None or t >= 1.0 else a + (b - a) * t
+        artist.set_xy(xy)
+        state.polygons[slot] = (artist, xy)
+    for slot, (artist, _xy) in enumerate(state.lines):
+        a, b = state.start["lines"][slot], state.end["lines"][slot]
+        xy = b if a is None or t >= 1.0 else a + (b - a) * t
+        artist.set_data(xy[:, 0], xy[:, 1])
+        state.lines[slot] = (artist, xy)
+    if state.end_view is not None and state.start_view is not None:
+        a, b = state.start_view, state.end_view
+        box = (
+            b if t >= 1.0 else tuple(p + (q - p) * t for p, q in zip(a, b, strict=True))
+        )
+        _set_view(viewer, state.ax, box)
+    viewer.canvas.draw_idle()
+
+
+def _start_tween(viewer, state, animate):
+    from PySide6.QtCore import QEasingCurve, QVariantAnimation
+
+    if state.anim is not None:
+        state.anim.stop()
+    if not animate:
+        _apply_tween(viewer, state, 1.0)
+        return
+    if state.anim is None:
+        anim = QVariantAnimation(viewer)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.valueChanged.connect(
+            lambda value, s=state: _apply_tween(viewer, s, float(value))
+        )
+        anim.finished.connect(lambda s=state: _apply_tween(viewer, s, 1.0))
+        state.anim = anim
+    state.anim.setDuration(_tween_duration(viewer))
+    state.anim.start()
+
+
+def _build_preview(viewer, data, context, ghost, keep):
+    reset_preview_state(viewer)
     present_2d(viewer, data, context, reset=not keep)
+    import numpy as np
+
     ax = viewer.ax
-    edge = get_active_theme().parameters.get("axes.edgecolor", "gray")
+    theme = get_active_theme().parameters
+    state = _PreviewState(ax, viewer.current_theme, _signature(data))
+    state.keep = keep
+    lines = list(ax.lines)
+    patches = list(ax.patches)
+    li = pi = 0
+    for item in data["primitives"]:
+        xy = np.asarray(item["xy"], dtype=float)
+        if item["kind"] == "polygon":
+            state.polygons.append((patches[pi], xy))
+            pi += 1
+        else:
+            state.lines.append((lines[li], xy))
+            li += 1
+    edge = theme.get("axes.edgecolor", "gray")
     for item in ghost["primitives"]:
         if item["kind"] == "polygon":
-            ax.add_patch(
-                Polygon(
-                    item["xy"],
-                    closed=True,
-                    fill=False,
-                    edgecolor=edge,
-                    linestyle="--",
-                    linewidth=1.0,
-                    alpha=0.6,
-                    zorder=3,
+            state.ghost.append(
+                ax.add_patch(
+                    Polygon(
+                        item["xy"],
+                        closed=True,
+                        fill=False,
+                        edgecolor=edge,
+                        linestyle="--",
+                        linewidth=1.1,
+                        alpha=0.75,
+                        zorder=1.5,
+                    )
                 )
             )
     if not keep:
-        viewer._is_plotting = True
-        try:
-            ax.relim()
-            ax.autoscale_view()
-            x0, x1 = ax.get_xlim()
-            y0, y1 = ax.get_ylim()
-            old = getattr(viewer, "_preview_bounds", None)
-            if old is not None:
-                x0, x1 = min(x0, old[0]), max(x1, old[1])
-                y0, y1 = min(y0, old[2]), max(y1, old[3])
-            viewer._preview_bounds = (x0, x1, y0, y1)
-            ax.set_xlim(x0, x1)
-            ax.set_ylim(y0, y1)
+        box = _extent(_frame_arrays(data, ghost))
+        if box is not None:
+            state.bounds = _with_margin(box)
+            _set_view(viewer, ax, state.bounds)
             ax.set_aspect("equal", adjustable="box")
-        finally:
-            viewer._is_plotting = False
+        viewer._preview_bounds = state.bounds
+    viewer._preview_state = state
     viewer.canvas.draw_idle()
+
+
+def _retarget_preview(viewer, state, data, ghost, keep, animate):
+    import numpy as np
+
+    polys, lines = [], []
+    for item in data["primitives"]:
+        xy = np.asarray(item["xy"], dtype=float)
+        (polys if item["kind"] == "polygon" else lines).append(xy)
+    start = {"polygons": [], "lines": []}
+    for (_artist, cur), target in zip(state.polygons, polys, strict=True):
+        start["polygons"].append(cur.copy() if cur.shape == target.shape else None)
+    for (_artist, cur), target in zip(state.lines, lines, strict=True):
+        if cur.shape == target.shape:
+            start["lines"].append(cur.copy())
+        elif len(cur) >= 2 and len(target) >= 2 and np.isfinite(cur).all():
+            # A ray that vignettes changes vertex count: glide from a resampled
+            # copy of its old path instead of snapping.
+            start["lines"].append(_resample(cur, len(target)))
+        else:
+            start["lines"].append(None)
+    state.start = start
+    state.end = {"polygons": polys, "lines": lines}
+    state.start_view = state.end_view = None
+    if not keep and not state.keep and state.bounds is not None:
+        frame = _extent(_frame_arrays(data, ghost))
+        if frame is not None and not _contains(state.bounds, frame):
+            # Grow only, with a margin so the view settles instead of creeping.
+            state.bounds = _union(state.bounds, _with_margin(frame))
+            viewer._preview_bounds = state.bounds
+        xl, yl = state.ax.get_xlim(), state.ax.get_ylim()
+        current = (xl[0], xl[1], yl[0], yl[1])
+        if any(abs(p - q) > 1e-12 for p, q in zip(current, state.bounds, strict=True)):
+            # Also finishes a limit glide an earlier frame left in flight.
+            state.start_view, state.end_view = current, state.bounds
+    _start_tween(viewer, state, animate)
+
+
+def present_2d_preview(viewer, data, context, ghost, *, animate=True):
+    """Show an optimizer candidate over a dashed ghost of the starting design.
+
+    Artists persist between frames. A new frame with the same primitives glides
+    from the geometry currently on screen (also mid-glide) to the new geometry
+    with an ease-out curve of about 120 to 250 ms. A frame whose primitives
+    differ, or a theme change, rebuilds the canvas instead.
+
+    The view is fitted once to the ghost and first frame with a margin, then
+    only grows, smoothly, when geometry leaves it. With *Preserve Zoom* or after
+    a manual zoom/pan the limits are never touched.
+
+    Args:
+        viewer: The 2D viewer.
+        data: Prepared candidate layout from ``prepare_2d``.
+        context: ``document_id`` and ``surface_identities`` of the document.
+        ghost: Prepared layout of the starting design.
+        animate: Glide between frames; ``False`` jumps straight to the frame.
+    """
+    keep = bool(viewer.preserve_zoom or viewer._user_initiated_view_change)
+    state = getattr(viewer, "_preview_state", None)
+    if (
+        state is None
+        or state.ax is not viewer.ax
+        or state.theme != viewer.current_theme
+        or state.signature != _signature(data)
+        or len(state.polygons) + len(state.lines) != len(data["primitives"])
+    ):
+        _build_preview(viewer, data, context, ghost, keep)
+        return
+    _retarget_preview(viewer, state, data, ghost, keep, animate)
 
 
 def style_chief_rays(viewer):

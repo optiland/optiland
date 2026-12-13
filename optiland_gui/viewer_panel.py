@@ -50,6 +50,7 @@ from .layout_presenter import (
     present_2d_preview,
     present_3d,
     present_sag,
+    reset_preview_state,
     style_chief_rays,
 )
 from .widgets.layout_job_view import LayoutJobView
@@ -464,8 +465,7 @@ class MatplotlibViewer(QWidget):
         )
 
         self.canvas.mpl_connect("motion_notify_event", self.on_mouse_move_on_plot)
-        self.ax.callbacks.connect("xlim_changed", self.on_ax_limit_changed)
-        self.ax.callbacks.connect("ylim_changed", self.on_ax_limit_changed)
+        self.connect_limit_callbacks()
 
         self._preserve_next = False
         self.preserve_zoom = False
@@ -475,6 +475,11 @@ class MatplotlibViewer(QWidget):
         )
         self.plot_optic()
         self.update_theme()
+
+    def connect_limit_callbacks(self):
+        """Watch the axes limits; ``Axes.clear`` drops the callbacks, so redo it."""
+        self.ax.callbacks.connect("xlim_changed", self.on_ax_limit_changed)
+        self.ax.callbacks.connect("ylim_changed", self.on_ax_limit_changed)
 
     def on_ax_limit_changed(self, ax):
         """Callback for when axis limits change, to detect user interaction."""
@@ -575,6 +580,7 @@ class MatplotlibViewer(QWidget):
             # An optimization preview owns the canvas; document-driven refreshes
             # are kept by the job view and shown when the preview ends.
             if (restyle or reset) and self._preview_scene is not None:
+                reset_preview_state(self)
                 self._draw_preview(self._preview_scene)
             return
         present_2d(self, data, context, restyle, reset=reset)
@@ -593,6 +599,7 @@ class MatplotlibViewer(QWidget):
         self._preview_context = None
         self._preview_edit_token = None
         self._preview_bounds = None
+        self._preview_state = None
         self.preview_badge = QLabel("", self.canvas)
         self.preview_badge.setObjectName("LivePreviewBadge")
         self.preview_badge.setProperty("state", "live")
@@ -602,6 +609,8 @@ class MatplotlibViewer(QWidget):
         service = getattr(self.connector, "_optimization_service", None)
         if service is not None:
             service.progressChanged.connect(self._on_optimization_progress)
+            # The preview must show the very ray set the layout shows.
+            service.layout_options_provider = self._layout_parameters
             service.completed.connect(self.end_preview)
             service.failed.connect(self.end_preview)
         self.connector.document_state.committed.connect(self._on_document_committed)
@@ -672,6 +681,7 @@ class MatplotlibViewer(QWidget):
         self._preview_paused = False
         self._preview_scene = self._preview_ghost = None
         self._preview_bounds = None
+        reset_preview_state(self)
         self.preview_badge.hide()
         self.layout_job.redraw()
 

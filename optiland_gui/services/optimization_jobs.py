@@ -263,11 +263,26 @@ def optimize(
     last_report = -math.inf
     last_preview = -math.inf
     latest_merit = initial_merit
+    best = {"merit": initial_merit}
 
-    def report(force=False, x=None):
+    def report(force=False, x=None, accepted=False):
+        """Report progress; ``accepted`` marks a design worth previewing.
+
+        Trial points of line searches and finite differences are never drawn:
+        only the starting design and accepted iterates are.
+        """
         nonlocal last_report, last_preview
         now = time.monotonic()
-        if not force and now - last_report < PROGRESS_INTERVAL:
+        preview = parameters.get("preview", {})
+        # The layout refresh is time based; the first report carries the
+        # starting design so the monitor can draw it as a reference.
+        interval = 1.0 / max(float(preview.get("frequency", 3)), 0.1)
+        preview_due = (
+            bool(preview.get("enabled")) and accepted and now - last_preview >= interval
+        )
+        # An accepted step due for a preview frame is never dropped by the
+        # progress throttle.
+        if not force and not preview_due and now - last_report < PROGRESS_INTERVAL:
             return
         last_report = now
         if x is None:
@@ -281,17 +296,18 @@ def optimize(
             "elapsed": now - started,
             "x": x,
         }
-        preview = parameters.get("preview", {})
-        # The layout refresh is time based; the first report carries the
-        # starting design so the monitor can draw it as a reference.
-        interval = 1.0 / max(float(preview.get("frequency", 3)), 0.1)
-        if preview.get("enabled") and now - last_preview >= interval:
+        if preview_due:
             from .layout_tasks import prepare_2d
 
             try:
+                # The viewer's own ray settings, so the preview shows the ray
+                # set the layout shows.
                 details["preview"] = prepare_2d(
                     OpticSnapshot.capture(optic),
-                    {"num_rays": 5, "distribution": "line_y"},
+                    {
+                        "num_rays": int(preview.get("num_rays", 3)),
+                        "distribution": str(preview.get("distribution", "line_y")),
+                    },
                     lambda *args, **kwargs: check_cancelled(cancelled),
                     cancelled,
                 )
@@ -314,7 +330,11 @@ def optimize(
                 latest_merit = (
                     math.sqrt(max(float(value), 0.0)) if squared else float(value)
                 )
-            report()
+            # Without an accepted-step hook, a new best point stands in for one.
+            improved = latest_merit < best["merit"]
+            if improved:
+                best["merit"] = latest_merit
+            report(accepted=improved)
             return value
 
         return evaluate
@@ -322,14 +342,27 @@ def optimize(
     def callback(*args, **kwargs):
         check_cancelled(cancelled)
         counters["callbacks"] += 1
-        report()
+        accepted = False
+        if args:
+            try:
+                x = [float(v) for v in be.to_numpy(be.array(args[0])).ravel()]
+            except (TypeError, ValueError):
+                x = []
+            if len(x) == len(problem.variables):
+                # The solver's own iterate, not the last trial it evaluated.
+                for variable, value in zip(problem.variables, x, strict=True):
+                    variable.update(value)
+                accepted = True
+        report(accepted=accepted)
 
     def step(iteration, evaluations, merit, x):
         nonlocal latest_merit
         counters["callbacks"] = iteration
         counters["evaluations"] = evaluations
         latest_merit = merit
-        report(x=x)
+        for variable, value in zip(problem.variables, x, strict=True):
+            variable.update(value)
+        report(x=x, accepted=True)
 
     kwargs = dict(parameters["optimizer_kwargs"])
     signature = inspect.signature(optimizer.optimize)
@@ -371,7 +404,7 @@ def optimize(
     if "plot" in signature.parameters:
         kwargs["plot"] = False
     check_cancelled(cancelled)
-    report(force=True)
+    report(force=True, accepted=True)
     result = optimizer.optimize(**kwargs)
     check_cancelled(cancelled)
     update()

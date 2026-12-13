@@ -16,6 +16,8 @@ from PySide6.QtCore import QObject, Signal, Slot
 from .job_records import JobRequest, JobResult, OpticSnapshot
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland.optic import Optic
 
 logger = logging.getLogger(__name__)
@@ -241,6 +243,9 @@ class OptimizationService(QObject):
         self._callbacks = (None, None, None)
         #: ``frequency`` is the live-layout refresh rate in frames per second.
         self.preview_options = {"enabled": False, "frequency": 3}
+        #: Returns the System Viewer's ``num_rays``/``distribution``, so the
+        #: live preview draws the same ray set as the layout.
+        self.layout_options_provider: Callable[[], dict] | None = None
         jobs = connector.calculation_jobs
         jobs.progress.connect(self._on_progress)
         jobs.finished.connect(self._on_finished)
@@ -886,7 +891,7 @@ class OptimizationService(QObject):
                         f"{optimizer_cls.__module__}:{optimizer_cls.__qualname__}"
                     ),
                     "optimizer_kwargs": optimizer_kwargs,
-                    "preview": self.preview_options,
+                    "preview": self._preview_parameters(),
                 },
                 cancel_on_document_change=False,
                 context={"edit_token": self._connector.document_state.edit_token},
@@ -894,6 +899,17 @@ class OptimizationService(QObject):
             self.stateChanged.emit("queued")
         except Exception as exc:
             self._emit_error(str(exc))
+
+    def _preview_parameters(self) -> dict:
+        """Preview options plus the viewer's current layout ray settings."""
+        layout = {}
+        if self.layout_options_provider is not None:
+            try:
+                layout = dict(self.layout_options_provider())
+            except Exception as exc:
+                logger.debug("OptimizationService: no layout options: %s", exc)
+        wanted = {k: layout[k] for k in ("num_rays", "distribution") if k in layout}
+        return {**wanted, **self.preview_options}
 
     def stop(self) -> None:
         """Request cancellation of an in-progress run."""
