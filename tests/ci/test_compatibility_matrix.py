@@ -82,10 +82,12 @@ class MatrixTests(unittest.TestCase):
             lambda c: c["rows"][1]["packages"].update(Bad_Name="1.0"),
             lambda c: c["rows"][0].update(typo="x"),
         ]
-        for mutate in mutations:
+        # Label subtests by index: pytest-xdist cannot send a function back to
+        # the controller in a subtest report.
+        for case, mutate in enumerate(mutations):
             config = copy.deepcopy(self.config)
             mutate(config)
-            with self.subTest(mutate=mutate), self.assertRaises(ValueError):
+            with self.subTest(case=case), self.assertRaises(ValueError):
                 self.load(config)
 
     def test_selection_is_strict_and_preserves_order(self):

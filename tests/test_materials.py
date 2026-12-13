@@ -194,8 +194,9 @@ class TestBaseMaterial:
             # the array non-uniform so every round takes the digest path
             arr[1] = float(i) + 1.0
             assert material.n(arr) == float(i) + 1.0  # never a stale value
+            # Dropping the last reference frees the buffer at once (arrays hold
+            # no reference cycles), so the next array reuses its address.
             del arr
-            gc.collect()  # free the buffer so the next array may reuse its address
 
         gc.collect()
         assert len(material._n_cache) == 50

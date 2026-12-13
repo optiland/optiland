@@ -54,10 +54,16 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     needs: [lock_file]
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+        # Coverage is measured once: it is the same on every Python version,
+        # and measuring it costs time on each leg.
+        include:
+          - python-version: "3.13"
+            coverage: true
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -91,12 +97,23 @@ jobs:
         run: |
           uv sync --dev --all-extras
 
-      - name: Run tests with coverage
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          # Python 3.12+ measures coverage through sys.monitoring, far cheaper
+          # than the default tracer.
+          COVERAGE_CORE: sysmon
         run: |
-          export QT_QPA_PLATFORM=offscreen
-          xvfb-run uv run pytest --durations=0 --cov --cov-report=xml
+          # One worker per CPU; pyproject's --dist loadfile keeps each file on
+          # one worker, so module-level fixtures are built once.
+          args=(-n auto --durations=50)
+          if [ "${{ matrix.coverage }}" = "true" ]; then
+            args+=(--cov --cov-report=xml)
+          fi
+          xvfb-run uv run pytest "${args[@]}"
 
       - name: Upload coverage to Codecov
+        if: matrix.coverage
         uses: codecov/codecov-action@v4
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

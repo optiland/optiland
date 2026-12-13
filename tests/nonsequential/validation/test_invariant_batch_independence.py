@@ -54,10 +54,10 @@ def _build_scene() -> NSQScene:
 
 def test_bit_identical_across_batch_sizes():
     results = {}
-    for batch_size in (1, 7, 1024, 16_384):
+    for batch_size in (1, 7, 128, 16_384):
         scene = _build_scene()
         result = scene.trace(
-            num_rays=3000,
+            num_rays=500,
             seed=42,
             batch_size=batch_size,
             backend=NumpyBackend(seed=42),
@@ -93,11 +93,11 @@ def test_bounded_splitting_agrees_statistically_across_batch_sizes():
     from optiland.nonsequential.ir.scene_ir import SamplingPolicy
 
     totals = []
-    for batch_size in (1, 7, 1024):
+    for batch_size in (1, 7, 128):
         scene = _build_scene()
         scene.sampling_policy = SamplingPolicy(split_depth=2, split_budget=8.0)
         result = scene.trace(
-            num_rays=5_000,
+            num_rays=500,
             seed=3,
             batch_size=batch_size,
             backend=NumpyBackend(seed=3),

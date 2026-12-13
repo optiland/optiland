@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import gc
-
 import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.materials import base as material_base
 from optiland.materials import IdealMaterial
+from optiland.materials import base as material_base
 
 torch = pytest.importorskip("torch")
 
@@ -58,8 +56,8 @@ def test_freed_object_cannot_hand_its_string_to_a_new_one():
     for _ in range(50):
         old = torch.device("meta")
         assert material_base._type_str(old) == "meta"
+        # Reference counting frees it here, so ``new`` usually reuses its id.
         del old
-        gc.collect()
         new = torch.device("cpu")
         assert material_base._type_str(new) == "cpu"
 
