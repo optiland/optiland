@@ -1243,3 +1243,76 @@ QTableWidget#OptMonitorVariables QHeaderView::section {
     border: none;
     border-bottom: 1px solid #CED4DA;
 }
+
+/* === W2 tolerancing setup === */
+QLabel#TolHint { color: #57606A; font-size: 11px; }
+QLabel#TolError { color: #B42318; }
+QLabel#TolSummary { font-weight: 600; }
+QLabel#TolBanner {
+    color: #7A4A00;
+    background-color: rgba(245, 166, 35, 46);
+    border: 1px solid #F5A623;
+    border-radius: 4px;
+    padding: 5px 8px;
+}
+QTableView#TolTable::item { padding: 0 4px; border-bottom: 1px solid #D0D7DE; }
+QTableView#TolTable QHeaderView::section,
+QTableWidget#TolCriteriaTable QHeaderView::section,
+QTableWidget#TolCompensatorTable QHeaderView::section,
+QTableWidget#TolMergeTable QHeaderView::section {
+    background-color: #F3F4F6;
+    padding: 3px 4px;
+    border: none;
+    border-bottom: 1px solid #D0D7DE;
+}
+QTableView#TolTable {
+    background-color: #FFFFFF;
+    alternate-background-color: #F6F8FA;
+    color: #1F2328;
+    selection-background-color: #CCE4F7;
+    selection-color: #1F2328;
+}
+QTableView#TolTable::item:selected { background-color: #CCE4F7; color: #1F2328; }
+QToolButton#btnAddTolerance {
+    background-color: #007ACC;
+    color: #FFFFFF;
+    border: 1px solid #007ACC;
+    border-radius: 4px;
+    padding: 4px 18px 4px 10px;
+}
+QToolButton#btnAddTolerance::menu-indicator { subcontrol-position: right center; right: 4px; }
+QWidget#TolerancingPanel QPushButton:disabled {
+    background-color: #E5E7EB;
+    color: #9CA3AF;
+}
+
+/* === W3 tolerancing results === */
+QFrame#TolStaleBanner {
+    background-color: rgba(178, 106, 0, 30);
+    border: 1px solid #B26A00;
+    border-radius: 4px;
+}
+QFrame#TolStaleBanner QLabel { color: #7A4900; background: transparent; }
+QLabel#TolHeadline { font-weight: 600; }
+QLabel#TolResultsInfo { color: #5B6673; font-size: 11px; }
+QLabel#TolYieldChip {
+    background-color: rgba(91, 102, 115, 34);
+    border-radius: 8px;
+    padding: 2px 10px;
+    font-weight: 600;
+}
+QLabel#TolFailedNote { color: #B71C1C; }
+
+/* === W4 tolerancing extras === */
+QLabel#LivePreviewBadge[state="inspect"] {
+    background-color: rgba(255, 214, 138, 240);
+    color: #3A2600;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-weight: 600;
+}
+QPushButton#TolHeatButton:!checked {
+    background-color: #D9DEE3; color: #55606B;
+}
+
+QWidget#TolerancingResultsPanel QSplitter::handle { background-color: #D9DEE3; }

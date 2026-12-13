@@ -47,6 +47,7 @@ from .services.surface_parameters import (
     set_free,
     supports_terms,
 )
+from .services.tolerancing_heat import heat_color
 from .widgets.free_gauge import (
     ACCENT,
     GAUGE_ROLE,
@@ -61,6 +62,7 @@ from .widgets.free_gauge import (
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+    from .services.tolerancing_heat import ToleranceHeat
 
 _SECTION_TITLES = {
     SECTION_SHAPE: "Shape",
@@ -376,6 +378,8 @@ class SurfaceInspector(QWidget):
         self.row: int | None = None
         self._signature: tuple | None = None
         self.tables: dict[str, ParameterTable] = {}
+        self.tolerance_heat: ToleranceHeat | None = None
+        self.heat_label: QLabel | None = None
 
         self._stack = QStackedLayout(self)
         self._stack.setContentsMargins(0, 0, 0, 0)
@@ -499,6 +503,32 @@ class SurfaceInspector(QWidget):
             layout.addWidget(table)
         layout.addStretch(1)
 
+    def set_tolerance_heat(self, heat: ToleranceHeat) -> None:
+        """Show the surface's sensitivity heat in the header.
+
+        Args:
+            heat: Per-surface heat of the tolerancing setup.
+        """
+        self.tolerance_heat = heat
+        heat.changed.connect(self._update_heat)
+        self._update_heat()
+
+    def _update_heat(self) -> None:
+        label = self.heat_label
+        if label is None:
+            return
+        heat = None
+        if self.tolerance_heat is not None and self.row is not None:
+            heat = self.tolerance_heat.surface(self.row)
+        label.setVisible(heat is not None)
+        if heat is None:
+            return
+        share = "" if heat.percent is None else f" {heat.percent:.0f}% of RSS"
+        label.setText(f"\u00b1{share}" + (" (old)" if heat.stale else ""))
+        color = heat_color(heat.level or 0.0, heat.stale)
+        label.setStyleSheet(f"color: {color.name()}; font-weight: 600;")
+        label.setToolTip(heat.tooltip())
+
     def _build_header(self, row: int) -> QWidget:
         info = self.connector.get_surface_type_info(row)
         box = QWidget()
@@ -512,6 +542,10 @@ class SurfaceInspector(QWidget):
         kind = QLabel(info.get("display_text", "").replace("_", " "))
         kind.setObjectName("InspectorSubtitle")
         lay.addWidget(kind)
+        self.heat_label = QLabel()
+        self.heat_label.setObjectName("InspectorToleranceHeat")
+        lay.addWidget(self.heat_label)
+        self._update_heat()
         lay.addStretch(1)
         if info.get("is_changeable"):
             combo = QComboBox()

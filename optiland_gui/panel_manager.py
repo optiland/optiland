@@ -8,11 +8,13 @@ keeps each class focused on a single responsibility."""
 
 from __future__ import annotations
 
+import logging
+import pickle
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
+from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QWidget
 
 from .analysis_panel import AnalysisPanel
 from .dash_panel import DashPanel
@@ -28,6 +30,8 @@ from .widgets.sidebar import SidebarDockWidget, SidebarWidget
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+logger = logging.getLogger(__name__)
 
 # Default theme applied before the user's preference is loaded.
 _DEFAULT_THEME = "dark"
@@ -247,6 +251,70 @@ class PanelManager:
         self.register_dock("dash", self.dash_dock)
         self.register_workspace("dash", WorkspaceSpec("Dash", "dash", focus="dash"))
         self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
+
+        self._create_tolerancing_panels()
+
+    def _create_tolerancing_panels(self) -> None:
+        """Create the tolerancing service, its two docks and their workspace.
+
+        The engine is imported lazily; a missing part shows a placeholder.
+        """
+        self.tolerancing_service = None
+        self.tolerancing_panel = self.tolerancing_results_panel = None
+        try:
+            from .services.tolerancing_service import TolerancingService
+            from .tolerancing_panel import TolerancingPanel
+
+            self.tolerancing_service = TolerancingService(self.connector)
+            self.tolerancing_panel = TolerancingPanel(
+                self.connector, self.tolerancing_service
+            )
+        except ImportError:
+            logger.warning("Tolerancing is not available", exc_info=True)
+        if self.tolerancing_service is not None:
+            try:
+                from .tolerancing_results_panel import TolerancingResultsPanel
+
+                self.tolerancing_results_panel = TolerancingResultsPanel(
+                    self.tolerancing_service
+                )
+            except ImportError:
+                logger.warning("Tolerancing results are unavailable", exc_info=True)
+
+        for key, widget, name, title, missing in (
+            (
+                "tolerancing",
+                self.tolerancing_panel,
+                "TolerancingDock",
+                "Tolerancing",
+                "Tolerancing is not available.",
+            ),
+            (
+                "tolerancing_results",
+                self.tolerancing_results_panel,
+                "TolerancingResultsDock",
+                "Tolerancing Results",
+                "Tolerancing results are not available.",
+            ),
+        ):
+            if widget is None:
+                widget = QLabel(missing)
+                widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                widget.setWordWrap(True)
+            dock = self._create_dock(widget, name, title)
+            setattr(self, f"{key}_dock", dock)
+            self.register_dock(key, dock)
+        self.register_workspace(
+            "tolerancing",
+            WorkspaceSpec(
+                "Tolerancing",
+                _row(
+                    (34, _CONTEXT_COLUMN),
+                    (66, _column((56, "tolerancing"), (44, "tolerancing_results"))),
+                ),
+                focus="tolerancing",
+            ),
+        )
 
     #: Dash card key -> (workspace, analysis display name or ``None``).
     DASH_TARGETS: dict[str, tuple[str, str | None]] = {
@@ -729,7 +797,27 @@ class PanelManager:
         """Connect signals for the managed panels."""
         self.sidebar_content_widget.menuSelected.connect(self.on_sidebar_menu_selected)
         self.sidebar_content_widget.showWipMessage.connect(self._on_sidebar_wip_message)
-        self.python_terminal.commandExecuted.connect(self.connector.opticChanged.emit)
+        started = getattr(self.python_terminal, "commandStarted", None)
+        if started is not None:
+            started.connect(self._remember_optic)
+        self.python_terminal.commandExecuted.connect(self._refresh_if_optic_changed)
+
+    def _optic_state(self) -> bytes | None:
+        """Serialize the lens to compare it around a terminal command."""
+        try:
+            return pickle.dumps(self.connector.get_optic().to_dict(), protocol=5)
+        except Exception:  # not serializable: assume it changed
+            return None
+
+    def _remember_optic(self) -> None:
+        self._optic_before_command = self._optic_state()
+
+    def _refresh_if_optic_changed(self) -> None:
+        """Announce a lens change only if the command changed the lens."""
+        before = getattr(self, "_optic_before_command", None)
+        self._optic_before_command = None
+        if before is None or before != self._optic_state():
+            self.connector.opticChanged.emit()
 
     def _on_sidebar_wip_message(self, message: str) -> None:
         """Forward a WIP message from the sidebar to the toast manager.
@@ -777,3 +865,7 @@ class PanelManager:
         self.python_terminal.set_theme(theme_name)
         self.optimization_panel.update_theme(theme_name)
         self.dash_panel.set_theme(theme_name)
+        results = getattr(self, "tolerancing_results_panel", None)
+        set_theme = getattr(results, "set_theme", None)
+        if set_theme is not None:
+            set_theme(theme_name)

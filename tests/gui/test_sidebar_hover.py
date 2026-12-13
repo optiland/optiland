@@ -255,7 +255,8 @@ def test_sidebar_hover_crossings_work_for_selected_and_unselected_buttons(
             assert (len(navigation), len(wip)) == counts
     # WIP clicks still preserve the last selected panel and emit one notice.
     QTest.mouseClick(buttons[-1], Qt.LeftButton)
-    QTest.mouseClick(buttons[-2], Qt.LeftButton)
+    soon = next(b for b in buttons if b.objectName() == "sidebar-btn-materials")
+    QTest.mouseClick(soon, Qt.LeftButton)
     assert len(wip) == 1 and buttons[-1].isChecked()
     assert navigation[-1] == "scripts"
 

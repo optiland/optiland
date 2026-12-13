@@ -137,7 +137,6 @@ class SidebarWidget(QWidget):
         # calling :meth:`refresh_wip_state`.
         self._wip_buttons = [
             "materials",
-            "tolerancing",
         ]
         self._last_checked_button: QToolButton | None = None
         self.setObjectName("SidebarWidget")

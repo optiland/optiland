@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, QTimer, Slot
+from PySide6.QtCore import Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -38,7 +38,7 @@ try:
 except ImportError:
     VTK_AVAILABLE = False
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import gui_plot_utils
 from .analysis_panel import CustomMatplotlibToolbar
@@ -53,11 +53,16 @@ from .layout_presenter import (
     reset_preview_state,
     style_chief_rays,
 )
+from .services.job_records import OpticSnapshot
 from .widgets.layout_job_view import LayoutJobView
 from .widgets.ray_count import RayCountSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+
+#: Job target of the layout of an inspected tolerancing trial.
+_INSPECT_TARGET = "layout-inspect"
 
 
 class SagViewer(QWidget):
@@ -352,6 +357,9 @@ class MatplotlibViewer(QWidget):
         settings_area (QWidget): The panel for viewer-specific settings.
     """
 
+    #: Emitted when a trial inspection ends, however it ends.
+    inspectionEnded = Signal()
+
     def __init__(self, connector: OptilandConnector, parent=None):
         """
         Initializes the MatplotlibViewer.
@@ -594,6 +602,9 @@ class MatplotlibViewer(QWidget):
         """Follow the optimization service's candidate frames, read-only."""
         self._preview_active = False
         self._preview_paused = False
+        self._inspect_banner = None
+        self._inspect_token = None
+        self._inspect_job = None
         self._preview_scene = None
         self._preview_ghost = None
         self._preview_context = None
@@ -614,8 +625,21 @@ class MatplotlibViewer(QWidget):
             service.completed.connect(self.end_preview)
             service.failed.connect(self.end_preview)
         self.connector.document_state.committed.connect(self._on_document_committed)
+        jobs = getattr(self.connector, "calculation_jobs", None)
+        if jobs is not None:
+            jobs.finished.connect(self._on_inspection_layout)
 
     def _place_badge(self):
+        badge = self.preview_badge
+        # A long trial banner wraps instead of running off a narrow canvas.
+        width = max(self.canvas.width() - 16, 80)
+        badge.setWordWrap(False)
+        badge.setMaximumWidth(width)
+        if badge.sizeHint().width() > width:
+            badge.setWordWrap(True)
+            badge.setFixedWidth(width)
+        else:
+            badge.setMinimumWidth(0)
         self.preview_badge.adjustSize()
         x = max(self.canvas.width() - self.preview_badge.width() - 8, 4)
         self.preview_badge.move(x, 8)
@@ -634,6 +658,8 @@ class MatplotlibViewer(QWidget):
         scene = details.get("preview")
         if scene is None or self._preview_paused:
             return
+        if self.inspecting:
+            self.end_inspection()
         if not self._preview_active:
             optic = self.connector.get_optic()
             request = getattr(self.connector._optimization_service, "_request", None)
@@ -664,6 +690,11 @@ class MatplotlibViewer(QWidget):
         QTimer.singleShot(0, self._check_preview_edit)
 
     def _check_preview_edit(self):
+        if self.inspecting:
+            # GUI-only edits keep the optical token, so they do not end it.
+            if self.connector.document_state.token != self._inspect_token:
+                self.end_inspection()
+            return
         if (
             self._preview_active
             and not self._preview_paused
@@ -675,7 +706,7 @@ class MatplotlibViewer(QWidget):
 
     def end_preview(self, *_args):
         """Leave preview mode and show the document again."""
-        if not self._preview_active:
+        if not self._preview_active or self.inspecting:
             return
         self._preview_active = False
         self._preview_paused = False
@@ -684,6 +715,90 @@ class MatplotlibViewer(QWidget):
         reset_preview_state(self)
         self.preview_badge.hide()
         self.layout_job.redraw()
+
+    # ------------------------------------------------------------------
+    # Trial inspection
+    # ------------------------------------------------------------------
+
+    @property
+    def inspecting(self) -> bool:
+        """Whether a tolerancing trial is shown instead of the design."""
+        return self._inspect_banner is not None
+
+    def show_inspection(self, optic: Any, banner: str) -> None:
+        """Draw a detached system over a ghost of the design. Read only.
+
+        The layout is traced in the calculation worker with the viewer's own
+        ray settings. The document is not touched.
+
+        Args:
+            optic: The perturbed and compensated system.
+            banner: Text of the badge on the canvas.
+        """
+        self.end_preview()
+        self._inspect_banner = banner
+        self._inspect_token = self.connector.document_state.token
+        self._set_badge(f"{banner} \u00b7 preparing\u2026", "inspect")
+        # Drop an unfinished trial first, so it cannot arrive under this banner.
+        self._inspect_job = None
+        self.connector.calculation_jobs.cancel_target(_INSPECT_TARGET)
+        try:
+            request = self.connector.calculation_jobs.submit(
+                _INSPECT_TARGET,
+                "optiland_gui.services.layout_tasks:prepare_2d",
+                OpticSnapshot.capture(optic),
+                self._layout_parameters(),
+                context={"surfaces": len(list(optic.surfaces))},
+            )
+        except Exception as exc:  # reported on the canvas
+            if self._preview_active:  # the previous trial: show the design
+                self._preview_active = False
+                reset_preview_state(self)
+                self.layout_job.redraw()
+            self._set_badge(f"Unable to draw the trial: {exc}", "paused")
+            return
+        self._inspect_job = request.job_id
+
+    def end_inspection(self) -> None:
+        """Return to the design."""
+        if not self.inspecting:
+            return
+        self._inspect_banner = None
+        self._inspect_job = None
+        self.connector.calculation_jobs.cancel_target(_INSPECT_TARGET)
+        if self._preview_active:
+            self.end_preview()
+        else:
+            self.preview_badge.hide()
+        self.inspectionEnded.emit()
+
+    def _on_inspection_layout(self, result: Any) -> None:
+        request = result.request
+        if (
+            request.target != _INSPECT_TARGET
+            or request.job_id != self._inspect_job
+            or not self.inspecting
+        ):
+            return
+        if result.status != "succeeded" or not result.current:
+            self._set_badge("Unable to draw the trial \u00b7 Esc to exit", "paused")
+            return
+        identities = list(self.connector.get_optic().surfaces)
+        # A trial of an earlier design can have another surface count.
+        identities += [object() for _ in range(request.context["surfaces"])]
+        self._preview_context = {
+            "document_id": self.connector.document_state.token.document_id,
+            "surface_identities": tuple(identities),
+        }
+        design = self.layout_job.data
+        self._preview_ghost = result.data if design is None else design
+        self._preview_scene = result.data
+        self._preview_bounds = None
+        self._preview_active = True
+        self._preview_paused = False
+        reset_preview_state(self)
+        self._draw_preview(result.data)
+        self._set_badge(self._inspect_banner, "inspect")
 
     def plot_optic(self, preserve_zoom=False):
         """Request the latest visible layout; calculation belongs to its worker."""

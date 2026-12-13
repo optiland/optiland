@@ -18,6 +18,7 @@ Author: Manuel Fragata Mendes, 2025
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from PySide6.QtCore import QRegularExpression, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -246,7 +247,9 @@ class PythonTerminalWidget(QWidget):
     - Theming support for both light and dark modes.
 
     Signals:
-        commandExecuted: Emitted after any command is executed in the kernel.
+        commandStarted: Emitted before a user command runs in the kernel.
+        commandExecuted: Emitted after a user command ran in the kernel. Silent
+            executions, such as the console's start-up one, emit neither.
 
     Args:
         parent: Optional parent widget.
@@ -254,6 +257,7 @@ class PythonTerminalWidget(QWidget):
         theme: Initial theme, either ``"dark"`` or ``"light"``.
     """
 
+    commandStarted = Signal()
     commandExecuted = Signal()
     ICON_SIZE = QSize(22, 22)
 
@@ -277,9 +281,9 @@ class PythonTerminalWidget(QWidget):
         if self.injected_variables:
             self.kernel_manager.kernel.shell.push(self.injected_variables)
 
-        self.kernel_manager.kernel.shell.events.register(
-            "post_execute", self._on_kernel_execute
-        )
+        events = self.kernel_manager.kernel.shell.events
+        events.register("pre_run_cell", self._on_kernel_will_execute)
+        events.register("post_run_cell", self._on_kernel_execute)
 
         self._define_themes()
         self._setup_ui()
@@ -560,9 +564,15 @@ class PythonTerminalWidget(QWidget):
         global_pos = self.snippets_title_label.mapToGlobal(position)
         menu.exec(global_pos)
 
-    def _on_kernel_execute(self) -> None:
-        """Emit :attr:`commandExecuted` after a kernel execution step."""
-        self.commandExecuted.emit()
+    def _on_kernel_will_execute(self, info: Any = None) -> None:
+        """Emit :attr:`commandStarted` before a non-silent cell."""
+        if not getattr(info, "silent", False):
+            self.commandStarted.emit()
+
+    def _on_kernel_execute(self, result: Any = None) -> None:
+        """Emit :attr:`commandExecuted` after a non-silent cell."""
+        if not getattr(getattr(result, "info", None), "silent", False):
+            self.commandExecuted.emit()
 
     def _run_script_from_editor(self) -> None:
         """Execute the entire script from the currently active editor tab."""

@@ -97,12 +97,13 @@ def test_coming_soon_buttons_are_subdued_with_a_tooltip(qapp):
         assert bool(item["widget"].property("wip")) == wip
         assert (item["widget"].toolTip() == "Coming soon") == wip
     assert "dash" not in sidebar._wip_buttons  # the Dash workspace is live
-    sidebar._wip_buttons.remove("tolerancing")
+    assert "tolerancing" not in sidebar._wip_buttons
+    sidebar._wip_buttons.remove("materials")
     sidebar.refresh_wip_state()
-    tolerancing = sidebar.findChild(
-        type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-tolerancing"
+    materials = sidebar.findChild(
+        type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-materials"
     )
-    assert not tolerancing.property("wip") and tolerancing.toolTip() == ""
+    assert not materials.property("wip") and materials.toolTip() == ""
 
 
 def test_default_window_size_scales_with_screen():

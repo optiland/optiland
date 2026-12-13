@@ -16,13 +16,22 @@ from PySide6.QtCore import (
     QEvent,
     QItemSelectionModel,
     QModelIndex,
+    QRect,
     QSize,
     Qt,
     QTimer,
     Signal,
     Slot,
 )
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPen
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QHelpEvent,
+    QIcon,
+    QPainter,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -43,6 +52,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -54,6 +64,7 @@ from .services.surface_parameters import (
     get_descriptor,
     set_free,
 )
+from .services.tolerancing_heat import column_attribute, heat_color, paint_heat_bar
 from .surface_interaction import EditorHoverTracker, SurfaceInteractionState
 from .widgets.free_gauge import (
     GAUGE_ROLE,
@@ -68,6 +79,10 @@ from .widgets.spinbox_hit_areas import protect_spinbox_editor
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+    from .services.tolerancing_heat import SurfaceHeat, ToleranceHeat
+
+#: Width of the heat bar in the row header.
+_GUTTER = 4
 
 
 class _SurfacePropertiesTabs(QTabWidget):
@@ -309,6 +324,37 @@ class SurfaceTypeWidget(QWidget):
             self._show_type_text(type_info["display_text"])
 
 
+class _HeatHeader(QHeaderView):
+    """Row header with the tolerance heat gutter left of the row number."""
+
+    def __init__(self, editor: LensEditor) -> None:
+        super().__init__(Qt.Orientation.Vertical, editor.tableWidget)
+        self.editor = editor
+        self.setSectionsClickable(True)
+        self.setHighlightSections(True)
+
+    def paintSection(  # noqa: N802
+        self, painter: QPainter, rect: QRect, logical_index: int
+    ) -> None:
+        """Draw the header cell, then the heat bar."""
+        painter.save()
+        super().paintSection(painter, rect, logical_index)
+        painter.restore()
+        heat = self.editor.row_heat(logical_index)
+        if heat is not None and heat.level is not None:
+            bar = QRect(rect.left(), rect.top() + 1, _GUTTER, rect.height() - 2)
+            paint_heat_bar(painter, bar, heat.level, heat.stale)
+
+    def viewportEvent(self, event: QEvent) -> bool:  # noqa: N802
+        """Show the row's tolerances as its tooltip."""
+        if event.type() == QEvent.Type.ToolTip:
+            heat = self.editor.row_heat(self.logicalIndexAt(event.pos()))
+            if heat is not None:
+                QToolTip.showText(event.globalPos(), heat.tooltip(), self)
+                return True
+        return super().viewportEvent(event)
+
+
 class _AccentFocusDelegate(QStyledItemDelegate):
     """Item delegate that draws an accent-coloured border around the focused cell.
 
@@ -408,12 +454,59 @@ class _AccentFocusDelegate(QStyledItemDelegate):
                 option=option,
             )
 
+        self._paint_heat(painter, option, index)
+
         if option.state & QStyle.State_HasFocus:
             painter.save()
             pen = QPen(self._ACCENT, 1.5)
             painter.setPen(pen)
             painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
             painter.restore()
+
+    def _paint_heat(
+        self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex
+    ) -> None:
+        """Tint toleranced rows and mark the toleranced cells with a ``±``."""
+        heat = self.editor.row_heat(index.row())
+        if heat is None:
+            return
+        color = heat_color(heat.level or 0.0, heat.stale)
+        painter.save()
+        if heat.level is not None:
+            tint = QColor(color)
+            tint.setAlpha(22 + round(26 * heat.level))
+            painter.fillRect(option.rect.adjusted(0, 0, -1, -1), tint)
+        if self.editor.cell_is_toleranced(heat, index.column()):
+            font = QFont(option.font)
+            font.setPixelSize(11)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(color)
+            painter.drawText(
+                option.rect.adjusted(0, 0, -3, 0),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+                "\u00b1",
+            )
+        painter.restore()
+
+    def helpEvent(  # noqa: N802
+        self,
+        event: QHelpEvent,
+        view: QAbstractItemView,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> bool:
+        """Add the tolerances of a marked cell to its tooltip."""
+        if event.type() == QEvent.Type.ToolTip and index.isValid():
+            heat = self.editor.row_heat(index.row())
+            if heat is not None and self.editor.cell_is_toleranced(
+                heat, index.column()
+            ):
+                own = index.data(Qt.ItemDataRole.ToolTipRole)
+                text = f"{own}\n\n{heat.tooltip()}" if own else heat.tooltip()
+                QToolTip.showText(event.globalPos(), text, view)
+                return True
+        return super().helpEvent(event, view, option, index)
 
     def _paint_cell(
         self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex
@@ -454,6 +547,7 @@ class LensEditor(QWidget):
         self._load_timer.timeout.connect(self._load_table_batch)
 
         self._free_map = None
+        self.tolerance_heat = None
         self.free_tracker = LiveValueTracker.for_connector(connector)
         self.free_tracker.changed.connect(self._on_live_values_changed)
         self._init_ui()
@@ -474,6 +568,8 @@ class LensEditor(QWidget):
         # ScrollPerPixel for smooth scrolling (SPEC §4.6)
         self.tableWidget.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.tableWidget.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+
+        self.tableWidget.setVerticalHeader(_HeatHeader(self))
 
         # Accent focus delegate (SPEC §4.1)
         self._focus_delegate = _AccentFocusDelegate(self)
@@ -554,6 +650,42 @@ class LensEditor(QWidget):
                 self._request_add_optimization_variable()
                 return True
         return super().eventFilter(source, event)
+
+    def set_tolerance_heat(self, heat: ToleranceHeat) -> None:
+        """Paint the sensitivity heat of ``heat`` on the rows.
+
+        Args:
+            heat: Per-surface heat of the tolerancing setup.
+        """
+        self.tolerance_heat = heat
+        heat.changed.connect(self._repaint_heat)
+        self._repaint_heat()
+
+    def row_heat(self, ui_row: int) -> SurfaceHeat | None:
+        """Return the heat of a table row, or None.
+
+        Args:
+            ui_row: Table row; inline property rows have none.
+        """
+        if self.tolerance_heat is None or ui_row < 0 or self.is_properties_row(ui_row):
+            return None
+        return self.tolerance_heat.surface(self.map_ui_row_to_surface_index(ui_row))
+
+    def cell_is_toleranced(self, heat: SurfaceHeat, column: int) -> bool:
+        """Return whether a column of a row carries a tolerance.
+
+        Args:
+            heat: Heat of the row.
+            column: Table column.
+        """
+        return any(
+            getattr(self.connector, column_attribute(kind), None) == column
+            for kind, _ in heat.entries
+        )
+
+    def _repaint_heat(self) -> None:
+        self.tableWidget.viewport().update()
+        self.tableWidget.verticalHeader().viewport().update()
 
     def _free_keys(self) -> dict[int, str]:
         """Map LDE columns that can hold a free value to descriptor keys."""
