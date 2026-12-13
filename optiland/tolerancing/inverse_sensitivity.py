@@ -21,6 +21,8 @@ from scipy.optimize import brentq
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
@@ -107,15 +109,31 @@ class InverseSensitivity:
         self._results = pd.DataFrame()
         self._validate()
 
-    def run(self) -> None:
+    def run(
+        self,
+        *,
+        callback: Callable[[int, int, dict | None], None] | None = None,
+    ) -> None:
         """Run the inverse sensitivity search for every tolerance.
 
         The tolerancing system is reset to nominal on exit, including when a
         trial raises an exception or is interrupted. If a run fails, results
         and ``nominal`` from the last completed run remain available and the
         exception propagates.
+
+        Args:
+            callback: Called as ``callback(index, total, row)`` once per solved
+                side of a tolerance, in order, to report progress. ``total`` is
+                twice the number of tolerances and ``row`` holds
+                ``"tolerance"`` (label), ``"side"`` (``"minus"`` or
+                ``"plus"``), ``"limit"`` (the signed limit found, as in
+                ``inverse_minus`` and ``inverse_plus``) and ``"capped"``. An
+                exception raised by the callback stops the run and propagates.
+                The callback must not modify the tolerancing system. Defaults
+                to None.
         """
         rows = []
+        total = 2 * len(self._tolerances)
         try:
             nominal = self._trial(None, 0.0)
             for tolerance in self._tolerances:
@@ -131,6 +149,15 @@ class InverseSensitivity:
                     row[f"inverse_{side}"] = sign * x
                     row[f"limiting_{side}"] = limiting
                     row[f"capped_{side}"] = capped
+                    if callback is not None:
+                        info = {
+                            "tolerance": tolerance.label,
+                            "side": side,
+                            "limit": sign * x,
+                            "capped": capped,
+                        }
+                        index = 2 * len(rows) + (side == "plus")
+                        callback(index, total, info)
                 rows.append(row)
             self.nominal = nominal
             self._results = pd.DataFrame(rows)

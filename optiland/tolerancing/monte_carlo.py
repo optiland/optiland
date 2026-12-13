@@ -11,9 +11,10 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import math
 import operator
 import pickle
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
@@ -25,7 +26,7 @@ import optiland.backend as be
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
@@ -66,7 +67,14 @@ class MonteCarlo:
         self._results = pd.DataFrame()
         self._validate()
 
-    def run(self, num_iterations: int, seed: int | None = None, workers: int = 1):
+    def run(
+        self,
+        num_iterations: int,
+        seed: int | None = None,
+        workers: int = 1,
+        *,
+        callback: Callable[[int, int, dict | None], None] | None = None,
+    ):
         """Executes the Monte Carlo simulation for a specified number of
         iterations.
 
@@ -88,6 +96,16 @@ class MonteCarlo:
                 ``add_perturbation`` perturbations, whose samplers would repeat
                 the same values in every process). On Windows and macOS, call
                 it from code under ``if __name__ == "__main__":``.
+            callback (callable, optional): Called as
+                ``callback(index, total, row)`` once per finished trial, to
+                report progress. ``index`` is the trial index, ``total`` is
+                ``num_iterations`` and ``row`` is a copy of the trial's result
+                row. With one worker, trials are reported in order. With more,
+                they are reported in this process as each chunk of trials
+                finishes, so the order of the indices can vary. An exception
+                raised by the callback stops the run and propagates; trials
+                that have not started are cancelled. The callback must not
+                modify the tolerancing system. Defaults to None.
 
         Returns:
             None: The results are stored in the instance variable `_results`
@@ -121,7 +139,7 @@ class MonteCarlo:
         if workers > 1:
             self._check_parallel()
             self._results = pd.DataFrame(
-                self._run_parallel(num_iterations, seed, workers)
+                self._run_parallel(num_iterations, seed, workers, callback)
             )
             return
 
@@ -132,7 +150,9 @@ class MonteCarlo:
             generators = [np.random.default_rng(child) for child in children]
 
         try:
-            results = _run_trials(self.tolerancing, self.operand_names, generators)
+            results = _run_trials(
+                self.tolerancing, self.operand_names, generators, callback
+            )
             self._results = pd.DataFrame(results)
         finally:
             self.tolerancing.reset()
@@ -149,31 +169,42 @@ class MonteCarlo:
             )
 
     def _run_parallel(
-        self, num_iterations: int, seed: int | None, workers: int
+        self,
+        num_iterations: int,
+        seed: int | None,
+        workers: int,
+        callback: Callable[[int, int, dict | None], None] | None,
     ) -> list[dict]:
         """Run the trials in ``workers`` processes, in contiguous chunks.
+
+        The chunks are small (about eight per worker), so that progress is
+        reported often and a cancelled run stops soon.
 
         Returns:
             One result row per trial, in trial order.
         """
-        sequence = np.random.SeedSequence(seed)
-        chunks = [
-            list(chunk)
-            for chunk in np.array_split(
-                np.array(sequence.spawn(num_iterations), dtype=object),
-                min(workers, num_iterations),
-            )
-            if len(chunk)
-        ]
+        seeds = np.random.SeedSequence(seed).spawn(num_iterations)
+        size = max(1, math.ceil(num_iterations / (workers * 8)))
+        starts = range(0, num_iterations, size)
         payload = pickle.dumps(self.tolerancing)
-        with ProcessPoolExecutor(max_workers=len(chunks)) as executor:
-            futures = [executor.submit(_run_chunk, payload, chunk) for chunk in chunks]
-            try:
-                return [row for future in futures for row in future.result()]
-            except BaseException:
-                for future in futures:
-                    future.cancel()
-                raise
+        results: list[dict] = [{}] * num_iterations
+        executor = ProcessPoolExecutor(max_workers=min(workers, len(starts)))
+        try:
+            futures = {
+                executor.submit(_run_chunk, payload, seeds[s : s + size]): s
+                for s in starts
+            }
+            for future in as_completed(futures):
+                for index, row in enumerate(future.result(), futures[future]):
+                    results[index] = row
+                    if callback is not None:
+                        callback(index, num_iterations, dict(row))
+        except BaseException:
+            # do not wait for the chunks that are already running
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
+        executor.shutdown()
+        return results
 
     def get_results(self) -> pd.DataFrame:
         """Return the Monte Carlo analysis results.
@@ -421,6 +452,7 @@ def _run_trials(
     tolerancing: Tolerancing,
     operand_names: list[str],
     generators: list[np.random.Generator | None],
+    callback: Callable[[int, int, dict | None], None] | None = None,
 ) -> list[dict]:
     """Run one trial per generator and return one result row per trial.
 
@@ -429,6 +461,7 @@ def _run_trials(
         operand_names: Result column names of the operands.
         generators: Generator for the tolerances of each trial, or None to
             use each tolerance's own generator.
+        callback: Called as ``callback(index, total, row)`` after each trial.
 
     Returns:
         The result rows.
@@ -461,4 +494,6 @@ def _run_trials(
         result.update(compensator_result)
 
         results.append(result)
+        if callback is not None:
+            callback(len(results) - 1, len(generators), dict(result))
     return results

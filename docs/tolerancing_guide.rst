@@ -384,6 +384,52 @@ each drawn from its distribution, compensates and evaluates, for
   only (no ``add_perturbation``), and on Windows and macOS the call must sit
   under ``if __name__ == "__main__":``, as for any Python multiprocessing.
 
+Progress and cancellation
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``run`` methods of all three analyses take a keyword-only ``callback``,
+called as ``callback(index, total, row)`` while the run advances:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Analysis
+     - One call per
+     - ``row``
+   * - ``SensitivityAnalysis``
+     - trial (each tolerance at each limit)
+     - the result row
+   * - ``InverseSensitivity``
+     - side of each tolerance
+     - ``tolerance``, ``side``, ``limit``, ``capped``
+   * - ``MonteCarlo``
+     - trial
+     - the result row
+
+To cancel a run, raise an exception in the callback. It propagates out of
+``run``, the design is reset to nominal and the results of the last completed
+run are kept:
+
+.. code-block:: python
+
+   class Cancelled(Exception):
+       pass
+
+   def report(index, total, row):
+       print(f"{index + 1} / {total}")
+       if stop_requested():  # your own condition
+           raise Cancelled
+
+   try:
+       monte_carlo.run(1000, seed=42, callback=report)
+   except Cancelled:
+       pass
+
+With ``workers > 1``, Monte Carlo trials are reported in chunks, as the worker
+processes finish them, so ``index`` does not arrive in order. ``index`` is the
+trial's row in ``get_results()``, and the number of calls made so far is the
+progress.
+
 .. _tolerancing_tables:
 
 Tolerance tables
