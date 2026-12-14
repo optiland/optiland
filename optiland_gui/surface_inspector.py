@@ -270,6 +270,13 @@ class ParameterTable(QTableWidget):
         variables: list[dict],
     ) -> None:
         state = free_state(variables, descriptor)
+        self._fill_label_cell(row, descriptor)
+        self._fill_value_cell(row, descriptor, optic, state)
+        self._fill_bound_cells(row, state)
+        self._fill_free_cell(row, descriptor, state)
+
+    def _fill_label_cell(self, row: int, descriptor: ParameterDescriptor) -> None:
+        """Install the read-only label cell of one parameter row."""
         label = QTableWidgetItem(descriptor.label)
         label.setFlags(Qt.ItemFlag.ItemIsEnabled)
         if descriptor.unit:
@@ -278,6 +285,10 @@ class ParameterTable(QTableWidget):
             label.setToolTip(descriptor.tooltip)
         self.setItem(row, _COL_LABEL, label)
 
+    def _fill_value_cell(
+        self, row: int, descriptor: ParameterDescriptor, optic: Any, state: Any
+    ) -> None:
+        """Install the value cell, with its range gauge for a free parameter."""
         value = QTableWidgetItem(format_value(descriptor.value(optic)))
         value.setTextAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -294,6 +305,8 @@ class ParameterTable(QTableWidget):
             value.setToolTip(cell.tooltip)
         self.setItem(row, _COL_VALUE, value)
 
+    def _fill_bound_cells(self, row: int, state: Any) -> None:
+        """Install the minimum and maximum bound cells of one parameter row."""
         for column, bound in ((_COL_MIN, None), (_COL_MAX, None)):
             item = QTableWidgetItem()
             item.setTextAlignment(
@@ -312,6 +325,10 @@ class ParameterTable(QTableWidget):
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.setItem(row, column, item)
 
+    def _fill_free_cell(
+        self, row: int, descriptor: ParameterDescriptor, state: Any
+    ) -> None:
+        """Install the free/fixed toggle of one parameter row."""
         toggle = FreeToggle()
         toggle.setEnabled(descriptor.can_free)
         toggle.setChecked(state is not None)
