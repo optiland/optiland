@@ -256,9 +256,33 @@ def substitute(
             new), for surfaces that do not bound a glass element, or for glass
             references that cannot build a material.
     """
+    work = copy.deepcopy(optic)
+    notes, flags = substitute_in_place(work, swaps, compensation, powers)
+    return work, notes, flags
+
+
+def substitute_in_place(
+    work: Optic,
+    swaps: Mapping[int, GlassRef] | Iterable[tuple[int, GlassRef]],
+    compensation: Compensation = Compensation.POWER_REFOCUS,
+    powers: Mapping[int, float] | Iterable[tuple[int, float]] | None = None,
+) -> tuple[list[str], RowFlag]:
+    """Like :func:`substitute` but mutates ``work`` (use on a copy or in a transaction).
+
+    Args:
+        work: The optic to modify.
+        swaps: ``surface -> GlassRef``.
+        compensation: ``POWER_REFOCUS`` or ``RAW``.
+        powers: Optional target element powers keyed by first surface.
+
+    Returns:
+        ``(notes, flags)``.
+
+    Raises:
+        ValueError: As :func:`substitute`; raised before anything is modified.
+    """
     swap_map = dict(swaps)
     power_map = dict(powers) if powers is not None else {}
-    work = copy.deepcopy(optic)
     wavelength = float(work.primary_wavelength)
     notes: list[str] = []
     flags = RowFlag.NONE
@@ -303,4 +327,4 @@ def substitute(
     work.updater.update()
     if hold and not _image_gap_controlled(work):
         work.updater.image_solve()
-    return work, notes, flags
+    return notes, flags

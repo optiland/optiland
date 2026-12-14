@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, Signal
 
+from optiland_gui.services.glass_substitution import substitute_in_place
 from optiland_gui.services.materials_model import (
     SUBSTITUTABLE_KINDS,
     Compensation,
@@ -60,6 +61,7 @@ from optiland_gui.services.materials_model import (
     GlassKind,
     GlassRef,
     Palette,
+    PreviewRequest,
     RowFlag,
     _scalar,
 )
@@ -67,7 +69,6 @@ from optiland_gui.services.materials_model import (
 if TYPE_CHECKING:
     from optiland_gui.services.materials_model import (
         FinderRequest,
-        PreviewRequest,
         VaryMode,
     )
 
@@ -103,6 +104,7 @@ class MaterialsService(QObject):
     previewReady = Signal(object)
     finderReady = Signal(list)
     busyChanged = Signal(bool)
+    heavyChanged = Signal(bool, str)
     compensationChanged = Signal(object)
 
     name = "materials"
@@ -113,9 +115,10 @@ class MaterialsService(QObject):
         self._connector = connector
         self._palette: Palette | None = None  # None: derive from the design
         self._compensation = Compensation.POWER_REFOCUS
-        #: W5 flips this once power-preserving swaps exist; until then the
-        #: effective compensation is RAW and the stored setting is untouched.
-        self._power_refocus_available = False
+        #: Power-preserving swaps exist (W5); the stored setting decides the mode.
+        self._power_refocus_available = True
+        self._previews: Any = None
+        self._warming = False
         self._strip_visible: bool | None = None
         self._finder: dict = {}
         self._vary: dict[int, str] = {}
@@ -388,7 +391,7 @@ class MaterialsService(QObject):
         return self._power_refocus_available
 
     def effective_compensation(self) -> Compensation:
-        """Return the mode swaps actually use (RAW until W5 lands)."""
+        """Return the mode swaps actually use."""
         if self._power_refocus_available:
             return self._compensation
         return Compensation.RAW
@@ -435,40 +438,40 @@ class MaterialsService(QObject):
                 self._syncing = False
 
     def set_candidate(self, ref: GlassRef | None) -> None:
-        """Set the candidate glass.
+        """Set the candidate glass and request its full preview.
 
-        The full preview for a focused surface is requested by the preview
-        worker (W5); until then only the candidate is stored and announced.
+        A preview is requested when a substitutable surface is focused; clearing
+        the candidate cancels any preview.
         """
         if ref == self._candidate:
             return
         self._candidate = ref
         self.candidateChanged.emit(ref)
+        focus = self._focus
+        if ref is not None and focus is not None:
+            self.request_preview([(focus, ref)], fidelity="full")
+        else:
+            self.clear_preview()
 
     def apply(
         self,
         swaps: list[tuple[int, GlassRef]],
         powers: list[tuple[int, float]] | None = None,
     ) -> None:
-        """Apply substitutions as one undo entry (effective RAW mode only).
+        """Apply substitutions to the design as one undo entry.
 
-        While power-preserving swaps are unavailable the effective mode is RAW,
-        so this works with default settings. Finder powers need the engine of
-        W5/W6 and raise ``NotImplementedError`` until then.
+        The effective compensation decides whether element power is held and the
+        image refocused (``POWER_REFOCUS``) or only the glass changes (``RAW``).
 
         Args:
             swaps: ``(surface, glass)`` pairs.
-            powers: Target element powers keyed by first surface (finder).
+            powers: Target element powers keyed by first surface (finder);
+                used only in ``POWER_REFOCUS`` mode.
 
         Raises:
-            NotImplementedError: In POWER_REFOCUS mode or with ``powers``.
             ValueError: If a surface cannot take a substitution.
         """
-        if powers is not None or self.effective_compensation() is not Compensation.RAW:
-            raise NotImplementedError(
-                "Power-preserving apply arrives with the preview worker (W5)."
-            )
-        if not swaps:
+        if not swaps and not powers:
             return
         rows = {row.surface: row for row in self.rows()}
         parts = []
@@ -478,23 +481,21 @@ class MaterialsService(QObject):
                 raise ValueError(f"Surface {surface} cannot take a new glass.")
             ref.to_material()  # validates before anything is touched
             parts.append(f"S{surface} {row.ref.name} → {ref.name}")
-        label = "Glass: " + ", ".join(parts)
+        label = "Glass: " + ", ".join(parts or ["power"])
+        mode = self.effective_compensation()
         connector = self._connector
         old = connector._capture_optic_state()
         with connector.change_transaction():
             optic = connector._optic
             try:
-                for surface, ref in swaps:
-                    optic.updater.set_material(ref.to_material(), surface)
-                optic.updater.update()
+                substitute_in_place(optic, dict(swaps), mode, powers)
             except Exception:
                 connector._restore_optic_state(old)
                 raise
             connector._undo_redo_manager.add_state(old)
             connector.set_modified(True)
-            connector.notify_change(
-                "optical", surface_indices=tuple(s for s, _ in swaps)
-            )
+            surfaces = {s for s, _ in swaps} | {s for s, _ in (powers or ())}
+            connector.notify_change("optical", surface_indices=tuple(sorted(surfaces)))
         self.last_apply_label = label
         logger.info(label)
 
@@ -512,6 +513,36 @@ class MaterialsService(QObject):
             self._compensation = mode
             self.compensationChanged.emit(mode)
 
+    # -- previews -------------------------------------------------------
+
+    def _preview_client(self) -> Any:
+        """Return the latest-wins preview client, creating it on first use."""
+        if self._previews is None:
+            from optiland_gui.services.material_previews import MaterialPreviews
+
+            client = MaterialPreviews(self._connector, self)
+            client.resultReady.connect(self._on_preview_result)
+            client.busyChanged.connect(self.busyChanged)
+            client.heavyChanged.connect(self.heavyChanged)
+            self._previews = client
+        return self._previews
+
+    @property
+    def heavy(self) -> bool:
+        """True when the last coarse preview was slower than 150 ms."""
+        return self._previews is not None and self._previews.heavy
+
+    @property
+    def heavy_reason(self) -> str:
+        """Why previews are throttled and dragging is off (empty if not heavy)."""
+        return "" if self._previews is None else self._previews.heavy_reason
+
+    def _on_preview_result(self, result: Any) -> None:
+        if self._warming:
+            self._warming = False
+            return
+        self.previewReady.emit(result)
+
     def request_preview(
         self,
         swaps: list[tuple[int, GlassRef]],
@@ -519,12 +550,55 @@ class MaterialsService(QObject):
         fidelity: str = "coarse",
         powers: list[tuple[int, float]] | None = None,
     ) -> PreviewRequest | None:
-        """Queue a latest-wins preview (implemented in W5).
+        """Queue a latest-wins preview on the worker (never traces here).
 
-        Raises:
-            NotImplementedError: Always, until the preview worker lands.
+        Args:
+            swaps: ``(surface, glass)`` pairs; empty without ``powers`` cancels.
+            fidelity: ``"coarse"`` (hover) or ``"full"`` (select).
+            powers: Optional target element powers (finder).
+
+        Returns:
+            The request that was queued, or None when nothing was queued.
         """
-        raise NotImplementedError("Previews arrive with the preview worker (W5).")
+        self._warming = False
+        rows = {row.surface: row for row in self.rows()}
+        usable = bool(swaps or powers) and all(
+            s in rows and rows[s].substitutable for s, _ in swaps
+        )
+        if not usable:
+            self.clear_preview()
+            return None
+        request = PreviewRequest(
+            generation=0,
+            config=0,
+            swaps=tuple(swaps),
+            powers=None if powers is None else tuple(powers),
+            compensation=self.effective_compensation(),
+            fidelity=fidelity,  # type: ignore[arg-type]
+        )
+        self._preview_client().request(request)
+        return request
+
+    def clear_preview(self) -> None:
+        """Cancel pending previews and tell listeners to drop the last result."""
+        if self._previews is not None:
+            self._previews.cancel()
+        self.previewReady.emit(None)
+
+    def warm_up(self) -> None:
+        """Start the worker with a throwaway no-op preview (hides cold start)."""
+        row = next((r for r in self.rows() if r.substitutable), None)
+        if row is None or (self._previews is not None and self._previews.busy):
+            return
+        self._preview_client().request(
+            PreviewRequest(
+                generation=0,
+                config=0,
+                swaps=((row.surface, row.ref),),
+                compensation=Compensation.RAW,
+            )
+        )
+        self._warming = True
 
     def run_finder(self, request: FinderRequest) -> None:
         """Start the pair/triplet finder (implemented in W6).
@@ -551,7 +625,9 @@ class MaterialsService(QObject):
         raise NotImplementedError("Make real arrives in W6.")
 
     def shutdown(self) -> None:
-        """Cancel pending work (there is none yet) and detach from selection."""
+        """Cancel pending work and detach from selection."""
+        if self._previews is not None:
+            self._previews.cancel()
         self.attach_surface_interaction(None)
         self.busyChanged.emit(False)
 
