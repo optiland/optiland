@@ -106,7 +106,7 @@ jobs:
         run: |
           # One worker per CPU; pyproject's --dist loadfile keeps each file on
           # one worker, so module-level fixtures are built once.
-          args=(-n auto --durations=50)
+          args=(-n auto --durations=50 -v)
           if [ "${{ matrix.coverage }}" = "true" ]; then
             args+=(--cov --cov-report=xml)
           fi
