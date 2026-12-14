@@ -270,7 +270,31 @@ def _check_axis(axis: str) -> str:
     return axis
 
 
-class ElementDecenterVariable(ElementVariableBehavior):
+class _AxisElementVariable(ElementVariableBehavior):
+    """Private base of the element variables that act about an ``axis``.
+
+    Subclasses set ``kind`` and ``_label``.
+
+    Args:
+        optic: The optic that holds the surfaces.
+        first: The first surface of the element.
+        last: The last surface of the element (inclusive).
+        axis: ``"x"`` or ``"y"``.
+        scaler: The scaler for the variable. Defaults to IdentityScaler().
+        **kwargs: Additional keyword arguments.
+    """
+
+    _label: str = ""
+
+    def __init__(self, optic, first, last, axis, scaler=None, **kwargs) -> None:
+        self._axis = _check_axis(axis)
+        super().__init__(optic, first, last, scaler=scaler, **kwargs)
+
+    def __str__(self) -> str:
+        return f"Element {self._label} {self._axis.upper()}, {self._range()}"
+
+
+class ElementDecenterVariable(_AxisElementVariable):
     """Decenter of an element along its local ``axis`` ("x" or "y"), in lens
     units.
 
@@ -284,16 +308,10 @@ class ElementDecenterVariable(ElementVariableBehavior):
     """
 
     kind = "decenter"
-
-    def __init__(self, optic, first, last, axis, scaler=None, **kwargs) -> None:
-        self._axis = _check_axis(axis)
-        super().__init__(optic, first, last, scaler=scaler, **kwargs)
-
-    def __str__(self) -> str:
-        return f"Element Decenter {self._axis.upper()}, {self._range()}"
+    _label = "Decenter"
 
 
-class ElementTiltVariable(ElementVariableBehavior):
+class ElementTiltVariable(_AxisElementVariable):
     """Tilt of an element about its local ``axis`` ("x" or "y") through the
     pivot, in radians.
 
@@ -309,13 +327,7 @@ class ElementTiltVariable(ElementVariableBehavior):
     """
 
     kind = "tilt"
-
-    def __init__(self, optic, first, last, axis, scaler=None, **kwargs) -> None:
-        self._axis = _check_axis(axis)
-        super().__init__(optic, first, last, scaler=scaler, **kwargs)
-
-    def __str__(self) -> str:
-        return f"Element Tilt {self._axis.upper()}, {self._range()}"
+    _label = "Tilt"
 
 
 class ElementRollVariable(ElementVariableBehavior):
