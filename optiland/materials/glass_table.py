@@ -34,6 +34,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import os
 import warnings
 from importlib import resources
 from typing import Any
@@ -55,7 +56,16 @@ _VALUE_COLUMNS = ("nd", "ne", "vd", "ve", "pgf", "dpgf", "dn_dt", "density")
 def _read_builtin_frame() -> pd.DataFrame:
     """Read the committed CSV artifact."""
     with resources.as_file(_CSV_PATH) as path:
-        frame = pd.read_csv(path, keep_default_na=False, na_values=[""])
+        frame = pd.read_csv(
+            path,
+            keep_default_na=False,
+            na_values=[""],
+            dtype={
+                "name": str,
+                "catalog": str,
+                **{f"provenance_{f}": str for f in PROVENANCE_FIELDS},
+            },
+        )
     for col in ("name", "catalog", *(f"provenance_{f}" for f in PROVENANCE_FIELDS)):
         frame[col] = frame[col].astype(str)
     frame["has_k"] = frame["has_k"].astype(bool)
@@ -65,7 +75,16 @@ def _read_builtin_frame() -> pd.DataFrame:
 def _user_signature() -> tuple:
     """Cheap fingerprint of the registry's user entries (cache key)."""
     entries = getattr(MaterialRegistry.instance(), "_user_entries", [])
-    return tuple((str(e.get("filename")), str(e.get("name"))) for e in entries)
+    sig = []
+    for e in entries:
+        path = e.get("filename")
+        try:
+            st = os.stat(path)
+            stamp = (st.st_mtime_ns, st.st_size)
+        except (OSError, TypeError, ValueError):
+            stamp = None
+        sig.append((str(path), str(e.get("name")), stamp))
+    return tuple(sig)
 
 
 def _user_rows() -> list[dict[str, Any]]:
@@ -88,8 +107,12 @@ def _user_rows() -> list[dict[str, Any]]:
                     user=True,
                 )
             )
-        except (OSError, ValueError):
-            continue
+        except Exception as exc:  # noqa: BLE001 - one bad file must not break load
+            warnings.warn(
+                f"Skipping user glass '{name}' ({path}): {type(exc).__name__}: {exc}",
+                OptilandMaterialWarning,
+                stacklevel=3,
+            )
     return rows
 
 
@@ -100,6 +123,18 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return None if out != out else out
+
+
+def _is_range(value: Any) -> bool:
+    """True for a 2-tuple whose ends are each a number or None."""
+    return (
+        isinstance(value, tuple)
+        and len(value) == 2
+        and all(
+            v is None or (isinstance(v, int | float) and not isinstance(v, bool))
+            for v in value
+        )
+    )
 
 
 class GlassTable:
@@ -183,7 +218,11 @@ class GlassTable:
 
     @property
     def frame(self) -> pd.DataFrame:
-        """The underlying DataFrame."""
+        """The underlying DataFrame.
+
+        This is the shared, cached table, not a copy. Treat it as read-only;
+        call ``.copy()`` before modifying it.
+        """
         return self._frame
 
     def __len__(self) -> int:
@@ -249,9 +288,10 @@ class GlassTable:
         """Return a new table restricted by column criteria.
 
         Args:
-            **criteria: Column name to condition. A 2-tuple ``(lo, hi)`` is a
-                closed numeric range (either end may be ``None``); a list or
-                set tests membership; anything else tests equality.
+            **criteria: Column name to condition. A 2-tuple ``(lo, hi)`` of
+                numbers or ``None`` is a closed numeric range; any other
+                tuple, a list or a set tests membership; anything else tests
+                equality.
 
         Returns:
             A new :class:`GlassTable` with the matching rows.
@@ -264,13 +304,13 @@ class GlassTable:
         for key, value in criteria.items():
             if key not in df.columns:
                 raise KeyError(f"Unknown GlassTable column '{key}'.")
-            if isinstance(value, tuple) and len(value) == 2:
+            if _is_range(value):
                 lo, hi = value
                 if lo is not None:
                     mask &= df[key] >= lo
                 if hi is not None:
                     mask &= df[key] <= hi
-            elif isinstance(value, list | set):
+            elif isinstance(value, list | set | tuple):
                 mask &= df[key].isin(value)
             else:
                 mask &= df[key] == value
