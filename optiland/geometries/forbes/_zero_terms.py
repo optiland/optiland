@@ -615,6 +615,59 @@ def _harmonic(family, theta):
     return torch.sin(angle), torch.cos(angle)
 
 
+def _m0_weight(gradient, radial, x):
+    """Return the weights of S and dS/dx of the m = 0 family of the Cartesian sum.
+
+    Args:
+        gradient (torch.Tensor): The gradient of P.
+        radial (torch.Tensor | None): 2 (gradient_x X + gradient_y Y), or None
+            without the slopes.
+        x (torch.Tensor): X**2 + Y**2.
+
+    Returns:
+        tuple: The weight of S, and of dS/dx (None without the slopes).
+    """
+    envelope = x - x * x
+    if radial is None:
+        return gradient * envelope, None
+    weight = torch.addcmul(gradient * envelope, radial, 1 - 2 * x)
+    return weight, radial * envelope
+
+
+def _harmonic_weight(family, gradients, radial, powers):
+    """Return the weights of S and dS/dx of an m >= 1 family of the Cartesian sum.
+
+    Args:
+        family (_Family): The family.
+        gradients (tuple): The gradients of P, dP/dX and dP/dY (None without
+            the slopes).
+        radial (torch.Tensor | None): See ``_m0_weight``.
+        powers (tuple): The lists of the real and imaginary parts of
+            (X + iY)**k.
+
+    Returns:
+        tuple: The weight of S, and of dS/dx (None without the slopes).
+    """
+    gradient, gradient_x, gradient_y = gradients
+    h_c, h_s = powers
+    m = family.m
+    # cos: d/dX Re(X + iY)**m = m Re(X + iY)**(m-1) and
+    # d/dY Re(X + iY)**m = -m Im(X + iY)**(m-1); sin: m Im and m Re.
+    if family.role == "cos":
+        h, lower_x, lower_y, sign = h_c[m], h_c[m - 1], h_s[m - 1], -1
+    else:
+        h, lower_x, lower_y, sign = h_s[m], h_s[m - 1], h_c[m - 1], 1
+    if radial is None:
+        return gradient * h, None
+    if m == 1:
+        # The lower powers are the numbers 1 and 0.
+        weight = gradient * h + (gradient_x if sign < 0 else gradient_y)
+    else:
+        weight = torch.addcmul(gradient * h, gradient_x, lower_x, value=m)
+        weight = torch.addcmul(weight, gradient_y, lower_y, value=sign * m)
+    return weight, radial * h
+
+
 def q2d_cartesian_weights(saved, gradients, families):
     """Weights for (P,) or (P, dP/dX, dP/dY) of ``_q2d_cartesian_eval``.
 
@@ -623,45 +676,23 @@ def q2d_cartesian_weights(saved, gradients, families):
     x from its caller.
     """
     X, Y, *given = saved
-    if len(gradients) == 1:
-        (gradient,) = gradients
-        gradient_x = gradient_y = None
-    else:
-        gradient, gradient_x, gradient_y = gradients
+    # Without the slopes, the gradients of dP/dX and dP/dY are None.
+    gradient, gradient_x, gradient_y = (*gradients, None, None)[:3]
     x = given[0] if given else torch.addcmul(X * X, Y, Y)
-    h_c, h_s = _harmonic_powers(X, Y, max(family.m for family in families))
+    powers = _harmonic_powers(X, Y, max(family.m for family in families))
     # d/dX of a function of x is 2 X d/dx, so the slope weights of all
     # families share this factor.
     radial = None
     if gradient_x is not None:
         radial = 2 * torch.addcmul(gradient_x * X, gradient_y, Y)
-    weights = []
-    for family in families:
-        m = family.m
-        if family.role == "m0":
-            envelope = x - x * x
-            if radial is None:
-                weights.append((gradient * envelope, None))
-                continue
-            weight = torch.addcmul(gradient * envelope, radial, 1 - 2 * x)
-            weights.append((weight, radial * envelope))
-            continue
-        # cos: d/dX Re(X + iY)**m = m Re(X + iY)**(m-1) and
-        # d/dY Re(X + iY)**m = -m Im(X + iY)**(m-1); sin: m Im and m Re.
-        if family.role == "cos":
-            h, lower_x, lower_y, sign = h_c[m], h_c[m - 1], h_s[m - 1], -1
-        else:
-            h, lower_x, lower_y, sign = h_s[m], h_s[m - 1], h_c[m - 1], 1
-        if radial is None:
-            weights.append((gradient * h, None))
-            continue
-        if m == 1:
-            # The lower powers are the numbers 1 and 0.
-            weight = gradient * h + (gradient_x if sign < 0 else gradient_y)
-        else:
-            weight = torch.addcmul(gradient * h, gradient_x, lower_x, value=m)
-            weight = torch.addcmul(weight, gradient_y, lower_y, value=sign * m)
-        weights.append((weight, radial * h))
+    weights = [
+        _m0_weight(gradient, radial, x)
+        if family.role == "m0"
+        else _harmonic_weight(
+            family, (gradient, gradient_x, gradient_y), radial, powers
+        )
+        for family in families
+    ]
     return x, weights
 
 
