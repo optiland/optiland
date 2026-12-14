@@ -205,3 +205,45 @@ def test_parse_specs_dn_dt():
     )
     assert out["dn_dt"] == pytest.approx(expect)
     assert parser.parse_specs({})["dn_dt"] is None
+
+
+def test_filter_tuple_of_strings_is_membership(table):
+    sub = table.filter(catalog=("schott", "ohara"))
+    assert set(sub.frame["catalog"]) == {"schott", "ohara"}
+
+
+def test_numeric_looking_names_kept_verbatim(table):
+    names = table.frame["name"]
+    assert names.map(type).eq(str).all()
+    numeric = names[names.str.fullmatch(r"\d+")]
+    assert numeric.map(lambda s: isinstance(s, str)).all()
+
+
+def test_malformed_user_file_skipped_with_warning(clean_registry, tmp_path):
+    bad = tmp_path / "bad.yml"
+    bad.write_text("DATA: [unclosed\n  : :\n", encoding="utf-8")
+    clean_registry._user_entries.append(
+        {
+            "filename": str(bad),
+            "name": "Bad",
+            "filename_no_ext": "Bad",
+            "catalog_dir": "mycat",
+        }
+    )
+    with pytest.warns(OptilandMaterialWarning, match="bad.yml"):
+        t = GlassTable.load()
+    assert len(t) == len(GlassTable.load(include_user_catalogs=False))
+
+
+def test_overwritten_user_file_invalidates_cache(clean_registry, tmp_path):
+    import yaml
+
+    path = tmp_path / "Mine.yml"
+    path.write_text(yaml.dump(_bk7_like()), encoding="utf-8")
+    clean_registry.register_file(path)
+    first = GlassTable.load()
+    assert first.lookup("Mine", tmp_path.name)["nd"] == pytest.approx(1.5168)
+    path.write_text(yaml.dump(_bk7_like(0.05)), encoding="utf-8")
+    second = GlassTable.load()
+    assert second is not first
+    assert second.lookup("Mine", tmp_path.name)["nd"] == pytest.approx(1.5668)

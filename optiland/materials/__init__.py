@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from .glass_table import GlassTable
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> type[GlassTable]:
     """Lazily expose :class:`GlassTable` (keeps pandas table I/O off import)."""
     if name == "GlassTable":
         from .glass_table import GlassTable
