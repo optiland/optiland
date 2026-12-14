@@ -62,6 +62,7 @@ from .config import (
 )
 from .optiland_connector import OptilandConnector
 from .panel_manager import PanelManager, default_window_size
+from .tolerancing_extras import TolerancingExtras
 from .utils import logging_handler as _log_handler
 from .utils.plot_theme import apply_plot_theme
 from .widgets.command_palette import (
@@ -88,7 +89,7 @@ except ImportError as e:
 
 # Bump when the dock arrangement changes incompatibly; saved workspace slots
 # from other versions are then ignored instead of restored.
-LAYOUT_VERSION = 2
+LAYOUT_VERSION = 3
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,9 @@ class MainWindow(FramelessWindow):
     def _init_ui(self):
         """Initializes the main UI components, panels, docks, and toolbars."""
         self.panel_manager.create_all_panels(self)
+        self.tolerancing_extras = None
+        if self.panel_manager.tolerancing_service is not None:
+            self.tolerancing_extras = TolerancingExtras(self, self.panel_manager)
         self.action_manager.create_all_actions()
         self._setup_menus_and_toolbars()
         self._setup_layout()
@@ -389,6 +393,8 @@ class MainWindow(FramelessWindow):
         import_menu.addActions(am.get_actions("import_zemax", "import_codev"))
         export_menu = file_menu.addMenu("&Export")
         export_menu.addActions(am.get_actions("export_zemax", "export_codev"))
+        if getattr(self, "tolerancing_extras", None) is not None:
+            export_menu.addAction(self.tolerancing_extras.report_action)
         file_menu.addSeparator()
         file_menu.addAction(am.get_action("exit"))
 
@@ -397,6 +403,8 @@ class MainWindow(FramelessWindow):
 
         view_menu = menu_bar.addMenu("&View")
         view_menu.addActions(am.get_actions("dock_all", "reset_layout"))
+        if getattr(self, "tolerancing_extras", None) is not None:
+            view_menu.addAction(self.tolerancing_extras.heat_action)
         self._populate_workspace_menu(view_menu.addMenu("&Workspace"))
         view_menu.addSeparator()
         theme_menu = view_menu.addMenu("&Theme")
@@ -732,6 +740,12 @@ class MainWindow(FramelessWindow):
             if not filepath.lower().endswith(".seq"):
                 filepath += ".seq"
             self.connector.export_codev(filepath)
+
+    @Slot()
+    def export_tolerance_report_action(self) -> None:
+        """Write the tolerancing report as HTML or PDF."""
+        if self.tolerancing_extras is not None:
+            self.tolerancing_extras.export_report()
 
     @Slot()
     def about_action(self):
@@ -1079,6 +1093,7 @@ class MainWindow(FramelessWindow):
             )
 
         self._register_workspace_commands()
+        self._register_tolerancing_commands()
 
         # --- Analysis types ---
         if hasattr(self, "panel_manager") and self.panel_manager.analysis_panel:
@@ -1095,6 +1110,52 @@ class MainWindow(FramelessWindow):
                         category="Analysis",
                     )
                 )
+
+    def _register_tolerancing_commands(self) -> None:
+        """Add the tolerancing actions to the command palette."""
+        manager = getattr(self, "panel_manager", None)
+        if getattr(manager, "tolerancing_service", None) is None:
+            return
+        service, panel = manager.tolerancing_service, manager.tolerancing_panel
+
+        def open_then(action):
+            def run() -> None:
+                manager.activate_workspace("tolerancing")
+                action()
+
+            return run
+
+        for name, description, action in (
+            (
+                "Tolerancing: Run sensitivity",
+                "Perturb one tolerance at a time",
+                service.run_sensitivity,
+            ),
+            (
+                "Tolerancing: Run Monte Carlo",
+                "Simulate as-built lenses",
+                service.run_monte_carlo,
+            ),
+            (
+                "Tolerancing: Apply grade table…",
+                "Fill the setup from a table",
+                panel.open_apply_table_dialog,
+            ),
+            (
+                "Tolerancing: Export report…",
+                "HTML or PDF report",
+                self.export_tolerance_report_action,
+            ),
+        ):
+            self.command_registry.register(
+                PaletteCommand(
+                    name=name,
+                    description=description,
+                    callback=open_then(action),
+                    keywords=["tolerancing", "tolerance"],
+                    category="Tolerancing",
+                )
+            )
 
     def _register_workspace_commands(self) -> None:
         """Refresh searchable names while keeping workspace command IDs stable."""
