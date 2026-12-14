@@ -1166,3 +1166,71 @@ def write_catalog(
         report.written.append(path)
     reg.clear_cache()
     return report
+
+
+# ---------------------------------------------------------------------------
+# Lens-file glue
+# ---------------------------------------------------------------------------
+
+
+def embedded_entries(gui: Any) -> list[dict[str, Any]]:
+    """Return the ``gui.materials.embedded`` list of a lens file, or ``[]``."""
+    materials = gui.get("materials") if isinstance(gui, dict) else None
+    entries = materials.get("embedded") if isinstance(materials, dict) else None
+    return (
+        [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+    )
+
+
+def embed_in_gui(gui: dict[str, Any], optic: Any) -> int:
+    """Store the optic's non-builtin glass definitions in a ``gui`` dict.
+
+    Does nothing (and adds no key) when the optic uses only built-in glasses.
+
+    Args:
+        gui: The captured GUI state, modified in place.
+        optic: The optic being saved.
+
+    Returns:
+        The number of glasses embedded.
+    """
+    found = collect_embedded(optic)
+    if not found:
+        return 0
+    materials = gui.get("materials")
+    if not isinstance(materials, dict):
+        materials = {}
+        gui["materials"] = materials
+    materials["embedded"] = [e.to_dict() for e in found]
+    return len(found)
+
+
+def add_embedded_to_library(
+    entries: Iterable[dict[str, Any]],
+    root: str | pathlib.Path | None = None,
+    catalog: str | None = None,
+    registry: Any = None,
+) -> WriteReport:
+    """Write embedded glasses into the user library.
+
+    Args:
+        entries: Embedded glass dicts.
+        root: Library folder; defaults to :func:`user_catalogs_root`.
+        catalog: Target catalog; defaults to each glass's own catalog.
+        registry: ``MaterialRegistry`` to register into.
+
+    Returns:
+        The combined write report.
+    """
+    base = pathlib.Path(root) if root is not None else user_catalogs_root()
+    total = WriteReport()
+    by_catalog: dict[str, list[ImportedGlass]] = {}
+    for raw in entries:
+        e = EmbeddedGlass.from_dict(raw)
+        data = definition_to_rii(e.definition, "From lens file")
+        by_catalog.setdefault(catalog or e.catalog, []).append(_summarize(e.name, data))
+    for cat, glasses in by_catalog.items():
+        rep = write_catalog(base, cat, glasses, registry=registry)
+        total.written += rep.written
+        total.skipped += rep.skipped
+    return total

@@ -469,7 +469,8 @@ class GlassPicker(QFrame):
         self._preview_cb: Callable[[tuple, str], None] | None = None
         self._surface: int | None = None
         self._current: GlassRef | None = None
-        self._current_ambiguous = False
+        self._legacy_bare = False
+        self._index_provider: Callable[[], GlassIndex | None] | None = None
         self._query = ""
         self._name_filter: str | None = None
         self._catalog: str | None = None
@@ -534,6 +535,19 @@ class GlassPicker(QFrame):
         self._index = index
         if self.isVisible():
             self._rebuild()
+
+    def set_index_provider(
+        self, provider: Callable[[], GlassIndex | None] | None
+    ) -> None:
+        """Set a callable asked for the index on first open (lazy loading)."""
+        self._index_provider = provider
+
+    def _current_ambiguous(self) -> bool:
+        """Whether the current legacy bare name exists in several catalogs."""
+        cur = self._current
+        if not self._legacy_bare or cur is None or self._index is None:
+            return False
+        return self._index.is_ambiguous(cur.name)
 
     def set_palette(self, palette: Palette | None) -> None:
         """Set the palette used to rank and dim glasses."""
@@ -612,13 +626,15 @@ class GlassPicker(QFrame):
             surface: Surface index whose material is edited (None: no preview).
             current: The material now on the surface.
             anchor: Widget the popover is placed under.
-            ambiguous: Whether ``current`` is a legacy bare name that exists in
-                several catalogs (shows the amber badge).
+            ambiguous: Whether ``current`` is a legacy bare name (the amber
+                badge shows when the name exists in several catalogs).
             query: Initial query text.
         """
         self._surface = surface
         self._current = current
-        self._current_ambiguous = ambiguous
+        self._legacy_bare = ambiguous
+        if self._index is None and self._index_provider is not None:
+            self.set_index(self._index_provider())
         self._name_filter = None
         self._catalog = None
         self._cache.clear()
@@ -713,7 +729,9 @@ class GlassPicker(QFrame):
             if self._current is not None:
                 rows.append(PickerRow(header="Current"))
                 rows.append(
-                    self._row_for_ref(self._current, ambiguous=self._current_ambiguous)
+                    self._row_for_ref(
+                        self._current, ambiguous=self._current_ambiguous()
+                    )
                 )
             if idx is not None and self._current is not None:
                 nd, vd = self._current.nd, self._current.vd
@@ -1117,3 +1135,57 @@ def attach_glass_picker(
         The host (already attached).
     """
     return GlassPickerHost(edit, picker, surface, current, apply)
+
+
+class SharedGlassIndex(QObject):
+    """Process-wide lazy glass index, built once in a background thread.
+
+    ``get()`` starts loading on first use and returns None until the index is
+    ready; ``ready`` is then emitted on the GUI thread.
+
+    Signals:
+        ready: The finished ``GlassIndex``.
+    """
+
+    ready = Signal(object)
+    _instance: SharedGlassIndex | None = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        from optiland_gui.services.material_library import GlassIndexLoader
+
+        self.index: GlassIndex | None = None
+        self._loader = GlassIndexLoader(self.ready.emit)
+        self.ready.connect(self._store)
+
+    @classmethod
+    def instance(cls) -> SharedGlassIndex:
+        """Return the shared instance."""
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    def _store(self, index: GlassIndex) -> None:
+        self.index = index
+
+    def get(self) -> GlassIndex | None:
+        """Return the index if ready, else start loading and return None."""
+        if self.index is None:
+            self._loader.start()
+        return self.index
+
+
+def make_shared_picker(parent: QWidget | None = None) -> GlassPicker:
+    """Create a picker fed by :class:`SharedGlassIndex` (lazy loading).
+
+    Args:
+        parent: Owner widget.
+
+    Returns:
+        The picker.
+    """
+    picker = GlassPicker(parent=parent)
+    shared = SharedGlassIndex.instance()
+    picker.set_index_provider(shared.get)
+    shared.ready.connect(picker.set_index)
+    return picker

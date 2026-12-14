@@ -441,11 +441,11 @@ class SurfaceService:
         try:
             surface = c._optic.surfaces.surfaces[row]
             if ref.kind is GlassKind.MIRROR:
-                surface.is_reflective = True
+                surface.interaction_model.is_reflective = True
                 surface.material_post = surface.material_pre or IdealMaterial(n=1.0)
             else:
                 material = ref.to_material()
-                surface.is_reflective = False
+                surface.interaction_model.is_reflective = False
                 surface.material_post = material
             c._optic.updater.update()
             c._undo_redo_manager.add_state(old_state)
