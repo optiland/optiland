@@ -368,3 +368,26 @@ def test_builtin_only_lens_saves_without_embedded(highlighting_connector, tmp_pa
     highlighting_connector._file_service.save(str(path))
     gui = json.loads(path.read_text()).get("gui", {})
     assert "embedded" not in (gui.get("materials") or {})
+
+
+def test_pending_embedded_cleared_by_later_loads(
+    highlighting_connector, tmp_path, clean_registry
+):
+    c = highlighting_connector
+    fs = c._file_service
+    user = _user_glass(tmp_path, clean_registry, name="PENDA", catalog="pcat")
+    c.get_optic().surfaces.surfaces[1].material_post = user
+    a = tmp_path / "a.json"
+    fs.save(str(a))
+    c.get_optic().surfaces.surfaces[1].material_post = Material(
+        "N-BK7", catalog="schott"
+    )
+    b = tmp_path / "b.json"
+    fs.save(str(b))
+    fs.load(str(a))
+    assert fs.pending_embedded
+    fs.load(str(b))
+    assert fs.pending_embedded == []
+    fs.load(str(a))
+    fs.new_system()
+    assert fs.pending_embedded == []
