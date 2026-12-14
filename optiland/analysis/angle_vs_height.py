@@ -92,6 +92,38 @@ def _plot_angle_vs_height(plot_spec: _AngleVsHeightPlotSpec, ax: Axes) -> None:
     ax.autoscale_view()
 
 
+def _fixed_pair(scan_range, fixed: tuple) -> tuple:
+    """Builds two constant coordinate arrays shaped like ``scan_range``.
+
+    Args:
+        scan_range: The scanned coordinate values.
+        fixed: The (x, y) values held constant.
+
+    Returns:
+        tuple: The constant x and y coordinate arrays.
+    """
+    return tuple(
+        be.full_like(scan_range, value)
+        if be.size(scan_range) > 0
+        else be.array([value])
+        for value in fixed
+    )
+
+
+def _varying_pair(scan_range, axis: int) -> tuple:
+    """Places ``scan_range`` on the given axis and zeros on the other.
+
+    Args:
+        scan_range: The scanned coordinate values.
+        axis: 0 to scan x, 1 to scan y.
+
+    Returns:
+        tuple: The (x, y) coordinate arrays.
+    """
+    coords = (scan_range, be.zeros_like(scan_range))
+    return coords if axis == 0 else coords[::-1]
+
+
 class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
     """Abstract base class for Angle vs. Height analysis routines.
 
@@ -134,6 +166,26 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
 
         # The resolved wavelength is passed as a list to the parent constructor
         super().__init__(optic, wavelengths=[resolve_wavelength(optic, wavelength)])
+
+    def _build_trace_coordinates(
+        self, scan_range, fixed: tuple, scans_pupil: bool
+    ) -> tuple:
+        """Builds the trace coordinates for a scan of one coordinate set.
+
+        Args:
+            scan_range (numpy.ndarray): The linearly spaced scan values.
+            fixed (tuple): The (x, y) coordinates held constant.
+            scans_pupil (bool): True if the pupil coordinates are scanned (field
+                fixed), False if the field coordinates are scanned (pupil fixed).
+
+        Returns:
+            tuple: (Hx, Hy, Px, Py, label_prefix_str) for trace_generic.
+        """
+        const = _fixed_pair(scan_range, fixed)
+        scanned = _varying_pair(scan_range, self.axis)
+        if scans_pupil:
+            return (*const, *scanned, "Field")
+        return (*scanned, *const, "Pupil")
 
     @abc.abstractmethod
     def _get_trace_coordinates(self, scan_range):
@@ -394,30 +446,7 @@ class PupilIncidentAngleVsHeight(BaseAngleVsHeightAnalysis):
         Returns:
             tuple: (Hx, Hy, Px, Py, label_prefix_str) for trace_generic.
         """
-        hx_fixed, hy_fixed = self.field
-        # Hx, Hy are constant for this analysis
-        Hx = (
-            be.full_like(scan_range, hx_fixed)
-            if be.size(scan_range) > 0
-            else be.array([hx_fixed])
-        )
-        Hy = (
-            be.full_like(scan_range, hy_fixed)
-            if be.size(scan_range) > 0
-            else be.array([hy_fixed])
-        )
-
-        # Vary pupil coordinate along the specified axis
-        coords = (scan_range, be.zeros_like(scan_range))
-        Px, Py = coords if self.axis == 0 else coords[::-1]
-
-        return (
-            Hx,
-            Hy,
-            Px,
-            Py,
-            "Field",  # field coordinates are fixed
-        )
+        return self._build_trace_coordinates(scan_range, self.field, True)
 
 
 class FieldIncidentAngleVsHeight(BaseAngleVsHeightAnalysis):
@@ -474,27 +503,4 @@ class FieldIncidentAngleVsHeight(BaseAngleVsHeightAnalysis):
         Returns:
             tuple: (Hx, Hy, Px, Py, label_prefix_str) for trace_generic.
         """
-        px_fixed, py_fixed = self.pupil
-        # Px, Py are constant for this analysis
-        Px = (
-            be.full_like(scan_range, px_fixed)
-            if be.size(scan_range) > 0
-            else be.array([px_fixed])
-        )
-        Py = (
-            be.full_like(scan_range, py_fixed)
-            if be.size(scan_range) > 0
-            else be.array([py_fixed])
-        )
-
-        # Vary field coordinate along the specified axis
-        coords = (scan_range, be.zeros_like(scan_range))
-        Hx, Hy = coords if self.axis == 0 else coords[::-1]
-
-        return (
-            Hx,
-            Hy,
-            Px,
-            Py,
-            "Pupil",  # pupil coordinates are fixed
-        )
+        return self._build_trace_coordinates(scan_range, self.pupil, False)
