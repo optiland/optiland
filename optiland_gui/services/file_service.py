@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.fileio import (
@@ -19,6 +20,9 @@ from optiland.fileio import (
     save_zemax_file,
 )
 from optiland.optic import Optic
+
+if TYPE_CHECKING:
+    from optiland_gui.services.material_library import EmbedReport
 
 
 class SpecialFloatEncoder(json.JSONEncoder):
@@ -143,6 +147,7 @@ class FileService:
             self._connector._optic, is_specific_new_system=True
         )
         self._current_filepath = None
+        self.pending_embedded = []
         self._connector.set_modified(False)
         self._connector.notify_change("replacement")
         self._restore_gui(None)
@@ -301,7 +306,7 @@ class FileService:
         """
         return self._current_filepath
 
-    def _register_embedded(self, gui: dict | None):
+    def _register_embedded(self, gui: dict | None) -> EmbedReport | None:
         """Register glasses embedded in a lens file for this session.
 
         Returns the report, or None when the file embeds nothing.
@@ -312,12 +317,12 @@ class FileService:
         )
 
         entries = embedded_entries(gui)
+        self.pending_embedded = entries
         if not entries:
             return None
-        self.pending_embedded = entries
         return register_embedded(entries)
 
-    def _announce_embedded(self, report) -> None:
+    def _announce_embedded(self, report: EmbedReport | None) -> None:
         """Toast how many custom glasses the file brought in."""
         if report is None:
             return
@@ -364,7 +369,7 @@ class FileService:
         modified,
         validated=False,
         gui: dict | None = None,
-        embedded_report=None,
+        embedded_report: EmbedReport | None = None,
     ):
         """Validate before changing document ownership, history or path state."""
         if not validated:
