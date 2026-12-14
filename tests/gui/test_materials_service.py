@@ -289,3 +289,49 @@ def test_remap_on_connector_surface_insert(service, connector):
     service._vary = {3: "model"}
     connector.remap_surfaces({3: 4, 4: 5, 5: 6, 6: 7, 7: 8})
     assert service._vary == {4: "model"}
+
+
+def test_reflective_surface_row_is_mirror_and_not_substitutable(service):
+    from optiland.interactions.refractive_reflective_model import (
+        RefractiveReflectiveModel,
+    )
+
+    surface = service._optic().surfaces[3]
+    model = surface.interaction_model
+    assert isinstance(model, RefractiveReflectiveModel)
+    model.is_reflective = True
+    service._invalidate()
+    row = next(r for r in service.rows() if r.surface == 3)
+    assert row.ref.kind is GlassKind.MIRROR
+    assert not row.substitutable and row.element is None and row.power is None
+
+
+def test_cemented_doublet_power_uses_each_glass_thin_lens(service):
+    from optiland.materials import Material
+
+    optic = service._optic()
+    optic.surfaces[4].material_post = Material("N-BK7", catalog="schott")
+    service._invalidate()
+    rows = {r.surface: r for r in service.rows()}
+    s = optic.surfaces
+
+    def thin(k):
+        n = float(s[k].material_post.n(0.55))
+        c1 = 1.0 / float(s[k].geometry.radius)
+        c2 = 1.0 / float(s[k + 1].geometry.radius)
+        return (n - 1.0) * (c1 - c2)
+
+    assert rows[3].power == pytest.approx(thin(3), rel=1e-6)
+    assert rows[4].power == pytest.approx(thin(4), rel=1e-6)
+
+
+def test_remap_moves_or_clears_focus_and_candidate(service):
+    seen = []
+    service.focusChanged.connect(seen.append)
+    service._focus = 3
+    service.remap_surfaces({3: 4})
+    assert service.focused_surface() == 4 and seen == [4]
+    service.set_candidate(GlassRef(GlassKind.CATALOG, "N-BK7", "schott"))
+    service.remap_surfaces({4: None})
+    assert service.focused_surface() is None and seen == [4, None]
+    assert service.candidate() is None

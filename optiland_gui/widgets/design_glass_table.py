@@ -99,7 +99,7 @@ class _BadgeDelegate(QStyledItemDelegate):
         painter.restore()
 
     def sizeHint(self, option, index) -> QSize:
-        return QSize(60, 22)
+        return QSize(96, 22)
 
 
 class DesignGlassTable(QWidget):
@@ -131,8 +131,25 @@ class DesignGlassTable(QWidget):
         self.table.setShowGrid(False)
         self.table.setItemDelegateForColumn(6, _BadgeDelegate(self.table))
         header = self.table.horizontalHeader()
-        header.setStretchLastSection(True)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setStretchLastSection(False)
+        header.setMinimumSectionSize(24)
+        # Fixed widths from the font, so S, Glass, nd and Vd fit a narrow dock
+        # and the rest scrolls; the glass name elides instead of shrinking them.
+        metrics = self.table.fontMetrics()
+        widths = {
+            0: metrics.horizontalAdvance("S0") + 22,
+            1: 104,
+            2: metrics.horizontalAdvance("1.00000") + 26,
+            3: metrics.horizontalAdvance("00.00") + 26,
+            4: metrics.horizontalAdvance("+0.0000") + 26,
+            5: metrics.horizontalAdvance("0000.0") + 26,
+            6: 96,
+            7: metrics.horizontalAdvance("substitute") + 14,
+        }
+        for column, width in widths.items():
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
+            self.table.setColumnWidth(column, width)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._menu)
         self.show_all = QCheckBox("Show non-glass rows", self)
@@ -176,8 +193,9 @@ class DesignGlassTable(QWidget):
             if self.show_all.isChecked() or r.ref.kind in SUBSTITUTABLE_KINDS
         ]
         has_glass = any(r.ref.kind in SUBSTITUTABLE_KINDS for r in rows)
-        self.table.setVisible(has_glass or self.show_all.isChecked())
-        self.empty.setVisible(not self.table.isVisible())
+        show_table = has_glass or self.show_all.isChecked()
+        self.table.setVisible(show_table)
+        self.empty.setVisible(not show_table)
         self._updating = True
         try:
             self.table.setRowCount(len(shown))
@@ -205,6 +223,8 @@ class DesignGlassTable(QWidget):
         for column, text in enumerate(values):
             item = QTableWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, row.surface)
+            if column == 1:
+                item.setToolTip(ref.label())
             if muted:
                 item.setForeground(QBrush(QColor("#8D969F")))
             if column >= 2 and column <= 5:

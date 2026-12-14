@@ -253,9 +253,23 @@ def test_strip_collapses_below_800_px_unless_user_chose(qapp, window):
     manager = window.panel_manager
     service = manager.materials_service
     window.resize(1280, 720)
+    manager._materials_strip_remembered = None  # a first activation
     manager.activate_workspace("materials")
     qapp.processEvents()
     assert not manager.materials_strip_dock.isVisible()
+    # A user toggle survives later activations.
+    manager.materials_strip_dock.show()
+    manager.activate_workspace("design")
+    manager.activate_workspace("materials")
+    qapp.processEvents()
+    assert manager.materials_strip_dock.isVisible()
+    manager.materials_strip_dock.hide()
+    manager.activate_workspace("design")
+    manager.activate_workspace("materials")
+    qapp.processEvents()
+    assert not manager.materials_strip_dock.isVisible()
+    manager.activate_workspace("design")
+    manager._materials_strip_remembered = None
     service.set_strip_visible(True)
     manager.activate_workspace("materials")
     qapp.processEvents()
@@ -388,3 +402,46 @@ def test_picker_preview_callback_reaches_service(qapp, live):
     panel._on_picker_preview(((1, BK7),), "coarse")
     assert requests[-1] == ([(1, BK7)], "coarse")
     assert picker._preview_cb == panel._on_picker_preview
+
+
+def test_card_refresh_keeps_one_row_per_property(qapp, panel):
+    from optiland_gui.widgets.glass_card import FIELDS
+
+    panel.service.focus_surface(3)
+    card = panel.card
+    for _ in range(3):
+        card.refresh()
+    qapp.processEvents()
+    assert card.grid.count() == len(FIELDS) * 3
+    labels = [
+        w.text() for w in card.findChildren(type(card.title)) if w.parent() is card
+    ]
+    assert labels.count("nd") == 1 and labels.count("Vd") == 1
+    panel.service.focus_surface(1)
+    qapp.processEvents()
+    assert card.grid.count() == len(FIELDS) * 3
+    assert (
+        len([w for w in card.findChildren(type(card.title)) if w.text() == "nd"]) == 1
+    )
+
+
+def test_empty_state_only_without_glass_rows(qapp, panel):
+    table = panel.design_table
+    assert table.table.isVisible() and not table.empty.isVisible()
+    table.set_rows([])
+    assert table.empty.isVisible() and not table.table.isVisible()
+    table.set_rows(panel.service.rows())
+    assert table.table.isVisible() and not table.empty.isVisible()
+
+
+def test_design_table_shows_name_and_optics_without_scrolling(qapp, window, panel):
+    window.resize(1280, 720)
+    qapp.processEvents()
+    view = panel.design_table.table
+    header = view.horizontalHeader()
+    visible = view.viewport().width()
+    # The offscreen test font is wider than the real one: S, Glass and nd fit
+    # entirely and Vd starts inside the viewport (screenshots show all four).
+    for column in (0, 1, 2):
+        assert header.sectionPosition(column) + header.sectionSize(column) <= visible
+    assert header.sectionPosition(3) < visible

@@ -732,7 +732,9 @@ class LensEditor(QWidget):
             surface_index, suggested_type
         )
 
-    def attach_glass_picker(self, widget, index, delegate) -> None:
+    def attach_glass_picker(
+        self, widget: QLineEdit, index: QModelIndex, delegate: QStyledItemDelegate
+    ) -> None:
         """Attach the smart glass picker to a material cell editor."""
         from .widgets.glass_picker import attach_glass_picker, make_shared_picker
 
