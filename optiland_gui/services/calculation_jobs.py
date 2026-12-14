@@ -272,15 +272,18 @@ class CalculationJobs(QObject):
         Detached explicit jobs may finish against an older document; their data
         can be offered for review but never automatically overwrite current edits.
         """
+        return self._is_live_target(request) and (
+            request.snapshot is None
+            or request.snapshot.backend == BackendConfig.capture()
+        )
+
+    def _is_live_target(self, request: JobRequest) -> bool:
+        """Whether *request* still matches the open document and its target."""
         return (
             not self._closed
             and request.document == self.document.token
             and request.generation == self._generations.get(request.target, 0)
             and self._visible.get(request.target, True)
-            and (
-                request.snapshot is None
-                or request.snapshot.backend == BackendConfig.capture()
-            )
         )
 
     def set_target_visible(self, target: str, visible: bool) -> None:

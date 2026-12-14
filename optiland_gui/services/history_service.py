@@ -30,22 +30,37 @@ def split_history_state(state: dict) -> tuple[dict, dict | None]:
     return state, None
 
 
+def _same_mapping(first: dict, second: object) -> bool:
+    """Compare a dict state with another state key by key."""
+    return (
+        isinstance(second, dict)
+        and first.keys() == second.keys()
+        and all(same_state(value, second[key]) for key, value in first.items())
+    )
+
+
+def _same_sequence(first: list | tuple, second: object) -> bool:
+    """Compare a list or tuple state with another state element by element."""
+    return (
+        isinstance(second, list | tuple)
+        and len(first) == len(second)
+        and all(map(same_state, first, second))
+    )
+
+
 def same_state(first: object, second: object) -> bool:
     """Compare two serialized states that may hold arrays and NaN values."""
     if isinstance(first, dict):
-        return (
-            isinstance(second, dict)
-            and first.keys() == second.keys()
-            and all(same_state(value, second[key]) for key, value in first.items())
-        )
+        return _same_mapping(first, second)
     if isinstance(first, list | tuple):
-        return (
-            isinstance(second, list | tuple)
-            and len(first) == len(second)
-            and all(map(same_state, first, second))
-        )
+        return _same_sequence(first, second)
     if first is second:
         return True
+    return _same_leaf(first, second)
+
+
+def _same_leaf(first: object, second: object) -> bool:
+    """Compare two non-container values, treating NaN as equal to NaN."""
     try:
         if hasattr(first, "shape") or hasattr(second, "shape"):
             # to_numpy detaches tensors that track gradients.
@@ -126,6 +141,17 @@ class HistoryService(QObject):
     def cancel(self):
         self.jobs.cancel_target(self.target)
 
+    def _is_stale(self, result, manager) -> bool:
+        """Whether a finished history job no longer matches the live document."""
+        if not result.current or not self.jobs.is_current(result.request):
+            return True
+        token, revision, expected, direction, _current = result.request.context
+        return (
+            token != self.connector.document_state.edit_token
+            or revision != manager.revision
+            or manager.peek(direction) is not expected
+        )
+
     @Slot(object)
     def _finished(self, result):
         if self.request is None or result.request.job_id != self.request.job_id:
@@ -133,15 +159,9 @@ class HistoryService(QObject):
         self.request = None
         status, message = result.status, result.error
         if status == "succeeded":
-            token, revision, expected, direction, current = result.request.context
+            _token, _revision, expected, direction, current = result.request.context
             manager = self.connector._undo_redo_manager
-            if (
-                not result.current
-                or not self.jobs.is_current(result.request)
-                or token != self.connector.document_state.edit_token
-                or revision != manager.revision
-                or manager.peek(direction) is not expected
-            ):
+            if self._is_stale(result, manager):
                 status = "stale"
                 message = "History was not applied because the design changed."
             else:
