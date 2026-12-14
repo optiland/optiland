@@ -284,7 +284,7 @@ class RealRays(BaseRays):
         nx, ny, nz, dot = self._align_surface_normal(nx, ny, nz)
 
         if is_reflective:
-            sgn = -1
+            sgn = 1
             n2c = n2 * sgn
             self.L = (
                 self.L0 * d * n1 * ny**2
