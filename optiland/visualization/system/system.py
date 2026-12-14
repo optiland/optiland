@@ -155,11 +155,11 @@ class OpticalSystem:
         list of components.
         """
         self.components = []
+        self._paraxial_path = None
         n = self.optic.surfaces.n(self.optic.primary_wavelength)  # refractive indices
         num_surf = self.optic.surfaces.num_surfaces
 
         lens_surfaces = []
-        path = None
 
         for k, surf in enumerate(self.optic.surfaces):
             extent = self.rays.r_extent[k]
@@ -179,13 +179,8 @@ class OpticalSystem:
 
             # Surface is a mirror
             elif surf.interaction_model.is_reflective:
-                backing_sign = 1.0
-                if surf.mirror_thickness:
-                    if path is None:
-                        path = self.optic.surfaces.build_paraxial_path()
-                    backing_sign = -1.0 if path.axis_alignments[k] < 0 else 1.0
                 lens_surfaces = self._add_mirror_component(
-                    surf, extent, lens_surfaces, backing_sign
+                    surf, extent, lens_surfaces, self._backing_sign(k, surf)
                 )
 
             # Front or back surface of a lens
@@ -201,6 +196,18 @@ class OpticalSystem:
         # add final lens, if any
         if lens_surfaces:
             self._add_component("lens", lens_surfaces)
+
+    def _backing_sign(self, k: int, surf) -> float:
+        """Sign of the mirror substrate side along the local axis of surface ``k``.
+
+        The paraxial path is built once per identification, and only when a
+        mirror with a substrate needs it.
+        """
+        if not surf.mirror_thickness:
+            return 1.0
+        if self._paraxial_path is None:
+            self._paraxial_path = self.optic.surfaces.build_paraxial_path()
+        return -1.0 if self._paraxial_path.axis_alignments[k] < 0 else 1.0
 
     def _apply_component_colors(self, colorizer: ComponentColorizer) -> None:
         """Resolve each colorable component's colors with the colorizer."""

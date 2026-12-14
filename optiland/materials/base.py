@@ -409,15 +409,24 @@ class BaseMaterial(ABC):
             self._cache_context = None
             return self._compute_grad_aware(calculate, wavelength, **kwargs)
 
+        self._sync_cache_context(state)
+        cache = self._n_cache if property_name == "n" else self._k_cache
+        return self._cached_evaluation(cache, calculate, wavelength, kwargs)
+
+    def _sync_cache_context(self, state: tuple) -> None:
+        """Drop both caches when the backend context or optical state changed."""
         context = (self._backend_context(), state)
         if context != self._cache_context:
             self._n_cache.clear()
             self._k_cache.clear()
             self._cache_context = context
 
-        # Only non-trainable, tracked inputs reach cache lookup or reduction.
-        # Equal values do not imply equal derivatives for each query element.
-        cache = self._n_cache if property_name == "n" else self._k_cache
+    def _cached_evaluation(self, cache: dict, calculate, wavelength, kwargs: dict):
+        """Look up or compute one n/k result in the given cache.
+
+        Only non-trainable, tracked inputs reach cache lookup or reduction.
+        Equal values do not imply equal derivatives for each query element.
+        """
         cache_key = self._create_cache_key(wavelength, **kwargs)
         uniform = self._is_uniform_key(cache_key) and all(
             value is None or np.isscalar(value) for value in kwargs.values()

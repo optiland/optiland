@@ -194,10 +194,33 @@ class LevenbergController:
                 return -(V @ z) / d
 
         # ||D dx|| decreases in lambda; ||D^-1 g|| / Delta overshoots the root.
-        lower, upper = 0.0, float(np.linalg.norm(c)) / delta
+        upper = float(np.linalg.norm(c)) / delta
         if upper == 0.0:  # zero gradient: nothing to gain
             self.lam, self.on_boundary = 0.0, False
             return np.zeros(J.shape[1])
+        lam = self._solve_lambda(s, c, delta, upper)
+        z = c / (s**2 + lam)
+        size = float(np.linalg.norm(z))
+        if size > 0:
+            z = z * (delta / size)  # land exactly on the boundary
+        self.lam, self.on_boundary = lam, True
+        return -(V @ z) / d
+
+    def _solve_lambda(
+        self, s: np.ndarray, c: np.ndarray, delta: float, upper: float
+    ) -> float:
+        """Find ``lambda`` with ``||D dx(lambda)|| ~ Delta`` by safeguarded Newton.
+
+        Args:
+            s: Singular values of ``J D^-1``.
+            c: ``s * u``, the scaled gradient in the singular basis.
+            delta: The trust radius.
+            upper: Upper bracket of ``lambda``, ``||c|| / Delta``.
+
+        Returns:
+            The damping, within ``_RADIUS_RTOL`` of the radius when it converges.
+        """
+        lower = 0.0
         lam = self.lam if 0.0 < self.lam < upper else 1e-3 * upper
         for _ in range(_MAX_LAMBDA_ITER):
             if not lower <= lam <= upper:
@@ -216,12 +239,7 @@ class LevenbergController:
             lam = lam + ratio * size / delta
             if abs(size - delta) < _RADIUS_RTOL * delta:
                 break
-        z = c / (s**2 + lam)
-        size = float(np.linalg.norm(z))
-        if size > 0:
-            z = z * (delta / size)  # land exactly on the boundary
-        self.lam, self.on_boundary = lam, True
-        return -(V @ z) / d
+        return lam
 
     def _svd(self, J: np.ndarray, r: np.ndarray, d: np.ndarray) -> tuple:
         """Thin SVD of ``J D^-1`` cached per ``(J, D)``: ``s, V, U^T r``."""
