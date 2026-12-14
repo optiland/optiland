@@ -325,7 +325,7 @@ class MaterialsPanel(QObject):
             self.service.apply([(surface, ref)])
         except (NotImplementedError, ValueError) as exc:
             self.last_message = str(exc)
-            self.card.message.setText(f"{exc} Switch to raw swap to apply now.")
+            self.card.message.setText(str(exc))
 
     def _on_badge_clicked(self, surface: int, name: str, badge: str) -> None:
         if badge == "ambiguous":
@@ -360,6 +360,17 @@ class MaterialsPanel(QObject):
         files = self._file_service()
         if files is not None:
             files.add_embedded_to_library()
+
+    def strip_should_show(self, window_height: int) -> bool:
+        """Return whether the dispersion strip dock shows at a window height.
+
+        An explicit stored choice wins; otherwise the strip is collapsed below
+        ``STRIP_MIN_WINDOW_HEIGHT``.
+        """
+        stored = self.service.strip_visible()
+        return (
+            stored if stored is not None else window_height >= STRIP_MIN_WINDOW_HEIGHT
+        )
 
     def activate(self) -> None:
         """Called when the workspace opens; builds the map on first call."""
@@ -561,17 +572,23 @@ class MaterialsPanel(QObject):
         )
 
     def _sync_compensation(self, *_args) -> None:
-        keep = self.service.compensation() is Compensation.POWER_REFOCUS
+        service = self.service
+        available = service.power_refocus_available()
+        keep = available and service.compensation() is Compensation.POWER_REFOCUS
         button = self.map_host.comp_button
         button.blockSignals(True)
         button.setChecked(keep)
         button.blockSignals(False)
+        button.setEnabled(available)
         button.setText("Keep power" if keep else "Raw swap")
-        button.setToolTip(
-            "Substitutions keep element power and refocus."
-            if keep
-            else "Substitutions change only the glass."
-        )
+        if not available:
+            button.setToolTip("Power-preserving swap arrives with live preview")
+        else:
+            button.setToolTip(
+                "Substitutions keep element power and refocus."
+                if keep
+                else "Substitutions change only the glass."
+            )
 
     def shutdown(self) -> None:
         """Stop the service."""

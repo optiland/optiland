@@ -245,6 +245,6 @@ class GlassCard(QWidget):
         try:
             self._service.apply([(focus, ref)])
         except NotImplementedError as exc:
-            self.message.setText(f"{exc} Switch to raw swap to apply now.")
+            self.message.setText(str(exc))
         except ValueError as exc:
             self.message.setText(str(exc))

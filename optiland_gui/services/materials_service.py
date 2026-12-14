@@ -113,6 +113,9 @@ class MaterialsService(QObject):
         self._connector = connector
         self._palette: Palette | None = None  # None: derive from the design
         self._compensation = Compensation.POWER_REFOCUS
+        #: W5 flips this once power-preserving swaps exist; until then the
+        #: effective compensation is RAW and the stored setting is untouched.
+        self._power_refocus_available = False
         self._strip_visible: bool | None = None
         self._finder: dict = {}
         self._vary: dict[int, str] = {}
@@ -377,8 +380,18 @@ class MaterialsService(QObject):
         return Palette(catalogs=tuple(catalogs) or DEFAULT_CATALOGS)
 
     def compensation(self) -> Compensation:
-        """Return the current compensation mode."""
+        """Return the stored compensation setting (what the user chose)."""
         return self._compensation
+
+    def power_refocus_available(self) -> bool:
+        """Return whether power-preserving swaps can be used yet."""
+        return self._power_refocus_available
+
+    def effective_compensation(self) -> Compensation:
+        """Return the mode swaps actually use (RAW until W5 lands)."""
+        if self._power_refocus_available:
+            return self._compensation
+        return Compensation.RAW
 
     def strip_visible(self) -> bool | None:
         """Return the stored strip visibility, or None for the size default."""
@@ -437,10 +450,11 @@ class MaterialsService(QObject):
         swaps: list[tuple[int, GlassRef]],
         powers: list[tuple[int, float]] | None = None,
     ) -> None:
-        """Apply substitutions as one undo entry (RAW compensation only).
+        """Apply substitutions as one undo entry (effective RAW mode only).
 
-        Power-preserving apply and finder powers need the substitution engine
-        of W5/W6 and raise ``NotImplementedError`` until then.
+        While power-preserving swaps are unavailable the effective mode is RAW,
+        so this works with default settings. Finder powers need the engine of
+        W5/W6 and raise ``NotImplementedError`` until then.
 
         Args:
             swaps: ``(surface, glass)`` pairs.
@@ -450,7 +464,7 @@ class MaterialsService(QObject):
             NotImplementedError: In POWER_REFOCUS mode or with ``powers``.
             ValueError: If a surface cannot take a substitution.
         """
-        if powers is not None or self._compensation is not Compensation.RAW:
+        if powers is not None or self.effective_compensation() is not Compensation.RAW:
             raise NotImplementedError(
                 "Power-preserving apply arrives with the preview worker (W5)."
             )

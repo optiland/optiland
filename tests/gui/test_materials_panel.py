@@ -67,8 +67,7 @@ def test_fits_1280_by_720(qapp, window, panel):
         "MaterialsDesignDock",
         "MaterialsMapDock",
         "MaterialsCardDock",
-        "MaterialsStripDock",
-    }
+    }  # the dispersion strip is collapsed below 800 px
     for dock in visible:
         assert window.rect().contains(dock.geometry()), dock.objectName()
 
@@ -123,15 +122,20 @@ def test_hud_and_card(qapp, panel):
     assert card.apply_button.isEnabled()
 
 
-def test_apply_button_raw_and_power_mode_message(qapp, window, panel):
+def test_keep_power_is_disabled_until_live_preview(qapp, panel):
+    button = panel.map_host.comp_button
+    assert not button.isEnabled()
+    assert button.toolTip() == "Power-preserving swap arrives with live preview"
+    assert panel.service.compensation() is Compensation.POWER_REFOCUS  # untouched
+    assert panel.service.effective_compensation() is Compensation.RAW
+
+
+def test_apply_works_with_default_settings(qapp, window, panel):
     service, card = panel.service, panel.card
     service.focus_surface(1)
     service.set_candidate(GlassRef(GlassKind.CATALOG, "N-BK7", "schott"))
     card.apply_button.click()
-    assert "Switch to raw swap" in card.message.text()
-    panel.map_host.comp_button.setChecked(False)
-    assert service.compensation() is Compensation.RAW
-    card.apply_button.click()
+    assert card.message.text() == ""
     optic = window.connector.get_optic()
     assert optic.surfaces[1].material_post.name == "N-BK7"
     window.connector.undo()
@@ -245,3 +249,19 @@ def test_dispersion_strip_curves(qapp, panel):
     strip.mode_button.setChecked(True)
     assert (strip.curves()[1][1] < 0).all()  # normal dispersion: dn/dlambda < 0
     strip.mode_button.setChecked(False)
+
+
+def test_strip_collapses_below_800_px_unless_user_chose(qapp, window):
+    manager = window.panel_manager
+    service = manager.materials_service
+    window.resize(1280, 720)
+    manager.activate_workspace("materials")
+    qapp.processEvents()
+    assert not manager.materials_strip_dock.isVisible()
+    service.set_strip_visible(True)
+    manager.activate_workspace("materials")
+    qapp.processEvents()
+    assert manager.materials_strip_dock.isVisible()
+    service.restore(None)
+    assert manager.materials_panel.strip_should_show(900)
+    assert not manager.materials_panel.strip_should_show(720)

@@ -702,6 +702,10 @@ class PanelManager:
             self.apply_workspace_sizes()
             if name == "materials" and getattr(self, "materials_panel", None):
                 self.materials_panel.activate()
+                visible = self.materials_panel.strip_should_show(
+                    self.main_window.height()
+                )
+                self.materials_strip_dock.setVisible(visible)
             sidebar_widget = getattr(self, "sidebar_content_widget", None)
             if sidebar_widget is not None:
                 sidebar_widget.select(name)

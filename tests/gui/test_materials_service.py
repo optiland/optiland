@@ -136,8 +136,16 @@ def test_candidate_signal(service):
     assert seen == [ref] and service.candidate() == ref
 
 
+def test_default_settings_apply_raw_until_refocus_exists(service):
+    assert service.effective_compensation() is Compensation.RAW
+    assert service.compensation() is Compensation.POWER_REFOCUS
+    service.apply([(1, GlassRef(GlassKind.CATALOG, "N-BK7", "schott"))])
+    assert service.last_apply_label.startswith("Glass: S1")
+
+
 def test_power_preserving_apply_pending(service):
     ref = GlassRef(GlassKind.CATALOG, "N-BK7", "schott")
+    service._power_refocus_available = True
     with pytest.raises(NotImplementedError):
         service.apply([(1, ref)])
     for call in (
