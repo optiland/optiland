@@ -110,14 +110,7 @@ class OddAsphere(EvenAsphere):
 
         """
         dfdx, dfdy = self._slopes_from_terms(x, y, self._odd_terms(x, y))
-
-        mag = be.sqrt(dfdx**2 + dfdy**2 + 1)
-
-        nx = dfdx / mag
-        ny = dfdy / mag
-        nz = -1 / mag
-
-        return nx, ny, nz
+        return self._normal_from_slopes(dfdx, dfdy)
 
     def _odd_terms(self, x, y):
         """Return r**2, r, the mask r > 0 and the root of the conic.
