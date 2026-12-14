@@ -297,7 +297,9 @@ def test_card_refresh_keeps_one_row_per_property(qapp, panel):
     panel.service.focus_surface(1)
     qapp.processEvents()
     assert card.grid.count() == len(FIELDS) * 3
-    assert len([w for w in card.findChildren(type(card.title)) if w.text() == "nd"]) == 1
+    assert (
+        len([w for w in card.findChildren(type(card.title)) if w.text() == "nd"]) == 1
+    )
 
 
 def test_empty_state_only_without_glass_rows(qapp, panel):
