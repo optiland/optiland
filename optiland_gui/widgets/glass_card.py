@@ -45,6 +45,7 @@ FIELDS = (
     ("Density (g/cm³)", "density", "provenance_density", "{:.2f}"),
 )
 DASH = "—"
+PROVENANCE_WORDS = ("catalog", "derived", "missing", "user", "model", "computed")
 
 
 def _fmt(value, pattern: str) -> str:
@@ -100,6 +101,10 @@ class GlassCard(QWidget):
         self.badges.setSpacing(4)
         self.grid = QGridLayout()
         self.grid.setColumnStretch(1, 1)
+        metrics = self.fontMetrics()
+        self._tag_width = (
+            max(metrics.horizontalAdvance(w) for w in PROVENANCE_WORDS) + 16
+        )
         self.range_label = QLabel(self)
         self.range_label.setObjectName("MaterialsNote")
         self.range_label.setWordWrap(True)
@@ -178,14 +183,15 @@ class GlassCard(QWidget):
             self.apply_button.setToolTip("")
 
     def _fill(self, ref: GlassRef | None) -> None:
-        while self.badges.count():
-            item = self.badges.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
-        while self.grid.count():
-            item = self.grid.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
+        for layout in (self.badges, self.grid):
+            while layout.count():
+                item = layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    # Detach now: deleteLater alone leaves the old rows painted.
+                    widget.hide()
+                    widget.setParent(None)
+                    widget.deleteLater()
         self.range_label.setText("")
         if ref is None:
             self.title.setText("No glass selected")
@@ -209,6 +215,7 @@ class GlassCard(QWidget):
             tag = QLabel(provenance)
             tag.setObjectName("ProvenanceBadge")
             tag.setProperty("provenance", provenance)
+            tag.setMinimumWidth(self._tag_width)
             self.grid.addWidget(tag, i, 2)
         if entry is not None:
             low, high = entry.get("lambda_min"), entry.get("lambda_max")
