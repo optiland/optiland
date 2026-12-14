@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.fileio import (
@@ -19,6 +20,9 @@ from optiland.fileio import (
     save_zemax_file,
 )
 from optiland.optic import Optic
+
+if TYPE_CHECKING:
+    from optiland_gui.services.material_library import EmbedReport
 
 
 class SpecialFloatEncoder(json.JSONEncoder):
@@ -110,6 +114,7 @@ class FileService:
     def __init__(self, connector: object) -> None:
         self._connector = connector
         self._current_filepath: str | None = None
+        self.pending_embedded: list[dict] = []
         from optiland_gui.services.file_operations import FileOperations
 
         self.operations = FileOperations(self, connector)
@@ -142,6 +147,7 @@ class FileService:
             self._connector._optic, is_specific_new_system=True
         )
         self._current_filepath = None
+        self.pending_embedded = []
         self._connector.set_modified(False)
         self._connector.notify_change("replacement")
         self._restore_gui(None)
@@ -159,6 +165,7 @@ class FileService:
         self.operations.cancel_pending()
         try:
             gui = None
+            embedded_report = None
             _name, extension = os.path.splitext(filepath)
             if extension.lower() == ".zmx":
                 candidate = load_zemax_file(filepath)
@@ -166,11 +173,16 @@ class FileService:
             else:
                 with open(filepath, encoding="utf-8") as f:
                     data = json.load(f, object_hook=json_inf_nan_hook)
-                candidate = Optic.from_dict(data)
                 gui = data.get("gui")
+                embedded_report = self._register_embedded(gui)
+                candidate = Optic.from_dict(data)
                 current_filepath = filepath
             self._publish_candidate(
-                candidate, current_filepath, modified=False, gui=gui
+                candidate,
+                current_filepath,
+                modified=False,
+                gui=gui,
+                embedded_report=embedded_report,
             )
             self._toast(f"Opened \u2014 {os.path.basename(filepath)}", "info")
         except Exception as e:
@@ -188,6 +200,9 @@ class FileService:
         try:
             data = self._connector._capture_optic_state()
             data["gui"] = self._connector.gui_state.capture()
+            from optiland_gui.services.material_library import embed_in_gui
+
+            embed_in_gui(data["gui"], self._connector._optic)
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4, cls=SpecialFloatEncoder)
             self._current_filepath = filepath
@@ -291,6 +306,56 @@ class FileService:
         """
         return self._current_filepath
 
+    def _register_embedded(self, gui: dict | None) -> EmbedReport | None:
+        """Register glasses embedded in a lens file for this session.
+
+        Returns the report, or None when the file embeds nothing.
+        """
+        from optiland_gui.services.material_library import (
+            embedded_entries,
+            register_embedded,
+        )
+
+        entries = embedded_entries(gui)
+        self.pending_embedded = entries
+        if not entries:
+            return None
+        return register_embedded(entries)
+
+    def _announce_embedded(self, report: EmbedReport | None) -> None:
+        """Toast how many custom glasses the file brought in."""
+        if report is None:
+            return
+        if report.loaded:
+            n = report.loaded
+            self._toast(
+                f"{n} custom glass{'es' if n != 1 else ''} loaded from file",
+                "info",
+                sub="Add to library: Materials > Library",
+            )
+        if report.clashes:
+            self._toast(
+                "Custom glass differs from your library; the file's version "
+                f"is used: {', '.join(report.clashes)}",
+                "warning",
+            )
+        for name, message in report.failed:
+            self._toast(f"Embedded glass {name} not loaded: {message}", "warning")
+
+    def add_embedded_to_library(self, root: str | None = None) -> int:
+        """Write the glasses of the last loaded file into the user library.
+
+        Args:
+            root: Library folder; defaults to ``~/.optiland/catalogs``.
+
+        Returns:
+            The number of glasses written.
+        """
+        from optiland_gui.services.material_library import add_embedded_to_library
+
+        report = add_embedded_to_library(getattr(self, "pending_embedded", []), root)
+        return len(report.written)
+
     def _restore_gui(self, data: dict | None) -> None:
         """Restore the GUI setup saved with a lens; problems only warn."""
         for warning in self._connector.gui_state.restore(data):
@@ -304,6 +369,7 @@ class FileService:
         modified,
         validated=False,
         gui: dict | None = None,
+        embedded_report: EmbedReport | None = None,
     ):
         """Validate before changing document ownership, history or path state."""
         if not validated:
@@ -313,4 +379,7 @@ class FileService:
         self._current_filepath = filepath
         self._connector.set_modified(modified)
         self._connector.notify_change("replacement")
+        if embedded_report is None:
+            embedded_report = self._register_embedded(gui)
         self._restore_gui(gui)
+        self._announce_embedded(embedded_report)
