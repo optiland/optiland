@@ -9,12 +9,78 @@ Corentin Nannini, 2025
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland.thin_film import ThinFilmStack
+
+
+def _mean_property(
+    evaluate: Callable[..., Any],
+    wavelength_nm: float | list[float],
+    aoi_deg: float,
+    polarization: str,
+) -> float:
+    """Evaluate a stack property and return its scalar value or mean.
+
+    Args:
+        evaluate: Bound stack method ``(wavelengths, aoi, polarization)`` such as
+            ``stack.reflectance_nm_deg``.
+        wavelength_nm: Wavelength(s) in nanometers.
+        aoi_deg: Angle of incidence in degrees.
+        polarization: Polarization state ('s', 'p', 'u').
+
+    Returns:
+        float: The value for a single point, otherwise the mean over all points.
+    """
+    # Convert to arrays for consistency
+    wl_nm = be.atleast_1d(wavelength_nm)
+    aoi = be.atleast_1d(aoi_deg)
+
+    values = evaluate(wl_nm, aoi, polarization)
+
+    # Return scalar if single point, mean if multiple points
+    if values.size == 1:
+        return float(values.item())
+    else:
+        return float(be.mean(values))
+
+
+def _weighted_property(
+    evaluate: Callable[..., Any],
+    wavelengths_nm: list[float],
+    weights: list[float],
+    aoi_deg: float,
+    polarization: str,
+) -> float:
+    """Evaluate a stack property and return its weighted average.
+
+    Args:
+        evaluate: Bound stack method ``(wavelengths, aoi, polarization)`` such as
+            ``stack.reflectance_nm_deg``.
+        wavelengths_nm: List of wavelengths in nanometers.
+        weights: List of weights for each wavelength (normalized internally).
+        aoi_deg: Angle of incidence in degrees.
+        polarization: Polarization state ('s', 'p', 'u').
+
+    Returns:
+        float: The weighted average of the property.
+    """
+    wl_nm = be.array(wavelengths_nm)
+    w = be.array(weights)
+    aoi = be.atleast_1d(aoi_deg)
+
+    # Normalize weights
+    w = w / be.sum(w)
+
+    values = evaluate(wl_nm, aoi, polarization)
+
+    # Return weighted average
+    return float(be.sum(values.flatten() * w))
 
 
 class ThinFilmOperand:
@@ -45,18 +111,9 @@ class ThinFilmOperand:
             float: The reflectance value. If multiple wavelengths are provided,
                 returns the mean reflectance.
         """
-        # Convert to arrays for consistency
-        wl_nm = be.atleast_1d(wavelength_nm)
-        aoi = be.atleast_1d(aoi_deg)
-
-        # Compute reflectance
-        R = stack.reflectance_nm_deg(wl_nm, aoi, polarization)
-
-        # Return scalar if single point, mean if multiple points
-        if R.size == 1:
-            return float(R.item())
-        else:
-            return float(be.mean(R))
+        return _mean_property(
+            stack.reflectance_nm_deg, wavelength_nm, aoi_deg, polarization
+        )
 
     @staticmethod
     def transmittance(
@@ -77,18 +134,9 @@ class ThinFilmOperand:
             float: The transmittance value. If multiple wavelengths are provided,
                 returns the mean transmittance.
         """
-        # Convert to arrays for consistency
-        wl_nm = be.atleast_1d(wavelength_nm)
-        aoi = be.atleast_1d(aoi_deg)
-
-        # Compute transmittance
-        T = stack.transmittance_nm_deg(wl_nm, aoi, polarization)
-
-        # Return scalar if single point, mean if multiple points
-        if T.size == 1:
-            return float(T.item())
-        else:
-            return float(be.mean(T))
+        return _mean_property(
+            stack.transmittance_nm_deg, wavelength_nm, aoi_deg, polarization
+        )
 
     @staticmethod
     def absorptance(
@@ -109,18 +157,9 @@ class ThinFilmOperand:
             float: The absorptance value. If multiple wavelengths are provided,
                 returns the mean absorptance.
         """
-        # Convert to arrays for consistency
-        wl_nm = be.atleast_1d(wavelength_nm)
-        aoi = be.atleast_1d(aoi_deg)
-
-        # Compute absorptance
-        A = stack.absorptance_nm_deg(wl_nm, aoi, polarization)
-
-        # Return scalar if single point, mean if multiple points
-        if A.size == 1:
-            return float(A.item())
-        else:
-            return float(be.mean(A))
+        return _mean_property(
+            stack.absorptance_nm_deg, wavelength_nm, aoi_deg, polarization
+        )
 
     @staticmethod
     def reflectance_weighted(
@@ -142,18 +181,9 @@ class ThinFilmOperand:
         Returns:
             float: The weighted reflectance value.
         """
-        wl_nm = be.array(wavelengths_nm)
-        w = be.array(weights)
-        aoi = be.atleast_1d(aoi_deg)
-
-        # Normalize weights
-        w = w / be.sum(w)
-
-        # Compute reflectance
-        R = stack.reflectance_nm_deg(wl_nm, aoi, polarization)
-
-        # Return weighted average
-        return float(be.sum(R.flatten() * w))
+        return _weighted_property(
+            stack.reflectance_nm_deg, wavelengths_nm, weights, aoi_deg, polarization
+        )
 
     @staticmethod
     def transmittance_weighted(
@@ -175,18 +205,9 @@ class ThinFilmOperand:
         Returns:
             float: The weighted transmittance value.
         """
-        wl_nm = be.array(wavelengths_nm)
-        w = be.array(weights)
-        aoi = be.atleast_1d(aoi_deg)
-
-        # Normalize weights
-        w = w / be.sum(w)
-
-        # Compute transmittance
-        T = stack.transmittance_nm_deg(wl_nm, aoi, polarization)
-
-        # Return weighted average
-        return float(be.sum(T.flatten() * w))
+        return _weighted_property(
+            stack.transmittance_nm_deg, wavelengths_nm, weights, aoi_deg, polarization
+        )
 
     @staticmethod
     def absorptance_weighted(
@@ -208,15 +229,6 @@ class ThinFilmOperand:
         Returns:
             float: The weighted absorptance value.
         """
-        wl_nm = be.array(wavelengths_nm)
-        w = be.array(weights)
-        aoi = be.atleast_1d(aoi_deg)
-
-        # Normalize weights
-        w = w / be.sum(w)
-
-        # Compute absorptance
-        A = stack.absorptance_nm_deg(wl_nm, aoi, polarization)
-
-        # Return weighted average
-        return float(be.sum(A.flatten() * w))
+        return _weighted_property(
+            stack.absorptance_nm_deg, wavelengths_nm, weights, aoi_deg, polarization
+        )
