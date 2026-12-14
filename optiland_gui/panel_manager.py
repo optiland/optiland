@@ -684,6 +684,11 @@ class PanelManager:
         if layout is None or spec.focus not in docks:
             raise ValueError(f"Workspace {name!r} has no available docks")
         window = self.main_window
+        if self.current_workspace == "materials" and hasattr(
+            self, "materials_strip_dock"
+        ):
+            # Keep a user's toggle of the dispersion strip across workspaces.
+            self._materials_strip_remembered = not self.materials_strip_dock.isHidden()
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
         try:
@@ -702,10 +707,13 @@ class PanelManager:
             self.apply_workspace_sizes()
             if name == "materials" and getattr(self, "materials_panel", None):
                 self.materials_panel.activate()
-                visible = self.materials_panel.strip_should_show(
-                    self.main_window.height()
-                )
-                self.materials_strip_dock.setVisible(visible)
+                remembered = getattr(self, "_materials_strip_remembered", None)
+                if remembered is None:
+                    # Only the first activation applies the height default.
+                    remembered = self.materials_panel.strip_should_show(
+                        self.main_window.height()
+                    )
+                self.materials_strip_dock.setVisible(remembered)
             sidebar_widget = getattr(self, "sidebar_content_widget", None)
             if sidebar_widget is not None:
                 sidebar_widget.select(name)

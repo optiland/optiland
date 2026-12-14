@@ -237,9 +237,13 @@ class MaterialsService(QObject):
                 mapping.get(s, s) for s in surfaces if mapping.get(s, s) is not None
             ]
             self._finder = {**self._finder, "surfaces": kept}
-        if self._focus is not None:
-            self._focus = mapping.get(self._focus, self._focus)
         self._invalidate()
+        if self._focus is not None:
+            new_focus = mapping.get(self._focus, self._focus)
+            if new_focus != self._focus:
+                self._set_focus(new_focus)
+                if new_focus is None:
+                    self.set_candidate(None)
         if not removed:
             return []
         return [f"{removed} glass variable{'s' if removed != 1 else ''}"]
@@ -279,7 +283,7 @@ class MaterialsService(QObject):
             surface = surfaces[k]
             ref = GlassRef.from_material(
                 surface.material_post,
-                reflective=bool(getattr(surface, "is_reflective", False)),
+                reflective=self._is_mirror(surface),
             )
             flags = RowFlag.NONE
             element = power = None
@@ -343,21 +347,32 @@ class MaterialsService(QObject):
         return locked
 
     @staticmethod
+    def _is_mirror(surface: Any) -> bool:
+        """Return whether a surface reflects (interaction model, else attribute)."""
+        model = getattr(surface, "interaction_model", None)
+        return bool(
+            getattr(model, "is_reflective", False)
+            or getattr(surface, "is_reflective", False)
+        )
+
+    @staticmethod
     def _element_power(surfaces: list, k: int, wavelength: float) -> float | None:
-        """Thin-lens power (1/mm) of surfaces ``k`` and ``k + 1``."""
-        total = 0.0
+        """Thin-lens power (1/mm) ``(n - 1)(c1 - c2)`` of the glass of surface k.
+
+        ``n`` is the index of the glass after surface ``k`` at the given
+        wavelength and ``c1``, ``c2`` are the curvatures of surfaces ``k`` and
+        ``k + 1``; neighbouring glass of a cemented group is ignored.
+        """
+        if k + 1 >= len(surfaces):
+            return None
+        n = _scalar(surfaces[k].material_post.n(wavelength))
+        if n is None:
+            return None
+        curvatures = []
         for j in (k, k + 1):
-            if j >= len(surfaces):
-                return None
-            n_pre = _scalar(surfaces[j - 1].material_post.n(wavelength))
-            n_post = _scalar(surfaces[j].material_post.n(wavelength))
-            if n_pre is None or n_post is None:
-                return None
             radius = _scalar(getattr(surfaces[j].geometry, "radius", math.inf))
-            if radius is None or radius == 0.0:
-                continue
-            total += (n_post - n_pre) / radius
-        return total
+            curvatures.append(0.0 if radius is None or radius == 0.0 else 1.0 / radius)
+        return (n - 1.0) * (curvatures[0] - curvatures[1])
 
     def focused_surface(self) -> int | None:
         """Return the focused surface index, or None."""
