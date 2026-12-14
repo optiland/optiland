@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -79,6 +79,8 @@ def hud_text(result: PreviewResult | None) -> str:
 class GlassCard(QWidget):
     """HUD plus card for one glass."""
 
+    partnersRequested = Signal()
+
     def __init__(
         self, service: MaterialsService, parent: QWidget | None = None
     ) -> None:
@@ -110,8 +112,8 @@ class GlassCard(QWidget):
         self.apply_button = QPushButton("Apply", self)
         self.apply_button.clicked.connect(self._apply)
         self.partners_button = QPushButton("Find partners", self)
-        self.partners_button.setEnabled(False)
-        self.partners_button.setToolTip("Available with the pair/triplet finder.")
+        self.partners_button.setToolTip("Run the pair/triplet finder here.")
+        self.partners_button.clicked.connect(self.partnersRequested)
         actions = QHBoxLayout()
         actions.addWidget(self.apply_button)
         actions.addWidget(self.partners_button)

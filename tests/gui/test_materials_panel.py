@@ -116,7 +116,7 @@ def test_hud_and_card(qapp, panel):
     panel.service.focus_surface(1)
     assert card.title.text() == "SK16"
     assert not card.apply_button.isEnabled()  # candidate equals current
-    assert not card.partners_button.isEnabled()
+    assert card.partners_button.isEnabled()  # finder enabled (W6)
     panel.service.set_candidate(GlassRef(GlassKind.CATALOG, "N-BK7", "schott"))
     assert card.apply_button.text() == "Apply to S1"
     assert card.apply_button.isEnabled()

@@ -304,6 +304,9 @@ class PanelManager:
         except ImportError:
             logger.warning("Materials is not available", exc_info=True)
             return
+        self.materials_panel.optimizeRequested.connect(
+            lambda: self.activate_workspace("optimization")
+        )
         widgets = self.materials_panel.dock_widgets()
         for key, name, title in (
             ("materials_design", "MaterialsDesignDock", "Glasses in Design"),

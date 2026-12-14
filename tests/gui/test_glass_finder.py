@@ -234,3 +234,12 @@ def test_nearest_real_ordering(table):
     plain = gf.nearest_real(1.5168, 64.17, None, palette, table, k=3)
     assert len(plain) == 3 and plain[0].vd == pytest.approx(64.17, abs=0.5)
     assert gf.nearest_real(1.5, 60.0, None, Palette(), table) == []
+
+
+def test_nearest_real_k_and_catalog_rank_tiebreak(table):
+    """Identical glasses in two catalogs tie on distance; palette order wins."""
+    bk7 = table.lookup("N-BK7", "schott")
+    args = (float(bk7["nd"]), float(bk7["vd"]), float(bk7["dpgf"]))
+    first = gf.nearest_real(*args, Palette(catalogs=("schott", "cdgm")), table, k=3)
+    assert len(first) == 3 and first[0].catalog == "schott"
+    assert gf.nearest_real(*args, Palette(catalogs=("schott",)), table, k=0) == []

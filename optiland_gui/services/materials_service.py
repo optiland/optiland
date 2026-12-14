@@ -77,6 +77,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_CATALOGS = ("schott",)
 #: Optimization variable types that make a glass row VARIABLE.
 GLASS_VARIABLE_TYPES = frozenset({"index", "abbe", "material"})
+#: Calculation-job target and handler of the pair/triplet finder.
+FINDER_TARGET = "materials.finder"
+FINDER_HANDLER = "optiland_gui.services.glass_finder:prepare_finder"
 
 
 class MaterialsService(QObject):
@@ -119,6 +122,10 @@ class MaterialsService(QObject):
         self._strip_visible: bool | None = None
         self._finder: dict = {}
         self._vary: dict[int, str] = {}
+        self._finder_job: Any = None
+        self._finder_connected = False
+        #: Message of the last failed finder run ("" when none).
+        self.finder_error = ""
         self._focus: int | None = None
         self._candidate: GlassRef | None = None
         self._table: Any = None
@@ -503,6 +510,7 @@ class MaterialsService(QObject):
         edit = getattr(self._connector, "gui_state_edit", None)
         with edit("Glass palette") if edit is not None else nullcontext():
             self._palette = palette
+            self._sync_substitute_variables()
         self.paletteChanged.emit(palette)
 
     def set_compensation(self, mode: Compensation) -> None:
@@ -527,28 +535,172 @@ class MaterialsService(QObject):
         raise NotImplementedError("Previews arrive with the preview worker (W5).")
 
     def run_finder(self, request: FinderRequest) -> None:
-        """Start the pair/triplet finder (implemented in W6).
+        """Start the pair/triplet finder in the calculation worker.
 
-        Raises:
-            NotImplementedError: Always, until the finder lands.
+        ``finderReady`` carries the ranked candidates (an empty list when the
+        run fails, is cancelled or goes stale); ``busyChanged`` brackets the
+        run. A new run replaces a pending one. ``request.config`` is
+        informational: the finder runs on the active configuration.
+
+        Args:
+            request: Elements, palette and ``top_k``.
         """
-        raise NotImplementedError("The finder arrives in W6.")
+        from optiland_gui.services.job_records import OpticSnapshot
+
+        jobs = self._connector.calculation_jobs
+        if not self._finder_connected:
+            jobs.finished.connect(self._on_job_finished)
+            self._finder_connected = True
+        self.finder_error = ""
+        try:
+            snapshot = OpticSnapshot.capture(self._optic())
+            self._finder_job = jobs.submit(
+                FINDER_TARGET, FINDER_HANDLER, snapshot, {"request": request}
+            )
+        except Exception as exc:
+            self._finder_job = None
+            self.finder_error = str(exc)
+            self.finderReady.emit([])
+            return
+        self.busyChanged.emit(True)
+
+    def _on_job_finished(self, result: Any) -> None:
+        job = self._finder_job
+        if job is None or result.request.job_id != job.job_id:
+            return
+        self._finder_job = None
+        self.busyChanged.emit(False)
+        candidates: list = []
+        if result.status == "succeeded" and result.current:
+            candidates = list(result.data["candidates"])
+        elif result.status == "failed":
+            self.finder_error = str(result.error)
+        self.finderReady.emit(candidates)
 
     def set_vary(self, surface: int, mode: VaryMode) -> None:
-        """Set a row's optimization mode (implemented in W6).
+        """Set a row's optimization mode as one undo step.
+
+        ``off`` removes the surface's glass variables. ``model`` replaces the
+        glass by ``AbbeMaterial(nd, Vd, model="buchdahl")`` with the same
+        nd/Vd and adds ``index`` and ``abbe`` variables. ``substitute`` adds a
+        ``material`` variable whose ``glass_selection`` is the palette's glass
+        names. The Optimization workspace shows the same variables.
+
+        Args:
+            surface: Surface number of the glass row.
+            mode: ``"off"``, ``"model"`` or ``"substitute"``.
 
         Raises:
-            NotImplementedError: Always, until Vary wiring lands.
+            ValueError: For an unknown mode, a surface without a substitutable
+                glass, or a model request without nd/Vd.
         """
-        raise NotImplementedError("Vary wiring arrives in W6.")
+        if mode not in ("off", "model", "substitute"):
+            raise ValueError(f"Unknown vary mode {mode!r}.")
+        row = next((r for r in self.rows() if r.surface == surface), None)
+        if row is None or not row.substitutable:
+            raise ValueError(f"Surface {surface} has no glass to vary.")
+        if mode == "model" and (row.ref.nd is None or row.ref.vd is None):
+            raise ValueError("A model glass needs nd and Vd.")
+        names: list[str] = []
+        if mode == "substitute":
+            names = self.palette_glass_names()
+            if not names:
+                raise ValueError("The palette has no glasses with nd and Vd.")
+        connector = self._connector
+        old = connector._capture_optic_state()
+        try:
+            with connector.gui_state_edit(f"Vary S{surface}: {mode}"):
+                for index in reversed(self._glass_variable_indices(surface)):
+                    connector.remove_optimization_variable(index)
+                if mode == "model":
+                    if row.ref.kind is not GlassKind.MODEL:
+                        model_ref = GlassRef(
+                            GlassKind.MODEL, "Model", None, row.ref.nd, row.ref.vd
+                        )
+                        with connector.change_transaction():
+                            optic = connector._optic
+                            optic.updater.set_material(model_ref.to_material(), surface)
+                            optic.updater.update()
+                            connector.set_modified(True)
+                            connector.notify_change(
+                                "optical", surface_indices=(surface,)
+                            )
+                    for kind in ("index", "abbe"):
+                        connector.add_optimization_variable(
+                            {"type": kind, "surface_number": surface}
+                        )
+                elif mode == "substitute":
+                    connector.add_optimization_variable(
+                        {
+                            "type": "material",
+                            "surface_number": surface,
+                            "glass_selection": names,
+                        }
+                    )
+                self._vary[surface] = mode
+        except Exception:
+            connector._restore_optic_state(old)
+            raise
+        self._invalidate()
+        self.rowsChanged.emit(self.rows())
+
+    def palette_glass_names(self) -> list[str]:
+        """Return the sorted unique names of palette glasses with nd and Vd."""
+        palette = self.palette()
+        frame = self.table().frame
+        names = {
+            str(n)
+            for n, c, nd, vd in zip(
+                frame["name"], frame["catalog"], frame["nd"], frame["vd"], strict=True
+            )
+            if nd == nd and vd == vd and palette.contains(str(n), str(c))
+        }
+        return sorted(names)
+
+    def _glass_variable_indices(self, surface: int) -> list[int]:
+        return [
+            i
+            for i, v in enumerate(self._connector.get_optimization_variables())
+            if v.get("type") in GLASS_VARIABLE_TYPES
+            and v.get("surface_number") == surface
+        ]
+
+    def _sync_substitute_variables(self) -> None:
+        """Point every substitute variable at the current palette's glasses."""
+        if not any(m == "substitute" for m in self._vary.values()):
+            return
+        names = self.palette_glass_names()
+        for i, v in enumerate(self._connector.get_optimization_variables()):
+            if v.get("type") == "material" and v.get("glass_selection") != names:
+                self._connector.set_optimization_variable(
+                    i, {**v, "glass_selection": list(names)}
+                )
 
     def make_real(self, surface: int) -> list[GlassRef]:
-        """Return the nearest palette glasses to a model glass (W6).
+        """Return the nearest palette glasses to a model glass.
+
+        Args:
+            surface: Surface number of a model-glass row.
+
+        Returns:
+            Up to 8 glasses by weighted (nd, Vd, dPgF) distance, nearest first.
 
         Raises:
-            NotImplementedError: Always, until Make real lands.
+            ValueError: If the row is not a model glass with nd and Vd.
         """
-        raise NotImplementedError("Make real arrives in W6.")
+        from optiland_gui.services.glass_finder import nearest_real
+
+        row = next((r for r in self.rows() if r.surface == surface), None)
+        if (
+            row is None
+            or row.ref.kind is not GlassKind.MODEL
+            or row.ref.nd is None
+            or row.ref.vd is None
+        ):
+            raise ValueError(f"Surface {surface} is not a model glass.")
+        return nearest_real(
+            row.ref.nd, row.ref.vd, row.ref.dpgf, self.palette(), self.table(), k=8
+        )
 
     def shutdown(self) -> None:
         """Cancel pending work (there is none yet) and detach from selection."""

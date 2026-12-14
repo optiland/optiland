@@ -148,11 +148,7 @@ def test_power_preserving_apply_pending(service):
     service._power_refocus_available = True
     with pytest.raises(NotImplementedError):
         service.apply([(1, ref)])
-    for call in (
-        lambda: service.request_preview([]),
-        lambda: service.set_vary(1, "model"),
-        lambda: service.make_real(1),
-    ):
+    for call in (lambda: service.request_preview([]),):
         with pytest.raises(NotImplementedError):
             call()
 

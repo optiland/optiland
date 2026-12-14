@@ -41,6 +41,7 @@ from optiland_gui.services.materials_model import (
 )
 from optiland_gui.widgets.design_glass_table import DesignGlassTable
 from optiland_gui.widgets.dispersion_strip import DispersionStrip
+from optiland_gui.widgets.finder_section import FinderSection, MakeRealBox
 from optiland_gui.widgets.glass_card import GlassCard
 from optiland_gui.widgets.glass_map_fallback import GlassMapFallback
 
@@ -196,6 +197,7 @@ class MaterialsPanel(QObject):
     """
 
     pickerRequested = Signal(int)
+    optimizeRequested = Signal()
 
     def __init__(
         self,
@@ -217,14 +219,17 @@ class MaterialsPanel(QObject):
         self.design_table = DesignGlassTable(service)
         self.card = GlassCard(service)
         self.strip = DispersionStrip(service)
-        self.finder_placeholder = QLabel("Pair/triplet finder: coming soon.", self.card)
-        self.finder_placeholder.setObjectName("MaterialsNote")
+        self.finder = FinderSection(service)
+        self.make_real = MakeRealBox(service)
+        self.finder.optimizeRequested.connect(self.optimizeRequested)
+        self.card.partnersRequested.connect(self.finder.find_partners)
         self.card_dock_widget = QWidget()
         self.card_dock_widget.setObjectName("MaterialsCardColumn")
         column = QVBoxLayout(self.card_dock_widget)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.card)
-        column.addWidget(self.finder_placeholder)
+        column.addWidget(self.make_real)
+        column.addWidget(self.finder)
         column.addStretch(1)
 
         self.popover = PalettePopover(self.map_host)
