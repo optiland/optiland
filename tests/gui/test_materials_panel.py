@@ -116,18 +116,16 @@ def test_hud_and_card(qapp, panel):
     panel.service.focus_surface(1)
     assert card.title.text() == "SK16"
     assert not card.apply_button.isEnabled()  # candidate equals current
-    assert not card.partners_button.isEnabled()
+    assert card.partners_button.isEnabled()  # finder enabled (W6)
     panel.service.set_candidate(GlassRef(GlassKind.CATALOG, "N-BK7", "schott"))
     assert card.apply_button.text() == "Apply to S1"
     assert card.apply_button.isEnabled()
 
 
-def test_keep_power_is_disabled_until_live_preview(qapp, panel):
+def test_keep_power_is_available_with_live_preview(qapp, panel):
     button = panel.map_host.comp_button
-    assert not button.isEnabled()
-    assert button.toolTip() == "Power-preserving swap arrives with live preview"
-    assert panel.service.compensation() is Compensation.POWER_REFOCUS  # untouched
-    assert panel.service.effective_compensation() is Compensation.RAW
+    assert button.isEnabled() and button.isChecked()
+    assert panel.service.effective_compensation() is Compensation.POWER_REFOCUS
 
 
 def test_apply_works_with_default_settings(qapp, window, panel):
@@ -279,6 +277,131 @@ def test_strip_collapses_below_800_px_unless_user_chose(qapp, window):
     service.restore(None)
     assert manager.materials_panel.strip_should_show(900)
     assert not manager.materials_panel.strip_should_show(720)
+
+
+# -- live preview, hover and drag -------------------------------------------------
+
+
+@pytest.fixture
+def live(qapp, window, panel, monkeypatch):
+    """A panel with a fake map and a capturing preview request."""
+    from optiland_gui.services.glass_map_surface import FakeMapSurface
+
+    service = panel.service
+    requests = []
+
+    def capture(swaps, *, fidelity="coarse", powers=None):
+        requests.append((list(swaps), fidelity))
+
+    monkeypatch.setattr(service, "request_preview", capture)
+    fake = FakeMapSurface()
+    panel._install(fake)
+    yield panel, fake, requests
+    panel._drag_pending = False
+    if service._previews is not None:
+        service._previews._heavy, service._previews._reason = False, ""
+    panel._install(GlassMapFallback())
+
+
+BK7 = GlassRef(GlassKind.CATALOG, "N-BK7", "schott")
+
+
+def test_hud_shows_colour_chips_and_notes(qapp, panel):
+    from optiland_gui.services.materials_model import PreviewResult
+
+    service = panel.service
+    service.focus_surface(1)
+    good = PreviewResult(
+        1,
+        "RMS spot",
+        0.02,
+        0.01,
+        0.1,
+        -0.2,
+        0.0,
+        compensated=True,
+        notes=("power not held: S2 constrained",),
+    )
+    service.previewReady.emit(good)
+    text = panel.card.hud.text()
+    assert "#3fa66b" in text and "compensated (thin-lens)" in text
+    assert "coarse" in text and "power not held" in text
+    bad = PreviewResult(1, "RMS spot", 0.01, 0.02, coarse=False)
+    service.previewReady.emit(bad)
+    text = panel.card.hud.text()
+    assert "#d9534f" in text and "[raw]" in text and "coarse" not in text
+    service.previewReady.emit(PreviewResult(1, error="boom"))
+    assert "Preview failed: boom" in panel.card.hud.text()
+    service.previewReady.emit(None)
+    assert panel.card.hud.text() == "No preview yet"
+    service.focus_surface(None)
+    assert panel.card.hud.text() == "Select a surface"
+
+
+def test_drag_enabled_rules(qapp, live):
+    panel, fake, _ = live
+    service = panel.service
+    assert fake.drag_enabled is False and "Select" in fake.drag_reason
+    service.focus_surface(1)
+    assert fake.drag_enabled is True
+    service.focus_surface(2)  # air
+    assert fake.drag_enabled is False
+    service.focus_surface(1)
+    panel.map_host.pgf_button.setChecked(True)
+    assert fake.drag_enabled is False and "nd-Vd" in fake.drag_reason
+    panel.map_host.nd_button.setChecked(True)
+    assert fake.drag_enabled is True
+    service._preview_client()._set_heavy(0.5)
+    assert fake.drag_enabled is False and "500 ms" in fake.drag_reason
+
+
+def test_hover_requests_coarse_preview_only_with_focus(qapp, live):
+    panel, fake, requests = live
+    key = "schott/N-BK7"
+    fake.hovered.emit(key)
+    assert requests == []
+    panel.service.focus_surface(1)
+    fake.hovered.emit(key)
+    assert requests[-1][1] == "coarse" and requests[-1][0][0][1].name == "N-BK7"
+
+
+def test_drag_previews_model_glass_then_snaps_without_applying(qapp, live):
+    panel, fake, requests = live
+    service = panel.service
+    service.focus_surface(1)
+    optic = panel.connector.get_optic()
+    before = optic.surfaces[1].material_post.name
+    fake.markerDragged.emit(1, 1.6, 55.0)
+    swaps, fidelity = requests[-1]
+    assert fidelity == "coarse"
+    assert swaps[0][1].kind is GlassKind.MODEL and swaps[0][1].nd == 1.6
+    fake.markerReleased.emit(1, 1.5168, 64.17)
+    assert service.candidate().name == "N-BK7"
+    assert requests[-1][1] == "full"
+    assert panel.connector.get_optic().surfaces[1].material_post.name == before
+    panel._apply_drag()  # Enter
+    assert panel.connector.get_optic().surfaces[1].material_post.name == "N-BK7"
+    panel.connector.undo()
+
+
+def test_escape_reverts_drag_candidate(qapp, live):
+    panel, fake, requests = live
+    panel.service.focus_surface(1)
+    fake.markerReleased.emit(1, 1.5168, 64.17)
+    assert panel.service.candidate() is not None and panel._drag_pending
+    panel._revert_drag()
+    assert panel.service.candidate() is None and not panel._drag_pending
+    panel._apply_drag()  # nothing to apply
+    assert panel.connector.get_optic().surfaces[1].material_post.name == "SK16"
+
+
+def test_picker_preview_callback_reaches_service(qapp, live):
+    panel, _, requests = live
+    panel.service.focus_surface(1)
+    picker = panel._shared_picker()
+    panel._on_picker_preview(((1, BK7),), "coarse")
+    assert requests[-1] == ([(1, BK7)], "coarse")
+    assert picker._preview_cb == panel._on_picker_preview
 
 
 def test_card_refresh_keeps_one_row_per_property(qapp, panel):

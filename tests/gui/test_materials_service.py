@@ -7,6 +7,7 @@ from PySide6.QtCore import QCoreApplication, QEvent
 
 from optiland.samples.objectives import CookeTriplet
 from optiland_gui.optiland_connector import OptilandConnector
+from optiland_gui.services.glass_substitution import element_power
 from optiland_gui.services.materials_model import (
     Compensation,
     GlassKind,
@@ -16,6 +17,8 @@ from optiland_gui.services.materials_model import (
 )
 from optiland_gui.services.materials_service import MaterialsService
 from optiland_gui.surface_interaction import SurfaceInteractionState
+from tests.gui.test_calculation_jobs import wait_for
+from tests.utils import assert_allclose
 
 
 @pytest.fixture
@@ -136,25 +139,101 @@ def test_candidate_signal(service):
     assert seen == [ref] and service.candidate() == ref
 
 
-def test_default_settings_apply_raw_until_refocus_exists(service):
-    assert service.effective_compensation() is Compensation.RAW
-    assert service.compensation() is Compensation.POWER_REFOCUS
+def test_default_settings_keep_power_and_refocus(service, connector):
+    assert service.effective_compensation() is Compensation.POWER_REFOCUS
+    assert service.power_refocus_available()
+    optic = connector.get_optic()
+    before = element_power(optic, 1)
+    gap = optic.surfaces[-2].thickness
     service.apply([(1, GlassRef(GlassKind.CATALOG, "N-BK7", "schott"))])
+    optic = connector.get_optic()
     assert service.last_apply_label.startswith("Glass: S1")
+    assert_allclose(element_power(optic, 1), before, rtol=0, atol=1e-9)
+    assert optic.surfaces[-2].thickness != gap
+    connector.undo()
+    assert connector.get_optic().surfaces[-2].thickness == gap
+    assert not connector._undo_redo_manager.can_undo()
 
 
-def test_power_preserving_apply_pending(service):
+def test_apply_with_target_powers_is_one_undo_step(service, connector):
+    target = 1.1 * element_power(connector.get_optic(), 3)
+    service.apply([], powers=[(3, target)])
+    assert_allclose(element_power(connector.get_optic(), 3), target, rtol=0, atol=1e-9)
+    connector.undo()
+    assert not connector._undo_redo_manager.can_undo()
+
+
+@pytest.fixture
+def captured(service, monkeypatch):
+    """Capture client requests instead of tracing."""
+    sent = []
+    client = service._preview_client()
+    monkeypatch.setattr(client, "request", sent.append)
+    return sent
+
+
+def test_request_preview_builds_request_for_worker(service, captured):
     ref = GlassRef(GlassKind.CATALOG, "N-BK7", "schott")
-    service._power_refocus_available = True
-    with pytest.raises(NotImplementedError):
-        service.apply([(1, ref)])
-    for call in (
-        lambda: service.request_preview([]),
-        lambda: service.set_vary(1, "model"),
-        lambda: service.make_real(1),
-    ):
-        with pytest.raises(NotImplementedError):
-            call()
+    request = service.request_preview([(1, ref)], fidelity="coarse")
+    assert captured == [request]
+    assert request.compensation is Compensation.POWER_REFOCUS
+    assert request.fidelity == "coarse" and request.swaps == ((1, ref),)
+    service.set_compensation(Compensation.RAW)
+    assert service.request_preview([(1, ref)]).compensation is Compensation.RAW
+
+
+def test_request_preview_refuses_air_and_empty(service, captured):
+    seen = []
+    service.previewReady.connect(seen.append)
+    ref = GlassRef(GlassKind.CATALOG, "N-BK7", "schott")
+    assert service.request_preview([(2, ref)]) is None
+    assert service.request_preview([]) is None
+    assert captured == [] and seen == [None, None]
+
+
+def test_set_candidate_requests_full_preview_when_focused(service, captured):
+    ref = GlassRef(GlassKind.CATALOG, "N-BK7", "schott")
+    service.set_candidate(ref)  # nothing focused: no request
+    assert captured == []
+    service.set_candidate(None)
+    service.focus_surface(3)
+    service.set_candidate(ref)
+    assert [(r.fidelity, r.swaps) for r in captured] == [("full", ((3, ref),))]
+
+
+def test_warm_up_result_is_not_announced(service, captured):
+    seen = []
+    service.previewReady.connect(seen.append)
+    service.warm_up()
+    assert len(captured) == 1 and captured[0].compensation is Compensation.RAW
+    service._on_preview_result(object())
+    assert seen == []
+    service._on_preview_result("real")
+    assert seen == ["real"]
+
+
+def test_heavy_forwarded(service):
+    seen = []
+    service.heavyChanged.connect(lambda h, r: seen.append(h))
+    assert not service.heavy
+    service._preview_client()._set_heavy(0.5)
+    assert service.heavy and "500 ms" in service.heavy_reason and seen == [True]
+
+
+def test_real_worker_preview_never_traces_on_main_thread(service, qapp, monkeypatch):
+    import optiland.optic.optic as optic_module
+
+    def forbidden(*_a, **_k):
+        raise AssertionError("trace on the GUI process")
+
+    monkeypatch.setattr(optic_module.Optic, "trace", forbidden)
+    seen = []
+    service.previewReady.connect(seen.append)
+    ref = GlassRef(GlassKind.CATALOG, "N-BK7", "schott")
+    service.request_preview([(1, ref)], fidelity="coarse")
+    wait_for(qapp, lambda: bool(seen), timeout=90)
+    assert seen[0].error is None and seen[0].compensated
+    assert seen[0].headline_name == "RMS spot"
 
 
 def test_raw_apply_is_one_undo_step(service, connector):

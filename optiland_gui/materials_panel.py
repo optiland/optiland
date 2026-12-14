@@ -41,6 +41,7 @@ from optiland_gui.services.materials_model import (
 )
 from optiland_gui.widgets.design_glass_table import DesignGlassTable
 from optiland_gui.widgets.dispersion_strip import DispersionStrip
+from optiland_gui.widgets.finder_section import FinderSection, MakeRealBox
 from optiland_gui.widgets.glass_card import GlassCard
 from optiland_gui.widgets.glass_map_fallback import GlassMapFallback
 
@@ -196,6 +197,7 @@ class MaterialsPanel(QObject):
     """
 
     pickerRequested = Signal(int)
+    optimizeRequested = Signal()
 
     def __init__(
         self,
@@ -209,6 +211,7 @@ class MaterialsPanel(QObject):
         self.projection = "nd_vd"
         self.map_surface = None
         self._activated = False
+        self._drag_pending = False
         self._scene: dict = {}
         self._theme = "dark"
         self.last_message = ""
@@ -217,14 +220,17 @@ class MaterialsPanel(QObject):
         self.design_table = DesignGlassTable(service)
         self.card = GlassCard(service)
         self.strip = DispersionStrip(service)
-        self.finder_placeholder = QLabel("Pair/triplet finder: coming soon.", self.card)
-        self.finder_placeholder.setObjectName("MaterialsNote")
+        self.finder = FinderSection(service)
+        self.make_real = MakeRealBox(service)
+        self.finder.optimizeRequested.connect(self.optimizeRequested)
+        self.card.partnersRequested.connect(self.finder.find_partners)
         self.card_dock_widget = QWidget()
         self.card_dock_widget.setObjectName("MaterialsCardColumn")
         column = QVBoxLayout(self.card_dock_widget)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.card)
-        column.addWidget(self.finder_placeholder)
+        column.addWidget(self.make_real)
+        column.addWidget(self.finder)
         column.addStretch(1)
 
         self.popover = PalettePopover(self.map_host)
@@ -239,11 +245,23 @@ class MaterialsPanel(QObject):
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         shortcut.activated.connect(self._focus_search)
         self._shortcut = shortcut
+        self._shortcuts: list = []
 
         service.paletteChanged.connect(self._on_palette_changed)
         service.rowsChanged.connect(self._on_rows_changed)
         service.focusChanged.connect(self._on_focus_changed)
         service.compensationChanged.connect(self._sync_compensation)
+        service.heavyChanged.connect(self._update_drag)
+        service.focusChanged.connect(self._update_drag)
+        service.candidateChanged.connect(self._on_candidate_changed)
+        for key, handler in (
+            ("Escape", self._revert_drag),
+            ("Return", self._apply_drag),
+        ):
+            keys = QShortcut(QKeySequence(key), host)
+            keys.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            keys.activated.connect(handler)
+            self._shortcuts.append(keys)
         self.design_table.pickerRequested.connect(self.open_picker)
         self.design_table.badgeClicked.connect(self._on_badge_clicked)
         self.map_host.import_action.triggered.connect(self.open_import_dialog)
@@ -282,6 +300,8 @@ class MaterialsPanel(QObject):
 
             self._picker = make_shared_picker(self.map_host)
             self._picker.glassApplied.connect(self._on_picker_applied)
+            self._picker.set_preview_callback(self._on_picker_preview)
+            self.service.previewReady.connect(self._on_preview_for_picker)
         return self._picker
 
     def _open_shared_picker(self, surface: int, query: str = "", name: str = ""):
@@ -311,6 +331,14 @@ class MaterialsPanel(QObject):
         if name:
             picker.filter_name(name)
         return picker
+
+    def _on_picker_preview(self, swaps: tuple, fidelity: str) -> None:
+        """Forward the picker's hover/arrow-key preview to the worker."""
+        self.service.request_preview(list(swaps), fidelity=fidelity)
+
+    def _on_preview_for_picker(self, result) -> None:
+        if result is not None and self._picker is not None:
+            self._picker.receive_preview(result)
 
     def _band(self):
         wavelengths = self.service.system_wavelengths()
@@ -378,6 +406,7 @@ class MaterialsPanel(QObject):
             return
         self._activated = True
         QTimer.singleShot(0, self._create_map)
+        QTimer.singleShot(0, self.service.warm_up)
 
     def set_theme(self, name: str) -> None:
         """Re-theme the map and the strip (no reload)."""
@@ -434,8 +463,10 @@ class MaterialsPanel(QObject):
         surface.fallbackRequested.connect(self._swap_to_fallback)
         surface.clicked.connect(self._on_clicked)
         surface.activated.connect(self._on_activated)
+        surface.hovered.connect(self._on_hovered)
+        surface.markerDragged.connect(self._on_marker_dragged)
+        surface.markerReleased.connect(self._on_marker_released)
         surface.set_theme(self.theme_tokens())
-        surface.set_drag_enabled(False, "Dragging arrives with live preview.")
         self._push_scene()
 
     def _swap_to_fallback(self, reason: str) -> None:
@@ -458,7 +489,7 @@ class MaterialsPanel(QObject):
             service.focused_surface(),
         )
         self.map_surface.set_scene(self._scene)
-        self.map_surface.set_drag_enabled(False, "Dragging arrives with live preview.")
+        self._update_drag()
         self._on_search(self.map_host.search.text())
 
     # -- slots ----------------------------------------------------------
@@ -488,6 +519,93 @@ class MaterialsPanel(QObject):
         ]
         self._scene["markers"] = markers
         self.map_surface.set_design_markers(markers)
+
+    # -- hover and drag -------------------------------------------------
+
+    def _focused_row(self):
+        focus = self.service.focused_surface()
+        return next((r for r in self.service.rows() if r.surface == focus), None)
+
+    def _update_drag(self, *_args) -> None:
+        """Enable marker dragging only where a live preview can follow it."""
+        if self.map_surface is None:
+            return
+        row = self._focused_row()
+        reason = ""
+        if self.service.heavy:
+            reason = f"Dragging is off: {self.service.heavy_reason}."
+        elif self.projection != "nd_vd":
+            reason = "Dragging works in the nd-Vd projection only."
+        elif row is None or not row.substitutable:
+            reason = "Select a glass surface to drag its marker."
+        elif row.flags & RowFlag.SOLVE_LOCKED:
+            reason = "Dragging is off: a solve or pickup controls this surface."
+        self.map_surface.set_drag_enabled(not reason, reason)
+
+    def _on_hovered(self, key) -> None:
+        row = self._focused_row()
+        if row is None or not row.substitutable or self._drag_pending:
+            return
+        candidate = self.service.candidate()
+        if key:
+            ref = self._ref_of_key(key)
+            if ref is not None:
+                self.service.request_preview([(row.surface, ref)], fidelity="coarse")
+        elif candidate is not None:
+            self.service.request_preview([(row.surface, candidate)], fidelity="full")
+        else:
+            self.service.clear_preview()
+
+    def _on_marker_dragged(self, surface: int, nd: float, vd: float) -> None:
+        if self.projection != "nd_vd":
+            return
+        ref = GlassRef(GlassKind.MODEL, "Model", None, nd=nd, vd=vd)
+        self.service.request_preview([(surface, ref)], fidelity="coarse")
+
+    def _nearest_palette_glass(self, nd: float, vd: float) -> GlassRef | None:
+        """Return the palette glass closest to ``(nd, vd)`` on the map."""
+        points = [p for p in self._scene.get("points", []) if p.get("in_palette")]
+        if not points:
+            return None
+        vds = [p["x"] for p in points]
+        nds = [p["y"] for p in points]
+        span_v = (max(vds) - min(vds)) or 1.0
+        span_n = (max(nds) - min(nds)) or 1.0
+        best = min(
+            points,
+            key=lambda p: ((p["x"] - vd) / span_v) ** 2 + ((p["y"] - nd) / span_n) ** 2,
+        )
+        return self._ref_of_key(best["key"])
+
+    def _on_marker_released(self, surface: int, nd: float, vd: float) -> None:
+        ref = self._nearest_palette_glass(nd, vd)
+        if ref is None:
+            return
+        self.service.focus_surface(surface)
+        self._drag_pending = True
+        self.service.set_candidate(ref)  # full preview; nothing is applied yet
+        self._on_focus_changed(surface)  # snap the marker back to the design
+
+    def _on_candidate_changed(self, ref) -> None:
+        if ref is None:
+            self._drag_pending = False
+
+    def _revert_drag(self) -> None:
+        if self._drag_pending or self.service.candidate() is not None:
+            self._drag_pending = False
+            self.service.set_candidate(None)
+            self._on_focus_changed(self.service.focused_surface())
+
+    def _apply_drag(self) -> None:
+        focus, ref = self.service.focused_surface(), self.service.candidate()
+        if not self._drag_pending or focus is None or ref is None:
+            return
+        self._drag_pending = False
+        try:
+            self.service.apply([(focus, ref)])
+        except ValueError as exc:
+            self.last_message = str(exc)
+            self.card.message.setText(str(exc))
 
     def _on_clicked(self, key: str) -> None:
         ref = self._ref_of_key(key)
@@ -582,7 +700,7 @@ class MaterialsPanel(QObject):
         button.setEnabled(available)
         button.setText("Keep power" if keep else "Raw swap")
         if not available:
-            button.setToolTip("Power-preserving swap arrives with live preview")
+            button.setToolTip("Power-preserving swap is unavailable")
         else:
             button.setToolTip(
                 "Substitutions keep element power and refocus."

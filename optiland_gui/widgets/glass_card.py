@@ -8,10 +8,11 @@ each value, and offers Apply and Find partners.
 
 from __future__ import annotations
 
+import html
 import math
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -56,13 +57,16 @@ def _fmt(value, pattern: str) -> str:
     return pattern.format(number) if math.isfinite(number) else DASH
 
 
+GOOD, BAD, MUTED = "#3fa66b", "#d9534f", "#8a8f98"
+
+
 def hud_text(result: PreviewResult | None) -> str:
-    """Return the HUD text of a preview result."""
+    """Return the plain-text HUD of a preview result."""
     if result is None:
         return ""
     if result.error:
         return f"Preview failed: {result.error}"
-    chips = ["compensated" if result.compensated else "raw"]
+    chips = ["compensated (thin-lens)" if result.compensated else "raw"]
     if result.coarse:
         chips.append("coarse")
     lines = [
@@ -77,8 +81,49 @@ def hud_text(result: PreviewResult | None) -> str:
     return "\n".join(lines)
 
 
+def hud_html(result: PreviewResult | None) -> str:
+    """Return the HUD as rich text: headline with a better/worse colour.
+
+    Lower headline values (merit, RMS spot) are better, so a decrease is green
+    and an increase red.
+    """
+    if result is None:
+        return ""
+    if result.error:
+        return (
+            f'<span style="color:{BAD}">Preview failed: '
+            f"{html.escape(result.error)}</span>"
+        )
+    delta = result.headline_delta
+    colour = MUTED
+    if math.isfinite(delta) and delta != 0:
+        colour = GOOD if delta < 0 else BAD
+    chips = ["compensated (thin-lens)" if result.compensated else "raw"]
+    if result.coarse:
+        chips.append("coarse")
+    chip_html = " ".join(
+        f'<span style="color:{MUTED}">[{html.escape(c)}]</span>' for c in chips
+    )
+    parts = [
+        f"{html.escape(result.headline_name)}: "
+        f"{_fmt(result.headline_before, '{:.4g}')} → "
+        f'<b style="color:{colour}">{_fmt(result.headline_after, "{:.4g}")}</b> '
+        f"({_fmt(delta, '{:+.3g}')}) {chip_html}",
+        f"Δ axial {_fmt(result.d_axial, '{:+.3g}')} &nbsp; "
+        f"Δ lateral {_fmt(result.d_lateral, '{:+.3g}')} &nbsp; "
+        f"Δ secondary {_fmt(result.d_secondary, '{:+.3g}')}",
+    ]
+    if result.notes:
+        parts.append(
+            f'<span style="color:{MUTED}">{html.escape("; ".join(result.notes))}</span>'
+        )
+    return "<br>".join(parts)
+
+
 class GlassCard(QWidget):
     """HUD plus card for one glass."""
+
+    partnersRequested = Signal()
 
     def __init__(
         self, service: MaterialsService, parent: QWidget | None = None
@@ -115,8 +160,8 @@ class GlassCard(QWidget):
         self.apply_button = QPushButton("Apply", self)
         self.apply_button.clicked.connect(self._apply)
         self.partners_button = QPushButton("Find partners", self)
-        self.partners_button.setEnabled(False)
-        self.partners_button.setToolTip("Available with the pair/triplet finder.")
+        self.partners_button.setToolTip("Run the pair/triplet finder here.")
+        self.partners_button.clicked.connect(self.partnersRequested)
         actions = QHBoxLayout()
         actions.addWidget(self.apply_button)
         actions.addWidget(self.partners_button)
@@ -137,7 +182,7 @@ class GlassCard(QWidget):
         layout.addStretch(1)
 
         service.candidateChanged.connect(self.refresh)
-        service.focusChanged.connect(self.refresh)
+        service.focusChanged.connect(self._on_focus)
         service.rowsChanged.connect(self.refresh)
         service.compensationChanged.connect(self.refresh)
         service.previewReady.connect(self._on_preview)
@@ -156,15 +201,19 @@ class GlassCard(QWidget):
                 return row.ref
         return None
 
-    def _on_preview(self, result: PreviewResult) -> None:
+    def _on_preview(self, result: PreviewResult | None) -> None:
         self._last_preview = result
+        self.refresh()
+
+    def _on_focus(self, *_args) -> None:
+        self._last_preview = None
         self.refresh()
 
     def refresh(self, *_args) -> None:
         """Rebuild the HUD, the card and the buttons."""
         focus = self._service.focused_surface()
         if self._last_preview is not None and focus is not None:
-            self.hud.setText(hud_text(self._last_preview))
+            self.hud.setText(hud_html(self._last_preview))
         else:
             self.hud.setText("Select a surface" if focus is None else "No preview yet")
         ref = self.shown_ref()
