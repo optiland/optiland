@@ -14,6 +14,15 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from ._optimization_definitions import (
+    is_valid_setup,
+    operand_extra_data,
+    remap_inputs,
+    remap_operand,
+    remap_variables,
+    removal_messages,
+    run_summary,
+)
 from .job_records import JobRequest, JobResult, OpticSnapshot
 
 if TYPE_CHECKING:
@@ -24,19 +33,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _remap_inputs(values: dict, mapping: dict[int, int | None]) -> bool:
-    """Remap the surface numbers of a definition in place.
-
-    Returns:
-        False if a referenced surface was deleted.
-    """
-    for key, old in list(values.items()):
-        is_surface = key == "surface_number" or key.endswith("_surface_idx")
-        if is_surface and old in mapping:
-            if mapping[old] is None:
-                return False
-            values[key] = mapping[old]
-    return True
+_remap_inputs = remap_inputs
 
 
 class CandidatePreview:
@@ -597,21 +594,7 @@ class OptimizationService(QObject):
         operands = data.get("operands", [])
         optimizer = data.get("optimizer")
         settings = data.get("settings", {})
-        if not (
-            isinstance(variables, list)
-            and all(
-                isinstance(v, dict)
-                and isinstance(v.get("type"), str)
-                and isinstance(v.get("surface_number"), int)
-                for v in variables
-            )
-            and isinstance(operands, list)
-            and all(
-                isinstance(o, dict) and isinstance(o.get("type"), str) for o in operands
-            )
-            and isinstance(optimizer, str | None)
-            and isinstance(settings, dict)
-        ):
+        if not is_valid_setup(variables, operands, optimizer, settings):
             raise ValueError("Malformed optimization setup.")
         before = self.capture()
         # JSON turns tuple arguments (coeff_tuple, coeff_index) into lists.
@@ -637,40 +620,17 @@ class OptimizationService(QObject):
         Returns:
             What was removed, such as ``["2 optimization variables"]``.
         """
-        variables, operands, changed = [], [], False
-        for variable in self._variables:
-            values = dict(variable)
-            if _remap_inputs(values, mapping):
-                changed |= values != variable
-                variables.append(values)
+        variables, changed = remap_variables(self._variables, mapping)
+        operands = []
         for operand in self._operands:
-            entry = dict(operand)
-            inputs = entry.get("input_data")
-            as_text = not isinstance(inputs, dict)
-            if as_text:
-                try:
-                    inputs = json.loads(entry.get("input_data_str") or "{}")
-                except json.JSONDecodeError:
-                    inputs = None
-            if isinstance(inputs, dict):
-                remapped = dict(inputs)
-                if not _remap_inputs(remapped, mapping):
-                    continue
-                if remapped != inputs:
-                    changed = True
-                    if as_text:
-                        entry["input_data_str"] = json.dumps(remapped)
-                    else:
-                        entry["input_data"] = remapped
-            operands.append(entry)
-
-        removals = []
-        for count, noun in (
-            (len(self._variables) - len(variables), "optimization variable"),
-            (len(self._operands) - len(operands), "operand"),
-        ):
-            if count:
-                removals.append(f"{count} {noun}{'s' if count > 1 else ''}")
+            entry, moved = remap_operand(operand, mapping)
+            if entry is not None:
+                operands.append(entry)
+            changed |= moved
+        removals = removal_messages(
+            len(self._variables) - len(variables),
+            len(self._operands) - len(operands),
+        )
         self._variables, self._operands = variables, operands
         if changed or removals:
             # Listeners reapply the optimizer choice: hand them the current one.
@@ -686,6 +646,20 @@ class OptimizationService(QObject):
                 return float(optic.primary_wavelength)
         return wave_val
 
+    def _operand_input_data(self, definition: dict, optic: object) -> dict:
+        """Return an operand's inputs with the optic and 'primary' resolved.
+
+        A missing wavelength counts as 'primary' for operands that take one.
+        """
+        extra_data = operand_extra_data(definition)
+        op_meta = self.OPERAND_METADATA.get(definition["type"], {})
+        if (
+            "wavelength" in op_meta
+            and extra_data.get("wavelength", "primary") == "primary"
+        ):
+            extra_data["wavelength"] = self._resolve_wavelength("primary")
+        return {"optic": optic, **extra_data}
+
     def get_operand_current_value(self, op_dict: dict) -> float | None:
         """Read the current physical value for an operand from the live optic."""
         optic = self._connector._optic
@@ -694,24 +668,7 @@ class OptimizationService(QObject):
         try:
             from optiland.optimization.operand.operand import Operand
 
-            input_data_val = op_dict.get("input_data")
-            if isinstance(input_data_val, dict):
-                extra_data = dict(input_data_val)
-            else:
-                try:
-                    extra_data = json.loads(op_dict.get("input_data_str") or "{}")
-                except json.JSONDecodeError:
-                    extra_data = {}
-
-            op_dict.get("category", "General")
-            op_meta = self.OPERAND_METADATA.get(op_dict["type"], {})
-            if (
-                "wavelength" in op_meta
-                and extra_data.get("wavelength", "primary") == "primary"
-            ):
-                extra_data["wavelength"] = self._resolve_wavelength("primary")
-
-            input_data = {"optic": optic, **extra_data}
+            input_data = self._operand_input_data(op_dict, optic)
             op_inst = Operand(operand_type=op_dict["type"], input_data=input_data)
             return float(op_inst.value)
         except Exception:
@@ -791,69 +748,54 @@ class OptimizationService(QObject):
         from optiland.optimization import OptimizationProblem
 
         problem = OptimizationProblem()
-
-        for vd in self._variables:
-            extra: dict = {}
-            if vd.get("coeff_number") is not None:
-                extra["coeff_number"] = vd["coeff_number"]
-            try:
-                problem.add_variable(
-                    optic,
-                    vd["type"],
-                    surface_number=vd["surface_number"],
-                    min_val=vd.get("min_val"),
-                    max_val=vd.get("max_val"),
-                    **extra,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "OptimizationService: skipping variable %s surface %s: %s",
-                    vd.get("type"),
-                    vd.get("surface_number"),
-                    exc,
-                )
-
-        for od in self._operands:
-            input_data_val = od.get("input_data")
-            if isinstance(input_data_val, dict):
-                extra_data = dict(input_data_val)
-            else:
-                try:
-                    extra_data = json.loads(od.get("input_data_str") or "{}")
-                except json.JSONDecodeError:
-                    extra_data = {}
-
-            # Resolve 'primary' wavelength if it's explicitly 'primary' or
-            # if it's missing but the operand expects it (defaulting to primary).
-            od.get("category", "General")
-            op_meta = self.OPERAND_METADATA.get(od["type"], {})
-            if (
-                "wavelength" in op_meta
-                and extra_data.get("wavelength", "primary") == "primary"
-            ):
-                extra_data["wavelength"] = self._resolve_wavelength("primary")
-
-            input_data = {"optic": optic, **extra_data}
-            try:
-                problem.add_operand(
-                    operand_type=od["type"],
-                    target=od.get("target"),
-                    min_val=od.get("min_val"),
-                    max_val=od.get("max_val"),
-                    weight=od.get("weight", 1.0),
-                    input_data=input_data,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "OptimizationService: skipping operand %s: %s",
-                    od.get("type"),
-                    exc,
-                )
-                tm = getattr(self._connector, "toast_manager", None)
-                if tm:
-                    tm.notify(f"Operand '{od.get('type')}' skipped: {exc}", "warning")
-
+        for definition in self._variables:
+            self._add_variable(problem, optic, definition)
+        for definition in self._operands:
+            self._add_operand(problem, optic, definition)
         return problem
+
+    @staticmethod
+    def _add_variable(problem: object, optic: object, vd: dict) -> None:
+        """Add one variable, skipping it with a warning if the core rejects it."""
+        extra: dict = {}
+        if vd.get("coeff_number") is not None:
+            extra["coeff_number"] = vd["coeff_number"]
+        try:
+            problem.add_variable(
+                optic,
+                vd["type"],
+                surface_number=vd["surface_number"],
+                min_val=vd.get("min_val"),
+                max_val=vd.get("max_val"),
+                **extra,
+            )
+        except Exception as exc:
+            logger.warning(
+                "OptimizationService: skipping variable %s surface %s: %s",
+                vd.get("type"),
+                vd.get("surface_number"),
+                exc,
+            )
+
+    def _add_operand(self, problem: object, optic: object, od: dict) -> None:
+        """Add one operand, skipping it with a warning if the core rejects it."""
+        input_data = self._operand_input_data(od, optic)
+        try:
+            problem.add_operand(
+                operand_type=od["type"],
+                target=od.get("target"),
+                min_val=od.get("min_val"),
+                max_val=od.get("max_val"),
+                weight=od.get("weight", 1.0),
+                input_data=input_data,
+            )
+        except Exception as exc:
+            logger.warning(
+                "OptimizationService: skipping operand %s: %s", od.get("type"), exc
+            )
+            tm = getattr(self._connector, "toast_manager", None)
+            if tm:
+                tm.notify(f"Operand '{od.get('type')}' skipped: {exc}", "warning")
 
     # ------------------------------------------------------------------
     # Optimizer catalog
@@ -1114,53 +1056,16 @@ class OptimizationService(QObject):
             return
         # Keep ownership through document/candidate notifications. A listener
         # must not start another run before this run's callbacks are detached.
-        request = self._request
         if result.status == "failed" and not self._stopping:
             self._emit_error(result.error)
             return
         if result.status == "cancelled" or self._stopping:
             summary = "Optimization cancelled. The document was not changed."
         else:
-            data = result.data
-            current = (
-                self._connector.calculation_jobs.is_current(request)
-                and request.context["edit_token"]
-                == self._connector.document_state.edit_token
-                and self._definitions_match(request)
-            )
-            if current and data["converged"]:
-                try:
-                    candidate = data["candidate"].restore()
-                except Exception as exc:
-                    self._emit_error(
-                        f"Could not restore the optimized candidate: {exc}"
-                    )
-                    return
-                self._commit(candidate, pickle.loads(request.snapshot.data))
-                self._applied_edit_token = self._connector.document_state.edit_token
-                self.outcomeChanged.emit(self._outcome("applied", data))
-                outcome = "Optimization converged and was applied."
-            else:
-                self._candidate = data
-                self._candidate_edit_token = request.context["edit_token"]
-                self.candidateAvailable.emit(True)
-                self.outcomeChanged.emit(self._outcome("retained", data))
-                outcome = (
-                    "Document or optimization definitions changed; "
-                    "candidate retained for separate review."
-                    if not current
-                    else "Optimization stopped without convergence; "
-                    "candidate retained for review."
-                )
-            iterations = data["iterations"]
-            if iterations is None:
-                iterations = "not reported"
-            summary = (
-                f"{outcome}\nInitial merit: {data['initial_merit']:.6f}\n"
-                f"Final merit: {data['final_merit']:.6f}\n"
-                f"Evaluations: {data['evaluations']}; iterations: {iterations}\n"
-                f"Elapsed: {data['elapsed']:.2f} s\n{data['message']}"
-            )
+            outcome = self._settle(self._request, result.data)
+            if outcome is None:
+                return
+            summary = run_summary(outcome, result.data)
         callback = self._callbacks[1]
         self._callbacks = (None, None, None)
         self._request = None
@@ -1168,6 +1073,42 @@ class OptimizationService(QObject):
         self.completed.emit(summary)
         if callback is not None:
             callback(summary)
+
+    def _settle(self, request: JobRequest, data: dict) -> str | None:
+        """Apply a converged current candidate, else retain it for review.
+
+        Returns:
+            The headline of the run summary; None if the candidate could not be
+            restored, in which case the run has failed.
+        """
+        current = (
+            self._connector.calculation_jobs.is_current(request)
+            and request.context["edit_token"]
+            == self._connector.document_state.edit_token
+            and self._definitions_match(request)
+        )
+        if current and data["converged"]:
+            try:
+                candidate = data["candidate"].restore()
+            except Exception as exc:
+                self._emit_error(f"Could not restore the optimized candidate: {exc}")
+                return None
+            self._commit(candidate, pickle.loads(request.snapshot.data))
+            self._applied_edit_token = self._connector.document_state.edit_token
+            self.outcomeChanged.emit(self._outcome("applied", data))
+            return "Optimization converged and was applied."
+        self._candidate = data
+        self._candidate_edit_token = request.context["edit_token"]
+        self.candidateAvailable.emit(True)
+        self.outcomeChanged.emit(self._outcome("retained", data))
+        if not current:
+            return (
+                "Document or optimization definitions changed; "
+                "candidate retained for separate review."
+            )
+        return (
+            "Optimization stopped without convergence; candidate retained for review."
+        )
 
     def _commit(self, candidate: Optic, previous: dict) -> None:
         self._connector._optic = candidate

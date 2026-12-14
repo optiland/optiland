@@ -12,6 +12,30 @@ from typing import Protocol
 
 logger = logging.getLogger(__name__)
 
+_NEWER = "Saved GUI setup is from a newer version and was skipped"
+
+
+def _screen_payload(
+    name: str, section: GuiStateSection, payload: object, warnings: list[str]
+) -> object | None:
+    """Return a section's payload if it is readable and not newer, else None.
+
+    Args:
+        name: Section name.
+        section: The section.
+        payload: Its saved state.
+        warnings: Receives the reason a payload is skipped.
+    """
+    schema = payload.get("schema") if isinstance(payload, dict) else None
+    if not isinstance(schema, int):
+        warnings.append(f"Saved {name} setup is unreadable; skipped")
+        return None
+    if schema > section.schema:
+        if _NEWER not in warnings:
+            warnings.append(_NEWER)
+        return None
+    return payload
+
 
 class GuiStateSection(Protocol):
     """One named part of the GUI state.
@@ -78,30 +102,11 @@ class GuiStateRegistry:
             Warnings to show the user.
         """
         warnings: list[str] = []
-        newer = "Saved GUI setup is from a newer version and was skipped"
-        if data is not None and not isinstance(data, dict):
-            warnings.append("Saved GUI setup is unreadable and was skipped")
-            data = None
-        if data is not None:
-            schema = data.get("schema")
-            if not isinstance(schema, int):
-                warnings.append("Saved GUI setup is unreadable and was skipped")
-                data = None
-            elif schema > self.SCHEMA:
-                warnings.append(newer)
-                data = None
-
+        data = self._screen_document(data, warnings)
         for name, section in self._sections.items():
             payload = None if data is None else data.get(name)
             if payload is not None:
-                schema = payload.get("schema") if isinstance(payload, dict) else None
-                if not isinstance(schema, int):
-                    warnings.append(f"Saved {name} setup is unreadable; skipped")
-                    payload = None
-                elif schema > section.schema:
-                    if newer not in warnings:
-                        warnings.append(newer)
-                    payload = None
+                payload = _screen_payload(name, section, payload, warnings)
             try:
                 section.restore(payload)
             except Exception:
@@ -109,6 +114,24 @@ class GuiStateRegistry:
                 warnings.append(f"Saved {name} setup is unreadable; skipped")
                 section.restore(None)
         return warnings
+
+    def _screen_document(self, data: object, warnings: list[str]) -> dict | None:
+        """Return ``data`` if it is a readable, known-version document, else None.
+
+        Args:
+            data: The saved state.
+            warnings: Receives the reason a document is skipped.
+        """
+        if data is None:
+            return None
+        schema = data.get("schema") if isinstance(data, dict) else None
+        if not isinstance(schema, int):
+            warnings.append("Saved GUI setup is unreadable and was skipped")
+            return None
+        if schema > self.SCHEMA:
+            warnings.append(_NEWER)
+            return None
+        return data
 
     def remap_surfaces(self, mapping: dict[int, int | None]) -> list[str]:
         """Remap every section and return the removals.

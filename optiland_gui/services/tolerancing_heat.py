@@ -118,6 +118,56 @@ class SurfaceHeat:
         return "\n".join([head, *(line for _, line in self.entries)])
 
 
+def _squared_changes(data: Any, criterion: str | None) -> dict[str, float]:
+    """Return the squared worst change per row uid, empty without a result.
+
+    Args:
+        data: The last sensitivity result, or None.
+        criterion: The selected criterion uid, or None.
+    """
+    if data is None or criterion is None:
+        return {}
+    return {
+        uid: change * change for uid, change in data.worst_changes(criterion).items()
+    }
+
+
+def _tolerance_line(row: Any, square: float | None, total: float) -> str:
+    """Return the tooltip line of a tolerance row.
+
+    Args:
+        row: The tolerance row.
+        square: Its squared worst change, or None without a result.
+        total: Sum of the finite squares.
+    """
+    line = f"± {TYPE_LABELS.get(row.type, row.type)} {target_label(row.target)}"
+    if square is None:
+        return line
+    if not math.isfinite(square):
+        return line + ": could not be evaluated"
+    return line + f": {100 * square / total if total else 0.0:.1f}%"
+
+
+def _assign_levels(
+    surfaces: dict[int, SurfaceHeat], sums: dict[int, float], total: float
+) -> None:
+    """Set each surface's color level and share of the RSS in place.
+
+    Args:
+        surfaces: Heat per surface number.
+        sums: Squared change per surface number.
+        total: Sum of the finite squares of all rows.
+    """
+    largest = max((v for v in sums.values() if math.isfinite(v)), default=0.0)
+    for index, value in sums.items():
+        heat = surfaces[index]
+        if not math.isfinite(value):
+            heat.level = 1.0
+        else:
+            heat.level = value / largest if largest else 0.0
+            heat.percent = 100 * value / total if total else 0.0
+
+
 class ToleranceHeat(QObject):
     """Computes the heat of each surface from the tolerancing service.
 
@@ -183,13 +233,7 @@ class ToleranceHeat(QObject):
 
     def _compute(self) -> dict[int, SurfaceHeat]:
         data = self.service.last_sensitivity
-        criterion = self.service.selected_criterion
-        squares: dict[str, float] = {}
-        if data is not None and criterion is not None:
-            squares = {
-                uid: change * change
-                for uid, change in data.worst_changes(criterion).items()
-            }
+        squares = _squared_changes(data, self.service.selected_criterion)
         total = sum(v for v in squares.values() if math.isfinite(v))
         stale = bool(data is not None and self.service.is_result_stale(data))
 
@@ -199,12 +243,7 @@ class ToleranceHeat(QObject):
             if not row.enabled:
                 continue
             square = squares.get(row.uid)
-            line = f"± {TYPE_LABELS.get(row.type, row.type)} {target_label(row.target)}"
-            if square is not None:
-                if not math.isfinite(square):
-                    line += ": could not be evaluated"
-                else:
-                    line += f": {100 * square / total if total else 0.0:.1f}%"
+            line = _tolerance_line(row, square, total)
             covered = target_surfaces(row.target)
             for index in covered:
                 heat = surfaces.setdefault(index, SurfaceHeat(stale=stale))
@@ -212,13 +251,5 @@ class ToleranceHeat(QObject):
                 if square is not None:
                     # split an element's share, so the surfaces sum to 100 %
                     sums[index] = sums.get(index, 0.0) + square / len(covered)
-
-        largest = max((v for v in sums.values() if math.isfinite(v)), default=0.0)
-        for index, value in sums.items():
-            heat = surfaces[index]
-            if not math.isfinite(value):
-                heat.level = 1.0
-            else:
-                heat.level = value / largest if largest else 0.0
-                heat.percent = 100 * value / total if total else 0.0
+        _assign_levels(surfaces, sums, total)
         return surfaces
