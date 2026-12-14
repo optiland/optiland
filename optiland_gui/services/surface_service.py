@@ -20,6 +20,7 @@ from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
+from optiland_gui.services.materials_model import GlassKind, GlassRef
 
 logger = logging.getLogger(__name__)
 
@@ -397,6 +398,71 @@ class SurfaceService:
                     surface.material_post = OptilandMaterial(name=str(value).strip())
 
         self._connector._optic.updater.update()
+
+    def get_surface_glass(self, row: int) -> tuple[GlassRef, bool]:
+        """Describe the material of a surface for the glass picker.
+
+        Args:
+            row: Surface index.
+
+        Returns:
+            ``(ref, bare_name)``: the glass and whether it is a catalog
+            material created without a catalog (a legacy bare name).
+        """
+        surface = self._connector._optic.surfaces.surfaces[row]
+        material = surface.material_post
+        ref = GlassRef.from_material(
+            material, reflective=bool(surface.interaction_model.is_reflective)
+        )
+        bare = isinstance(material, OptilandMaterial) and not getattr(
+            material, "_catalog", None
+        )
+        return ref, bare
+
+    def set_surface_glass(self, row: int, ref: GlassRef) -> bool:
+        """Apply a picked glass to a surface as one undo step.
+
+        Catalog and user glasses are stored as name plus catalog, so the
+        choice survives a second catalog with the same name. Typed strings
+        still go through :meth:`set_surface_data` unchanged.
+
+        Args:
+            row: Surface index.
+            ref: The glass to apply.
+
+        Returns:
+            True when the material was applied.
+        """
+        if not (0 <= row < self.get_surface_count()):
+            return False
+        self._ensure_types()
+        c = self._connector
+        old_state = c._capture_optic_state()
+        try:
+            surface = c._optic.surfaces.surfaces[row]
+            if ref.kind is GlassKind.MIRROR:
+                surface.is_reflective = True
+                surface.material_post = surface.material_pre or IdealMaterial(n=1.0)
+            else:
+                material = ref.to_material()
+                surface.is_reflective = False
+                surface.material_post = material
+            c._optic.updater.update()
+            c._undo_redo_manager.add_state(old_state)
+            c.set_modified(True)
+            c.notify_change(
+                "optical", surface_indices=(row,), columns=(c.COL_MATERIAL,)
+            )
+        except Exception as exc:
+            logger.warning(
+                "SurfaceService: Error applying glass %s to surface %d: %s",
+                ref.label(),
+                row,
+                exc,
+            )
+            c._restore_optic_state(old_state)
+            return False
+        return True
 
     def _set_thickness_data(self, surface: object, value: str) -> None:
         """Set the thickness behind *surface*.

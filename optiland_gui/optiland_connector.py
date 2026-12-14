@@ -566,6 +566,22 @@ class OptilandConnector(QObject):
         """
         self._surface_service.set_surface_data(row, col_idx, value_str)
 
+    def get_surface_glass(self, row: int):
+        """Return ``(GlassRef, is_legacy_bare_name)`` for a surface material."""
+        return self._surface_service.get_surface_glass(row)
+
+    def set_surface_glass(self, row: int, ref) -> bool:
+        """Apply a picked ``GlassRef`` to a surface as one undo step.
+
+        Args:
+            row: Surface index.
+            ref: The glass; catalog glasses are stored as name plus catalog.
+
+        Returns:
+            True when applied.
+        """
+        return self._surface_service.set_surface_glass(row, ref)
+
     def set_surface_type(self, row: int, new_type: str) -> None:
         """Change the geometry type for a surface.
 
