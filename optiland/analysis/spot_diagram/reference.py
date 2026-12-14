@@ -22,6 +22,21 @@ if TYPE_CHECKING:
     from .core import SpotData
 
 
+def weighted_mean(values: BEArray, weight: BEArray | None) -> BEArray:
+    """Mean of per-ray values, weighted if weights are given.
+
+    Args:
+        values: One value per ray.
+        weight: One non-negative weight per ray, or None for equal weights.
+
+    Returns:
+        The (weighted) mean of ``values``.
+    """
+    if weight is None:
+        return be.mean(values)
+    return be.sum(weight * values) / be.sum(weight)
+
+
 class SpotReferenceType(StrEnum):
     """Defines the available reference point types for spot centering."""
 
@@ -70,13 +85,15 @@ class CentroidReference(SpotReferenceStrategy):
         wavelength: float,
         coordinates: str,
     ) -> list[tuple[BEArray, BEArray]]:
-        """Computes centroids from the mean of ray intersections."""
+        """Computes centroids from the mean of ray intersections, weighted by
+        the pupil apodization if there is one."""
+        spots = [field_data[ref_wavelength_index] for field_data in data]
         return [
             (
-                be.mean(field_data[ref_wavelength_index].x),
-                be.mean(field_data[ref_wavelength_index].y),
+                weighted_mean(spot.x, spot.weight),
+                weighted_mean(spot.y, spot.weight),
             )
-            for field_data in data
+            for spot in spots
         ]
 
 
