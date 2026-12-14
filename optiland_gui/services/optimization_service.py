@@ -204,18 +204,23 @@ class OptimizationService(QObject):
     # Default extra input_data (JSON string, optic excluded) per operand type.
     # Deprecated: use OPERAND_METADATA instead.
     _DEFAULT_INPUT_DATA: dict[str, str] = {
-        "clearance": '{"surface_number": 1}',
-        "edge_thickness": '{"surface_number": 1}',
-        "real_x_intercept": '{"surface_number": 1}',
-        "real_y_intercept": '{"surface_number": 1}',
-        "real_z_intercept": '{"surface_number": 1}',
-        "real_x_intercept_lcs": '{"surface_number": 1}',
-        "real_y_intercept_lcs": '{"surface_number": 1}',
-        "real_z_intercept_lcs": '{"surface_number": 1}',
-        "real_L": '{"surface_number": 1}',
-        "real_M": '{"surface_number": 1}',
-        "real_N": '{"surface_number": 1}',
-        "AOI": '{"surface_number": 1}',
+        **dict.fromkeys(
+            (
+                "clearance",
+                "edge_thickness",
+                "real_x_intercept",
+                "real_y_intercept",
+                "real_z_intercept",
+                "real_x_intercept_lcs",
+                "real_y_intercept_lcs",
+                "real_z_intercept_lcs",
+                "real_L",
+                "real_M",
+                "real_N",
+                "AOI",
+            ),
+            '{"surface_number": 1}',
+        ),
         "seidel": '{"seidel_number": 0, "surface_number": 1}',
     }
 

@@ -102,6 +102,29 @@ class UndoRedoManager(QObject):
             len(self._redo_stack),
         )
 
+    def _step(self, direction: str, current_state: object) -> object | None:
+        """Move one state between the stacks and log the result.
+
+        Args:
+            direction: ``"undo"`` or ``"redo"``.
+            current_state: The current state, pushed onto the opposite stack.
+
+        Returns:
+            The state to restore, or ``None`` if the source stack is empty.
+        """
+        available = self.can_undo() if direction == "undo" else self.can_redo()
+        if not available:
+            return None
+
+        restored_state = self.move(direction, current_state)
+        logger.debug(
+            "%s. Undo stack: %d, Redo stack: %d",
+            direction.capitalize(),
+            len(self._undo_stack),
+            len(self._redo_stack),
+        )
+        return restored_state
+
     def undo(self, current_state_for_redo: object) -> object | None:
         """Perform an undo and return the state to restore.
 
@@ -115,16 +138,7 @@ class UndoRedoManager(QObject):
         Returns:
             The state to restore, or ``None`` if the undo stack is empty.
         """
-        if not self.can_undo():
-            return None
-
-        restored_state = self.move("undo", current_state_for_redo)
-        logger.debug(
-            "Undo. Undo stack: %d, Redo stack: %d",
-            len(self._undo_stack),
-            len(self._redo_stack),
-        )
-        return restored_state
+        return self._step("undo", current_state_for_redo)
 
     def redo(self, current_state_for_undo: object) -> object | None:
         """Perform a redo and return the state to restore.
@@ -139,16 +153,7 @@ class UndoRedoManager(QObject):
         Returns:
             The state to restore, or ``None`` if the redo stack is empty.
         """
-        if not self.can_redo():
-            return None
-
-        restored_state = self.move("redo", current_state_for_undo)
-        logger.debug(
-            "Redo. Undo stack: %d, Redo stack: %d",
-            len(self._undo_stack),
-            len(self._redo_stack),
-        )
-        return restored_state
+        return self._step("redo", current_state_for_undo)
 
     def can_undo(self) -> bool:
         """Return ``True`` if there are states available to undo."""
