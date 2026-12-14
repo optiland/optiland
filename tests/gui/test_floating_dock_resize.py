@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMainWindow, QWidget
 
@@ -25,9 +25,15 @@ def floating_panel(qapp):
     dock.setGeometry(200, 200, 260, 210)
     qapp.processEvents()
     yield dock
+    # The drags end far off screen. Qt remembers that pointer position, so
+    # bring it back before later tests rely on enter and leave events.
+    QTest.mouseMove(window, window.rect().center())
+    # A floating dock is its own top-level window: closing the main window
+    # leaves it on screen, where it takes mouse events from later tests.
+    dock.close()
     window.close()
     window.deleteLater()
-    qapp.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.mark.parametrize(
