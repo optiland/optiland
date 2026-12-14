@@ -110,6 +110,7 @@ class DesignGlassTable(QWidget):
     """
 
     pickerRequested = Signal(int)
+    badgeClicked = Signal(int, str, str)
 
     def __init__(
         self, service: MaterialsService, parent: QWidget | None = None
@@ -158,6 +159,7 @@ class DesignGlassTable(QWidget):
         layout.addWidget(self.note)
         self.show_all.toggled.connect(lambda _: self.set_rows(self._rows))
         self.table.itemSelectionChanged.connect(self._on_selection)
+        self.table.cellClicked.connect(self._on_cell_clicked)
         service.rowsChanged.connect(self.set_rows)
         service.focusChanged.connect(self._on_focus)
         self.set_rows(service.rows())
@@ -238,6 +240,18 @@ class DesignGlassTable(QWidget):
                     self.table.selectRow(i)
         finally:
             self._updating = False
+
+    def _on_cell_clicked(self, row: int, column: int) -> None:
+        """Emit ``badgeClicked(surface, glass name, badge)`` for a badge click."""
+        if column != 6:
+            return
+        surface = self.surface_at(row)
+        item = self.table.item(row, 6)
+        badges = item.data(BADGE_ROLE) if item is not None else None
+        if surface is None or not badges:
+            return
+        name = next((r.ref.name for r in self._rows if r.surface == surface), "")
+        self.badgeClicked.emit(surface, name, badges[0][0])
 
     def _menu(self, pos) -> None:
         item = self.table.itemAt(pos)

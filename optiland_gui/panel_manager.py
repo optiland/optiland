@@ -286,6 +286,46 @@ class PanelManager:
         self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
 
         self._create_tolerancing_panels()
+        self._create_materials_panels()
+
+    def _create_materials_panels(self) -> None:
+        """Create the materials service, its four docks and their workspace."""
+        self.materials_service = None
+        self.materials_panel = None
+        try:
+            from .materials_panel import MaterialsPanel
+            from .services.materials_service import MaterialsService
+
+            self.materials_service = MaterialsService(self.connector)
+            self.materials_service.attach_surface_interaction(self.surface_interaction)
+            self.materials_panel = MaterialsPanel(
+                self.connector, self.materials_service
+            )
+        except ImportError:
+            logger.warning("Materials is not available", exc_info=True)
+            return
+        widgets = self.materials_panel.dock_widgets()
+        for key, name, title in (
+            ("materials_design", "MaterialsDesignDock", "Glasses in Design"),
+            ("materials_map", "MaterialsMapDock", "Glass Map"),
+            ("materials_card", "MaterialsCardDock", "Glass Card"),
+            ("materials_strip", "MaterialsStripDock", "Dispersion"),
+        ):
+            dock = self._create_dock(widgets[key], name, title, scrollable=True)
+            setattr(self, f"{key}_dock", dock)
+            self.register_dock(key, dock)
+        self.register_workspace(
+            "materials",
+            WorkspaceSpec(
+                "Materials",
+                _row(
+                    (24, "materials_design"),
+                    (46, _column((78, "materials_map"), (22, "materials_strip"))),
+                    (30, "materials_card"),
+                ),
+                focus="materials_map",
+            ),
+        )
 
     def _create_tolerancing_panels(self) -> None:
         """Create the tolerancing service, its two docks and their workspace.
@@ -660,6 +700,8 @@ class PanelManager:
             self._reset_terminal_docks()
             self.current_workspace = name
             self.apply_workspace_sizes()
+            if name == "materials" and getattr(self, "materials_panel", None):
+                self.materials_panel.activate()
             sidebar_widget = getattr(self, "sidebar_content_widget", None)
             if sidebar_widget is not None:
                 sidebar_widget.select(name)
@@ -905,6 +947,9 @@ class PanelManager:
         self.python_terminal.set_theme(theme_name)
         self.optimization_panel.update_theme(theme_name)
         self.dash_panel.set_theme(theme_name)
+        materials = getattr(self, "materials_panel", None)
+        if materials is not None:
+            materials.set_theme(theme_name)
         results = getattr(self, "tolerancing_results_panel", None)
         set_theme = getattr(results, "set_theme", None)
         if set_theme is not None:

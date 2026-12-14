@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QStackedLayout,
     QToolButton,
     QVBoxLayout,
@@ -32,7 +33,12 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.services.glass_map_scene import build_scene
-from optiland_gui.services.materials_model import Compensation, GlassKind, GlassRef
+from optiland_gui.services.materials_model import (
+    Compensation,
+    GlassKind,
+    GlassRef,
+    RowFlag,
+)
 from optiland_gui.widgets.design_glass_table import DesignGlassTable
 from optiland_gui.widgets.dispersion_strip import DispersionStrip
 from optiland_gui.widgets.glass_card import GlassCard
@@ -145,6 +151,13 @@ class MapHost(QWidget):
         self.comp_button.setCheckable(True)
         self.palette_button = QToolButton(self)
         self.palette_button.setObjectName("PaletteButton")
+        self.library_button = QToolButton(self)
+        self.library_button.setText("Library")
+        self.library_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.library_menu = QMenu(self.library_button)
+        self.import_action = self.library_menu.addAction("Import\u2026")
+        self.embedded_action = self.library_menu.addAction("Add embedded to library")
+        self.library_button.setMenu(self.library_menu)
         self.search = QLineEdit(self)
         self.search.setPlaceholderText("Search glass  ( / )")
         self.search.setClearButtonEnabled(True)
@@ -158,6 +171,7 @@ class MapHost(QWidget):
         row1.addWidget(self.comp_button)
         row2 = QHBoxLayout()
         row2.addWidget(self.palette_button)
+        row2.addWidget(self.library_button)
         row2.addWidget(self.search, 1)
         grid.addLayout(row1, 0, 0)
         grid.addLayout(row2, 1, 0)
@@ -231,6 +245,12 @@ class MaterialsPanel(QObject):
         service.focusChanged.connect(self._on_focus_changed)
         service.compensationChanged.connect(self._sync_compensation)
         self.design_table.pickerRequested.connect(self.open_picker)
+        self.design_table.badgeClicked.connect(self._on_badge_clicked)
+        self.map_host.import_action.triggered.connect(self.open_import_dialog)
+        self.map_host.embedded_action.triggered.connect(self._add_embedded)
+        self.map_host.library_menu.aboutToShow.connect(self._update_library_menu)
+        self._picker = None
+        self._picker_surface: int | None = None
         self._sync_compensation()
         self._update_palette_button()
 
@@ -246,12 +266,100 @@ class MaterialsPanel(QObject):
         }
 
     def open_picker(self, surface: int = -1) -> None:
-        """Ask the host to open the glass picker for a surface.
+        """Open the shared glass picker for a surface.
+
+        Emits :attr:`pickerRequested` first, so a host may react as well.
 
         Args:
-            surface: Surface index, or -1 when none is chosen.
+            surface: Surface index, or -1 to use the focused surface.
         """
         self.pickerRequested.emit(surface)
+        self._open_shared_picker(surface)
+
+    def _shared_picker(self):
+        if self._picker is None:
+            from optiland_gui.widgets.glass_picker import make_shared_picker
+
+            self._picker = make_shared_picker(self.map_host)
+            self._picker.glassApplied.connect(self._on_picker_applied)
+        return self._picker
+
+    def _open_shared_picker(self, surface: int, query: str = "", name: str = ""):
+        service = self.service
+        if surface < 0:
+            surface = service.focused_surface() if service.focused_surface() else -1
+        row = next((r for r in service.rows() if r.surface == surface), None)
+        if row is None or not row.substitutable:
+            self.last_message = "Select a glass surface to open the picker."
+            self.card.message.setText(self.last_message)
+            return None
+        try:
+            picker = self._shared_picker()
+        except ImportError:  # pragma: no cover - picker always ships
+            return None
+        service.focus_surface(surface)
+        picker.set_palette(service.palette())
+        picker.set_system_band(self._band())
+        self._picker_surface = surface
+        picker.open_for(
+            surface,
+            row.ref,
+            self.design_table,
+            ambiguous=bool(row.flags & RowFlag.AMBIGUOUS),
+            query=query,
+        )
+        if name:
+            picker.filter_name(name)
+        return picker
+
+    def _band(self):
+        wavelengths = self.service.system_wavelengths()
+        return (min(wavelengths), max(wavelengths)) if wavelengths else None
+
+    def _on_picker_applied(self, ref) -> None:
+        surface = self._picker_surface
+        if surface is None:
+            return
+        self.service.set_candidate(ref)
+        try:
+            self.service.apply([(surface, ref)])
+        except (NotImplementedError, ValueError) as exc:
+            self.last_message = str(exc)
+            self.card.message.setText(f"{exc} Switch to raw swap to apply now.")
+
+    def _on_badge_clicked(self, surface: int, name: str, badge: str) -> None:
+        if badge == "ambiguous":
+            self._open_shared_picker(surface, name=name)
+
+    # -- library --------------------------------------------------------
+
+    def open_import_dialog(self) -> None:
+        """Open the glass import dialog; new catalogs refresh the map."""
+        from optiland_gui.widgets.glass_import_dialog import GlassImportDialog
+
+        dialog = GlassImportDialog(self.map_host)
+        dialog.catalogChanged.connect(self._on_catalog_changed)
+        dialog.open()
+        self._import_dialog = dialog
+
+    def _on_catalog_changed(self, _catalog: str) -> None:
+        self.service.refresh_table()
+        self._update_palette_button()
+        self._push_scene()
+
+    def _file_service(self):
+        return getattr(self.connector, "_file_service", None)
+
+    def _update_library_menu(self) -> None:
+        files = self._file_service()
+        self.map_host.embedded_action.setEnabled(
+            bool(getattr(files, "pending_embedded", None))
+        )
+
+    def _add_embedded(self) -> None:
+        files = self._file_service()
+        if files is not None:
+            files.add_embedded_to_library()
 
     def activate(self) -> None:
         """Called when the workspace opens; builds the map on first call."""
@@ -286,7 +394,6 @@ class MaterialsPanel(QObject):
                 from optiland_gui.widgets.glass_map_view import GlassMapView
 
                 view = GlassMapView(autoload=False)
-                view.fallbackRequested.connect(self._swap_to_fallback)
                 return view
             except Exception as exc:
                 missing = getattr(exc, "name", None) or type(exc).__name__
@@ -306,11 +413,14 @@ class MaterialsPanel(QObject):
     def _install(self, surface) -> None:
         old = self.map_surface
         if old is not None:
-            self.map_host.stack.removeWidget(old)
+            if isinstance(old, QWidget):
+                self.map_host.stack.removeWidget(old)
             old.deleteLater()
         self.map_surface = surface
-        self.map_host.stack.addWidget(surface)
-        self.map_host.stack.setCurrentWidget(surface)
+        if isinstance(surface, QWidget):
+            self.map_host.stack.addWidget(surface)
+            self.map_host.stack.setCurrentWidget(surface)
+        surface.fallbackRequested.connect(self._swap_to_fallback)
         surface.clicked.connect(self._on_clicked)
         surface.activated.connect(self._on_activated)
         surface.set_theme(self.theme_tokens())
