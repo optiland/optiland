@@ -7,16 +7,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from optiland.nonsequential.visualization._viewer_common import (
+    _RendererRegistryMixin,
+)
 from optiland.visualization.base import BaseViewer3D
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from optiland.nonsequential.scene import NSQScene
     from optiland.nonsequential.tracer import SimulationResult
 
 
-class NSQViewer3D(BaseViewer3D):
+class NSQViewer3D(_RendererRegistryMixin, BaseViewer3D):
     """3D VTK viewer for non-sequential scenes.
 
     Renders compound components and detectors as VTK actors.  Optionally
@@ -32,33 +34,7 @@ class NSQViewer3D(BaseViewer3D):
         _renderer_registry: Mapping from component class to renderer.
     """
 
-    def __init__(self, scene: NSQScene) -> None:
-        """Initialize NSQViewer3D.
-
-        Args:
-            scene: The scene to visualize.
-        """
-        super().__init__(scene)
-        self.scene = scene
-        self._renderer_registry: dict = {}
-        self._register_default_renderers()
-
-    def _register_default_renderers(self) -> None:
-        """Register the built-in 3D renderers."""
-        from optiland.nonsequential.components.doublet import Doublet  # noqa: PLC0415
-        from optiland.nonsequential.components.lens import Lens  # noqa: PLC0415
-        from optiland.nonsequential.components.mirror import Mirror  # noqa: PLC0415
-        from optiland.nonsequential.visualization.renderers.lens import (  # noqa: PLC0415
-            DoubletRenderer3D,
-            LensRenderer3D,
-        )
-        from optiland.nonsequential.visualization.renderers.mirror import (  # noqa: PLC0415
-            MirrorRenderer3D,
-        )
-
-        self._renderer_registry[Lens] = LensRenderer3D()
-        self._renderer_registry[Doublet] = DoubletRenderer3D()
-        self._renderer_registry[Mirror] = MirrorRenderer3D()
+    _RENDERER_DIM = "3D"
 
     def register_renderer(self, component_type: type, renderer) -> None:
         """Register a custom 3D renderer for a compound-component type.
