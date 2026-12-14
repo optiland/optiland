@@ -135,9 +135,7 @@ class SidebarWidget(QWidget):
         # Buttons that are not yet implemented. They stay visible but subdued;
         # a workspace that goes live is enabled by removing its name here and
         # calling :meth:`refresh_wip_state`.
-        self._wip_buttons = [
-            "materials",
-        ]
+        self._wip_buttons: list[str] = []
         self._last_checked_button: QToolButton | None = None
         self.setObjectName("SidebarWidget")
         self.setMinimumWidth(SIDEBAR_MIN_WIDTH)
