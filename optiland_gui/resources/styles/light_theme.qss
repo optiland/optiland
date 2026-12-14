@@ -1316,3 +1316,12 @@ QPushButton#TolHeatButton:!checked {
 }
 
 QWidget#TolerancingResultsPanel QSplitter::handle { background-color: #D9DEE3; }
+
+/* === PR F laptop fit: scrollable docks === */
+/* Tall or wide panels sit in a scroll area so docks can shrink on small
+   screens; the area itself stays invisible on the dock background. */
+QScrollArea#DockScrollArea,
+QScrollArea#DockScrollArea > QWidget#qt_scrollarea_viewport {
+    background: transparent;
+    border: none;
+}

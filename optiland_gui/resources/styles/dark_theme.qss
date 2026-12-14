@@ -1279,3 +1279,12 @@ QDialog#TolDialog { background-color: #2E2E2E; color: #E0E0E0; }
 QDialog#TolDialog QLabel,
 QDialog#TolDialog QCheckBox { color: #E0E0E0; background: transparent; }
 QDialog#TolDialog QCheckBox:disabled { color: #7A828C; }
+
+/* === PR F laptop fit: scrollable docks === */
+/* Tall or wide panels sit in a scroll area so docks can shrink on small
+   screens; the area itself stays invisible on the dock background. */
+QScrollArea#DockScrollArea,
+QScrollArea#DockScrollArea > QWidget#qt_scrollarea_viewport {
+    background: transparent;
+    border: none;
+}
