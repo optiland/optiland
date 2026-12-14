@@ -396,6 +396,15 @@ class MaterialsService(QObject):
         """Remember the finder settings (no undo step)."""
         self._finder = dict(settings)
 
+    def current_material(self, surface: int) -> Any:
+        """Return the optic material after a surface, or None."""
+        surfaces = list(self._optic().surfaces)
+        return surfaces[surface].material_post if 0 <= surface < len(surfaces) else None
+
+    def system_wavelengths(self) -> list[float]:
+        """Return the system wavelengths in micrometres."""
+        return [float(w) for w in self._optic().wavelengths.get_wavelengths()]
+
     # -- actions --------------------------------------------------------
 
     def focus_surface(self, surface: int | None) -> None:
