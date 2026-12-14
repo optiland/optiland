@@ -1288,3 +1288,13 @@ QScrollArea#DockScrollArea > QWidget#qt_scrollarea_viewport {
     background: transparent;
     border: none;
 }
+
+/* === W4 materials picker === */
+QFrame#GlassPicker { background-color: #2E2E2E; color: #E0E0E0; border: 1px solid #3A3A3A; border-radius: 6px; }
+QListView#GlassPickerList { background-color: #202020; color: #E0E0E0; border: none; outline: 0; }
+QLabel#GlassPickerHeadline { color: #E0E0E0; font-weight: 600; background: transparent; }
+QLabel#GlassPickerFilter, QLabel#GlassPickerHint { color: #9AA7B5; background: transparent; }
+QPushButton#GlassPickerOpenButton { padding: 2px 10px; }
+QDialog#GlassImportDialog { background-color: #2E2E2E; color: #E0E0E0; }
+QDialog#GlassImportDialog QLabel { background: transparent; color: #E0E0E0; }
+QLabel#GlassImportStatus { color: #9AA7B5; }
