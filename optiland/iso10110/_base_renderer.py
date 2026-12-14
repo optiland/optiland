@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from datetime import date
 
@@ -36,6 +37,23 @@ from optiland.iso10110._geometry import (
 )
 from optiland.iso10110.style import DrawingStyle
 from optiland.materials.base import BaseMaterial
+
+#: Height in mm of the header row of the ISO spec table.
+_SPEC_HDR_H = 7.0
+
+
+@dataclasses.dataclass(frozen=True)
+class _SpecGrid:
+    """Geometry of the ISO spec table: left edge, top edge and column width."""
+
+    x0: float
+    y1: float
+    col_w: float
+
+
+def _spec_row_pitch(n_lines: int) -> float:
+    """Return the line spacing in mm of a spec-table column of ``n_lines``."""
+    return min((_SPEC_H - _SPEC_HDR_H) / max(n_lines, 1), 6.5)
 
 
 class _BaseRenderer:
@@ -326,12 +344,8 @@ class _BaseRenderer:
 
     def _draw_spec_table(self) -> None:
         pw = self.pw
-        geo = self._geo
-        surfs = self.element.surfaces
-        n = len(surfs)
-
+        n = len(self.element.surfaces)
         n_comps = self.element.num_components
-        mats = self.element.glass_materials
         n_cols = n + n_comps
 
         tbl_y0 = self.style.border_margin + _TTL_H
@@ -340,136 +354,164 @@ class _BaseRenderer:
         tbl_x1 = pw - self.style.border_margin
         tbl_w = tbl_x1 - tbl_x0
         col_w = tbl_w / n_cols
-        H_HDR = 7.0
+        grid = _SpecGrid(tbl_x0, tbl_y1, col_w)
 
         self._prim_rect(tbl_x0, tbl_y0, tbl_w, _SPEC_H, role="table")
         for ci in range(1, n_cols):
             xd = tbl_x0 + ci * col_w
             self._prim_vline(xd, tbl_y0, tbl_y1, role="table")
-        self._prim_hline(tbl_x0, tbl_x1, tbl_y1 - H_HDR, role="table")
-
-        def _col_hdr(ci: int, txt: str) -> None:
-            cx = tbl_x0 + (ci + 0.5) * col_w
-            self._prim_text(
-                (cx, tbl_y1 - H_HDR / 2),
-                txt,
-                ha="center",
-                va="center",
-                role="table_header",
-            )
-
-        def _col_body(ci: int, lines: list[str]) -> None:
-            x0 = tbl_x0 + ci * col_w + 2.0
-            body = _SPEC_H - H_HDR
-            sp = min(body / max(len(lines), 1), 6.5)
-            for j, txt in enumerate(lines):
-                self._prim_text(
-                    (x0, tbl_y1 - H_HDR - 2.0 - j * sp),
-                    txt,
-                    ha="left",
-                    va="top",
-                    role="table_body",
-                )
+        self._prim_hline(tbl_x0, tbl_x1, tbl_y1 - _SPEC_HDR_H, role="table")
 
         # Surface columns (even indices)
         for si in range(n):
-            ci = si * 2
-            s_idx = self.element.surface_indices[si]
-            sspec = self.spec.get_surface_spec(s_idx)
-            if si == 0:
-                hdr = "SURFACE 1 (FRONT)"
-            elif si == n - 1:
-                hdr = f"SURFACE {n} (REAR)"
-            else:
-                hdr = f"SURFACE {si + 1} (CEMENT)"
-            _col_hdr(ci, hdr)
-
-            # ── Row 1: surface type + radius (ISO Table 1 order) ─────────
-            lines: list[str] = [
-                self._fmt_line(ln)
-                for ln in _surface_header_lines(
-                    surfs[si], sspec, is_rear=(si == n - 1), plain_text=self._plain_text
-                )
-            ]
-
-            # ── Row 2: Øe ────────────────────────────────────────────────
-            _ca_d = (
-                sspec.ca_diameter if sspec.ca_diameter is not None else 2.0 * geo.sa[si]
-            )
-            _ca_tol_m = (
-                self._tol_fmt(sspec.ca_tolerance)
-                if sspec.ca_diameter is not None
-                else ""
-            )
-            lines.append(
-                f"Øₑ ${_ca_d:.2f}{_ca_tol_m}$" if _ca_tol_m else f"Øₑ {_ca_d:.2f}"
-            )
-
-            # ── Row 3: Schutzfase (protective chamfer, §5.9.5.4) ────────
-            if sspec.chamfer is not None:
-                ang = sspec.chamfer_angle if sspec.chamfer_angle is not None else 45
-                lines.append(f"Schutzfase {sspec.chamfer} × {ang}°")
-
-            # ── Numbered codes in ISO Table 1 order: 3/, 4/, 5/, 6/, 7/, 8/ ──
-            _base_len = len(lines)
-            _code_lines, coating_str, _coat_idx = _numbered_code_rows(sspec, si, n)
-            lines += _code_lines
-            coat_row_idx = _base_len + _coat_idx
-
-            _col_body(ci, lines)
-
-            # Encircled-λ at the coating row (ISO 10110-9, §5.11.2)
-            if coating_str:
-                _sp_coat = min((_SPEC_H - H_HDR) / max(len(lines), 1), 6.5)
-                _coat_y = tbl_y1 - H_HDR - 2.0 - coat_row_idx * _sp_coat
-                _coat_x = tbl_x0 + ci * col_w + 2.0
-                self._prim_circle(
-                    (_coat_x + _LAMBDA_R, _coat_y - _LAMBDA_R),
-                    _LAMBDA_R,
-                    role="lambda_symbol",
-                )
-                self._prim_text(
-                    (_coat_x + _LAMBDA_R, _coat_y - _LAMBDA_R),
-                    "λ",
-                    ha="center",
-                    va="center",
-                    role="lambda_symbol",
-                )
-                self._prim_text(
-                    (_coat_x + 2 * _LAMBDA_R + 1.0, _coat_y),
-                    coating_str,
-                    ha="left",
-                    va="top",
-                    role="table_body_coating",
-                )
+            self._draw_surface_column(grid, si)
 
         # Material columns (odd indices)
         for mi in range(n_comps):
-            ci = mi * 2 + 1
-            mat = mats[mi]
-            display_name = _mat_display_name(mat)
-            try:
-                nd = float(np.asarray(be.to_numpy(be.array(mat.n(0.5876)))).flat[0])
-                vd = BaseMaterial._abbe_number(mat)
-                vd = float(np.asarray(be.to_numpy(be.array(vd))).flat[0])
-                # §5.10.1: n and ν must state the reference wavelength
-                lines = [
-                    display_name,
-                    f"$n_d$ = {nd:.4f}  (587.6 nm)"
-                    if not self._plain_text
-                    else f"nd = {nd:.4f}  (587.6 nm)",
-                    f"$\\nu_d$ = {vd:.2f}  (587.6 nm)"
-                    if not self._plain_text
-                    else f"νd = {vd:.2f}  (587.6 nm)",
-                ]
-            except Exception:
-                lines = [display_name]
-            # 0/, 1/, 2/ — per ISO 10110-1 Table 1; each glass column has its own
-            # quality spec (cemented doublets may specify different grades per glass).
-            comp_espec = self.spec.get_material_spec(self.element_index, mi)
-            lines += _material_code_rows(comp_espec)
-            _col_hdr(ci, "MATERIAL" if n_comps == 1 else f"GLASS {mi + 1}")
-            _col_body(ci, lines)
+            self._draw_material_column(grid, mi)
+
+    def _spec_col_hdr(self, grid: _SpecGrid, ci: int, txt: str) -> None:
+        """Draw the header text of spec-table column ``ci``."""
+        cx = grid.x0 + (ci + 0.5) * grid.col_w
+        self._prim_text(
+            (cx, grid.y1 - _SPEC_HDR_H / 2),
+            txt,
+            ha="center",
+            va="center",
+            role="table_header",
+        )
+
+    def _spec_col_body(self, grid: _SpecGrid, ci: int, lines: list[str]) -> None:
+        """Draw the body text lines of spec-table column ``ci``."""
+        x0 = grid.x0 + ci * grid.col_w + 2.0
+        sp = _spec_row_pitch(len(lines))
+        for j, txt in enumerate(lines):
+            self._prim_text(
+                (x0, grid.y1 - _SPEC_HDR_H - 2.0 - j * sp),
+                txt,
+                ha="left",
+                va="top",
+                role="table_body",
+            )
+
+    def _surface_column_lines(self, si: int) -> tuple[list[str], str, int]:
+        """Return the body lines, coating text and coating row of surface ``si``.
+
+        Args:
+            si: Index of the surface within the element.
+
+        Returns:
+            ``(lines, coating_str, coat_row_idx)``.
+        """
+        n = len(self.element.surfaces)
+        sspec = self.spec.get_surface_spec(self.element.surface_indices[si])
+
+        # ── Row 1: surface type + radius (ISO Table 1 order) ─────────
+        lines: list[str] = [
+            self._fmt_line(ln)
+            for ln in _surface_header_lines(
+                self.element.surfaces[si],
+                sspec,
+                is_rear=(si == n - 1),
+                plain_text=self._plain_text,
+            )
+        ]
+
+        # ── Row 2: Øe ────────────────────────────────────────────────
+        _ca_d = (
+            sspec.ca_diameter
+            if sspec.ca_diameter is not None
+            else 2.0 * self._geo.sa[si]
+        )
+        _ca_tol_m = (
+            self._tol_fmt(sspec.ca_tolerance) if sspec.ca_diameter is not None else ""
+        )
+        lines.append(f"Øₑ ${_ca_d:.2f}{_ca_tol_m}$" if _ca_tol_m else f"Øₑ {_ca_d:.2f}")
+
+        # ── Row 3: Schutzfase (protective chamfer, §5.9.5.4) ────────
+        if sspec.chamfer is not None:
+            ang = sspec.chamfer_angle if sspec.chamfer_angle is not None else 45
+            lines.append(f"Schutzfase {sspec.chamfer} × {ang}°")
+
+        # ── Numbered codes in ISO Table 1 order: 3/, 4/, 5/, 6/, 7/, 8/ ──
+        _base_len = len(lines)
+        _code_lines, coating_str, _coat_idx = _numbered_code_rows(sspec, si, n)
+        lines += _code_lines
+        return lines, coating_str, _base_len + _coat_idx
+
+    def _draw_surface_column(self, grid: _SpecGrid, si: int) -> None:
+        """Draw the spec-table column of surface ``si`` of the element."""
+        n = len(self.element.surfaces)
+        ci = si * 2
+        if si == 0:
+            hdr = "SURFACE 1 (FRONT)"
+        elif si == n - 1:
+            hdr = f"SURFACE {n} (REAR)"
+        else:
+            hdr = f"SURFACE {si + 1} (CEMENT)"
+        self._spec_col_hdr(grid, ci, hdr)
+
+        lines, coating_str, coat_row_idx = self._surface_column_lines(si)
+        self._spec_col_body(grid, ci, lines)
+
+        # Encircled-λ at the coating row (ISO 10110-9, §5.11.2)
+        if coating_str:
+            _coat_y = (
+                grid.y1 - _SPEC_HDR_H - 2.0 - coat_row_idx * _spec_row_pitch(len(lines))
+            )
+            _coat_x = grid.x0 + ci * grid.col_w + 2.0
+            self._prim_circle(
+                (_coat_x + _LAMBDA_R, _coat_y - _LAMBDA_R),
+                _LAMBDA_R,
+                role="lambda_symbol",
+            )
+            self._prim_text(
+                (_coat_x + _LAMBDA_R, _coat_y - _LAMBDA_R),
+                "λ",
+                ha="center",
+                va="center",
+                role="lambda_symbol",
+            )
+            self._prim_text(
+                (_coat_x + 2 * _LAMBDA_R + 1.0, _coat_y),
+                coating_str,
+                ha="left",
+                va="top",
+                role="table_body_coating",
+            )
+
+    def _material_column_lines(self, mi: int) -> list[str]:
+        """Return the body lines of the glass column of component ``mi``."""
+        mat = self.element.glass_materials[mi]
+        display_name = _mat_display_name(mat)
+        try:
+            nd = float(np.asarray(be.to_numpy(be.array(mat.n(0.5876)))).flat[0])
+            vd = BaseMaterial._abbe_number(mat)
+            vd = float(np.asarray(be.to_numpy(be.array(vd))).flat[0])
+            # §5.10.1: n and ν must state the reference wavelength
+            lines = [
+                display_name,
+                f"$n_d$ = {nd:.4f}  (587.6 nm)"
+                if not self._plain_text
+                else f"nd = {nd:.4f}  (587.6 nm)",
+                f"$\\nu_d$ = {vd:.2f}  (587.6 nm)"
+                if not self._plain_text
+                else f"νd = {vd:.2f}  (587.6 nm)",
+            ]
+        except Exception:
+            lines = [display_name]
+        # 0/, 1/, 2/ — per ISO 10110-1 Table 1; each glass column has its own
+        # quality spec (cemented doublets may specify different grades per glass).
+        comp_espec = self.spec.get_material_spec(self.element_index, mi)
+        return lines + _material_code_rows(comp_espec)
+
+    def _draw_material_column(self, grid: _SpecGrid, mi: int) -> None:
+        """Draw the spec-table column of glass component ``mi``."""
+        ci = mi * 2 + 1
+        lines = self._material_column_lines(mi)
+        n_comps = self.element.num_components
+        self._spec_col_hdr(grid, ci, "MATERIAL" if n_comps == 1 else f"GLASS {mi + 1}")
+        self._spec_col_body(grid, ci, lines)
 
     def _draw_title_block(self, phys_d: float) -> None:
         pw = self.pw
