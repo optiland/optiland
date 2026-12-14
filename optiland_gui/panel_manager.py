@@ -14,7 +14,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFrame,
+    QLabel,
+    QMainWindow,
+    QScrollArea,
+    QWidget,
+)
 
 from .analysis_panel import AnalysisPanel
 from .dash_panel import DashPanel
@@ -41,6 +48,10 @@ DEFAULT_WORKSPACE = "design"
 
 # Fraction of the screen's available area used for a freshly created window.
 _SCREEN_FILL = 0.88
+
+#: Object name of the scroll area that wraps tall or wide dock content, so a
+#: dock can shrink below its panel's minimum size on small screens.
+DOCK_SCROLL_NAME = "DockScrollArea"
 
 
 @dataclass(frozen=True)
@@ -133,6 +144,25 @@ DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
 }
 
 
+def _scroll_wrapped(widget: QWidget) -> QScrollArea:
+    """Return a frameless scroll area that resizes ``widget`` to fill it.
+
+    Args:
+        widget: The panel to embed.
+
+    Returns:
+        The scroll area, named :data:`DOCK_SCROLL_NAME`.
+    """
+    scroll = QScrollArea()
+    scroll.setObjectName(DOCK_SCROLL_NAME)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(widget)
+    # setWidget turns the fill on; the panel keeps the dock background.
+    widget.setAutoFillBackground(False)
+    return scroll
+
+
 def default_window_size(available_width: int, available_height: int) -> tuple[int, int]:
     """Return an initial window size that scales with the screen.
 
@@ -209,17 +239,20 @@ class PanelManager:
 
         self.system_properties = SystemPropertiesPanel(self.connector)
         self.system_properties_dock = self._create_dock(
-            self.system_properties, "SystemPropertiesDock", "System Properties"
+            self.system_properties,
+            "SystemPropertiesDock",
+            "System Properties",
+            scrollable=True,
         )
 
         self.analysis_panel = AnalysisPanel(self.connector)
         self.analysis_dock = self._create_dock(
-            self.analysis_panel, "AnalysisPanelDock", "Analysis"
+            self.analysis_panel, "AnalysisPanelDock", "Analysis", scrollable=True
         )
 
         self.optimization_panel = OptimizationPanel(self.connector)
         self.optimization_dock = self._create_dock(
-            self.optimization_panel, "OptimizationDock", "Optimization"
+            self.optimization_panel, "OptimizationDock", "Optimization", scrollable=True
         )
 
         # Scripting terminal — inject connector and iface into the kernel
@@ -301,7 +334,7 @@ class PanelManager:
                 widget = QLabel(missing)
                 widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 widget.setWordWrap(True)
-            dock = self._create_dock(widget, name, title)
+            dock = self._create_dock(widget, name, title, scrollable=True)
             setattr(self, f"{key}_dock", dock)
             self.register_dock(key, dock)
         self.register_workspace(
@@ -378,6 +411,7 @@ class PanelManager:
         features: QDockWidget.DockWidgetFeature | None = None,
         allowed_areas: Qt.DockWidgetArea = Qt.AllDockWidgetAreas,
         use_custom_title_bar: bool = True,
+        scrollable: bool = False,
     ) -> QDockWidget:
         """Factory method for creating and configuring a :class:`QDockWidget`.
 
@@ -389,10 +423,16 @@ class PanelManager:
             allowed_areas: Dock areas the widget may be placed in.
             use_custom_title_bar: If ``True``, use :class:`CustomDockWidget`;
                 otherwise use a plain :class:`QDockWidget`.
+            scrollable: If ``True``, embed ``widget`` in a frameless
+                :class:`QScrollArea`. The panel still fills the dock when there
+                is room; below the panel's minimum size the dock scrolls
+                instead of forcing the main window to grow.
 
         Returns:
             The configured dock widget.
         """
+        if scrollable:
+            widget = _scroll_wrapped(widget)
         if use_custom_title_bar:
             dock = CustomDockWidget(title, self.main_window)
             dock.setWidget(widget)

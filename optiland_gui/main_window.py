@@ -20,7 +20,9 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QPropertyAnimation,
+    QRect,
     QSettings,
+    QSize,
     Qt,
     QTimer,
     Slot,
@@ -92,6 +94,27 @@ except ImportError as e:
 LAYOUT_VERSION = 3
 
 logger = logging.getLogger(__name__)
+
+
+def _fit_rect(rectangle: QRect, available: QRect, minimum: QSize) -> QRect:
+    """Return ``rectangle`` shrunk and moved to lie inside ``available``.
+
+    The size never drops below ``minimum``; if the minimum itself exceeds the
+    available area, the rectangle is aligned to the available top-left corner.
+
+    Args:
+        rectangle: The window's normal geometry.
+        available: The screen's available geometry.
+        minimum: The window's effective minimum size.
+
+    Returns:
+        The fitted rectangle.
+    """
+    width = max(minimum.width(), min(rectangle.width(), available.width()))
+    height = max(minimum.height(), min(rectangle.height(), available.height()))
+    x = max(available.left(), min(rectangle.x(), available.right() + 1 - width))
+    y = max(available.top(), min(rectangle.y(), available.bottom() + 1 - height))
+    return QRect(x, y, width, height)
 
 
 class MainWindow(FramelessWindow):
@@ -369,6 +392,7 @@ class MainWindow(FramelessWindow):
                     if sidebar_dock.width() < 150:
                         self.resizeDocks([sidebar_dock], [150], Qt.Horizontal)
             self._initial_narrow_check_done = True
+            self._fit_to_screen()
             # The window now has its real size; make dock proportions follow it.
             self.panel_manager.apply_workspace_sizes()
 
@@ -940,6 +964,9 @@ class MainWindow(FramelessWindow):
                                 "warning",
                             )
                         return False
+                    # A layout saved on a larger monitor must not leave the
+                    # window taller or wider than this screen.
+                    self._fit_to_screen()
                     if self.toast_manager:
                         self.toast_manager.notify(
                             f"Workspace restored — {name}",
@@ -958,6 +985,21 @@ class MainWindow(FramelessWindow):
             if self.toast_manager:
                 self.toast_manager.notify(f"No saved layout for {name}.", "info")
         return False
+
+    def _fit_to_screen(self) -> None:
+        """Keep the normal window geometry inside the screen's available area.
+
+        Maximized and full-screen windows are left to the window manager.
+        """
+        if self.windowState() & (Qt.WindowMaximized | Qt.WindowFullScreen):
+            return
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        minimum, _ = self._size_limits()
+        fitted = _fit_rect(self.geometry(), screen.availableGeometry(), minimum)
+        if fitted != self.geometry():
+            self.setGeometry(fitted)
 
     @Slot()
     def load_layout_1_slot(self) -> None:
