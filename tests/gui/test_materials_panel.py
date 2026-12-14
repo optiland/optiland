@@ -255,9 +255,23 @@ def test_strip_collapses_below_800_px_unless_user_chose(qapp, window):
     manager = window.panel_manager
     service = manager.materials_service
     window.resize(1280, 720)
+    manager._materials_strip_remembered = None  # a first activation
     manager.activate_workspace("materials")
     qapp.processEvents()
     assert not manager.materials_strip_dock.isVisible()
+    # A user toggle survives later activations.
+    manager.materials_strip_dock.show()
+    manager.activate_workspace("design")
+    manager.activate_workspace("materials")
+    qapp.processEvents()
+    assert manager.materials_strip_dock.isVisible()
+    manager.materials_strip_dock.hide()
+    manager.activate_workspace("design")
+    manager.activate_workspace("materials")
+    qapp.processEvents()
+    assert not manager.materials_strip_dock.isVisible()
+    manager.activate_workspace("design")
+    manager._materials_strip_remembered = None
     service.set_strip_visible(True)
     manager.activate_workspace("materials")
     qapp.processEvents()
