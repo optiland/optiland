@@ -112,7 +112,7 @@ def test_dumps_numpy_scalars():
 
 
 def test_bridge_signals(view, qtbot=None):
-    got: dict[str, list] = {k: [] for k in "hov clk act drg rel".split()}
+    got: dict[str, list] = {k: [] for k in ["hov", "clk", "act", "drg", "rel"]}
     view.hovered.connect(lambda k: got["hov"].append(k))
     view.clicked.connect(got["clk"].append)
     view.activated.connect(got["act"].append)
