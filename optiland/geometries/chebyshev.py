@@ -195,13 +195,7 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
 
         """
         dzdx, dzdy = self._slopes_from_terms(x, y, self._terms(x, y))
-
-        norm = be.sqrt(dzdx**2 + dzdy**2 + 1)
-        nx = dzdx / norm
-        ny = dzdy / norm
-        nz = -1 / norm
-
-        return nx, ny, nz
+        return self._normal_from_slopes(dzdx, dzdy)
 
     def _terms(self, x, y):
         """Return the values that the sag and its slopes share at (x, y).

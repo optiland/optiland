@@ -302,32 +302,38 @@ class ZemaxToOpticConverter(BaseOpticReader):
 
         raise ValueError(f"Unsupported Zemax surface type: {surf_type}")
 
+    def _floating_stop_diameter(self) -> float:
+        """Get the full diameter of the stop for a floating-stop aperture.
+
+        DIAM holds the stop's semi-diameter; float_by_stop_size takes the full
+        diameter.
+
+        Returns:
+            The stop diameter.
+
+        Raises:
+            ValueError: If no stop surface has a diameter.
+        """
+        for surf_data in self.data["surfaces"].values():
+            if surf_data.get("is_stop") and "semi_diameter" in surf_data:
+                return 2.0 * surf_data["semi_diameter"]
+        raise ValueError("Floating stop aperture specified but no stop diameter found")
+
     def _configure_aperture(self) -> None:
         """Configure the system aperture on the optic."""
         aperture_data = self.data["aperture"]
 
         if aperture_data.get("floating_stop"):
-            # DIAM holds the stop's semi-diameter; float_by_stop_size takes
-            # the full diameter.
-            stop_diameter = None
-            for surf_data in self.data["surfaces"].values():
-                if surf_data.get("is_stop") and "semi_diameter" in surf_data:
-                    stop_diameter = 2.0 * surf_data["semi_diameter"]
-                    break
-            if stop_diameter is None:
-                raise ValueError(
-                    "Floating stop aperture specified but no stop diameter found"
-                )
             self.optic.set_aperture(
-                aperture_type="float_by_stop_size", value=stop_diameter
+                aperture_type="float_by_stop_size",
+                value=self._floating_stop_diameter(),
             )
-        else:
-            for key, value in aperture_data.items():
-                if key != "floating_stop":
-                    self.optic.set_aperture(aperture_type=key, value=value)
-                    break
-            else:
-                raise ValueError("No valid aperture type found in aperture_data.")
+            return
+        for key, value in aperture_data.items():
+            if key != "floating_stop":
+                self.optic.set_aperture(aperture_type=key, value=value)
+                return
+        raise ValueError("No valid aperture type found in aperture_data.")
 
     def _configure_apodization(self) -> None:
         """Configure the pupil apodization (GFAC operand).

@@ -395,6 +395,108 @@ class PhotometricScalar:
         return f"PhotometricScalar({self.value:.6g} {unit}, {self.weighting})"
 
 
+def _illuminance_map(
+    result, v_vals: np.ndarray, km: float, weighting: Weighting
+) -> PhotometricMap:
+    """Weight a result's irradiance map into a lux map.
+
+    Args:
+        result: A detector result carrying ``irradiance`` and pixel coordinates.
+        v_vals: V(lambda) at the result's wavelength(s).
+        km: Peak luminous efficacy of the weighting [lm/W].
+        weighting: ``"photopic"`` or ``"scotopic"``.
+
+    Returns:
+        The illuminance map.
+
+    Raises:
+        TypeError: If ``result`` has no ``irradiance`` map.
+    """
+    irradiance = getattr(result, "irradiance", None)
+    if irradiance is None:
+        raise TypeError(
+            f"{type(result).__name__} has no 'irradiance' map; "
+            "illuminance requires IrradianceMap or SpectralResult."
+        )
+    irradiance = np.asarray(irradiance, dtype=np.float64)
+    irradiance_w_per_m2 = irradiance * 1.0e6  # W/mm^2 -> W/m^2
+    if irradiance.ndim == 3:
+        # SpectralResult: (ny, nx, n_lambda). Each bin's irradiance is
+        # already the flux collected *within* that wavelength bin (not
+        # a spectral density), so summing V(lambda_bin) * irradiance_bin
+        # over bins is the correct discrete form of the lux integral --
+        # no additional bin-width factor.
+        weight = km * v_vals
+        illuminance = np.tensordot(irradiance_w_per_m2, weight, axes=([2], [0]))
+    else:
+        illuminance = irradiance_w_per_m2 * (km * v_vals[0])
+    pixel_area_mm2 = (
+        (result.x_coords[1] - result.x_coords[0])
+        * (result.y_coords[1] - result.y_coords[0])
+        if len(result.x_coords) > 1 and len(result.y_coords) > 1
+        else 1.0
+    )
+    total_lumens = float(illuminance.sum() * pixel_area_mm2 * 1e-6)
+    return PhotometricMap(
+        data=illuminance,
+        x_coords=result.x_coords,
+        y_coords=result.y_coords,
+        total=total_lumens,
+        quantity="illuminance",
+        weighting=weighting,
+    )
+
+
+def _luminous_flux(
+    result, wl: np.ndarray, v_vals: np.ndarray, km: float, weighting: Weighting
+) -> PhotometricScalar:
+    """Weight a result's total flux into lumens.
+
+    Args:
+        result: A detector result carrying ``total_flux``.
+        wl: The wavelength(s) the result is weighted by [um].
+        v_vals: V(lambda) at ``wl``.
+        km: Peak luminous efficacy of the weighting [lm/W].
+        weighting: ``"photopic"`` or ``"scotopic"``.
+
+    Returns:
+        The total luminous flux.
+
+    Raises:
+        TypeError: If ``result`` has no ``total_flux``.
+    """
+    total_flux_w = getattr(result, "total_flux", None)
+    if total_flux_w is None:
+        raise TypeError(
+            f"{type(result).__name__} has no 'total_flux'; cannot "
+            "compute luminous_flux."
+        )
+    from optiland.backend.utils import to_numpy  # noqa: PLC0415
+
+    total_flux_w = float(to_numpy(total_flux_w))
+    irradiance = getattr(result, "irradiance", None)
+    if wl.size > 1 and irradiance is not None:
+        # SpectralResult: weight each bin by its actual share of the
+        # collected flux (summed over pixels), not a flat average --
+        # a spectrum concentrated near the V(lambda) peak should get
+        # a higher effective efficacy than one spread evenly across
+        # the same bins.
+        per_bin_flux = np.asarray(irradiance, dtype=np.float64).sum(axis=(0, 1))
+        total = per_bin_flux.sum()
+        weight = (
+            km * float(np.sum(per_bin_flux * v_vals) / total)
+            if total > 0
+            else km * v_vals.mean()
+        )
+    elif wl.size > 1:
+        weight = km * v_vals.mean()
+    else:
+        weight = km * v_vals[0]
+    return PhotometricScalar(
+        value=total_flux_w * weight, quantity="luminous_flux", weighting=weighting
+    )
+
+
 def to_photometric(
     result: IrradianceMap | SpectralResult | FarFieldPattern,
     quantity: Literal["illuminance", "luminous_flux"] = "illuminance",
@@ -443,72 +545,9 @@ def to_photometric(
         )
 
     if quantity == "illuminance":
-        irradiance = getattr(result, "irradiance", None)
-        if irradiance is None:
-            raise TypeError(
-                f"{type(result).__name__} has no 'irradiance' map; "
-                "illuminance requires IrradianceMap or SpectralResult."
-            )
-        irradiance = np.asarray(irradiance, dtype=np.float64)
-        irradiance_w_per_m2 = irradiance * 1.0e6  # W/mm^2 -> W/m^2
-        if irradiance.ndim == 3:
-            # SpectralResult: (ny, nx, n_lambda). Each bin's irradiance is
-            # already the flux collected *within* that wavelength bin (not
-            # a spectral density), so summing V(lambda_bin) * irradiance_bin
-            # over bins is the correct discrete form of the lux integral --
-            # no additional bin-width factor.
-            weight = km * v_vals
-            illuminance = np.tensordot(irradiance_w_per_m2, weight, axes=([2], [0]))
-        else:
-            illuminance = irradiance_w_per_m2 * (km * v_vals[0])
-        pixel_area_mm2 = (
-            (result.x_coords[1] - result.x_coords[0])
-            * (result.y_coords[1] - result.y_coords[0])
-            if len(result.x_coords) > 1 and len(result.y_coords) > 1
-            else 1.0
-        )
-        total_lumens = float(illuminance.sum() * pixel_area_mm2 * 1e-6)
-        return PhotometricMap(
-            data=illuminance,
-            x_coords=result.x_coords,
-            y_coords=result.y_coords,
-            total=total_lumens,
-            quantity="illuminance",
-            weighting=weighting,
-        )
-
+        return _illuminance_map(result, v_vals, km, weighting)
     if quantity == "luminous_flux":
-        total_flux_w = getattr(result, "total_flux", None)
-        if total_flux_w is None:
-            raise TypeError(
-                f"{type(result).__name__} has no 'total_flux'; cannot "
-                "compute luminous_flux."
-            )
-        from optiland.backend.utils import to_numpy  # noqa: PLC0415
-
-        total_flux_w = float(to_numpy(total_flux_w))
-        irradiance = getattr(result, "irradiance", None)
-        if wl.size > 1 and irradiance is not None:
-            # SpectralResult: weight each bin by its actual share of the
-            # collected flux (summed over pixels), not a flat average --
-            # a spectrum concentrated near the V(lambda) peak should get
-            # a higher effective efficacy than one spread evenly across
-            # the same bins.
-            per_bin_flux = np.asarray(irradiance, dtype=np.float64).sum(axis=(0, 1))
-            total = per_bin_flux.sum()
-            weight = (
-                km * float(np.sum(per_bin_flux * v_vals) / total)
-                if total > 0
-                else km * v_vals.mean()
-            )
-        elif wl.size > 1:
-            weight = km * v_vals.mean()
-        else:
-            weight = km * v_vals[0]
-        return PhotometricScalar(
-            value=total_flux_w * weight, quantity="luminous_flux", weighting=weighting
-        )
-
+        return _luminous_flux(result, wl, v_vals, km, weighting)
     raise TypeError(
         f"Unknown quantity {quantity!r}; expected 'illuminance' or 'luminous_flux'."
     )

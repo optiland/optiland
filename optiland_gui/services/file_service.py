@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.fileio import (
@@ -19,6 +20,11 @@ from optiland.fileio import (
     save_zemax_file,
 )
 from optiland.optic import Optic
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from optiland_gui.services.material_library import EmbedReport
 
 
 class SpecialFloatEncoder(json.JSONEncoder):
@@ -110,6 +116,7 @@ class FileService:
     def __init__(self, connector: object) -> None:
         self._connector = connector
         self._current_filepath: str | None = None
+        self.pending_embedded: list[dict] = []
         from optiland_gui.services.file_operations import FileOperations
 
         self.operations = FileOperations(self, connector)
@@ -142,6 +149,7 @@ class FileService:
             self._connector._optic, is_specific_new_system=True
         )
         self._current_filepath = None
+        self.pending_embedded = []
         self._connector.set_modified(False)
         self._connector.notify_change("replacement")
         self._restore_gui(None)
@@ -159,6 +167,7 @@ class FileService:
         self.operations.cancel_pending()
         try:
             gui = None
+            embedded_report = None
             _name, extension = os.path.splitext(filepath)
             if extension.lower() == ".zmx":
                 candidate = load_zemax_file(filepath)
@@ -166,11 +175,16 @@ class FileService:
             else:
                 with open(filepath, encoding="utf-8") as f:
                     data = json.load(f, object_hook=json_inf_nan_hook)
-                candidate = Optic.from_dict(data)
                 gui = data.get("gui")
+                embedded_report = self._register_embedded(gui)
+                candidate = Optic.from_dict(data)
                 current_filepath = filepath
             self._publish_candidate(
-                candidate, current_filepath, modified=False, gui=gui
+                candidate,
+                current_filepath,
+                modified=False,
+                gui=gui,
+                embedded_report=embedded_report,
             )
             self._toast(f"Opened \u2014 {os.path.basename(filepath)}", "info")
         except Exception as e:
@@ -188,6 +202,9 @@ class FileService:
         try:
             data = self._connector._capture_optic_state()
             data["gui"] = self._connector.gui_state.capture()
+            from optiland_gui.services.material_library import embed_in_gui
+
+            embed_in_gui(data["gui"], self._connector._optic)
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4, cls=SpecialFloatEncoder)
             self._current_filepath = filepath
@@ -214,6 +231,42 @@ class FileService:
         except Exception as e:
             self._toast(f"Failed to load system from sample object: {e}", "error")
 
+    def _import_file(
+        self, loader: Callable[[str], Optic], filepath: str, label: str
+    ) -> None:
+        """Load *filepath* with *loader* and publish it as the current system.
+
+        Args:
+            loader: Function that reads *filepath* and returns an ``Optic``.
+            filepath: Path of the file to import.
+            label: Format name used in the error toast.
+        """
+        self.operations.cancel_pending()
+        try:
+            candidate = loader(filepath)
+            self._publish_candidate(candidate, None, modified=True)
+        except Exception as e:
+            self._toast(f"Failed to import {label} file from {filepath}: {e}", "error")
+
+    def _export_file(
+        self, saver: Callable[[Optic, str], object], filepath: str, label: str
+    ) -> None:
+        """Write the current system to *filepath* with *saver*.
+
+        Args:
+            saver: Function taking ``(optic, filepath)`` that writes the file.
+            filepath: Destination path.
+            label: Format name used in the error toast.
+        """
+        try:
+            optic = self._connector._optic
+            if optic is None:
+                self._toast("No optical system loaded to export.", "warning")
+                return
+            saver(optic, filepath)
+        except Exception as e:
+            self._toast(f"Failed to export {label} file to {filepath}: {e}", "error")
+
     def import_zemax(self, filepath: str) -> None:
         """Import a Zemax ``.zmx`` file, replacing the current system.
 
@@ -223,12 +276,7 @@ class FileService:
         Args:
             filepath: Path to the ``.zmx`` file to import.
         """
-        self.operations.cancel_pending()
-        try:
-            candidate = load_zemax_file(filepath)
-            self._publish_candidate(candidate, None, modified=True)
-        except Exception as e:
-            self._toast(f"Failed to import Zemax file from {filepath}: {e}", "error")
+        self._import_file(load_zemax_file, filepath, "Zemax")
 
     def import_codev(self, filepath: str) -> None:
         """Import a CODE V ``.seq`` file, replacing the current system.
@@ -239,12 +287,7 @@ class FileService:
         Args:
             filepath: Path to the ``.seq`` file to import.
         """
-        self.operations.cancel_pending()
-        try:
-            candidate = load_codev_file(filepath)
-            self._publish_candidate(candidate, None, modified=True)
-        except Exception as e:
-            self._toast(f"Failed to import CODE V file from {filepath}: {e}", "error")
+        self._import_file(load_codev_file, filepath, "CODE V")
 
     def export_zemax(self, filepath: str) -> None:
         """Export the current system to a Zemax ``.zmx`` file.
@@ -255,14 +298,7 @@ class FileService:
         Args:
             filepath: Destination path for the ``.zmx`` file.
         """
-        try:
-            optic = self._connector._optic
-            if optic is None:
-                self._toast("No optical system loaded to export.", "warning")
-                return
-            save_zemax_file(optic, filepath)
-        except Exception as e:
-            self._toast(f"Failed to export Zemax file to {filepath}: {e}", "error")
+        self._export_file(save_zemax_file, filepath, "Zemax")
 
     def export_codev(self, filepath: str) -> None:
         """Export the current system to a CODE V ``.seq`` file.
@@ -273,14 +309,7 @@ class FileService:
         Args:
             filepath: Destination path for the ``.seq`` file.
         """
-        try:
-            optic = self._connector._optic
-            if optic is None:
-                self._toast("No optical system loaded to export.", "warning")
-                return
-            save_codev_file(optic, filepath)
-        except Exception as e:
-            self._toast(f"Failed to export CODE V file to {filepath}: {e}", "error")
+        self._export_file(save_codev_file, filepath, "CODE V")
 
     def get_current_filepath(self) -> str | None:
         """Return the path of the last successfully saved/loaded JSON file.
@@ -290,6 +319,56 @@ class FileService:
             saved to or loaded from a file in this session.
         """
         return self._current_filepath
+
+    def _register_embedded(self, gui: dict | None) -> EmbedReport | None:
+        """Register glasses embedded in a lens file for this session.
+
+        Returns the report, or None when the file embeds nothing.
+        """
+        from optiland_gui.services.material_library import (
+            embedded_entries,
+            register_embedded,
+        )
+
+        entries = embedded_entries(gui)
+        self.pending_embedded = entries
+        if not entries:
+            return None
+        return register_embedded(entries)
+
+    def _announce_embedded(self, report: EmbedReport | None) -> None:
+        """Toast how many custom glasses the file brought in."""
+        if report is None:
+            return
+        if report.loaded:
+            n = report.loaded
+            self._toast(
+                f"{n} custom glass{'es' if n != 1 else ''} loaded from file",
+                "info",
+                sub="Add to library: Materials > Library",
+            )
+        if report.clashes:
+            self._toast(
+                "Custom glass differs from your library; the file's version "
+                f"is used: {', '.join(report.clashes)}",
+                "warning",
+            )
+        for name, message in report.failed:
+            self._toast(f"Embedded glass {name} not loaded: {message}", "warning")
+
+    def add_embedded_to_library(self, root: str | None = None) -> int:
+        """Write the glasses of the last loaded file into the user library.
+
+        Args:
+            root: Library folder; defaults to ``~/.optiland/catalogs``.
+
+        Returns:
+            The number of glasses written.
+        """
+        from optiland_gui.services.material_library import add_embedded_to_library
+
+        report = add_embedded_to_library(getattr(self, "pending_embedded", []), root)
+        return len(report.written)
 
     def _restore_gui(self, data: dict | None) -> None:
         """Restore the GUI setup saved with a lens; problems only warn."""
@@ -304,6 +383,7 @@ class FileService:
         modified,
         validated=False,
         gui: dict | None = None,
+        embedded_report: EmbedReport | None = None,
     ):
         """Validate before changing document ownership, history or path state."""
         if not validated:
@@ -313,4 +393,7 @@ class FileService:
         self._current_filepath = filepath
         self._connector.set_modified(modified)
         self._connector.notify_change("replacement")
+        if embedded_report is None:
+            embedded_report = self._register_embedded(gui)
         self._restore_gui(gui)
+        self._announce_embedded(embedded_report)

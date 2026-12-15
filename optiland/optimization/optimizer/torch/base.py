@@ -174,3 +174,31 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
 
         final_loss = self.problem.sum_squared().item()
         return SimpleNamespace(fun=final_loss, x=[p.item() for p in self.params])
+
+
+class _TorchSchedulerOptimizer(TorchBaseOptimizer):
+    """Private base for optimizers built from a ``torch.optim`` class.
+
+    Subclasses set ``_optim_name`` to the name of the ``torch.optim`` class. The
+    optimizer is paired with an ``ExponentialLR`` scheduler.
+    """
+
+    _optim_name: str = ""
+
+    def _create_optimizer_and_scheduler(
+        self, lr: float, gamma: float
+    ) -> tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler]:
+        """
+        Creates and returns the optimizer and an ExponentialLR scheduler.
+
+        Args:
+            lr (float): The learning rate.
+            gamma (float): The decay factor for the learning rate.
+
+        Returns:
+            tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler]: The
+                optimizer and learning rate scheduler.
+        """
+        optimizer = getattr(optim, self._optim_name)(self.params, lr=lr)
+        scheduler = ExponentialLR(optimizer, gamma=gamma)
+        return optimizer, scheduler

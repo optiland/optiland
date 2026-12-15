@@ -8,41 +8,28 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-import math
-import re
 import warnings
 from typing import Any
 
 import optiland.backend as be
 from optiland.fileio.zemax.model import ZemaxDataModel
+from optiland.fileio.zemax.reader._apertures import build_aperture
+from optiland.fileio.zemax.reader._fields import finalize_fields
+from optiland.fileio.zemax.reader._glass import (
+    GlassCatalogs,
+    catalog_candidates,
+    closest_to_line,
+    load_glass_catalogs,
+    model_glass_values,
+)
 from optiland.materials import (
     AbbeMaterial,
-    AGFMaterial,
     BaseMaterial,
     IdealMaterial,
-    Material,
     OptilandMaterialWarning,
 )
-from optiland.materials.agf import agf_search_dirs, find_agf_catalog, read_agf
-from optiland.materials.material_spec import MatchPolicy
-from optiland.materials.registry import MaterialRegistry
-from optiland.physical_apertures import (
-    BaseAperture,
-    DifferenceAperture,
-    EllipticalAperture,
-    OffsetRadialAperture,
-    RadialAperture,
-    RectangularAperture,
-    SpiderAperture,
-    UnionAperture,
-)
-
-# Fraunhofer d-line (um), used to evaluate a candidate glass's index for
-# comparison against the Nd recorded on a GLAS line.
-_WL_D = 0.5875618
-
-# A six-digit MIL glass number, e.g. 517642 or 517.642: nd 1.517, vd 64.2.
-_MIL_NUMBER = re.compile(r"(\d{3})\.?(\d{3})")
+from optiland.materials.agf import agf_search_dirs
+from optiland.physical_apertures import BaseAperture, RadialAperture
 
 
 class ZemaxDataParser:
@@ -398,7 +385,7 @@ class ZemaxDataParser:
         Glasses resolve the way OpticStudio resolves them: the GCAT catalogs
         are searched by exact name only. A name found in several of them is
         settled by the nd/vd on the GLAS line, then by GCAT order (see
-        ``_closest_to_line``). A glass found in none of them, a MIL-number
+        ``closest_to_line``). A glass found in none of them, a MIL-number
         name (``517642`` means nd = 1.517, vd = 64.2) and an explicit model
         glass become a model glass built from nd/vd; vd = 0 gives an
         undispersed ``IdealMaterial``.
@@ -410,122 +397,43 @@ class ZemaxDataParser:
         instead of in the material database, and its glasses are evaluated
         from the catalog's own formula and coefficients (``AGFMaterial``).
         """
-        known = {c.lower() for c in MaterialRegistry.instance().list_catalogs()}
-        agf: dict[str, dict[str, Any]] = {}
-        catalogs = []
-        for catalog in self.data_model.glass_catalogs or []:
-            path = find_agf_catalog(catalog, self.agf_dirs)
-            if path is not None:
-                glasses = read_agf(path)
-                agf[catalog.lower()] = {g.lower(): v for g, v in glasses.items()}
-                catalogs.append(catalog.lower())
-            elif catalog.lower() in known:
-                catalogs.append(catalog.lower())
-            else:
-                where = "the material database"
-                if self.agf_dirs:
-                    where += " or the AGF folders"
-                warnings.warn(
-                    f"Glass catalog {catalog} is not in {where}; "
-                    "its glasses are modelled from the nd/vd in the file.",
-                    OptilandMaterialWarning,
-                    stacklevel=4,
-                )
-
+        catalogs = load_glass_catalogs(
+            self.data_model.glass_catalogs or [], self.agf_dirs
+        )
         for index, surf in self.data_model.surfaces.items():
             # Only surfaces with a GLAS line carry "model_glass".
             if "model_glass" in surf:
-                surf["material"] = self._resolve_glass(
-                    index, surf, surf["material"], catalogs, agf
-                )
+                surf["material"] = self._resolve_glass(index, surf, catalogs)
 
     @classmethod
     def _resolve_glass(
         cls,
         surf_index: int,
         surf: dict[str, Any],
-        name: str,
-        catalogs: list[str],
-        agf: dict[str, dict[str, Any]] | None = None,
+        catalogs: GlassCatalogs,
     ) -> BaseMaterial:
-        agf = agf or {}
+        name = surf["material"]
         if not surf.get("model_glass"):
-            candidates = []
-            for catalog in catalogs:
-                if catalog in agf:
-                    glass = agf[catalog].get(name.lower())
-                    if glass is not None:
-                        candidates.append(AGFMaterial.from_glass(glass))
-                    continue
-                try:
-                    # reference names the catalog so the writer exports it.
-                    candidates.append(
-                        Material(
-                            name,
-                            reference=catalog,
-                            catalog=catalog,
-                            match_policy=MatchPolicy.STRICT,
-                        )
-                    )
-                except ValueError:
-                    continue
+            candidates = catalog_candidates(name, catalogs)
             if candidates:
-                return cls._closest_to_line(candidates, surf)
+                return closest_to_line(candidates, surf)
 
-        index, abbe = surf.get("index"), surf.get("abbe")
-        model = surf.get("model_glass")
-        mil = _MIL_NUMBER.fullmatch(name)
-        if mil and not model:
-            index = 1.0 + int(mil[1]) / 1000.0
-            abbe = int(mil[2]) / 10.0
-            model = True
-
+        index, abbe, model = model_glass_values(name, surf)
         if index is None or abbe is None or index <= 1.0:
             raise ValueError(
                 f"Surface {surf_index}: glass {name} is not in the GCAT catalogs "
-                f"{catalogs} and the file gives no nd/vd to model it from."
+                f"{catalogs.names} and the file gives no nd/vd to model it from."
             )
         if not model:
             warnings.warn(
                 f"Surface {surf_index}: glass {name} is not in the GCAT catalogs "
-                f"{catalogs}; modelled from nd = {index}, vd = {abbe}.",
+                f"{catalogs.names}; modelled from nd = {index}, vd = {abbe}.",
                 OptilandMaterialWarning,
                 stacklevel=5,
             )
         if abbe <= 0.0:
             return IdealMaterial(n=index)
         return AbbeMaterial(index, abbe, model="buchdahl")
-
-    @staticmethod
-    def _closest_to_line(
-        candidates: list[BaseMaterial], surf: dict[str, Any]
-    ) -> BaseMaterial:
-        """Pick the candidate whose nd/vd best match the GLAS line.
-
-        A name can exist in several declared catalogs (e.g. "F2" in Schott
-        and Hikari), and a .zmx file lists catalogs only once for the whole
-        file. The nd/vd that OpticStudio and the writer store on the GLAS line
-        identify which one a surface used. Without nd/vd, or on a tie, the
-        first catalog in GCAT order wins.
-        """
-        index, abbe = surf.get("index"), surf.get("abbe")
-        if len(candidates) == 1 or index is None or index <= 1.0:
-            return candidates[0]
-
-        def _scalar(value) -> float:
-            return float(be.atleast_1d(be.array(value)).ravel()[0])
-
-        def _distance(candidate: BaseMaterial) -> float:
-            try:
-                d_n = _scalar(candidate.n(_WL_D)) - index
-                d_v = 0.0
-                if abbe is not None:
-                    d_v = (_scalar(candidate.abbe()) - abbe) / 100.0
-                return d_n**2 + d_v**2
-            except Exception:
-                return float("inf")
-
-        return min(candidates, key=_distance)
 
     def _read_stop(self, data: list[str]) -> None:
         self._current_surf_data["is_stop"] = True
@@ -680,48 +588,12 @@ class ZemaxDataParser:
 
     def _build_aperture(self) -> BaseAperture:
         kind, first, second = self._current_aperture_shape
-        if kind == "circular":
-            return self._make_circular_aperture(first, second)
-        if kind == "obscuration":
-            # Outside the obscuration: an annulus with no outer edge. Inside
-            # it, when r_min > 0: a disk of radius r_min.
-            r_min, r_max = first, second
-            outside = self._make_circular_aperture(r_max, math.inf)
-            if r_min <= 0.0:
-                return outside
-            return UnionAperture(self._make_circular_aperture(0.0, r_min), outside)
-        offset_x, offset_y = self._current_aperture_offset
-        if kind == "spider":
-            return SpiderAperture(first, round(second), offset_x, offset_y)
-        if kind.startswith("rectangular"):
-            shape = RectangularAperture(
-                x_min=offset_x - first,
-                x_max=offset_x + first,
-                y_min=offset_y - second,
-                y_max=offset_y + second,
-            )
-        else:
-            shape = EllipticalAperture(first, second, offset_x, offset_y)
-        if kind.endswith("_obscuration"):
-            # Everything outside the shape passes, with no outer limit.
-            return DifferenceAperture(RadialAperture(r_min=0.0, r_max=math.inf), shape)
-        return shape
+        return build_aperture(kind, first, second, self._current_aperture_offset)
 
     def _read_unsupported_aperture(self, data: list[str]) -> None:
         # An aperture type the reader cannot build yet. It still replaces the
         # fixed semi-diameter clip, as it does in OpticStudio.
         self._current_surf_data["unsupported_aperture"] = data[0]
-
-    def _make_circular_aperture(self, r_min: float, r_max: float) -> RadialAperture:
-        offset_x, offset_y = self._current_aperture_offset
-        if offset_x == 0.0 and offset_y == 0.0:
-            return RadialAperture(r_min=r_min, r_max=r_max)
-        return OffsetRadialAperture(
-            r_min=r_min,
-            r_max=r_max,
-            offset_x=offset_x,
-            offset_y=offset_y,
-        )
 
     def _read_aperture_decenter(self, data: list[str]) -> None:
         offset_x = float(data[1])
@@ -737,40 +609,7 @@ class ZemaxDataParser:
 
     def _finalize_fields(self) -> None:
         """Deduplicate and sort fields by y-coordinate."""
-        fields = self.data_model.fields
-        if "x" not in fields or "y" not in fields:
-            return
-
-        keys = ["x", "y"]
-        for extra in [
-            "weights",
-            "vignette_decenter_x",
-            "vignette_decenter_y",
-            "vignette_compress_x",
-            "vignette_compress_y",
-            "vignette_tangent_angle",
-        ]:
-            if extra in fields:
-                keys.append(extra)
-
-        zipped = list(zip(*(fields[k] for k in keys), strict=False))
-
-        seen = set()
-        unique = []
-        for item in zipped:
-            xy = item[:2]
-            if xy not in seen:
-                seen.add(xy)
-                unique.append(item)
-
-        sorted_items = sorted(unique, key=lambda it: it[1])
-
-        if sorted_items:
-            unzipped = list(zip(*sorted_items, strict=False))
-            for i, k in enumerate(keys):
-                fields[k] = list(unzipped[i])
-        if self._declared_field_count is None:
-            fields["num_fields"] = len(fields["x"])
+        finalize_fields(self.data_model.fields, self._declared_field_count)
 
     def _finalize_surface(self) -> None:
         """Flush the last in-progress surface into the model."""
@@ -804,12 +643,10 @@ class ZemaxDataParser:
         bounds_solid = material == "mirror" or not (
             medium_before == "air" and self._medium == "air"
         )
-        if (
-            surf.get("aperture") is None
-            and "unsupported_aperture" not in surf
-            and surf.get("semi_diameter_fixed")
-            and semi_diameter > 0.0
-            and bounds_solid
-        ):
+        has_aperture = (
+            surf.get("aperture") is not None or "unsupported_aperture" in surf
+        )
+        fixed_clip = bool(surf.get("semi_diameter_fixed")) and semi_diameter > 0.0
+        if not has_aperture and fixed_clip and bounds_solid:
             surf["aperture"] = RadialAperture(r_min=0.0, r_max=semi_diameter)
         self.data_model.surfaces[self._current_surf] = surf

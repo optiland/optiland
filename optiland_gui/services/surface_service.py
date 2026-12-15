@@ -20,6 +20,7 @@ from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
+from optiland_gui.services.materials_model import GlassKind, GlassRef
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,11 @@ class SurfaceService:
             "Normalization Radius": "norm_radius",
         },
     }
+
+    # Parameters whose value also drives the geometry's primary ``radius``.
+    _RADIUS_LINKED = frozenset(
+        {("BiconicGeometry", "Rx"), ("ToroidalGeometry", "R_rot")}
+    )
 
     def __init__(self, connector: object) -> None:
         self._connector = connector
@@ -334,29 +340,33 @@ class SurfaceService:
         count = self.get_surface_count()
         rows = tuple(range(count) if rows is None else rows)
         columns = tuple(range(7) if columns is None else columns)
-        thickness = self._connector.COL_THICKNESS
         positions = (
             self._connector._optic.surfaces.positions
-            if thickness in columns and count > 1
+            if self._connector.COL_THICKNESS in columns and count > 1
             else None
         )
-        result = {}
-        for row in rows:
-            if not 0 <= row < count:
-                continue
-            values = {}
-            for column in columns:
-                if column == thickness:
-                    value = (
-                        f"{float(positions[row + 1][0] - positions[row][0]):.4f}"
-                        if row < count - 1
-                        else "N/A"
-                    )
-                else:
-                    value = self.get_surface_data(row, column)
-                values[column] = value
-            result[row] = values
-        return result
+        return {
+            row: self._display_values(row, columns, positions, count)
+            for row in rows
+            if 0 <= row < count
+        }
+
+    def _display_values(self, row, columns, positions, count) -> dict:
+        """Return the display value of each requested column of one row."""
+        values = {}
+        for column in columns:
+            if column == self._connector.COL_THICKNESS:
+                values[column] = self._spacing_text(positions, row, count)
+            else:
+                values[column] = self.get_surface_data(row, column)
+        return values
+
+    @staticmethod
+    def _spacing_text(positions, row: int, count: int) -> str:
+        """Format the vertex spacing after *row*, or ``N/A`` for the last row."""
+        if row >= count - 1:
+            return "N/A"
+        return f"{float(positions[row + 1][0] - positions[row][0]):.4f}"
 
     # ------------------------------------------------------------------
     # Write helpers (private)
@@ -397,6 +407,71 @@ class SurfaceService:
                     surface.material_post = OptilandMaterial(name=str(value).strip())
 
         self._connector._optic.updater.update()
+
+    def get_surface_glass(self, row: int) -> tuple[GlassRef, bool]:
+        """Describe the material of a surface for the glass picker.
+
+        Args:
+            row: Surface index.
+
+        Returns:
+            ``(ref, bare_name)``: the glass and whether it is a catalog
+            material created without a catalog (a legacy bare name).
+        """
+        surface = self._connector._optic.surfaces.surfaces[row]
+        material = surface.material_post
+        ref = GlassRef.from_material(
+            material, reflective=bool(surface.interaction_model.is_reflective)
+        )
+        bare = isinstance(material, OptilandMaterial) and not getattr(
+            material, "_catalog", None
+        )
+        return ref, bare
+
+    def set_surface_glass(self, row: int, ref: GlassRef) -> bool:
+        """Apply a picked glass to a surface as one undo step.
+
+        Catalog and user glasses are stored as name plus catalog, so the
+        choice survives a second catalog with the same name. Typed strings
+        still go through :meth:`set_surface_data` unchanged.
+
+        Args:
+            row: Surface index.
+            ref: The glass to apply.
+
+        Returns:
+            True when the material was applied.
+        """
+        if not (0 <= row < self.get_surface_count()):
+            return False
+        self._ensure_types()
+        c = self._connector
+        old_state = c._capture_optic_state()
+        try:
+            surface = c._optic.surfaces.surfaces[row]
+            if ref.kind is GlassKind.MIRROR:
+                surface.interaction_model.is_reflective = True
+                surface.material_post = surface.material_pre or IdealMaterial(n=1.0)
+            else:
+                material = ref.to_material()
+                surface.interaction_model.is_reflective = False
+                surface.material_post = material
+            c._optic.updater.update()
+            c._undo_redo_manager.add_state(old_state)
+            c.set_modified(True)
+            c.notify_change(
+                "optical", surface_indices=(row,), columns=(c.COL_MATERIAL,)
+            )
+        except Exception as exc:
+            logger.warning(
+                "SurfaceService: Error applying glass %s to surface %d: %s",
+                ref.label(),
+                row,
+                exc,
+            )
+            c._restore_optic_state(old_state)
+            return False
+        return True
 
     def _set_thickness_data(self, surface: object, value: str) -> None:
         """Set the thickness behind *surface*.
@@ -789,6 +864,23 @@ class SurfaceService:
                     params[label] = getattr(geometry, attr_name)
         return params
 
+    def _apply_extra_params(
+        self, geometry: object, geo_class_name: str, params_dict: dict
+    ) -> None:
+        """Write each parsable labelled value onto *geometry*; skip bad ones."""
+        names = self.EXTRA_PARAM_MAP[geo_class_name]
+        for label, value_str in params_dict.items():
+            attr_name = names.get(label)
+            if not (attr_name and hasattr(geometry, attr_name)):
+                continue
+            try:
+                new_value = self._parse_param_value(value_str)
+                setattr(geometry, attr_name, be.array(new_value))
+                if (geo_class_name, attr_name) in self._RADIUS_LINKED:
+                    geometry.radius = be.array(new_value)
+            except (ValueError, SyntaxError):
+                continue
+
     def set_surface_geometry_params(self, row: int, params_dict: dict) -> None:
         """Apply extra geometry parameters from the surface properties box.
 
@@ -811,23 +903,7 @@ class SurfaceService:
             if surface.surface_type == "biconic" and geo_class_name == "Plane":
                 self._update_biconic_geometry(surface, params_dict)
             elif geo_class_name in self.EXTRA_PARAM_MAP:
-                for label, value_str in params_dict.items():
-                    attr_name = self.EXTRA_PARAM_MAP[geo_class_name].get(label)
-                    if attr_name and hasattr(geometry, attr_name):
-                        try:
-                            new_value = self._parse_param_value(value_str)
-                            setattr(geometry, attr_name, be.array(new_value))
-
-                            if (
-                                geo_class_name == "BiconicGeometry"
-                                and attr_name == "Rx"
-                            ) or (
-                                geo_class_name == "ToroidalGeometry"
-                                and attr_name == "R_rot"
-                            ):
-                                geometry.radius = be.array(new_value)
-                        except (ValueError, SyntaxError):
-                            continue
+                self._apply_extra_params(geometry, geo_class_name, params_dict)
 
             self._connector._optic.updater.update()
             self._connector._undo_redo_manager.add_state(old_state)

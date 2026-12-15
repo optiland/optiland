@@ -57,64 +57,79 @@ def collect_report(service: Any, lens_name: str = "") -> dict:
         "version": _optiland_version(),
         "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "tolerances": [_tolerance_line(row, setup.display_units) for row in setup.rows],
-        "criteria": [
-            [
-                c.label or c.operand_type,
-                c.operand_type,
-                f"{c.limit_op} {c.limit:g}"
-                if c.limit_op and c.limit is not None
-                else "-",
-                "-" if c.budget is None else f"{c.budget:g}",
-                "yes" if c.enabled else "no",
-            ]
-            for c in setup.criteria
-        ],
-        "compensators": (["Quick focus (image distance)"] if setup.quick_focus else [])
-        + [
-            f"{c.variable_type} {target_label(c.kwargs)}".strip()
-            for c in setup.compensators
-            if c.enabled
-        ],
+        "criteria": [_criterion_line(c) for c in setup.criteria],
+        "compensators": _compensator_lines(setup),
         "sensitivity": None,
         "monte_carlo": None,
     }
 
     data = service.last_sensitivity
     if data is not None:
-        sections = []
-        for entry in data.meta["criteria"]:
-            uid = entry["uid"]
-            nominal = data.nominal.get(uid)
-            if nominal is None:
-                continue
-            sides = {(r["uid"], r["side"]): r["criteria"][uid] for r in data.rows}
-            bars = [
-                (
-                    t["label"],
-                    sides[t["uid"], "minus"] - nominal,
-                    sides[t["uid"], "plus"] - nominal,
-                )
-                for t in data.meta["tolerances"]
-            ]
-            bars.sort(key=_magnitude, reverse=True)
-            sections.append(
-                {
-                    "label": entry["label"],
-                    "nominal": nominal,
-                    "rss": data.rss[uid],
-                    "bars": bars[:TOP_TOLERANCES],
-                    "total": len(bars),
-                }
-            )
         report["sensitivity"] = {
             "stale": service.is_result_stale(data),
-            "criteria": sections,
+            "criteria": _sensitivity_sections(data),
         }
 
     data = service.last_monte_carlo
     if data is not None:
         report["monte_carlo"] = _monte_carlo(data, setup, service.is_result_stale(data))
     return report
+
+
+def _criterion_line(criterion: Any) -> list[str]:
+    """Return the table cells of one criterion."""
+    limit = "-"
+    if criterion.limit_op and criterion.limit is not None:
+        limit = f"{criterion.limit_op} {criterion.limit:g}"
+    budget = "-" if criterion.budget is None else f"{criterion.budget:g}"
+    return [
+        criterion.label or criterion.operand_type,
+        criterion.operand_type,
+        limit,
+        budget,
+        "yes" if criterion.enabled else "no",
+    ]
+
+
+def _compensator_lines(setup: Any) -> list[str]:
+    """Return the names of quick focus and the enabled compensators."""
+    lines = ["Quick focus (image distance)"] if setup.quick_focus else []
+    lines += [
+        f"{c.variable_type} {target_label(c.kwargs)}".strip()
+        for c in setup.compensators
+        if c.enabled
+    ]
+    return lines
+
+
+def _sensitivity_sections(data: Any) -> list[dict]:
+    """Return the tornado data of every criterion that has a nominal value."""
+    sections = []
+    for entry in data.meta["criteria"]:
+        uid = entry["uid"]
+        nominal = data.nominal.get(uid)
+        if nominal is None:
+            continue
+        sides = {(r["uid"], r["side"]): r["criteria"][uid] for r in data.rows}
+        bars = [
+            (
+                t["label"],
+                sides[t["uid"], "minus"] - nominal,
+                sides[t["uid"], "plus"] - nominal,
+            )
+            for t in data.meta["tolerances"]
+        ]
+        bars.sort(key=_magnitude, reverse=True)
+        sections.append(
+            {
+                "label": entry["label"],
+                "nominal": nominal,
+                "rss": data.rss[uid],
+                "bars": bars[:TOP_TOLERANCES],
+                "total": len(bars),
+            }
+        )
+    return sections
 
 
 def _optiland_version() -> str:
@@ -148,6 +163,40 @@ def _tolerance_line(row: Any, display_units: dict) -> list[str]:
     ]
 
 
+def _yield_rows(
+    records: list[dict], judged: list[dict], limits: dict, passes: dict
+) -> list[list[str]]:
+    """Return the yield table: all criteria together, then each judged one.
+
+    Args:
+        records: The Monte Carlo trial records.
+        judged: Criterion entries that have a yield limit.
+        limits: Criterion uid to ``(operator, limit)``.
+        passes: Criterion uid to one pass flag per record.
+    """
+    if not (judged and records):
+        return []
+    combined = sum(all(column) for column in zip(*passes.values(), strict=True))
+    counts = [("All criteria", "", combined)]
+    counts += [
+        (e["label"], "{} {:g}".format(*limits[e["uid"]]), sum(passes[e["uid"]]))
+        for e in judged
+    ]
+    yields = []
+    for label, limit, passed in counts:
+        low, high = wilson_interval(passed, len(records))
+        yields.append(
+            [
+                label,
+                limit,
+                f"{passed} / {len(records)}",
+                f"{100 * passed / len(records):.1f}%",
+                f"{100 * low:.1f} to {100 * high:.1f}%",
+            ]
+        )
+    return yields
+
+
 def _monte_carlo(data: Any, setup: Any, stale: bool) -> dict:
     records = list(data.records)
     criteria = {c.uid: c for c in setup.criteria}
@@ -165,29 +214,7 @@ def _monte_carlo(data: Any, setup: Any, stale: bool) -> dict:
         ]
         for e in judged
     }
-    yields = []
-    if judged and records:
-        combined = sum(all(column) for column in zip(*passes.values(), strict=True))
-        counts = [("All criteria", "", combined)]
-        counts += [
-            (
-                e["label"],
-                "{} {:g}".format(*limits[e["uid"]]),
-                sum(passes[e["uid"]]),
-            )
-            for e in judged
-        ]
-        for label, limit, passed in counts:
-            low, high = wilson_interval(passed, len(records))
-            yields.append(
-                [
-                    label,
-                    limit,
-                    f"{passed} / {len(records)}",
-                    f"{100 * passed / len(records):.1f}%",
-                    f"{100 * low:.1f} to {100 * high:.1f}%",
-                ]
-            )
+    yields = _yield_rows(records, judged, limits, passes)
     return {
         "stale": stale,
         "seed": data.seed,
@@ -317,16 +344,65 @@ def _statistics(entries: list[dict]) -> str:
     return _table(["Quantity", "Mean", "Std", "Min", "50%", "90%", "98%", "Max"], rows)
 
 
+_STALE_NOTICE = (
+    '<p class="warning">The lens or setup changed after this run: these '
+    "results are out of date.</p>"
+)
+
+
+def _sensitivity_html(sensitivity: dict) -> list[str]:
+    """Return the HTML parts of the sensitivity section."""
+    parts = ["<h2>Sensitivity</h2>"]
+    if sensitivity["stale"]:
+        parts.append(_STALE_NOTICE)
+    for section in sensitivity["criteria"]:
+        parts.append(f"<h3>{html.escape(section['label'])}</h3>")
+        parts.append(
+            f"<p>Nominal {section['nominal']:.6g} &middot; RSS predicted change "
+            f"{section['rss']:.4g}. Showing {len(section['bars'])} of "
+            f"{section['total']} tolerances.</p>"
+        )
+        parts.append(_tornado(section))
+    return parts
+
+
+def _monte_carlo_html(mc: dict) -> list[str]:
+    """Return the HTML parts of the Monte Carlo section."""
+    parts = ["<h2>Monte Carlo</h2>"]
+    if mc["stale"]:
+        parts.append(_STALE_NOTICE)
+    summary = (
+        f"Seed {mc['seed']} &middot; {mc['done']} of {mc['total']} trials &middot; "
+        f"{mc['failed']} failed (counted as fail for yield, excluded from "
+        "statistics)."
+    )
+    if not mc["complete"]:
+        summary += " Partial result."
+    parts.append(f"<p>{summary}</p><h3>Yield</h3>")
+    parts.append(
+        _table(
+            ["Criterion", "Limit", "Passed", "Yield", "95% CI (Wilson)"],
+            mc["yields"],
+        )
+        if mc["yields"]
+        else "<p>No criterion has a yield limit.</p>"
+    )
+    parts.append("<h3>Criteria statistics</h3>")
+    parts.append(_statistics(mc["criteria"]))
+    for entry in mc["criteria"]:
+        parts.append(f"<h3>{html.escape(entry['label'])}</h3>")
+        parts.append(_distribution(entry))
+    parts.append("<h3>Compensator statistics</h3>")
+    parts.append(_statistics(mc["compensators"]))
+    return parts
+
+
 def render_html(report: dict) -> str:
     """Return the report as one HTML document with embedded images.
 
     Args:
         report: From :func:`collect_report`.
     """
-    stale = (
-        '<p class="warning">The lens or setup changed after this run: these '
-        "results are out of date.</p>"
-    )
     parts = [
         "<!DOCTYPE html><html><head><meta charset='utf-8'>",
         f"<title>Tolerance report</title><style>{_STYLE}</style></head><body>",
@@ -346,47 +422,10 @@ def render_html(report: dict) -> str:
         "<h2>Compensators</h2>",
         _table(["Compensator"], [[name] for name in report["compensators"]]),
     ]
-    sensitivity = report["sensitivity"]
-    if sensitivity is not None:
-        parts.append("<h2>Sensitivity</h2>")
-        if sensitivity["stale"]:
-            parts.append(stale)
-        for section in sensitivity["criteria"]:
-            parts.append(f"<h3>{html.escape(section['label'])}</h3>")
-            parts.append(
-                f"<p>Nominal {section['nominal']:.6g} &middot; RSS predicted change "
-                f"{section['rss']:.4g}. Showing {len(section['bars'])} of "
-                f"{section['total']} tolerances.</p>"
-            )
-            parts.append(_tornado(section))
-    mc = report["monte_carlo"]
-    if mc is not None:
-        parts.append("<h2>Monte Carlo</h2>")
-        if mc["stale"]:
-            parts.append(stale)
-        summary = (
-            f"Seed {mc['seed']} &middot; {mc['done']} of {mc['total']} trials &middot; "
-            f"{mc['failed']} failed (counted as fail for yield, excluded from "
-            "statistics)."
-        )
-        if not mc["complete"]:
-            summary += " Partial result."
-        parts.append(f"<p>{summary}</p><h3>Yield</h3>")
-        parts.append(
-            _table(
-                ["Criterion", "Limit", "Passed", "Yield", "95% CI (Wilson)"],
-                mc["yields"],
-            )
-            if mc["yields"]
-            else "<p>No criterion has a yield limit.</p>"
-        )
-        parts.append("<h3>Criteria statistics</h3>")
-        parts.append(_statistics(mc["criteria"]))
-        for entry in mc["criteria"]:
-            parts.append(f"<h3>{html.escape(entry['label'])}</h3>")
-            parts.append(_distribution(entry))
-        parts.append("<h3>Compensator statistics</h3>")
-        parts.append(_statistics(mc["compensators"]))
+    if report["sensitivity"] is not None:
+        parts += _sensitivity_html(report["sensitivity"])
+    if report["monte_carlo"] is not None:
+        parts += _monte_carlo_html(report["monte_carlo"])
     parts.append("</body></html>")
     return "".join(parts)
 

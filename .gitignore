@@ -16,7 +16,8 @@ htmlcov/
 **/_build/
 **/auto_examples/
 sg_execution_times.rst
-.qlty/
+.qlty/*
+!.qlty/qlty.toml
 .claude/
 scratch/
 docs/examples/iso10110_output/

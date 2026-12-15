@@ -109,6 +109,37 @@ def _active_only_pays(done):
     )
 
 
+_EXIT_CONTINUE = 0
+_EXIT_STOP = 1
+_EXIT_ACTIVE_ONLY = 2
+
+
+def _loop_exit_action(i, done):
+    """Decide how a Newton loop goes on at step ``i``.
+
+    At the steps of ``_ACTIVE_CHECKS`` one count of the active rays takes the
+    place of the test of all rays, so the check reads no more values from a
+    device.
+
+    Args:
+        i: The index of the step.
+        done: The mask of the rays that take no more steps.
+
+    Returns:
+        int: ``_EXIT_STOP`` if no ray is active, ``_EXIT_ACTIVE_ONLY`` if the
+        loop should go on with its active rays only, else ``_EXIT_CONTINUE``.
+    """
+    if i in _ACTIVE_CHECKS and _active_only_pays(done):
+        n = be.size(done)
+        active = n - int(be.sum(done))
+        if active == 0:
+            return _EXIT_STOP
+        if active <= _ACTIVE_ONLY_FRACTION * n:
+            return _EXIT_ACTIVE_ONLY
+        return _EXIT_CONTINUE
+    return _EXIT_STOP if be.all(done) else _EXIT_CONTINUE
+
+
 def _put(values, mask, part):
     """Return ``values`` with the entries of ``mask`` replaced by ``part``.
 
@@ -440,6 +471,22 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
         """
         # pragma: no cover
 
+    @staticmethod
+    def _normal_from_slopes(dfdx, dfdy):
+        """Return the unit surface normal from the slopes of the sag.
+
+        Args:
+            dfdx (be.ndarray): The slope of the sag along x.
+            dfdy (be.ndarray): The slope of the sag along y.
+
+        Returns:
+            tuple[be.ndarray, be.ndarray, be.ndarray]: The surface normal
+            components (nx, ny, nz).
+
+        """
+        mag = be.sqrt(dfdx**2 + dfdy**2 + 1)
+        return dfdx / mag, dfdy / mag, -1 / mag
+
     def _sag_and_terms(self, x, y):
         """Return the sag at (x, y) and the terms that its slopes share with it.
 
@@ -661,24 +708,18 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             # batch whose only unconverged rays are NaN is finished too;
             # otherwise one dead ray would hold the whole batch to max_iter.
             done = be.logical_or(converged, be.isnan(f_t))
-            if i in _ACTIVE_CHECKS and _active_only_pays(done):
-                # One count of the active rays takes the place of the test of
-                # all rays, so the check reads no more values from a device.
-                n = be.size(done)
-                active = n - int(be.sum(done))
-                if active == 0:
-                    break
-                if active <= _ACTIVE_ONLY_FRACTION * n:
-                    return self._iterate_active_rays(
-                        self._iterate_with_sag_and_normal,
-                        (t, f_t, converged, done),
-                        rays,
-                        tol,
-                        budget - i,
-                        iterations,
-                    )
-            elif be.all(done):
+            action = _loop_exit_action(i, done)
+            if action == _EXIT_STOP:
                 break
+            if action == _EXIT_ACTIVE_ONLY:
+                return self._iterate_active_rays(
+                    self._iterate_with_sag_and_normal,
+                    (t, f_t, converged, done),
+                    rays,
+                    tol,
+                    budget - i,
+                    iterations,
+                )
 
             # Only reached while at least one ray is still unconverged.
             df_dt, scale, _ = self._surface_residual_dt(t, rays)
@@ -765,24 +806,18 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             # is checked before the slopes are evaluated, and converged rays
             # take a zero step.
             done = be.logical_or(converged, be.isnan(f_t))
-            if i in _ACTIVE_CHECKS and _active_only_pays(done):
-                # One count of the active rays takes the place of the test of
-                # all rays, so the check reads no more values from a device.
-                n = be.size(done)
-                active = n - int(be.sum(done))
-                if active == 0:
-                    break
-                if active <= _ACTIVE_ONLY_FRACTION * n:
-                    return self._iterate_active_rays(
-                        self._iterate_with_terms,
-                        (t, f_t, converged, done),
-                        rays,
-                        tol,
-                        budget - i,
-                        iterations,
-                    )
-            elif be.all(done):
+            action = _loop_exit_action(i, done)
+            if action == _EXIT_STOP:
                 break
+            if action == _EXIT_ACTIVE_ONLY:
+                return self._iterate_active_rays(
+                    self._iterate_with_terms,
+                    (t, f_t, converged, done),
+                    rays,
+                    tol,
+                    budget - i,
+                    iterations,
+                )
             fx, fy = self._slopes_from_terms(x, y, terms)
             df_dt, scale, _ = _residual_dt_from_slopes(fx, fy, rays)
             safe_df_dt, _ = _regularize_signed(df_dt, scale)

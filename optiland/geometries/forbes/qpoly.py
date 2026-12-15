@@ -23,6 +23,22 @@ def kronecker(i: int, j: int) -> int:
     return 1 if i == j else 0
 
 
+def _is_zero(value) -> bool:
+    """Return True if ``value == 0`` holds; False if it cannot be evaluated."""
+    try:
+        return bool(value == 0)
+    except Exception:
+        return False
+
+
+def _trim_scalar(coef) -> list:
+    """Wrap a scalar (or 0-d tensor) in a list, which is empty for a zero."""
+    try:
+        return [] if bool(coef == 0) else [coef]
+    except Exception:
+        return [coef]
+
+
 def _trim_trailing_zeros(coefs):
     """Drop trailing exact-zero entries from a coefficient sequence.
 
@@ -43,21 +59,9 @@ def _trim_trailing_zeros(coefs):
     except TypeError:
         # Scalar (or 0-d tensor) — wrap in a single-element list, trimming
         # if it is zero.
-        try:
-            return [] if bool(coefs == 0) else [coefs]
-        except Exception:
-            return [coefs]
-    while n > 0:
-        v = coefs[n - 1]
-        try:
-            is_zero = bool(v == 0)
-        except Exception:
-            is_zero = False
-        if not is_zero:
-            break
+        return _trim_scalar(coefs)
+    while n > 0 and _is_zero(coefs[n - 1]):
         n -= 1
-    if n == 0:
-        return []
     if isinstance(coefs, list | tuple):
         return list(coefs[:n])
     # NumPy array or Torch tensor — keep entries by reference so that any
@@ -592,6 +596,67 @@ def _get_s_and_s_prime(alphas, m, num_coeffs):
     return s, s_prime
 
 
+def _m_gt0_families(ams, bms, _no_trim: bool):
+    """Yield ``(m, a_coef, b_coef)`` of each m>0 order, with the families trimmed.
+
+    Trailing zeros are trimmed independently per family so the m==1 special
+    case in q2d_sum_from_alphas reads a correctly sized alpha table and does
+    not over index when the user supplied vector ends in zeros. Skipped when
+    the caller passes already-prepared families.
+
+    Args:
+        ams: Per-m cosine coefficient families (index ``i`` is m == i+1).
+        bms: Per-m sine coefficient families, same layout as ``ams``.
+        _no_trim: When True, the families are assumed already trimmed.
+
+    Yields:
+        tuple: The order m, and the cosine and sine families of that order.
+    """
+    for m_idx, (a_coef, b_coef) in enumerate(zip(ams, bms, strict=False)):
+        if not _no_trim:
+            a_coef = _trim_trailing_zeros(a_coef)
+            b_coef = _trim_trailing_zeros(b_coef)
+        yield m_idx + 1, a_coef, b_coef
+
+
+def _family_s_and_s_prime(coef, m, usq):
+    """Return S and dS/d(u^2) of one trimmed family; (0, 0) if it is empty."""
+    if not coef:
+        return 0, 0
+    alphas = clenshaw_q2d_der(coef, m, usq, j=1, _no_trim=True)
+    return _get_s_and_s_prime(alphas, m, len(coef))
+
+
+def _m_gt0_polar_terms(m, u, t, usq, sums):
+    """Return the m-th polar terms of the sum, of dP/du and of dP/dt.
+
+    Args:
+        m: The azimuthal order, m >= 1.
+        u: The normalized radius.
+        t: The azimuth in radians.
+        usq: ``u**2``.
+        sums: ``(s_a, s_b, s_prime_a, s_prime_b)``, the sums S and
+            dS/d(u^2) of the cosine and of the sine family.
+
+    Returns:
+        tuple: The polynomial, radial and azimuthal terms.
+    """
+    s_a, s_b, s_prime_a, s_prime_b = sums
+    um = u**m
+    cost = be.cos(m * t)
+    sint = be.sin(m * t)
+
+    poly_term = um * (cost * s_a + sint * s_b)
+    umm1 = u ** (m - 1)
+    two_usq = 2 * usq
+
+    aterm = cost * (two_usq * s_prime_a + m * s_a)
+    bterm = sint * (two_usq * s_prime_b + m * s_b)
+    dr_term = umm1 * (aterm + bterm)
+    dt_term = m * um * (-s_a * sint + s_b * cost)
+    return poly_term, dr_term, dt_term
+
+
 def _compute_m_gt0_components(ams, bms, u, t, usq, _no_trim: bool = False):
     """Computes the sum and derivatives for all m>0 components.
 
@@ -603,47 +668,20 @@ def _compute_m_gt0_components(ams, bms, u, t, usq, _no_trim: bool = False):
     """
     poly_sum = dr_sum = dt_sum = None
 
-    for m_idx, (a_coef, b_coef) in enumerate(zip(ams, bms, strict=False)):
-        m = m_idx + 1
-        # Trim trailing zeros independently per family so the m==1 special
-        # case in q2d_sum_from_alphas reads a correctly sized alpha table
-        # and does not over index when the user supplied vector ends in
-        # zeros. Skipped when the caller passes already-prepared families.
-        if not _no_trim:
-            a_coef = _trim_trailing_zeros(a_coef)
-            b_coef = _trim_trailing_zeros(b_coef)
+    for m, a_coef, b_coef in _m_gt0_families(ams, bms, _no_trim):
+        s_a, s_prime_a = _family_s_and_s_prime(a_coef, m, usq)
+        s_b, s_prime_b = _family_s_and_s_prime(b_coef, m, usq)
+        poly_term, dr_term, dt_term = _m_gt0_polar_terms(
+            m, u, t, usq, (s_a, s_b, s_prime_a, s_prime_b)
+        )
+        poly_sum = _add(poly_sum, poly_term)
+        dr_sum = _add(dr_sum, dr_term)
+        dt_sum = _add(dt_sum, dt_term)
 
-        s_a, s_b, s_prime_a, s_prime_b = 0, 0, 0, 0
-        if a_coef:
-            alphas_a = clenshaw_q2d_der(a_coef, m, usq, j=1, _no_trim=True)
-            s_a, s_prime_a = _get_s_and_s_prime(alphas_a, m, len(a_coef))
-        if b_coef:
-            alphas_b = clenshaw_q2d_der(b_coef, m, usq, j=1, _no_trim=True)
-            s_b, s_prime_b = _get_s_and_s_prime(alphas_b, m, len(b_coef))
-
-        um = u**m
-        cost = be.cos(m * t)
-        sint = be.sin(m * t)
-
-        poly_term = um * (cost * s_a + sint * s_b)
-        umm1 = u ** (m - 1) if m > 0 else be.ones_like(u)
-        two_usq = 2 * usq
-
-        aterm = cost * (two_usq * s_prime_a + m * s_a)
-        bterm = sint * (two_usq * s_prime_b + m * s_b)
-        dr_term = umm1 * (aterm + bterm)
-        dt_term = m * um * (-s_a * sint + s_b * cost)
-
-        poly_sum = poly_term if poly_sum is None else poly_sum + poly_term
-        dr_sum = dr_term if dr_sum is None else dr_sum + dr_term
-        dt_sum = dt_term if dt_sum is None else dt_sum + dt_term
-
-    zeros = be.zeros_like(u)
-    return (
-        poly_sum if poly_sum is not None else zeros,
-        dr_sum if dr_sum is not None else zeros,
-        dt_sum if dt_sum is not None else zeros,
-    )
+    if poly_sum is None:
+        zeros = be.zeros_like(u)
+        return zeros, zeros, zeros
+    return poly_sum, dr_sum, dt_sum
 
 
 def _harmonic_powers(X, Y, m_max):
@@ -741,6 +779,30 @@ def _add(total, term):
     return total + term
 
 
+def _harmonic_derivatives(m, s, h, h_other, cosine):
+    """Return the terms of dP/dX and dP/dY of one family of order m, or None.
+
+    d/dX Re(X + iY)**m = m Re(X + iY)**(m-1), d/dY Re(X + iY)**m =
+    -m Im(X + iY)**(m-1), d/dX Im(X + iY)**m = m Im(X + iY)**(m-1) and
+    d/dY Im(X + iY)**m = m Re(X + iY)**(m-1).
+
+    Args:
+        m: The azimuthal order, m >= 1.
+        s: The radial sum S of the family.
+        h: The powers of the family: Re for a cosine, Im for a sine family.
+        h_other: The powers of the other kind.
+        cosine: True for a cosine family.
+
+    Returns:
+        tuple: The terms of dP/dX and of dP/dY. For m = 1 (powers of order 0
+        are 1 and 0) one of them is None, as the family has no such term.
+    """
+    if m == 1:
+        return (s, None) if cosine else (None, s)
+    other = m * (h_other[m - 1] * s)
+    return m * (h[m - 1] * s), -other if cosine else other
+
+
 def _q2d_mth_term(X, Y, usq, m, a_coef, b_coef, H_c, H_s, slopes=True, bases=None):
     """Evaluate one m>=1 harmonic term and its Cartesian derivatives.
 
@@ -767,9 +829,10 @@ def _q2d_mth_term(X, Y, usq, m, a_coef, b_coef, H_c, H_s, slopes=True, bases=Non
         ``slopes``.
     """
     P_term = dPx_term = dPy_term = radial = None
+    cos_basis, sin_basis = bases or (None, None)
     for coef, basis, h, h_other, cosine in (
-        (a_coef, bases[0] if bases else None, H_c, H_s, True),
-        (b_coef, bases[1] if bases else None, H_s, H_c, False),
+        (a_coef, cos_basis, H_c, H_s, True),
+        (b_coef, sin_basis, H_s, H_c, False),
     ):
         if not coef:
             continue
@@ -781,19 +844,9 @@ def _q2d_mth_term(X, Y, usq, m, a_coef, b_coef, H_c, H_s, slopes=True, bases=Non
         s, dsdu2 = _q2d_pass(basis, m, usq, slope=True)
         P_term = _add(P_term, h[m] * s)
         radial = _add(radial, h[m] * dsdu2)
-        # d/dX Re(X + iY)**m = m Re(X + iY)**(m-1), d/dY Re(X + iY)**m =
-        # -m Im(X + iY)**(m-1), d/dX Im(X + iY)**m = m Im(X + iY)**(m-1) and
-        # d/dY Im(X + iY)**m = m Re(X + iY)**(m-1).
-        if m == 1:
-            # The powers of order 0 are 1 and 0.
-            if cosine:
-                dPx_term = _add(dPx_term, s)
-            else:
-                dPy_term = _add(dPy_term, s)
-            continue
-        dPx_term = _add(dPx_term, m * (h[m - 1] * s))
-        other = m * (h_other[m - 1] * s)
-        dPy_term = _add(dPy_term, -other if cosine else other)
+        d_x, d_y = _harmonic_derivatives(m, s, h, h_other, cosine)
+        dPx_term = _add(dPx_term, d_x)
+        dPy_term = _add(dPy_term, d_y)
     if not slopes:
         return P_term
     # d/dX of a function of u**2 is 2X d/du**2.
@@ -825,6 +878,37 @@ def _powers(X, Y, m_max):
     return H_c, H_s
 
 
+def _m_gt0_orders(ams, bms, m_max, _no_trim, bases):
+    """Yield ``(m, a_coef, b_coef, family_bases)`` of each non-empty order m.
+
+    Args:
+        ams: Per-m cosine coefficient families (index ``i`` is m == i+1).
+        bms: Per-m sine coefficient families, same layout as ``ams``.
+        m_max: The number of orders, ``max(len(ams), len(bms))``.
+        _no_trim: When True, the families are assumed already trimmed.
+        bases: The changes of basis of the cosine and of the sine families
+            (layout of ``ams`` and ``bms``), or None.
+
+    Yields:
+        tuple: The order m, its cosine and sine families, and their changes
+        of basis (None for a family without one).
+    """
+    for m_idx in range(m_max):
+        a_coef = ams[m_idx] if m_idx < len(ams) else []
+        b_coef = bms[m_idx] if m_idx < len(bms) else []
+        if not _no_trim:
+            a_coef = _trim_trailing_zeros(a_coef)
+            b_coef = _trim_trailing_zeros(b_coef)
+        if not a_coef and not b_coef:
+            continue
+        family_bases = None
+        if bases is not None:
+            family_bases = tuple(
+                group[m_idx] if m_idx < len(group) else None for group in bases
+            )
+        yield m_idx + 1, a_coef, b_coef, family_bases
+
+
 def _q2d_mgt0_sum(X, Y, usq, ams, bms, _no_trim: bool = False, slopes=True, bases=None):
     """Sum the m>=1 harmonic terms and their Cartesian derivatives.
 
@@ -850,36 +934,20 @@ def _q2d_mgt0_sum(X, Y, usq, ams, bms, _no_trim: bool = False, slopes=True, base
         ``slopes``.
     """
     m_max = max(len(ams), len(bms))
-    if m_max == 0:
-        zeros = be.zeros_like(usq)
-        return (zeros, zeros, zeros) if slopes else zeros
-
-    H_c, H_s = _powers(X, Y, m_max)
-
     P_mgt0 = dPx_mgt0 = dPy_mgt0 = None
-    for m_idx in range(m_max):
-        m = m_idx + 1
-        a_coef = ams[m_idx] if m_idx < len(ams) else []
-        b_coef = bms[m_idx] if m_idx < len(bms) else []
-        if not _no_trim:
-            a_coef = _trim_trailing_zeros(a_coef)
-            b_coef = _trim_trailing_zeros(b_coef)
-        if not a_coef and not b_coef:
-            continue
-        family_bases = None
-        if bases is not None:
-            family_bases = tuple(
-                group[m_idx] if m_idx < len(group) else None for group in bases
+    if m_max:
+        H_c, H_s = _powers(X, Y, m_max)
+        for m, a_coef, b_coef, family_bases in _m_gt0_orders(
+            ams, bms, m_max, _no_trim, bases
+        ):
+            terms = _q2d_mth_term(
+                X, Y, usq, m, a_coef, b_coef, H_c, H_s, slopes, family_bases
             )
-        terms = _q2d_mth_term(
-            X, Y, usq, m, a_coef, b_coef, H_c, H_s, slopes, family_bases
-        )
-        if not slopes:
-            P_mgt0 = _add(P_mgt0, terms)
-            continue
-        P_mgt0 = _add(P_mgt0, terms[0])
-        dPx_mgt0 = _add(dPx_mgt0, terms[1])
-        dPy_mgt0 = _add(dPy_mgt0, terms[2])
+            if not slopes:
+                terms = (terms, None, None)
+            P_mgt0 = _add(P_mgt0, terms[0])
+            dPx_mgt0 = _add(dPx_mgt0, terms[1])
+            dPy_mgt0 = _add(dPy_mgt0, terms[2])
 
     if P_mgt0 is None:
         zeros = be.zeros_like(usq)
@@ -953,12 +1021,7 @@ def _compute_m_gt0_sag_only(ams, bms, u, t, usq, _no_trim: bool = False):
     :func:`_compute_m_gt0_components`).
     """
     poly_sum = None
-    for m_idx, (a_coef, b_coef) in enumerate(zip(ams, bms, strict=False)):
-        m = m_idx + 1
-        if not _no_trim:
-            a_coef = _trim_trailing_zeros(a_coef)
-            b_coef = _trim_trailing_zeros(b_coef)
-
+    for m, a_coef, b_coef in _m_gt0_families(ams, bms, _no_trim):
         s_a, s_b = 0, 0
         if a_coef:
             alphas_a = clenshaw_q2d(a_coef, m, usq, _no_trim=True)
@@ -971,7 +1034,7 @@ def _compute_m_gt0_sag_only(ams, bms, u, t, usq, _no_trim: bool = False):
         cost = be.cos(m * t)
         sint = be.sin(m * t)
         poly_term = um * (cost * s_a + sint * s_b)
-        poly_sum = poly_term if poly_sum is None else poly_sum + poly_term
+        poly_sum = _add(poly_sum, poly_term)
 
     return poly_sum if poly_sum is not None else be.zeros_like(u)
 
@@ -1055,6 +1118,28 @@ def q2d_nm_coeffs_to_ams_bms(nms: list[tuple[int, int]], coefs: list[float]):
     return cms, ams_ret, bms_ret
 
 
+def _recurrence_term(head, factor, x, c, y):
+    """Return ``head + factor * x - c * y``, without a term whose factor is None.
+
+    Args:
+        head: The first term.
+        factor: The factor of ``x``.
+        x: The first recurrence term, or None for a zero.
+        c: The factor of ``y``.
+        y: The second recurrence term, or None for a zero.
+
+    Returns:
+        The sum, in this order of operations.
+    """
+    total = head if x is None else head + factor * x
+    return total if y is None else total - c * y
+
+
+def _special_rule(value, third, apply: bool):
+    """Return ``value - 2/5 * third`` if ``apply`` (the rule of m = 1), else value."""
+    return value - 2 / 5 * third if apply else value
+
+
 def _q2d_pass(ds, m, usq, slope=False):
     """Return the Q-2D sum S of order m, and dS/d(u^2) with ``slope``, in one pass.
 
@@ -1089,33 +1174,19 @@ def _q2d_pass(ds, m, usq, slope=False):
             # alpha_n = ds_n + (a + b u^2) alpha_{n+1} - c alpha_{n+2}, so
             # d alpha_n = b alpha_{n+1} + (a + b u^2) d alpha_{n+1}
             #             - c d alpha_{n+2}.
-            if d is None:
-                new_d = b * alpha
-            elif d_later is None:
-                new_d = b * alpha + factor * d
-            else:
-                new_d = b * alpha + factor * d - c * d_later
-            d_later, d = d, new_d
-        if later is None:
-            new = ds[n] + factor * alpha
-        else:
-            new = ds[n] + factor * alpha - c * later
-        later, alpha = alpha, new
+            d_later, d = d, _recurrence_term(b * alpha, factor, d, c, d_later)
+        later, alpha = alpha, _recurrence_term(ds[n], factor, alpha, c, later)
         if n == 3:
             third, third_slope = alpha, d
     # The sum of q2d_sum_from_alphas, with its rule for m = 1.
     special = m == 1 and n_max > 2
-    s = 0.5 * alpha
-    if special:
-        s = s - 2 / 5 * third
+    s = _special_rule(0.5 * alpha, third, special)
     if not slope:
         return s
     if d is None:
         return s, usq * 0  # a constant sum, see _qbfs_pass
-    ds_du2 = 0.5 * d
-    if special and third_slope is not None:
-        ds_du2 = ds_du2 - 2 / 5 * third_slope
-    return s, ds_du2
+    special_slope = special and third_slope is not None
+    return s, _special_rule(0.5 * d, third_slope, special_slope)
 
 
 def clenshaw_q2d(cns, m, usq, alphas=None, _no_trim: bool = False):

@@ -7,17 +7,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from optiland.nonsequential.visualization._viewer_common import (
+    _RendererRegistryMixin,
+)
 from optiland.visualization.base import BaseViewer2D
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
-    from optiland.nonsequential.scene import NSQScene
     from optiland.nonsequential.tracer import SimulationResult
 
 
-class NSQViewer2D(BaseViewer2D):
+class NSQViewer2D(_RendererRegistryMixin, BaseViewer2D):
     """2D cross-section viewer for non-sequential scenes.
 
     Renders compound components, sources (as markers), and detectors onto a
@@ -33,33 +35,7 @@ class NSQViewer2D(BaseViewer2D):
         _renderer_registry: Mapping from component class to renderer.
     """
 
-    def __init__(self, scene: NSQScene) -> None:
-        """Initialize NSQViewer2D.
-
-        Args:
-            scene: The scene to visualize.
-        """
-        super().__init__(scene)
-        self.scene = scene
-        self._renderer_registry: dict = {}
-        self._register_default_renderers()
-
-    def _register_default_renderers(self) -> None:
-        """Register the built-in renderers for Lens and Mirror."""
-        from optiland.nonsequential.components.doublet import Doublet  # noqa: PLC0415
-        from optiland.nonsequential.components.lens import Lens  # noqa: PLC0415
-        from optiland.nonsequential.components.mirror import Mirror  # noqa: PLC0415
-        from optiland.nonsequential.visualization.renderers.lens import (  # noqa: PLC0415
-            DoubletRenderer2D,
-            LensRenderer2D,
-        )
-        from optiland.nonsequential.visualization.renderers.mirror import (  # noqa: PLC0415
-            MirrorRenderer2D,
-        )
-
-        self._renderer_registry[Lens] = LensRenderer2D()
-        self._renderer_registry[Doublet] = DoubletRenderer2D()
-        self._renderer_registry[Mirror] = MirrorRenderer2D()
+    _RENDERER_DIM = "2D"
 
     def register_renderer(self, component_type: type, renderer) -> None:
         """Register a custom 2D renderer for a compound-component type.

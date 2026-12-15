@@ -421,13 +421,21 @@ class TolerancingPanel(QWidget):
         self.lblError.show()
 
     def _refresh_run_tab(self) -> None:
-        setup, service = self.setup, self.service
+        setup = self.setup
         enabled = [r for r in setup.rows if r.enabled]
         invalid = sum(r.uid in self._errors for r in enabled)
         valid = len(enabled) - invalid
         criteria = [c for c in setup.criteria if c.enabled]
         compensators = sum(c.enabled for c in setup.compensators)
 
+        self._sync_run_inputs()
+        self._refresh_summary(valid, invalid, len(criteria), compensators)
+        self._refresh_run_buttons(valid, criteria)
+        self.compensators.lblEstimate.setText(self.runtime_estimate())
+
+    def _sync_run_inputs(self) -> None:
+        """Show the trial, worker and seed settings of the setup."""
+        setup, service = self.setup, self.service
         for spin, value in (
             (self.spnTrials, setup.mc.trials),
             (self.spnWorkers, setup.mc.workers),
@@ -446,19 +454,25 @@ class TolerancingPanel(QWidget):
         self.lblSeed.setText("" if last is None else f"last: {last}")
         self.btnPin.setEnabled(last is not None and last != setup.mc.seed)
 
+    def _refresh_summary(
+        self, valid: int, invalid: int, num_criteria: int, compensators: int
+    ) -> None:
+        """Write the one-line summary of the tolerance setup."""
         text = (
             f"{valid} tolerance{'s' if valid != 1 else ''}"
             + (f" ({invalid} invalid excluded)" if invalid else "")
-            + f", {len(criteria)} criteri{'a' if len(criteria) != 1 else 'on'}, "
+            + f", {num_criteria} criteri{'a' if num_criteria != 1 else 'on'}, "
         )
-        parts = ["quick focus"] if setup.quick_focus else []
+        parts = ["quick focus"] if self.setup.quick_focus else []
         if compensators:
             parts.append(
                 f"{compensators} compensator{'s' if compensators != 1 else ''}"
             )
         self.lblSummary.setText(text + (" + ".join(parts) or "no compensator"))
 
-        running = service.state == "running"
+    def _refresh_run_buttons(self, valid: int, criteria: list) -> None:
+        """Enable the run buttons and explain why they are disabled."""
+        running = self.service.state == "running"
         # these submit jobs that would queue behind the run
         self.btnTable.setEnabled(not running)
         self.btnDrawing.setEnabled(not running)
@@ -477,7 +491,6 @@ class TolerancingPanel(QWidget):
         )
         self.btnStop.setEnabled(running)
         self.lblReason.setText("A run is in progress." if running else reason)
-        self.compensators.lblEstimate.setText(self.runtime_estimate())
 
     def runtime_estimate(self) -> str:
         """Return the Monte Carlo runtime estimate line."""
@@ -644,15 +657,7 @@ class TolerancingPanel(QWidget):
             row = self._row(uid)
             if row is None:
                 continue
-            family, key, nominal = self.model.unit_and_context(row)
-            values = dict(changes)
-            for name in ("minus", "plus"):
-                if name in values:
-                    values[name] = to_core(changes[name], family, key, nominal)
-            linked = self.model.is_linked(row)
-            if "minus" in values and "plus" in values:
-                linked = False  # both typed: take them as they are
-            per_row[uid] = (values, linked)
+            per_row[uid] = self._bulk_row_values(row, changes)
 
         def mutate(setup: ToleranceSetup) -> None:
             for item in setup.rows:
@@ -661,6 +666,18 @@ class TolerancingPanel(QWidget):
                     self._apply_field(item, name, value, linked)
 
         self.service.edit_setup(mutate, "Edit tolerances")
+
+    def _bulk_row_values(self, row, changes: dict) -> tuple[dict, bool]:
+        """Convert ``changes`` for one row; return its values and link flag."""
+        family, key, nominal = self.model.unit_and_context(row)
+        values = dict(changes)
+        for name in ("minus", "plus"):
+            if name in values:
+                values[name] = to_core(changes[name], family, key, nominal)
+        linked = self.model.is_linked(row)
+        if "minus" in values and "plus" in values:
+            linked = False  # both typed: take them as they are
+        return values, linked
 
     def _show_row_menu(self, position) -> None:
         if not self.table.selected_uids():

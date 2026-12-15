@@ -7,7 +7,6 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -16,25 +15,29 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import (
     DEFAULT_BATCH_SIZE,
-    distribute_ray_budget,
     estimate_bounding_scale,
-    get_detector_names,
+)
+from optiland.nonsequential.backends._trace_phases import (
+    BounceHits,
+    TraceContext,
+    TraceStats,
+    apply_roulette,
+    begin_trace,
+    finalize_trace,
+    source_batches,
 )
 from optiland.nonsequential.backends.base import TracerBackend
 from optiland.nonsequential.detectors.dispatch import (
     detector_absorb_mask,
     intersect_detectors,
 )
-from optiland.nonsequential.diagnostics import build_diagnostics
 from optiland.nonsequential.ir.interpreter import apply_primitive_interactions
-from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.path_recording import (  # noqa: F401
     _EVENT_DTYPE,
     PathRecorder,
 )
 from optiland.nonsequential.ray_bundle import NSQRayBundle
 from optiland.nonsequential.rng import EventSlot
-from optiland.nonsequential.sampling import russian_roulette
 
 if TYPE_CHECKING:
     from optiland.nonsequential.scene import NSQScene
@@ -145,414 +148,302 @@ class ArrayBackend(TracerBackend):
         Returns:
             SimulationResult.
         """
-        from optiland.nonsequential.components.absorbing import (
-            AbsorbingComponent,  # noqa: PLC0415
-        )
-        from optiland.nonsequential.components.ledger import (
-            LedgerBooking,  # noqa: PLC0415
-        )
         from optiland.nonsequential.rng import NSQRng  # noqa: PLC0415
-        from optiland.nonsequential.tracer import (
-            SimulationResult,  # noqa: PLC0415, I001
-        )
 
         if seed is not None:
             self.rng = NSQRng(seed)
 
-        # Reset detectors and absorber stats
-        for det in scene.detectors:
-            det.reset()
-        for comp in scene.surfaces:
-            if isinstance(comp, AbsorbingComponent):
-                comp.reset_stats()
-            if isinstance(comp, LedgerBooking):
-                comp.reset_ledger()
-
-        # The per-bounce interaction loop below is driven by this IR, not by
-        # iterating scene.surfaces and branching on Python class identity.
-        ir = lower(scene, strict=False)
-
-        t_start = time.perf_counter()
-
-        sources = scene.sources
-        # Float-cast for stats / kill-threshold; source.generate() uses the
-        # raw total_flux (may be a torch Tensor for autograd).
-        total_flux_in = sum(float(s.total_flux) for s in sources)
-        num_rays_total = int(num_rays)
-
-        flux_per_ray = total_flux_in / num_rays_total if num_rays_total > 0 else 1.0
-
-        num_rays_absorbed = 0
-        num_rays_escaped = 0
-        num_rays_flux_killed = 0
-        num_rays_depth_killed = 0
-        total_flux_escaped = 0.0
-        total_flux_bulk_absorbed = 0.0
-        # Tracked separately for Diagnostics: depth truncation
-        # is an inherent, reported bias, while RR/split-budget culling is
-        # unbiased in expectation -- conflating them into one total_flux_lost
-        # would hide which mechanism a large loss actually came from.
-        total_flux_depth_killed = 0.0
-        total_flux_rr_killed = 0.0
-        hit_component_ids: set[int] = set()
-        split_budget_saturated = False
-        total_medium_stack_underflows = 0
-
-        # Distribute ray budget across sources proportional to flux
-        rays_per_source = distribute_ray_budget(
-            num_rays_total, [float(s.total_flux) for s in sources]
-        )
-
-        # Vectorised columnar path recording: PathRecorder
-        # replaces the old per-event Python dict + repeated to_numpy()
-        # closures with preallocated array writes, and implements the
-        # record_paths: int subset contract.
-        path_recorder = PathRecorder(record_paths, num_rays_total, self.rng.seed)
-
-        _next_ray_id: list[int] = [0]
-
-        def _alloc_ray_ids(n: int) -> np.ndarray:
-            """Allocate ``n`` fresh ray ids for bounded splitting.
-
-            Shares the same monotonic counter as source-birth ray ids, so
-            a spawned ray's id never collides with any other ray's -- its
-            PCG32 stream (keyed by ray_id) is therefore independent.
-            """
-            start = _next_ray_id[0]
-            _next_ray_id[0] += n
-            return np.arange(start, start + n, dtype=np.int64)
-
-        # Main trace loop
-        for source_idx, (source, source_num_rays) in enumerate(
-            zip(sources, rays_per_source, strict=False)
-        ):
-            source_name = getattr(source, "name", f"source_{source_idx}")
-            source_remaining = source_num_rays
-
-            while source_remaining > 0:
-                batch = min(batch_size, source_remaining)
-                ray_id = np.arange(
-                    _next_ray_id[0], _next_ray_id[0] + batch, dtype=np.int64
-                )
-                _next_ray_id[0] += batch
-                rays = source.generate(ray_id, self.rng)
-                # source.generate() spreads the source's whole total_flux over
-                # the rays it is asked for, so a batched source would re-emit
-                # the full flux once per batch. Rescale to this batch's share
-                # of the source's ray budget. A no-op when batch == the budget.
-                if batch != source_num_rays:
-                    rays.flux = rays.flux * (batch / source_num_rays)
-
-                path_recorder.log_birth(rays, source_name)
-
-                while rays.num_rays_alive > 0:
-                    # Component intersections
-                    t_min, hit_normals, comp_idx, hit_n_geom = self.intersect_scene(
-                        rays, scene.surfaces
-                    )
-
-                    # Detector intersections (shared with TorchBackend; D-10)
-                    det_t_min, det_normals, det_idx = intersect_detectors(
-                        rays, scene.detectors
-                    )
-
-                    # Nearest hit: component vs detector
-                    comp_closer = t_min <= det_t_min
-                    any_comp_hit = comp_idx >= 0
-                    any_det_hit = det_idx >= 0
-
-                    det_first = any_det_hit & (~comp_closer | ~any_comp_hit)
-                    comp_first = any_comp_hit & (~det_first)
-
-                    # unreached_geometry: cheap running set of
-                    # every primitive that was ever the nearest hit.
-                    if comp_first.any():
-                        hit_component_ids.update(
-                            np.unique(comp_idx[comp_first]).tolist()
-                        )
-
-                    # Rays that reach no detector carry t = inf. Zero those
-                    # before multiplying by a direction: inf * 0 is NaN, which
-                    # the be.where below discards but not before NumPy warns.
-                    det_t_safe = np.where(det_first, det_t_min, 0.0)
-
-                    # Beer-Lambert bulk absorption: attenuate flux over
-                    # the segment each ray just travelled through its
-                    # *current* medium (rays.k_current, set at its last
-                    # crossing or its source's ambient medium) before this
-                    # bounce's nearest hit -- component or detector,
-                    # whichever is closer. Applied before interact()/detector
-                    # recording touch flux or k_current so both see the
-                    # already-attenuated value; k_current itself is only
-                    # updated afterwards, by RefractiveComponent.interact(),
-                    # for the medium the ray is now entering.
-                    hit_first = comp_first | det_first
-                    if hit_first.any():
-                        comp_t_safe = be.where(
-                            be.array(comp_first), t_min, be.zeros_like(t_min)
-                        )
-                        hit_t = be.where(
-                            be.array(comp_first), comp_t_safe, be.array(det_t_safe)
-                        )
-                        alpha = 4.0 * be.pi * rays.k_current / rays.wavelength
-                        # hit_t is in mm; alpha is in 1/um -> convert to um.
-                        transmittance = be.exp(-alpha * hit_t * 1e3)
-                        flux_before = rays.flux
-                        rays.flux = flux_before * be.where(
-                            be.array(hit_first), transmittance, be.ones_like(rays.flux)
-                        )
-                        total_flux_bulk_absorbed += float(
-                            to_numpy(flux_before - rays.flux).sum()
-                        )
-
-                    # Record detector hits
-                    for di, det in enumerate(scene.detectors):
-                        mask_di = det_first & (det_idx == di)
-                        if mask_di.any():
-                            det_name = getattr(det, "name", f"detector_{di}")
-                            path_recorder.log_hits(
-                                rays, mask_di, det_name, t_offset=det_t_safe
-                            )
-                            det.record(rays, det_t_safe, mask_di)
-
-                    # Advance detector-hit rays. Absorbing detectors
-                    # terminate the ray; absorb=False detectors are
-                    # transmissive: the hit is recorded (above) and the ray
-                    # continues on its unchanged direction.
-                    if det_first.any():
-                        dx = det_t_safe * rays.L
-                        dy = det_t_safe * rays.M
-                        dz = det_t_safe * rays.N
-                        rays.x = be.where(det_first, rays.x + dx, rays.x)
-                        rays.y = be.where(det_first, rays.y + dy, rays.y)
-                        rays.z = be.where(det_first, rays.z + dz, rays.z)
-                        rays.bounce = be.where(det_first, rays.bounce + 1, rays.bounce)
-
-                        absorb_np = detector_absorb_mask(det_idx, scene.detectors)
-                        kill_np = np.asarray(det_first) & absorb_np
-                        rays.alive = rays.alive & ~be.array(kill_np)
-
-                    # Apply component interactions, dispatched from the IR
-                    # (ir.primitives[i].component_kind / .bsdf.kind) rather
-                    # than by iterating scene.surfaces and checking isinstance.
-                    # ray_id_allocator enables bounded splitting (D2, PR11,
-                    # NumPy forward engine only): a hit ray below
-                    # ir.sampling.split_depth spawns both Fresnel children
-                    # instead of drawing one, and the transmit child comes
-                    # back as spawned (merged into `rays` below, after this
-                    # bounce's own kill checks -- see the merge comment).
-                    spawned = apply_primitive_interactions(
-                        rays,
-                        ir,
-                        scene.surfaces,
-                        t_min,
-                        hit_normals,
-                        hit_n_geom,
-                        comp_idx,
-                        comp_first,
-                        self.rng,
-                        log_hit_fn=path_recorder.log_hits,
-                        ray_id_allocator=_alloc_ray_ids,
-                    )
-
-                    # Kill rays with no hit (escaped)
-                    no_hit = ~any_comp_hit & ~any_det_hit
-                    escaped_now = no_hit & rays.alive
-                    if escaped_now.any():
-                        num_rays_escaped += int(escaped_now.sum())
-                        total_flux_escaped += float(
-                            to_numpy(rays.flux[escaped_now]).sum()
-                        )
-                        path_recorder.log_deaths(rays, escaped_now, "escaped")
-                        bounding_scale = estimate_bounding_scale(scene)
-                        ex = bounding_scale * rays.L
-                        ey = bounding_scale * rays.M
-                        ez = bounding_scale * rays.N
-                        rays.x = be.where(escaped_now, rays.x + ex, rays.x)
-                        rays.y = be.where(escaped_now, rays.y + ey, rays.y)
-                        rays.z = be.where(escaped_now, rays.z + ez, rays.z)
-                    rays.alive = rays.alive & ~no_hit
-
-                    # Depth truncation: hard kill. Inherent, reported bias
-                    # (unlike the old flux truncation below, this is not
-                    # replaced by roulette -- there is no unbiased way to
-                    # "continue" a ray past a hard bounce-count cap).
-                    alive_depth = rays.bounce < max_depth
-                    newly_depth_killed = rays.alive & ~alive_depth
-                    if newly_depth_killed.any():
-                        num_rays_depth_killed += int(newly_depth_killed.sum())
-                        total_flux_depth_killed += float(
-                            to_numpy(rays.flux[newly_depth_killed]).sum()
-                        )
-                        path_recorder.log_deaths(
-                            rays, newly_depth_killed, "depth_killed"
-                        )
-                    rays.alive = rays.alive & alive_depth
-
-                    # Russian roulette replaces the old biased hard
-                    # kill below min_flux: unbiased stochastic termination
-                    # of low-flux rays (kill with probability p, boost
-                    # survivors by 1/(1-p)), so total_flux_lost now reports
-                    # a genuine diagnostic -- ~0 for a well-configured scene
-                    # -- rather than an expected bookkeeping entry.
-                    rr_threshold_fraction = max(
-                        min_flux_fraction, ir.sampling.rr_start_flux
-                    )
-                    flux_before_rr = rays.flux
-                    rays.flux, rays.alive, rr_killed_np = russian_roulette(
-                        rays.flux,
-                        rays.alive,
-                        rr_threshold_fraction,
-                        flux_per_ray,
-                        self.rng,
-                        to_numpy(rays.ray_id),
-                        to_numpy(rays.bounce),
-                    )
-                    if rr_killed_np.any():
-                        num_rays_flux_killed += int(rr_killed_np.sum())
-                        total_flux_rr_killed += float(
-                            to_numpy(flux_before_rr)[rr_killed_np].sum()
-                        )
-                        path_recorder.log_deaths(rays, rr_killed_np, "flux_killed")
-
-                    # Merge bounded-splitting spawned transmit
-                    # children into the live bundle, now that this bounce's
-                    # own escape/depth/RR kill checks (all sized to the
-                    # pre-spawn ray count) are done. Spawned rays start
-                    # fresh at the next while-loop iteration's
-                    # intersect_scene call, same as any other live ray.
-                    if spawned is not None and spawned.num_rays > 0:
-                        budget = int(ir.sampling.split_budget * batch_size)
-                        headroom = max(0, budget - rays.num_rays_alive)
-                        if spawned.num_rays > headroom:
-                            split_budget_saturated = True
-                            spawned, culled_flux_np, culled_np = _cull_to_budget(
-                                spawned, headroom, self.rng
-                            )
-                            if culled_np.any():
-                                num_rays_flux_killed += int(culled_np.sum())
-                                total_flux_rr_killed += float(culled_flux_np.sum())
-                        if spawned.num_rays > 0:
-                            rays = NSQRayBundle.concat([rays, spawned])
-
-                    # D1: flush this bounce's medium-stack underflow counts
-                    # (see RefractiveComponent.interact) into the running
-                    # total, then reset so they are counted exactly once
-                    # regardless of subsequent compaction/concat.
-                    total_medium_stack_underflows += int(
-                        rays.medium_stack_underflows.sum()
-                    )
-                    rays.medium_stack_underflows[:] = 0
-
-                    rays = self._maybe_compact(rays)
-                    if rays.num_rays == 0:
-                        break
-
-                source_remaining -= batch
-
-        t_end = time.perf_counter()
-
-        # Collect absorbed stats from AbsorbingComponents
-        total_flux_absorbed = sum(
-            c._absorbed_flux
-            for c in scene.surfaces
-            if isinstance(c, AbsorbingComponent)
-        )
-        for comp in scene.surfaces:
-            if isinstance(comp, AbsorbingComponent):
-                num_rays_absorbed += comp._absorbed_count
-
-        # Collect the mirror, coating and BSDF lobe loss from the surfaces
-        # that booked it. Zero for a lossless scene.
-        total_flux_coating = sum(
-            comp.coating_loss
-            for comp in scene.surfaces
-            if isinstance(comp, LedgerBooking)
-        )
-
-        # Collect detector results. A transmissive (``absorb=False``)
-        # detector samples the beam and lets the ray continue, so the watt it
-        # reads is still in the trace and is booked again at whatever finally
-        # removes it. Its reading is therefore not a destination, and the
-        # conservation identity below uses ``detected - tapped``.
-        detector_results: dict[str, object] = {}
-        total_flux_detected = 0.0
-        total_flux_tapped = 0.0
-        det_names = get_detector_names(scene)
-        for i, det in enumerate(scene.detectors):
-            name = det_names[i] if i < len(det_names) else (det.name or f"detector_{i}")
-            result = det.get_result()
-            detector_results[name] = result
-            if hasattr(result, "total_flux"):
-                # IrradianceMap.total_flux may be an attached backend array;
-                # SimulationResult's aggregate stays a plain float.
-                flux_here = float(to_numpy(result.total_flux))
-                total_flux_detected += flux_here
-                if not getattr(det, "absorb", True):
-                    total_flux_tapped += flux_here
-
-        total_flux_lost = total_flux_depth_killed + total_flux_rr_killed
-
-        # Every launched watt ends up detected at a detector that removed the
-        # ray, absorbed at a surface, lost in a mirror or a coating, absorbed
-        # in the bulk, escaped, or killed by the flux/depth cutoffs.
-        # Omitting total_flux_lost makes the metric report a large error for
-        # any scene that depth-kills rays, which is exactly the stray-light
-        # case this diagnostic exists to serve.
-        flux_err = (
-            abs(
-                total_flux_in
-                - (total_flux_detected - total_flux_tapped)
-                - total_flux_absorbed
-                - total_flux_coating
-                - total_flux_bulk_absorbed
-                - total_flux_escaped
-                - total_flux_lost
-            )
-            / total_flux_in
-            if total_flux_in > 0
-            else 0.0
-        )
-
-        # Vectorised: single conversion of the columnar buffers
-        # to the structured-array format, done once here rather than
-        # incrementally per event.
-        ray_paths = path_recorder.finalize()
-
-        diagnostics = build_diagnostics(
+        ctx = begin_trace(
             scene,
-            hit_component_ids,
-            num_rays_total,
-            total_flux_in,
-            total_flux_depth_killed,
-            total_flux_rr_killed,
-            flux_err,
-            split_budget_saturated,
-            detector_results,
-            medium_stack_underflows=total_medium_stack_underflows,
-            coating_loss=total_flux_coating,
+            self.rng,
+            num_rays,
+            record_paths,
+            (max_depth, min_flux_fraction, batch_size),
+        )
+        for rays, source_name in source_batches(ctx):
+            ctx.path_recorder.log_birth(rays, source_name)
+            self._trace_batch(rays, ctx)
+        return finalize_trace(ctx)
+
+    def _trace_batch(self, rays: NSQRayBundle, ctx: TraceContext) -> None:
+        """Bounce one batch of rays until none are left alive.
+
+        Args:
+            rays: Freshly generated ray bundle.
+            ctx: Trace context.
+        """
+        stats = ctx.stats
+        while rays.num_rays_alive > 0:
+            hits = self._find_hits(rays, ctx)
+            self._attenuate_bulk(rays, hits, stats)
+            self._record_detector_hits(rays, hits, ctx)
+            self._advance_detector_rays(rays, hits, ctx)
+
+            # Component interactions, dispatched from the IR
+            # (ir.primitives[i].component_kind / .bsdf.kind). ray_id_allocator
+            # enables bounded splitting (NumPy forward engine only): a hit ray
+            # below ir.sampling.split_depth spawns both Fresnel children
+            # instead of drawing one, and the transmit child comes back as
+            # spawned (merged into `rays` below, after this bounce's own kill
+            # checks -- see the merge comment).
+            spawned = apply_primitive_interactions(
+                rays,
+                ctx.ir,
+                ctx.scene.surfaces,
+                hits.t_min,
+                hits.normals,
+                hits.n_geom,
+                hits.comp_idx,
+                hits.comp_first,
+                ctx.rng,
+                log_hit_fn=ctx.path_recorder.log_hits,
+                ray_id_allocator=ctx.ids.take,
+            )
+
+            self._kill_escaped(rays, hits, ctx)
+            self._kill_depth(rays, ctx)
+            apply_roulette(rays, ctx)
+            rays = self._merge_spawned(rays, spawned, ctx)
+
+            # D1: flush this bounce's medium-stack underflow counts
+            # (see RefractiveComponent.interact) into the running
+            # total, then reset so they are counted exactly once
+            # regardless of subsequent compaction/concat.
+            stats.total_medium_stack_underflows += int(
+                rays.medium_stack_underflows.sum()
+            )
+            rays.medium_stack_underflows[:] = 0
+
+            rays = self._maybe_compact(rays)
+            if rays.num_rays == 0:
+                break
+
+    def _find_hits(self, rays: NSQRayBundle, ctx: TraceContext) -> BounceHits:
+        """Intersect components and detectors and pick each ray's nearest hit.
+
+        Args:
+            rays: Current ray bundle.
+            ctx: Trace context.
+
+        Returns:
+            The classified hits of this bounce.
+        """
+        scene = ctx.scene
+        t_min, hit_normals, comp_idx, hit_n_geom = self.intersect_scene(
+            rays, scene.surfaces
         )
 
-        return SimulationResult(
-            detectors=detector_results,
-            num_rays_total=num_rays_total,
-            num_rays_absorbed=num_rays_absorbed,
-            num_rays_escaped=num_rays_escaped,
-            num_rays_flux_killed=num_rays_flux_killed,
-            num_rays_depth_killed=num_rays_depth_killed,
-            total_flux_in=total_flux_in,
-            total_flux_detected=total_flux_detected,
-            total_flux_tapped=total_flux_tapped,
-            total_flux_absorbed=total_flux_absorbed,
-            total_flux_coating=total_flux_coating,
-            total_flux_bulk_absorbed=total_flux_bulk_absorbed,
-            total_flux_escaped=total_flux_escaped,
-            total_flux_lost=total_flux_lost,
-            flux_conservation_error=flux_err,
-            trace_time_sec=t_end - t_start,
-            ray_paths=ray_paths,
-            diagnostics=diagnostics,
+        # Detector intersections (shared with TorchBackend; D-10)
+        det_t_min, _det_normals, det_idx = intersect_detectors(rays, scene.detectors)
+
+        # Nearest hit: component vs detector
+        comp_closer = t_min <= det_t_min
+        any_comp_hit = comp_idx >= 0
+        any_det_hit = det_idx >= 0
+
+        det_first = any_det_hit & (~comp_closer | ~any_comp_hit)
+        comp_first = any_comp_hit & (~det_first)
+
+        # unreached_geometry: cheap running set of
+        # every primitive that was ever the nearest hit.
+        if comp_first.any():
+            ctx.stats.hit_component_ids.update(np.unique(comp_idx[comp_first]).tolist())
+
+        # Rays that reach no detector carry t = inf. Zero those
+        # before multiplying by a direction: inf * 0 is NaN, which
+        # the be.where below discards but not before NumPy warns.
+        det_t_safe = np.where(det_first, det_t_min, 0.0)
+        return BounceHits(
+            t_min=t_min,
+            normals=hit_normals,
+            n_geom=hit_n_geom,
+            comp_idx=comp_idx,
+            det_idx=det_idx,
+            det_t_safe=det_t_safe,
+            comp_first=comp_first,
+            det_first=det_first,
+            any_comp_hit=any_comp_hit,
+            any_det_hit=any_det_hit,
         )
+
+    def _attenuate_bulk(
+        self, rays: NSQRayBundle, hits: BounceHits, stats: TraceStats
+    ) -> None:
+        """Apply Beer-Lambert bulk absorption over each ray's last segment.
+
+        Attenuates flux over the segment each ray just travelled through its
+        *current* medium (``rays.k_current``) before this bounce's nearest
+        hit -- component or detector, whichever is closer. Applied before
+        interact()/detector recording touch flux or ``k_current`` so both see
+        the already-attenuated value; ``k_current`` itself is only updated
+        afterwards, by RefractiveComponent.interact().
+
+        Args:
+            rays: Current ray bundle (flux modified in place).
+            hits: Hits of this bounce.
+            stats: Running counters.
+        """
+        comp_first = hits.comp_first
+        hit_first = comp_first | hits.det_first
+        if not hit_first.any():
+            return
+        comp_t_safe = be.where(
+            be.array(comp_first), hits.t_min, be.zeros_like(hits.t_min)
+        )
+        hit_t = be.where(be.array(comp_first), comp_t_safe, be.array(hits.det_t_safe))
+        alpha = 4.0 * be.pi * rays.k_current / rays.wavelength
+        # hit_t is in mm; alpha is in 1/um -> convert to um.
+        transmittance = be.exp(-alpha * hit_t * 1e3)
+        flux_before = rays.flux
+        rays.flux = flux_before * be.where(
+            be.array(hit_first), transmittance, be.ones_like(rays.flux)
+        )
+        stats.total_flux_bulk_absorbed += float(to_numpy(flux_before - rays.flux).sum())
+
+    def _record_detector_hits(
+        self, rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext
+    ) -> None:
+        """Record each detector's hits in the detector and path recorder.
+
+        Args:
+            rays: Current ray bundle.
+            hits: Hits of this bounce.
+            ctx: Trace context.
+        """
+        for di, det in enumerate(ctx.scene.detectors):
+            mask_di = hits.det_first & (hits.det_idx == di)
+            if not mask_di.any():
+                continue
+            det_name = getattr(det, "name", f"detector_{di}")
+            ctx.path_recorder.log_hits(
+                rays, mask_di, det_name, t_offset=hits.det_t_safe
+            )
+            det.record(rays, hits.det_t_safe, mask_di)
+
+    def _advance_detector_rays(
+        self, rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext
+    ) -> None:
+        """Move detector-hit rays to the hit point and kill absorbed ones.
+
+        Absorbing detectors terminate the ray; ``absorb=False`` detectors are
+        transmissive: the hit is recorded and the ray continues on its
+        unchanged direction.
+
+        Args:
+            rays: Current ray bundle (modified in place).
+            hits: Hits of this bounce.
+            ctx: Trace context.
+        """
+        det_first = hits.det_first
+        if not det_first.any():
+            return
+        det_t_safe = hits.det_t_safe
+        dx = det_t_safe * rays.L
+        dy = det_t_safe * rays.M
+        dz = det_t_safe * rays.N
+        rays.x = be.where(det_first, rays.x + dx, rays.x)
+        rays.y = be.where(det_first, rays.y + dy, rays.y)
+        rays.z = be.where(det_first, rays.z + dz, rays.z)
+        rays.bounce = be.where(det_first, rays.bounce + 1, rays.bounce)
+
+        absorb_np = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)
+        kill_np = np.asarray(det_first) & absorb_np
+        rays.alive = rays.alive & ~be.array(kill_np)
+
+    def _kill_escaped(
+        self, rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext
+    ) -> None:
+        """Kill rays that hit nothing and push them out of the scene.
+
+        Args:
+            rays: Current ray bundle (modified in place).
+            hits: Hits of this bounce.
+            ctx: Trace context.
+        """
+        stats = ctx.stats
+        no_hit = ~hits.any_comp_hit & ~hits.any_det_hit
+        escaped_now = no_hit & rays.alive
+        if escaped_now.any():
+            stats.num_rays_escaped += int(escaped_now.sum())
+            stats.total_flux_escaped += float(to_numpy(rays.flux[escaped_now]).sum())
+            ctx.path_recorder.log_deaths(rays, escaped_now, "escaped")
+            bounding_scale = estimate_bounding_scale(ctx.scene)
+            ex = bounding_scale * rays.L
+            ey = bounding_scale * rays.M
+            ez = bounding_scale * rays.N
+            rays.x = be.where(escaped_now, rays.x + ex, rays.x)
+            rays.y = be.where(escaped_now, rays.y + ey, rays.y)
+            rays.z = be.where(escaped_now, rays.z + ez, rays.z)
+        rays.alive = rays.alive & ~no_hit
+
+    def _kill_depth(self, rays: NSQRayBundle, ctx: TraceContext) -> None:
+        """Depth truncation: hard kill of rays past ``max_depth``.
+
+        An inherent, reported bias (this is not replaced by roulette -- there
+        is no unbiased way to "continue" a ray past a hard bounce-count cap).
+
+        Args:
+            rays: Current ray bundle (modified in place).
+            ctx: Trace context.
+        """
+        stats = ctx.stats
+        alive_depth = rays.bounce < ctx.max_depth
+        newly_depth_killed = rays.alive & ~alive_depth
+        if newly_depth_killed.any():
+            stats.num_rays_depth_killed += int(newly_depth_killed.sum())
+            stats.total_flux_depth_killed += float(
+                to_numpy(rays.flux[newly_depth_killed]).sum()
+            )
+            ctx.path_recorder.log_deaths(rays, newly_depth_killed, "depth_killed")
+        rays.alive = rays.alive & alive_depth
+
+    def _merge_spawned(
+        self, rays: NSQRayBundle, spawned: NSQRayBundle | None, ctx: TraceContext
+    ) -> NSQRayBundle:
+        """Merge bounded-splitting transmit children into the live bundle.
+
+        Done after this bounce's own escape/depth/RR kill checks (all sized to
+        the pre-spawn ray count). Spawned rays start fresh at the next
+        iteration's intersect_scene call, like any other live ray.
+
+        Args:
+            rays: Live ray bundle.
+            spawned: Spawned children, or ``None`` when splitting is off.
+            ctx: Trace context.
+
+        Returns:
+            The bundle to continue with.
+        """
+        if spawned is None or spawned.num_rays <= 0:
+            return rays
+        budget = int(ctx.ir.sampling.split_budget * ctx.batch_size)
+        headroom = max(0, budget - rays.num_rays_alive)
+        if spawned.num_rays > headroom:
+            spawned = self._cull_spawned(spawned, headroom, ctx)
+        if spawned.num_rays > 0:
+            rays = NSQRayBundle.concat([rays, spawned])
+        return rays
+
+    def _cull_spawned(
+        self, spawned: NSQRayBundle, headroom: int, ctx: TraceContext
+    ) -> NSQRayBundle:
+        """Cull spawned children down to the split budget's headroom.
+
+        Args:
+            spawned: Spawned children exceeding the headroom.
+            headroom: Number of rays the budget can still admit.
+            ctx: Trace context.
+
+        Returns:
+            The surviving (boosted-flux) children.
+        """
+        stats = ctx.stats
+        stats.split_budget_saturated = True
+        spawned, culled_flux_np, culled_np = _cull_to_budget(spawned, headroom, ctx.rng)
+        if culled_np.any():
+            stats.num_rays_flux_killed += int(culled_np.sum())
+            stats.total_flux_rr_killed += float(culled_flux_np.sum())
+        return spawned
 
     def _to_numpy(self, arr: object) -> np.ndarray:
         """Backward-compatible alias."""

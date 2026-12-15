@@ -160,6 +160,24 @@ if torch is not None:
             return (None, *found)
 
 
+def _sum_parts(pairs, part_of):
+    """Return the sum of ``part_of(factor, g)`` over the pairs with a gradient g.
+
+    Args:
+        pairs (tuple): ``(factor, g)`` pairs; g is None for a missing gradient.
+        part_of (Callable): The part of one pair.
+
+    Returns:
+        torch.Tensor: The sum, added in the order of the pairs.
+    """
+    total = None
+    for factor, g in pairs:
+        if g is not None:
+            part = part_of(factor, g)
+            total = part if total is None else total + part
+    return total
+
+
 def _table_gradients(job, coefficients, usq, gradients, needs):
     """Return the gradients of the coefficients and of u**2 from the basis table.
 
@@ -184,21 +202,19 @@ def _table_gradients(job, coefficients, usq, gradients, needs):
     table = _zero_terms._basis_table(True, 0, len(job.basis), points)
     gradient_c = gradient_u = None
     if needs[0]:
-        kept = None
-        for matrix, g in ((rows, flat[0]), (slope_rows, flat[1])):
-            if g is not None:
-                # Matrix-vector products: the fastest sums over the points
-                # on a CPU and on a GPU.
-                part = matrix @ (table @ g)
-                kept = part if kept is None else kept + part
+        # Matrix-vector products: the fastest sums over the points on a CPU
+        # and on a GPU.
+        kept = _sum_parts(
+            ((rows, flat[0]), (slope_rows, flat[1])),
+            lambda matrix, g: matrix @ (table @ g),
+        )
         gradient_c = coefficients.new_zeros(coefficients.shape)
         gradient_c[: len(job.basis)] = kept
     if needs[1]:
-        for vector, g in ((first, flat[0]), (second, flat[1])):
-            if g is not None:
-                part = g * (vector @ table)
-                gradient_u = part if gradient_u is None else gradient_u + part
-        gradient_u = gradient_u.reshape(shape)
+        gradient_u = _sum_parts(
+            ((first, flat[0]), (second, flat[1])),
+            lambda vector, g: g * (vector @ table),
+        ).reshape(shape)
     return gradient_c, gradient_u
 
 

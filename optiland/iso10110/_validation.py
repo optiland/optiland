@@ -66,36 +66,68 @@ def coerce_fields(obj) -> None:
         setattr(obj, f.name, _coerce(f.name, v, parts))
 
 
-def _coerce(name: str, v, parts: set[str]):
-    if parts == {"str", "float"}:
-        if isinstance(v, str) or _is_number(v):
-            return v
-    elif parts == {"float"}:
-        if _is_number(v):
+_NOT_COERCED = object()
+
+
+def _coerce_str_or_float(v):
+    """Accept a string or number unchanged, else ``_NOT_COERCED``."""
+    return v if isinstance(v, str) or _is_number(v) else _NOT_COERCED
+
+
+def _coerce_float(v):
+    """Return ``v`` as a float if it is a number or numeric string."""
+    if _is_number(v):
+        return float(v)
+    if isinstance(v, str):
+        try:
             return float(v)
-        if isinstance(v, str):
-            try:
-                return float(v)
-            except ValueError:
-                pass
-    elif parts == {"int"}:
-        if isinstance(v, int) and not isinstance(v, bool):
-            return v
-        if isinstance(v, float) and v.is_integer():
+        except ValueError:
+            pass
+    return _NOT_COERCED
+
+
+def _coerce_int(v):
+    """Return ``v`` as an int if it is an int, integral float or int string."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, str):
+        try:
             return int(v)
-        if isinstance(v, str):
-            try:
-                return int(v)
-            except ValueError:
-                pass
-    elif parts == {"str"}:
-        if isinstance(v, str):
-            return v
-    elif parts == {"bool"}:
-        if isinstance(v, bool):
-            return v
-    else:  # pragma: no cover - guards against unsupported new annotations
+        except ValueError:
+            pass
+    return _NOT_COERCED
+
+
+def _coerce_str(v):
+    """Accept a string unchanged, else ``_NOT_COERCED``."""
+    return v if isinstance(v, str) else _NOT_COERCED
+
+
+def _coerce_bool(v):
+    """Accept a bool unchanged, else ``_NOT_COERCED``."""
+    return v if isinstance(v, bool) else _NOT_COERCED
+
+
+#: Coercion function by the set of non-None annotation parts of a field.
+_COERCERS = {
+    frozenset({"str", "float"}): _coerce_str_or_float,
+    frozenset({"float"}): _coerce_float,
+    frozenset({"int"}): _coerce_int,
+    frozenset({"str"}): _coerce_str,
+    frozenset({"bool"}): _coerce_bool,
+}
+
+
+def _coerce(name: str, v, parts: set[str]):
+    """Coerce ``v`` to the annotation given by ``parts`` or raise ``ValueError``."""
+    coercer = _COERCERS.get(frozenset(parts))
+    if coercer is None:  # pragma: no cover - guards against unsupported annotations
         raise TypeError(f"unsupported annotation for {name}: {sorted(parts)}")
-    raise ValueError(
-        f"{name}: invalid value {v!r} for type {' | '.join(sorted(parts))}"
-    )
+    result = coercer(v)
+    if result is _NOT_COERCED:
+        raise ValueError(
+            f"{name}: invalid value {v!r} for type {' | '.join(sorted(parts))}"
+        )
+    return result

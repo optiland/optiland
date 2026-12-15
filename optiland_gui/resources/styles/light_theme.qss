@@ -1325,3 +1325,51 @@ QScrollArea#DockScrollArea > QWidget#qt_scrollarea_viewport {
     background: transparent;
     border: none;
 }
+
+/* === W4 materials picker === */
+QFrame#GlassPicker { background-color: #FFFFFF; color: #1E1F22; border: 1px solid #C9CFD6; border-radius: 6px; }
+QListView#GlassPickerList { background-color: #F4F6F8; color: #1E1F22; border: none; outline: 0; }
+QLabel#GlassPickerHeadline { color: #1E1F22; font-weight: 600; background: transparent; }
+QLabel#GlassPickerFilter, QLabel#GlassPickerHint { color: #5B6672; background: transparent; }
+QPushButton#GlassPickerOpenButton { padding: 2px 10px; }
+QDialog#GlassImportDialog { background-color: #FFFFFF; color: #1E1F22; }
+QDialog#GlassImportDialog QLabel { background: transparent; color: #1E1F22; }
+QLabel#GlassImportStatus { color: #5B6672; }
+
+/* === W2 materials shell === */
+QLabel#MaterialsNote { color: #6C757D; }
+QLabel#GlassCardTitle { font-size: 15px; font-weight: 600; color: #24292E; }
+QLabel#MaterialsHud {
+    background-color: #F4F6F8;
+    border: 1px solid #D5DADF;
+    border-radius: 4px;
+    padding: 6px 8px;
+}
+QLabel#GlassMapSkeleton { color: #6C757D; background-color: #F4F6F8; }
+QLabel#GlassMapNotice { color: #6C757D; padding: 2px 6px; }
+QLabel#MaterialBadge, QLabel#ProvenanceBadge {
+    border-radius: 7px;
+    padding: 0 6px;
+    color: #101010;
+    background-color: #6C757D;
+}
+QLabel#MaterialBadge[hue="amber"] { background-color: #E0A030; }
+QLabel#MaterialBadge[hue="red"] { background-color: #D9534F; }
+QLabel#MaterialBadge[hue="violet"] { background-color: #9B7FD1; }
+QLabel#MaterialBadge[hue="teal"] { background-color: #2BB3A3; }
+QLabel#ProvenanceBadge { background-color: transparent; color: #6C757D; border: 1px solid #D5DADF; }
+QLabel#ProvenanceBadge[provenance="derived"] { color: #E0A030; border-color: #E0A030; }
+QLabel#ProvenanceBadge[provenance="missing"] { color: #D9534F; border-color: #D9534F; }
+QLabel#ProvenanceBadge[provenance="user"] { color: #9B7FD1; border-color: #9B7FD1; }
+QLabel#ProvenanceBadge[provenance="model"] { color: #2BB3A3; border-color: #2BB3A3; }
+QTableWidget#DesignGlassGrid {
+    background-color: #FFFFFF;
+    alternate-background-color: #F7F8FA;
+}
+QTableWidget#DesignGlassGrid QHeaderView::section {
+    background-color: #EEF0F2;
+    padding: 3px 4px;
+    border: none;
+    border-bottom: 1px solid #D5DADF;
+}
+QFrame#PalettePopover { background-color: #F4F6F8; border: 1px solid #D5DADF; }

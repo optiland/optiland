@@ -25,160 +25,42 @@ import optiland.backend as be
 from optiland.iso10110 import DrawingSpec
 from optiland.tolerancing import (
     InverseSensitivity,
-    SensitivityAnalysis,
+    SensitivityAnalysis,  # noqa: F401 (re-exported)
     Tolerancing,
 )
 from optiland.tolerancing.iso10110_bridge import tolerances_from_drawing
 from optiland.tolerancing.monte_carlo import MonteCarlo
 from optiland.tolerancing.presets import add_default_tolerances
-from optiland.tolerancing.tolerance import Tolerance
+from optiland.tolerancing.tolerance import Tolerance  # noqa: F401 (re-exported)
 
+from ._tolerancing_problem import (  # noqa: F401 (re-exported)
+    PROGRESS_INTERVAL,
+    QUICK_FOCUS_KEY,
+    _Problem,
+    _Throttle,
+    _UidTolerance,
+)
+from ._tolerancing_sensitivity import (  # noqa: F401 (re-exported)
+    SENSITIVITY_BATCH,
+    _batches,
+    _compensate_with,
+    _SensitivityRun,
+)
 from .job_records import check_cancelled
-from .tolerancing_model import ToleranceSetup, build_tolerancing
+from .tolerancing_model import ToleranceSetup, build_tolerancing  # noqa: F401 (re-exported)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from threading import Event
 
     from .job_records import OpticSnapshot
-    from .tolerancing_model import BuildResult
 
-#: Minimum seconds between progress messages, so at most 10 per second.
-PROGRESS_INTERVAL = 0.1
-#: Key of the quick focus compensator in trial records.
-QUICK_FOCUS_KEY = "quick_focus"
-#: Most tolerances, and most criteria, ``SensitivityAnalysis`` accepts.
-SENSITIVITY_BATCH = 6
 #: Upper bound of the worker processes of one Monte Carlo run.
 MAX_WORKERS = 8
 
+
 _LIMIT_KEYS = ("limit", "minus", "plus", "distribution")
 _FORM_TYPES = ("fringes", "irregularity")
-
-
-class _UidTolerance(Tolerance):
-    """A tolerance whose result column is the row uid.
-
-    Core result tables are keyed by label, and two rows can share a label.
-    Module level, so that it can be pickled into Monte Carlo pool processes.
-    """
-
-    uid = ""
-
-    @property
-    def label(self) -> str:
-        """Return the row uid."""
-        return self.uid
-
-
-class _Throttle:
-    """True at most once per ``PROGRESS_INTERVAL``."""
-
-    def __init__(self) -> None:
-        self._last = -math.inf
-
-    def ready(self, force: bool = False) -> bool:
-        now = time.monotonic()
-        if not force and now - self._last < PROGRESS_INTERVAL:
-            return False
-        self._last = now
-        return True
-
-
-class _Problem:
-    """A built core problem with the names needed to translate its results."""
-
-    def __init__(self, snapshot: OpticSnapshot, parameters: dict) -> None:
-        self.optic = snapshot.restore()
-        self.setup = ToleranceSetup.from_dict(parameters["setup"])
-        built: BuildResult = build_tolerancing(self.optic, self.setup)
-        self.tolerancing = built.tolerancing
-        self.row_uids = built.row_uids
-        self.criterion_uids = built.criterion_uids
-        self.invalid = built.invalid
-        perturbations = self.tolerancing.perturbations
-        by_uid = {row.uid: row for row in self.setup.rows}
-        self.tolerances = []
-        for k, (uid, old) in enumerate(zip(self.row_uids, perturbations, strict=True)):
-            self.tolerances.append(
-                {
-                    "uid": uid,
-                    "label": old.label,
-                    "type": by_uid[uid].type,
-                    "units": old.type.units,
-                    "minus": old.minus,
-                    "plus": old.plus,
-                }
-            )
-            new = _UidTolerance(old.type, old.minus, old.plus, old.distribution)
-            new.uid = uid
-            perturbations[k] = new
-
-        criteria = {c.uid: c for c in self.setup.criteria}
-        self.criteria = [
-            {"uid": uid, "label": criteria[uid].label or criteria[uid].operand_type}
-            for uid in self.criterion_uids
-        ]
-        self.compensators = []
-        if self.tolerancing.quick_focus is not None:
-            self.compensators.append(
-                {"key": QUICK_FOCUS_KEY, "label": "Quick focus: image distance"}
-            )
-        enabled = [c for c in self.setup.compensators if c.enabled]
-        for compensator, variable in zip(
-            enabled, self.tolerancing.compensator.variables, strict=False
-        ):
-            self.compensators.append({"key": compensator.uid, "label": str(variable)})
-        self._optimizer_keys = [c.uid for c in enabled]
-
-    def meta(self) -> dict:
-        """Names and order of everything a trial record refers to."""
-        return {
-            "tolerances": self.tolerances,
-            "criteria": self.criteria,
-            "compensators": self.compensators,
-            "invalid": self.invalid,
-        }
-
-    def nominal(self) -> dict[str, float]:
-        """Return the compensated nominal value of every criterion."""
-        self.tolerancing.reset()
-        try:
-            self.tolerancing.apply_compensators()
-            return self.criteria_values(self.tolerancing.evaluate())
-        finally:
-            self.tolerancing.reset()
-
-    def criteria_values(self, values: list[float]) -> dict[str, float]:
-        return dict(zip(self.criterion_uids, map(float, values), strict=True))
-
-    def compensator_values(self, row: dict) -> dict[str, float]:
-        """Pick the compensator columns of a core result row."""
-        result = {}
-        focus = self.tolerancing.quick_focus
-        quick_focus = None if focus is None else focus.label
-        for name, value in row.items():
-            if name == quick_focus:
-                result[QUICK_FOCUS_KEY] = float(value)
-                continue
-            head, separator, _ = name.partition(":")
-            if separator and head.startswith("C") and head[1:].isdigit():
-                result[self._optimizer_keys[int(head[1:])]] = float(value)
-        return result
-
-    def record(self, index: int, row: dict) -> dict:
-        """Translate one core Monte Carlo row into a trial record."""
-        values = [
-            float(row[f"{i}: {operand}"])
-            for i, operand in enumerate(self.tolerancing.operands)
-        ]
-        return {
-            "index": int(index),
-            "criteria": self.criteria_values(values),
-            "compensators": self.compensator_values(row),
-            "perturbations": {uid: float(row[uid]) for uid in self.row_uids},
-            "failed": not all(map(math.isfinite, values)),
-        }
 
 
 def _worker_count(requested: int) -> int:
@@ -312,25 +194,6 @@ def monte_carlo(
     }
 
 
-def _batches(items: list) -> list[list]:
-    size = SENSITIVITY_BATCH
-    return [items[i : i + size] for i in range(0, len(items), size)]
-
-
-def _compensate_with(tolerancing: Tolerancing, operands: list) -> None:
-    """Keep compensating against every criterion while a batch is evaluated."""
-    compensate = tolerancing.apply_compensators
-
-    def apply_compensators() -> dict:
-        batch, tolerancing.operands = tolerancing.operands, operands
-        try:
-            return compensate()
-        finally:
-            tolerancing.operands = batch
-
-    tolerancing.apply_compensators = apply_compensators
-
-
 def sensitivity(
     snapshot: OpticSnapshot,
     parameters: dict,
@@ -363,79 +226,21 @@ def sensitivity(
     criterion_batches = _batches(list(range(len(operands))))
     tolerance_batches = _batches(perturbations)
     total = 2 * len(perturbations) * len(criterion_batches)
-    rows: dict[tuple[str, str], dict] = {}
-    pending: list[dict] = []
-    nominal: dict[str, float] = {}
-    squares: dict[str, float] = {}
-    throttle = _Throttle()
-    done = 0
+    run = _SensitivityRun(problem, progress, cancelled, total)
     nominal_trials = 0
     trials_started = time.monotonic()
 
     for indices in criterion_batches:
-        uids = [problem.criterion_uids[i] for i in indices]
         for batch in tolerance_batches:
-            tolerancing.operands = [operands[i] for i in indices]
-            tolerancing.perturbations = batch
-            try:
-                analysis = SensitivityAnalysis(tolerancing)
-
-                def callback(
-                    index: int,
-                    count: int,
-                    row: dict,
-                    names: list[str] = analysis.operand_names,
-                    uids: list[str] = uids,
-                ) -> None:
-                    nonlocal done
-                    check_cancelled(cancelled)
-                    key = (
-                        row["perturbation_type"],
-                        "minus" if index % 2 == 0 else "plus",
-                    )
-                    record = rows.setdefault(
-                        key,
-                        {
-                            "uid": key[0],
-                            "side": key[1],
-                            "value": float(row["perturbation_value"]),
-                            "criteria": {},
-                            "compensators": problem.compensator_values(row),
-                        },
-                    )
-                    for uid, name in zip(uids, names, strict=True):
-                        record["criteria"][uid] = float(row[name])
-                    done += 1
-                    # a row is complete once the last criterion batch saw it
-                    if len(record["criteria"]) == len(problem.criterion_uids):
-                        pending.append(record)
-                    if throttle.ready(done == total):
-                        progress(
-                            "Running sensitivity",
-                            done,
-                            total,
-                            details={"rows": pending[:]},
-                        )
-                        pending.clear()
-
-                analysis.run(callback=callback)
-                estimate = analysis.rss_estimate()
-            finally:
-                tolerancing.operands = operands
-                tolerancing.perturbations = perturbations
+            run.analyse(indices, batch)
             nominal_trials += 1
-            for uid, value, change in zip(
-                uids, estimate["nominal"], estimate["rss_change"], strict=True
-            ):
-                nominal[uid] = float(value)
-                squares[uid] = squares.get(uid, 0.0) + float(change) ** 2
 
     seconds = (time.monotonic() - trials_started) / (total + nominal_trials)
     return {
         "meta": problem.meta(),
-        "rows": list(rows.values()),
-        "nominal": nominal,
-        "rss": {uid: math.sqrt(value) for uid, value in squares.items()},
+        "rows": list(run.rows.values()),
+        "nominal": run.nominal,
+        "rss": {uid: math.sqrt(value) for uid, value in run.squares.items()},
         "seconds_per_trial": seconds,
         "elapsed": time.monotonic() - started,
     }
@@ -584,6 +389,13 @@ def _record_additions(tolerancing: Tolerancing, rows: list[dict]) -> None:
     tolerancing.add_tolerance = recording
 
 
+def _core_limits(entry: Any) -> Any:
+    """Keep only what the core takes of a table entry; drop display hints."""
+    if isinstance(entry, dict):
+        return {k: v for k, v in entry.items() if k in _LIMIT_KEYS}
+    return entry
+
+
 def expand_table(
     snapshot: OpticSnapshot,
     parameters: dict,
@@ -610,20 +422,16 @@ def expand_table(
     skipped: list[str] = []
     for name, entry in values.items():
         check_cancelled(cancelled)
-        if isinstance(entry, dict):
-            limits = {k: v for k, v in entry.items() if k in _LIMIT_KEYS}
-        else:
-            limits = entry
         placed: list[dict] = []
         tolerancing = Tolerancing(optic)
         _record_additions(tolerancing, placed)
         try:
-            add_default_tolerances(tolerancing, {name: limits})
+            add_default_tolerances(tolerancing, {name: _core_limits(entry)})
         except Exception as exc:
             skipped.append(f"{name}: {exc}")
             continue
-        for row in placed:
-            if name in _FORM_TYPES and test_wavelength:
+        if name in _FORM_TYPES and test_wavelength:
+            for row in placed:
                 row["target"]["test_wavelength"] = test_wavelength
         rows.extend(placed)
     return {"rows": rows, "skipped": skipped}

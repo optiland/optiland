@@ -10,9 +10,13 @@ with a small set of terms here.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 #: Number of ``r^2 ... r^2N`` terms seeded on an even asphere.
 EVEN_ASPHERE_TERMS = 5
@@ -124,6 +128,151 @@ def _compatible_2d(geometry: Any) -> list[list[float]] | None:
     return [[float(v) for v in row] for row in array]
 
 
+@dataclass(frozen=True)
+class _Seed:
+    """Vertex data every geometry seed starts from.
+
+    Attributes:
+        radius: Vertex radius of the old geometry.
+        conic: Vertex conic of the old geometry.
+        half: Semi-diameter used to scale grid and NURBS seeds.
+        old: The geometry before the type change.
+    """
+
+    radius: float
+    conic: float
+    half: float
+    old: Any
+
+    @property
+    def base(self) -> dict[str, Any]:
+        """Radius and conic keyword arguments."""
+        return {"radius": self.radius, "conic": self.conic}
+
+
+def _even_asphere_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed an even asphere with zero terms."""
+    return {**seed.base, "coefficients": [0.0] * EVEN_ASPHERE_TERMS}
+
+
+def _odd_asphere_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed an odd asphere with zero terms."""
+    return {**seed.base, "coefficients": [0.0] * ODD_ASPHERE_TERMS}
+
+
+def _polynomial_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Keep a compatible coefficient grid, else seed zeros."""
+    grid = _compatible_2d(seed.old) or _zeros_2d(POLYNOMIAL_ORDERS)
+    return {**seed.base, "coefficients": grid}
+
+
+def _zernike_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a Zernike surface with zero terms."""
+    return {**seed.base, "coefficients": [0.0] * ZERNIKE_TERMS}
+
+
+def _toroidal_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Carry over toroidal radii and Y coefficients where they exist."""
+    if not hasattr(seed.old, "R_rot"):
+        return {"radius_x": seed.radius, "radius_y": seed.radius, "conic": seed.conic}
+    return {
+        "radius_x": _float(seed.old.R_rot, seed.radius),
+        "radius_y": seed.radius,
+        "conic": seed.conic,
+        "toroidal_coeffs_poly_y": [
+            float(v) for v in be.to_numpy(be.atleast_1d(seed.old.coeffs_poly_y))
+        ],
+    }
+
+
+def _biconic_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Carry over biconic radii and conics where they exist."""
+    old = seed.old
+    if not hasattr(old, "Rx"):
+        return {
+            "radius_x": seed.radius,
+            "radius_y": seed.radius,
+            "conic_x": seed.conic,
+            "conic_y": seed.conic,
+        }
+    return {
+        "radius_x": _float(old.Rx, seed.radius),
+        "radius_y": _float(old.Ry, seed.radius),
+        "conic_x": _float(old.kx, 0.0),
+        "conic_y": _float(old.ky, 0.0),
+    }
+
+
+def _forbes_qbfs_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a Forbes Q-bfs surface with zero terms."""
+    return {
+        **seed.base,
+        "radial_terms": dict.fromkeys(range(FORBES_QBFS_TERMS), 0.0),
+        "norm_radius": None,
+    }
+
+
+def _forbes_q2d_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a Forbes Q-2D surface with zero terms."""
+    return {
+        **seed.base,
+        "freeform_coeffs": dict.fromkeys(q2d_term_keys(FORBES_Q2D_TERMS), 0.0),
+        "norm_radius": None,
+    }
+
+
+def _grating_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a grating with the default order, period and angle."""
+    return {
+        **seed.base,
+        "grating_order": 1,
+        "grating_period": GRATING_PERIOD,
+        "groove_orientation_angle": 0.0,
+    }
+
+
+def _grid_sag_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a flat grid-sag surface spanning the semi-diameter."""
+    axis = [
+        float(v)
+        for v in be.to_numpy(
+            be.linspace(-seed.half, seed.half, GRID_SAG_SAMPLES)
+        ).tolist()
+    ]
+    return {
+        "x_coordinates": axis,
+        "y_coordinates": axis,
+        "sag_values": _zeros_2d(GRID_SAG_SAMPLES),
+    }
+
+
+def _nurbs_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a NURBS surface normalized to the semi-diameter."""
+    return {
+        **seed.base,
+        "nurbs_norm_x": seed.half,
+        "nurbs_norm_y": seed.half,
+        "n_points_u": NURBS_POINTS,
+        "n_points_v": NURBS_POINTS,
+    }
+
+
+_SEED_BUILDERS: dict[str, Callable[[_Seed], dict[str, Any]]] = {
+    "even_asphere": _even_asphere_kwargs,
+    "odd_asphere": _odd_asphere_kwargs,
+    "polynomial": _polynomial_kwargs,
+    "chebyshev": _polynomial_kwargs,
+    "zernike": _zernike_kwargs,
+    "toroidal": _toroidal_kwargs,
+    "biconic": _biconic_kwargs,
+    "forbes_qbfs": _forbes_qbfs_kwargs,
+    "forbes_q2d": _forbes_q2d_kwargs,
+    "grating": _grating_kwargs,
+    "grid_sag": _grid_sag_kwargs,
+    "nurbs": _nurbs_kwargs,
+}
+
+
 def geometry_kwargs(
     new_type: str, old_geometry: Any, semi_diameter: float | None
 ) -> dict[str, Any]:
@@ -141,81 +290,9 @@ def geometry_kwargs(
     radius, conic = vertex_radius_and_conic(old_geometry)
     half = semi_diameter if semi_diameter and semi_diameter > 0 else None
     half = half if half is not None else FALLBACK_SEMI_DIAMETER
-    base: dict[str, Any] = {"radius": radius, "conic": conic}
-
-    if new_type == "even_asphere":
-        return {**base, "coefficients": [0.0] * EVEN_ASPHERE_TERMS}
-    if new_type == "odd_asphere":
-        return {**base, "coefficients": [0.0] * ODD_ASPHERE_TERMS}
-    if new_type in ("polynomial", "chebyshev"):
-        grid = _compatible_2d(old_geometry) or _zeros_2d(POLYNOMIAL_ORDERS)
-        return {**base, "coefficients": grid}
-    if new_type == "zernike":
-        return {**base, "coefficients": [0.0] * ZERNIKE_TERMS}
-    if new_type == "toroidal":
-        if hasattr(old_geometry, "R_rot"):
-            return {
-                "radius_x": _float(old_geometry.R_rot, radius),
-                "radius_y": radius,
-                "conic": conic,
-                "toroidal_coeffs_poly_y": [
-                    float(v)
-                    for v in be.to_numpy(be.atleast_1d(old_geometry.coeffs_poly_y))
-                ],
-            }
-        return {"radius_x": radius, "radius_y": radius, "conic": conic}
-    if new_type == "biconic":
-        if hasattr(old_geometry, "Rx"):
-            return {
-                "radius_x": _float(old_geometry.Rx, radius),
-                "radius_y": _float(old_geometry.Ry, radius),
-                "conic_x": _float(old_geometry.kx, 0.0),
-                "conic_y": _float(old_geometry.ky, 0.0),
-            }
-        return {
-            "radius_x": radius,
-            "radius_y": radius,
-            "conic_x": conic,
-            "conic_y": conic,
-        }
-    if new_type == "forbes_qbfs":
-        return {
-            **base,
-            "radial_terms": dict.fromkeys(range(FORBES_QBFS_TERMS), 0.0),
-            "norm_radius": None,
-        }
-    if new_type == "forbes_q2d":
-        return {
-            **base,
-            "freeform_coeffs": dict.fromkeys(q2d_term_keys(FORBES_Q2D_TERMS), 0.0),
-            "norm_radius": None,
-        }
-    if new_type == "grating":
-        return {
-            **base,
-            "grating_order": 1,
-            "grating_period": GRATING_PERIOD,
-            "groove_orientation_angle": 0.0,
-        }
-    if new_type == "grid_sag":
-        axis = [
-            float(v)
-            for v in be.to_numpy(be.linspace(-half, half, GRID_SAG_SAMPLES)).tolist()
-        ]
-        return {
-            "x_coordinates": axis,
-            "y_coordinates": axis,
-            "sag_values": _zeros_2d(GRID_SAG_SAMPLES),
-        }
-    if new_type == "nurbs":
-        return {
-            **base,
-            "nurbs_norm_x": half,
-            "nurbs_norm_y": half,
-            "n_points_u": NURBS_POINTS,
-            "n_points_v": NURBS_POINTS,
-        }
-    return base
+    seed = _Seed(radius, conic, half, old_geometry)
+    builder = _SEED_BUILDERS.get(new_type)
+    return seed.base if builder is None else builder(seed)
 
 
 def interaction_for(new_type: str, current: str) -> str | None:

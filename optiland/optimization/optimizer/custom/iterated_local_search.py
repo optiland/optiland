@@ -9,6 +9,7 @@ Experimental: built on the optimization facade, subject to change.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -95,6 +96,73 @@ class IteratedLocalSearch:
                 variables, a variable that is not continuous, or a starting
                 design with non-finite residuals.
         """
+        self._validate(n_kicks, kick_strength, max_redraws)
+
+        options = dict(options or {})
+        kick_seeds = np.random.SeedSequence(seed).spawn(n_kicks)
+        lower, upper = self._bounds()
+        finite = np.isfinite(lower) & np.isfinite(upper)
+        scale = np.where(finite, upper - lower, 1.0) * kick_strength
+
+        solve = partial(
+            minimize,
+            self.problem,
+            method,
+            maxiter=maxiter,
+            tol=tol,
+            observers=observers,
+            cancel_token=cancel_token,
+            **options,
+        )
+
+        run = _Run(self._read_x(), self._merit())
+
+        result = solve()
+        run.count(result)
+        if result.fun < run.best_fun:
+            run.best_x, run.best_fun = self._read_x(), float(result.fun)
+            run.best_violation = result.get("max_constraint_violation", np.inf)
+        else:
+            self._write_x(run.best_x)
+
+        for kick_seed in kick_seeds:
+            if cancel_token is not None and cancel_token.cancelled:
+                break
+            rng = np.random.default_rng(kick_seed)
+            if not self._kick(rng, run.best_x, scale, lower, upper, max_redraws):
+                run.merit_history.append(float("nan"))
+                self._write_x(run.best_x)
+                continue
+            result = solve()
+            run.count(result)
+            self._accept(run, result)
+
+        if cancel_token is not None and cancel_token.cancelled:
+            stop_reason = "cancelled"
+        else:
+            stop_reason = f"completed {n_kicks} kicks"
+        return OptimizationResult(
+            x=run.best_x,
+            fun=run.best_fun,
+            success=True,
+            message=stop_reason,
+            stop_reason=stop_reason,
+            nfev=run.nfev,
+            nit=len(run.merit_history) - 1,
+            n_evals=run.n_evals,
+            merit_history=run.merit_history,
+            n_accepted=run.n_accepted,
+            local_method=result.get("method", method),
+            method="ils",
+        )
+
+    def _validate(self, n_kicks: int, kick_strength: float, max_redraws: int) -> None:
+        """Check the search arguments and the problem's variables.
+
+        Raises:
+            ConfigurationError: For an invalid argument, a problem without
+                variables, or a variable that is not continuous.
+        """
         if n_kicks < 0:
             raise ConfigurationError(f"n_kicks must be >= 0, got {n_kicks}.")
         if not kick_strength > 0:
@@ -111,76 +179,15 @@ class IteratedLocalSearch:
                 "Iterated local search needs continuous variables."
             )
 
-        options = dict(options or {})
-        kick_seeds = np.random.SeedSequence(seed).spawn(n_kicks)
-        lower, upper = self._bounds()
-        finite = np.isfinite(lower) & np.isfinite(upper)
-        scale = np.where(finite, upper - lower, 1.0) * kick_strength
-
-        def solve() -> OptimizationResult:
-            return minimize(
-                self.problem,
-                method,
-                maxiter=maxiter,
-                tol=tol,
-                observers=observers,
-                cancel_token=cancel_token,
-                **options,
-            )
-
-        best_x = self._read_x()
-        best_fun = self._merit()
-        best_violation = np.inf
-
-        result = solve()
-        n_evals = int(result.get("n_evals", 0))
-        nfev = int(result.get("nfev", 0))
-        merit_history = [float(result.fun)]
-        if result.fun < best_fun:
-            best_x, best_fun = self._read_x(), float(result.fun)
-            best_violation = result.get("max_constraint_violation", np.inf)
+    def _accept(self, run: _Run, result: OptimizationResult) -> None:
+        """Keep a kick's result if it lowers the merit, else restore the best."""
+        violation = result.get("max_constraint_violation", np.inf)
+        if result.fun < run.best_fun and not violation > run.best_violation:
+            run.best_x, run.best_fun = self._read_x(), float(result.fun)
+            run.best_violation = violation
+            run.n_accepted += 1
         else:
-            self._write_x(best_x)
-
-        n_accepted = 0
-        for kick_seed in kick_seeds:
-            if cancel_token is not None and cancel_token.cancelled:
-                break
-            rng = np.random.default_rng(kick_seed)
-            if not self._kick(rng, best_x, scale, lower, upper, max_redraws):
-                merit_history.append(float("nan"))
-                self._write_x(best_x)
-                continue
-            result = solve()
-            n_evals += int(result.get("n_evals", 0))
-            nfev += int(result.get("nfev", 0))
-            merit_history.append(float(result.fun))
-            violation = result.get("max_constraint_violation", np.inf)
-            if result.fun < best_fun and not violation > best_violation:
-                best_x, best_fun = self._read_x(), float(result.fun)
-                best_violation = violation
-                n_accepted += 1
-            else:
-                self._write_x(best_x)
-
-        if cancel_token is not None and cancel_token.cancelled:
-            stop_reason = "cancelled"
-        else:
-            stop_reason = f"completed {n_kicks} kicks"
-        return OptimizationResult(
-            x=best_x,
-            fun=best_fun,
-            success=True,
-            message=stop_reason,
-            stop_reason=stop_reason,
-            nfev=nfev,
-            nit=len(merit_history) - 1,
-            n_evals=n_evals,
-            merit_history=merit_history,
-            n_accepted=n_accepted,
-            local_method=result.get("method", method),
-            method="ils",
-        )
+            self._write_x(run.best_x)
 
     def _kick(
         self,
@@ -227,3 +234,36 @@ class IteratedLocalSearch:
     def _merit(self) -> float:
         """Return the current merit, ``sum(r ** 2)``."""
         return float(be.to_numpy(self.problem.sum_squared()))
+
+
+class _Run:
+    """Best design and counters of one iterated local search.
+
+    Args:
+        best_x: Scaled variable values of the starting design.
+        best_fun: Merit of the starting design.
+
+    Attributes:
+        best_x: Scaled variable values of the best design so far.
+        best_fun: Its merit.
+        best_violation: Its largest constraint violation (``inf`` if unknown).
+        n_evals: Evaluations of all local solves.
+        nfev: Function evaluations of all local solves.
+        merit_history: Merit each local solve reached (NaN if skipped).
+        n_accepted: Kicks that lowered the merit.
+    """
+
+    def __init__(self, best_x: np.ndarray, best_fun: float) -> None:
+        self.best_x = best_x
+        self.best_fun = best_fun
+        self.best_violation = np.inf
+        self.n_evals = 0
+        self.nfev = 0
+        self.merit_history: list[float] = []
+        self.n_accepted = 0
+
+    def count(self, result: OptimizationResult) -> None:
+        """Add a local solve's evaluation counts and merit to the totals."""
+        self.n_evals += int(result.get("n_evals", 0))
+        self.nfev += int(result.get("nfev", 0))
+        self.merit_history.append(float(result.fun))

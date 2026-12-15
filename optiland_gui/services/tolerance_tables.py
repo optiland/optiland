@@ -6,34 +6,47 @@ only ``QSettings`` is used, to store the user's own tables.
 
 from __future__ import annotations
 
-import json
 import math
-from dataclasses import dataclass, field, replace
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace
+from typing import Any
 
 from optiland import backend as be
 from optiland.materials.base import BaseMaterial
 from optiland.tolerancing.presets import SCOPES
 from optiland.tolerancing.registry import tolerance_registry
 
-from .tolerancing_model import DISTRIBUTIONS, ELEMENT_TYPES, ToleranceRow, validate_row
-from .tolerancing_units import UNITS, family_of
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from PySide6.QtCore import QSettings
-
-    from .tolerancing_model import ToleranceSetup
-
-EXAMPLE_TABLES_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "resources"
-    / "tolerancing"
-    / "example_tables.json"
+from ._grade_tables import (  # noqa: F401 (re-exported)
+    _ENTRY_KEYS,
+    EXAMPLE_TABLES_PATH,
+    USER_TABLES_KEY,
+    GradeTable,
+    load_example_tables,
+    load_user_tables,
+    parse_table,
+    prepare_table,
+    save_user_tables,
 )
-USER_TABLES_KEY = "Tolerancing/UserTables"
+from ._tolerance_merge import (  # noqa: F401 (re-exported)
+    _TARGET_KEYS,
+    ADD,
+    BUCKETS,
+    CONFLICT,
+    UNCHANGED,
+    UPDATE,
+    MergeEntry,
+    _same_limits,
+    apply_merge,
+    compute_merge,
+    merge_key,
+    rows_missing_from,
+)
+from .tolerancing_model import (  # noqa: F401 (DISTRIBUTIONS re-exported)
+    DISTRIBUTIONS,
+    ELEMENT_TYPES,
+    ToleranceRow,
+    validate_row,
+)
+from .tolerancing_units import UNITS, family_of  # noqa: F401 (re-exported)
 
 #: Tolerance type to the name shown in the UI, in menu order.
 TYPE_LABELS: dict[str, str] = {
@@ -52,8 +65,6 @@ TYPE_LABELS: dict[str, str] = {
 }
 
 _PER_AXIS = {"surface_decenter", "surface_tilt", "element_decenter", "element_tilt"}
-_TARGET_KEYS = ("surface_number", "first", "last", "axis", "kind")
-_ENTRY_KEYS = {"limit", "minus", "plus", "distribution", "display_unit"}
 
 
 # ----------------------------------------------------------------------
@@ -137,6 +148,49 @@ def elements(optic: Any) -> list[tuple[int, int]]:
     return runs
 
 
+def _element_bases(optic: Any, tolerance_type: str) -> list[dict]:
+    """Return one target per element (a run of glass surfaces)."""
+    return [{"first": a, "last": b} for a, b in elements(optic)]
+
+
+def _glass_bases(optic: Any, tolerance_type: str) -> list[dict]:
+    """Return one target per surface followed by glass."""
+    return [
+        {"surface_number": k} for k in _glass_after(optic, _primary_wavelength(optic))
+    ]
+
+
+def _gap_bases(optic: Any, tolerance_type: str) -> list[dict]:
+    """Return one target per gap next to an optical surface."""
+    optical = set(optical_surfaces(optic))
+    return [
+        {"surface_number": k}
+        for k in range(1, optic.surfaces.num_surfaces - 1)
+        if k in optical or k + 1 in optical
+    ]
+
+
+def _surface_bases(optic: Any, tolerance_type: str) -> list[dict]:
+    """Return one target per optical surface; curved ones for radius and conic."""
+    numbers = optical_surfaces(optic)
+    if tolerance_type in ("radius", "conic"):
+        numbers = [
+            k
+            for k in numbers
+            if math.isfinite(_scalar(optic.surfaces[k].geometry.radius))
+        ]
+    return [{"surface_number": k} for k in numbers]
+
+
+#: Target builders by tolerance scope.
+_SCOPE_BASES = {
+    "element": _element_bases,
+    "glass": _glass_bases,
+    "gap": _gap_bases,
+    "surface": _surface_bases,
+}
+
+
 def valid_targets(optic: Any, tolerance_type: str) -> list[tuple[str, dict]]:
     """Return the targets a tolerance type can be added to.
 
@@ -147,32 +201,10 @@ def valid_targets(optic: Any, tolerance_type: str) -> list[tuple[str, dict]]:
     Returns:
         ``(label, target keyword arguments)`` pairs.
     """
-    scope = SCOPES.get(tolerance_type)
-    if scope == "element":
-        bases = [{"first": a, "last": b} for a, b in elements(optic)]
-    elif scope == "glass":
-        bases = [
-            {"surface_number": k}
-            for k in _glass_after(optic, _primary_wavelength(optic))
-        ]
-    elif scope == "gap":
-        optical = set(optical_surfaces(optic))
-        bases = [
-            {"surface_number": k}
-            for k in range(1, optic.surfaces.num_surfaces - 1)
-            if k in optical or k + 1 in optical
-        ]
-    elif scope == "surface":
-        numbers = optical_surfaces(optic)
-        if tolerance_type in ("radius", "conic"):
-            numbers = [
-                k
-                for k in numbers
-                if math.isfinite(_scalar(optic.surfaces[k].geometry.radius))
-            ]
-        bases = [{"surface_number": k} for k in numbers]
-    else:
+    make_bases = _SCOPE_BASES.get(SCOPES.get(tolerance_type))
+    if make_bases is None:
         return []
+    bases = make_bases(optic, tolerance_type)
     axes = ("x", "y") if tolerance_type in _PER_AXIS else (None,)
     result = []
     for base in bases:
@@ -242,6 +274,15 @@ def phase_of(tolerance_type: str) -> int:
     return int(tolerance_registry.get(tolerance_type).phase)
 
 
+#: Readers of the nominal a percentage unit refers to, by tolerance type.
+_NOMINALS = {
+    "radius": lambda surface: _scalar(surface.geometry.radius),
+    "thickness": lambda surface: _scalar(surface.thickness),
+    "abbe": lambda surface: _scalar(BaseMaterial._abbe_number(surface.material_post)),
+    "index": lambda surface: _scalar(surface.material_post.n(0.5875618)),
+}
+
+
 def nominal_value(optic: Any, row_type: str, target: dict) -> float | None:
     """Return the nominal a percentage unit refers to, if the type has one.
 
@@ -253,21 +294,54 @@ def nominal_value(optic: Any, row_type: str, target: dict) -> float | None:
     Returns:
         The radius, thickness, index or Abbe number, or None.
     """
+    read = _NOMINALS.get(row_type)
+    if read is None:
+        return None
     try:
-        surface = optic.surfaces[target["surface_number"]]
-        if row_type == "radius":
-            value = _scalar(surface.geometry.radius)
-        elif row_type == "thickness":
-            value = _scalar(surface.thickness)
-        elif row_type == "abbe":
-            value = _scalar(BaseMaterial._abbe_number(surface.material_post))
-        elif row_type == "index":
-            value = _scalar(surface.material_post.n(0.5875618))
-        else:
-            return None
+        value = read(optic.surfaces[target["surface_number"]])
     except Exception:  # no such target
         return None
     return value if math.isfinite(value) else None
+
+
+def _limit_error(row: ToleranceRow) -> str | None:
+    """Return why the limits of a row are unusable, or None."""
+    if row.minus > row.plus:
+        return "Lower limit exceeds the upper limit."
+    if row.minus == 0 and row.plus == 0:
+        return "Both limits are zero."
+    return None
+
+
+def _air_error(optic: Any, row: ToleranceRow, wavelength: float) -> str | None:
+    """Return why an index or Abbe row has no glass to act on, or None."""
+    if row.type not in ("index", "abbe"):
+        return None
+    number = row.target["surface_number"]
+    if is_air(optic.surfaces[number].material_post, wavelength):
+        return f"Surface S{number} is followed by air."
+    return None
+
+
+def _no_glass_error(optic: Any, row: ToleranceRow, wavelength: float) -> str | None:
+    """Return why an element row covers no glass, or None."""
+    if row.type not in ELEMENT_TYPES:
+        return None
+    glass = set(_glass_after(optic, wavelength))
+    if glass & set(range(row.target["first"], row.target["last"])):
+        return None
+    return f"{target_label(row.target)} contains no glass."
+
+
+def _target_error(optic: Any, row: ToleranceRow) -> str | None:
+    """Return why the target of a row does not fit the lens, or None."""
+    try:
+        wavelength = _primary_wavelength(optic)
+        return _air_error(optic, row, wavelength) or _no_glass_error(
+            optic, row, wavelength
+        )
+    except Exception as exc:
+        return f"Invalid target: {exc}"
 
 
 def row_error(optic: Any, row: ToleranceRow) -> str | None:
@@ -277,180 +351,7 @@ def row_error(optic: Any, row: ToleranceRow) -> str | None:
         optic: The lens; only read.
         row: The tolerance.
     """
-    if row.minus > row.plus:
-        return "Lower limit exceeds the upper limit."
-    if row.minus == 0 and row.plus == 0:
-        return "Both limits are zero."
-    try:
-        wavelength = _primary_wavelength(optic)
-        if row.type in ("index", "abbe"):
-            number = row.target["surface_number"]
-            if is_air(optic.surfaces[number].material_post, wavelength):
-                return f"Surface S{number} is followed by air."
-        if row.type in ELEMENT_TYPES:
-            glass = set(_glass_after(optic, wavelength))
-            if not glass & set(range(row.target["first"], row.target["last"])):
-                return f"{target_label(row.target)} contains no glass."
-    except Exception as exc:
-        return f"Invalid target: {exc}"
-    return validate_row(optic, row)
-
-
-# ----------------------------------------------------------------------
-# Grade tables
-# ----------------------------------------------------------------------
-@dataclass
-class GradeTable:
-    """A named table of tolerance sizes per type.
-
-    Attributes:
-        name: Table name.
-        values: Type to a number (core units) or an entry dict with ``limit`` or
-            ``minus``/``plus``, ``distribution`` and ``display_unit``. With a
-            percentage ``display_unit`` the limits are percent of nominal.
-        description: Free text.
-        source: ``url``, ``publisher`` and ``accessed`` for example tables.
-        builtin: True for the shipped examples, which cannot be edited.
-    """
-
-    name: str
-    values: dict = field(default_factory=dict)
-    description: str = ""
-    source: dict | None = None
-    builtin: bool = False
-
-    def to_dict(self) -> dict:
-        """Return the JSON form of the table."""
-        data = {
-            "name": self.name,
-            "description": self.description,
-            "values": dict(self.values),
-        }
-        if self.source:
-            data["source"] = dict(self.source)
-        return data
-
-    @property
-    def banner(self) -> str:
-        """The warning shown before an example table is applied."""
-        if not self.source:
-            return ""
-        return (
-            "Example — replace with your vendor's values. Source: "
-            f"{self.source.get('publisher', '?')}, accessed "
-            f"{self.source.get('accessed', '?')}."
-        )
-
-
-def parse_table(data: Any, builtin: bool = False) -> GradeTable:
-    """Validate and build a table from its JSON form.
-
-    Args:
-        data: ``{"name": ..., "values": {...}, ...}``.
-        builtin: Whether it is a shipped example.
-
-    Returns:
-        The table.
-
-    Raises:
-        ValueError: If the data is not a usable table.
-    """
-    if not isinstance(data, dict) or not str(data.get("name", "")).strip():
-        raise ValueError("A table needs a name.")
-    values = data.get("values")
-    if not isinstance(values, dict):
-        raise ValueError("A table needs a 'values' mapping.")
-    for name, entry in values.items():
-        if name not in SCOPES:
-            raise ValueError(f"Unknown tolerance type {name!r}.")
-        if isinstance(entry, int | float):
-            continue
-        if not isinstance(entry, dict) or set(entry) - _ENTRY_KEYS:
-            raise ValueError(f"Bad entry for {name!r}.")
-        if "limit" not in entry and not {"minus", "plus"} <= set(entry):
-            raise ValueError(f"Entry {name!r} needs 'limit' or 'minus' and 'plus'.")
-        for key in ("limit", "minus", "plus"):
-            if key in entry and not isinstance(entry[key], int | float):
-                raise ValueError(f"Entry {name!r}: {key} must be a number.")
-        if entry.get("distribution", "normal") not in DISTRIBUTIONS:
-            raise ValueError(f"Entry {name!r}: unknown distribution.")
-    source = data.get("source")
-    return GradeTable(
-        name=str(data["name"]).strip(),
-        values=dict(values),
-        description=str(data.get("description", "")),
-        source=dict(source) if isinstance(source, dict) else None,
-        builtin=builtin,
-    )
-
-
-def load_example_tables(path: Path = EXAMPLE_TABLES_PATH) -> list[GradeTable]:
-    """Return the shipped example tables.
-
-    Args:
-        path: The JSON file.
-    """
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return [parse_table(entry, builtin=True) for entry in data["tables"]]
-
-
-def load_user_tables(settings: QSettings) -> list[GradeTable]:
-    """Return the user's tables, skipping unreadable ones.
-
-    Args:
-        settings: Where they are stored.
-    """
-    try:
-        entries = json.loads(settings.value(USER_TABLES_KEY, "[]") or "[]")
-    except (TypeError, ValueError):
-        return []
-    tables = []
-    for entry in entries if isinstance(entries, list) else []:
-        try:
-            tables.append(parse_table(entry))
-        except ValueError:
-            continue
-    return tables
-
-
-def save_user_tables(settings: QSettings, tables: Iterable[GradeTable]) -> None:
-    """Store the user's tables.
-
-    Args:
-        settings: Where to store them.
-        tables: All user tables.
-    """
-    settings.setValue(USER_TABLES_KEY, json.dumps([t.to_dict() for t in tables]))
-
-
-def prepare_table(values: dict) -> tuple[dict, dict[str, tuple[float, float]]]:
-    """Split a table into what the core takes and the percentage entries.
-
-    Percentage entries are expanded with a placeholder limit of 1 and scaled
-    afterwards by ``scale_percent_rows``.
-
-    Args:
-        values: ``GradeTable.values``.
-
-    Returns:
-        ``(core table, type to (minus percent, plus percent))``.
-    """
-    core, percents = {}, {}
-    for name, entry in values.items():
-        if not isinstance(entry, dict):
-            core[name] = float(entry)
-            continue
-        unit = entry.get("display_unit")
-        clean = {k: v for k, v in entry.items() if k != "display_unit"}
-        family = family_of(name)
-        if any(u.of_nominal and u.key == unit for u in UNITS.get(family, ())):
-            limit = clean.pop("limit", None)
-            minus = clean.pop("minus", None if limit is None else -abs(limit))
-            plus = clean.pop("plus", None if limit is None else abs(limit))
-            percents[name] = (float(minus), float(plus))
-            clean["limit"] = 1.0
-        core[name] = clean
-    return core, percents
+    return _limit_error(row) or _target_error(optic, row) or validate_row(optic, row)
 
 
 def scale_percent_rows(
@@ -484,148 +385,3 @@ def scale_percent_rows(
         scale = abs(nominal) / 100.0
         result.append(replace(row, minus=minus * scale, plus=plus * scale))
     return result, skipped
-
-
-# ----------------------------------------------------------------------
-# Bulk merge
-# ----------------------------------------------------------------------
-ADD, UPDATE, CONFLICT, UNCHANGED = "add", "update", "conflict", "unchanged"
-BUCKETS = (ADD, UPDATE, CONFLICT, UNCHANGED)
-
-
-def merge_key(row: ToleranceRow) -> tuple:
-    """Return ``(type, normalized target)``.
-
-    Args:
-        row: A tolerance.
-    """
-    return row.type, tuple(
-        (key, row.target[key])
-        for key in _TARGET_KEYS
-        if row.target.get(key) is not None
-    )
-
-
-@dataclass
-class MergeEntry:
-    """How one incoming row relates to the setup.
-
-    Attributes:
-        bucket: ``add``, ``update``, ``conflict`` or ``unchanged``.
-        incoming: The new row.
-        existing: The row already in the setup, if any.
-        take_incoming: For conflicts, replace the existing limits.
-    """
-
-    bucket: str
-    incoming: ToleranceRow
-    existing: ToleranceRow | None = None
-    take_incoming: bool = False
-
-
-def _same_limits(a: ToleranceRow, b: ToleranceRow) -> bool:
-    return (
-        math.isclose(a.minus, b.minus, rel_tol=1e-9, abs_tol=1e-15)
-        and math.isclose(a.plus, b.plus, rel_tol=1e-9, abs_tol=1e-15)
-        and a.distribution == b.distribution
-    )
-
-
-def compute_merge(
-    existing: list[ToleranceRow], incoming: list[ToleranceRow]
-) -> list[MergeEntry]:
-    """Classify incoming rows against the setup.
-
-    A row is updated only if the existing one is unedited and of the same source
-    kind; other differing rows are conflicts that default to keeping the user's.
-
-    An incoming row that carries the uid of an existing one, as inverse limits
-    do, is matched to that row even if another one has the same key.
-
-    Args:
-        existing: Rows of the setup.
-        incoming: The bulk set; duplicates of one key keep the last.
-
-    Returns:
-        One entry per distinct incoming row or key, in incoming order.
-    """
-    by_uid = {row.uid: row for row in existing}
-    by_key: dict[tuple, ToleranceRow] = {}
-    for row in existing:
-        by_key.setdefault(merge_key(row), row)
-    unique = {row.uid if row.uid in by_uid else merge_key(row): row for row in incoming}
-    entries = []
-    for row in unique.values():
-        old = by_uid.get(row.uid) or by_key.get(merge_key(row))
-        if old is None:
-            entries.append(MergeEntry(ADD, row))
-        elif _same_limits(old, row):
-            entries.append(MergeEntry(UNCHANGED, row, old))
-        elif old.source == row.source and old.source != "manual" and not old.edited:
-            entries.append(MergeEntry(UPDATE, row, old))
-        else:
-            entries.append(MergeEntry(CONFLICT, row, old))
-    return entries
-
-
-def rows_missing_from(
-    existing: list[ToleranceRow],
-    entries: list[MergeEntry],
-    source: str,
-    source_name: str,
-) -> list[ToleranceRow]:
-    """Return rows of the previous same source that the new set lacks.
-
-    Args:
-        existing: Rows of the setup.
-        entries: From ``compute_merge``.
-        source: Source kind of the new set.
-        source_name: Table or drawing name of the new set.
-    """
-    keys = {merge_key(entry.incoming) for entry in entries}
-    return [
-        row
-        for row in existing
-        if row.source == source
-        and row.source_name == source_name
-        and merge_key(row) not in keys
-    ]
-
-
-def apply_merge(
-    setup: ToleranceSetup,
-    entries: list[MergeEntry],
-    source: str,
-    source_name: str,
-    remove_missing: bool = False,
-) -> None:
-    """Apply a reviewed merge to a setup in place.
-
-    Args:
-        setup: The setup to change.
-        entries: From ``compute_merge``; rows are matched again by uid.
-        source: Source kind of the new set.
-        source_name: Table or drawing name of the new set.
-        remove_missing: Also drop rows of the previous same source that are
-            not in this set.
-    """
-    if remove_missing:
-        gone = {
-            r.uid for r in rows_missing_from(setup.rows, entries, source, source_name)
-        }
-        setup.rows = [r for r in setup.rows if r.uid not in gone]
-    current = {row.uid: row for row in setup.rows}
-    for entry in entries:
-        new = entry.incoming
-        if entry.bucket == ADD:
-            setup.rows.append(replace(new, target=dict(new.target)))
-            continue
-        take = entry.bucket == UPDATE or (
-            entry.bucket == CONFLICT and entry.take_incoming
-        )
-        row = current.get(entry.existing.uid)
-        if take and row is not None:
-            row.minus, row.plus = new.minus, new.plus
-            row.distribution = new.distribution
-            row.source, row.source_name = source, source_name
-            row.edited = False

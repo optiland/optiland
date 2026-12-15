@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-import optiland.backend as be
+from optiland.tolerancing._plotting import plot_sensitivity_grid
 from optiland.tolerancing.perturbation import BaseSampler, RangeSampler
 from optiland.tolerancing.tolerance import Tolerance
 
@@ -303,47 +303,9 @@ class SensitivityAnalysis:
             tuple: A tuple containing the figure and axes of the plot.
 
         """
-        df = self._results
-        unique_types = df["perturbation_type"].unique()
-
-        m = len(self.operand_names)
-        n = len(unique_types)
-
-        size_x = m * figsize[0]
-        size_y = n * figsize[1]
-
-        fig, axes = plt.subplots(
-            m,
-            n,
-            figsize=(size_y, size_x),
-            sharex=sharex,
-            sharey=sharey,
+        return plot_sensitivity_grid(
+            self._results, self.operand_names, figsize, sharex, sharey
         )
-
-        # handle single row and/or column
-        axes = np.array(axes).reshape(m, n)
-
-        for i, name in enumerate(self.operand_names):
-            for j, pert_type in enumerate(unique_types):
-                x = df.loc[
-                    df.perturbation_type == pert_type, "perturbation_value"
-                ].values
-                y = df.loc[df.perturbation_type == pert_type, name].values
-
-                axes[i, j].plot(
-                    be.to_numpy(x), be.to_numpy(y), color=f"C{i}", linewidth=2
-                )
-                axes[i, j].grid()
-
-                if j == 0:
-                    axes[i, j].set_ylabel(name)
-
-                if i == m - 1:
-                    axes[i, j].set_xlabel(pert_type)
-
-        fig.tight_layout()
-
-        return fig, fig.get_axes()
 
     def _validate(self):
         """Validates the tolerancing system before performing sensitivity

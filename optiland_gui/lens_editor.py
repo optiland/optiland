@@ -9,6 +9,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import contextlib
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -377,6 +378,10 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             protect_spinbox_editor(widget)
         if widget is not None:
             self.editor.hover_presentation.register_editor(widget, index)
+        if isinstance(widget, QLineEdit) and (
+            index.column() == self.editor.connector.COL_MATERIAL
+        ):
+            self.editor.attach_glass_picker(widget, index, self)
         return widget
 
     def destroyEditor(self, editor: QWidget, index: QModelIndex) -> None:
@@ -727,6 +732,35 @@ class LensEditor(QWidget):
             surface_index, suggested_type
         )
 
+    def attach_glass_picker(
+        self, widget: QLineEdit, index: QModelIndex, delegate: QStyledItemDelegate
+    ) -> None:
+        """Attach the smart glass picker to a material cell editor."""
+        from .widgets.glass_picker import attach_glass_picker, make_shared_picker
+
+        if getattr(self, "_glass_picker", None) is None:
+            self._glass_picker = make_shared_picker(self)
+        surface = self.map_ui_row_to_surface_index(index.row())
+
+        def apply(ref) -> None:
+            self.connector.set_surface_glass(surface, ref)
+
+            def close() -> None:
+                with contextlib.suppress(RuntimeError):
+                    delegate.closeEditor.emit(
+                        widget, QStyledItemDelegate.EndEditHint.RevertModelCache
+                    )
+
+            QTimer.singleShot(0, close)
+
+        attach_glass_picker(
+            widget,
+            self._glass_picker,
+            lambda: surface,
+            lambda: self.connector.get_surface_glass(surface),
+            apply,
+        )
+
     def map_ui_row_to_surface_index(self, ui_row):
         return ui_row - sum(
             ui_row > surface_index + offset
@@ -769,36 +803,54 @@ class LensEditor(QWidget):
         if change.structural:
             self._refresh_structure()
             return
+        self._apply_local_data_change(change)
+
+    def _apply_local_data_change(self, change):
+        """Update only the changed cells, sparing the active editor and selection."""
         table = self.tableWidget
         current = table.currentIndex()
         editing = table.state() == QAbstractItemView.State.EditingState
         rows = change.surface_indices or range(self.connector.get_surface_count())
         columns = change.columns or range(table.columnCount())
         display_rows = self.connector.get_surface_display_rows(rows, columns)
+        edited_cell = (current.row(), current.column()) if editing else None
         previous = table.blockSignals(True)
         try:
             for surface_index in rows:
                 row = self.map_surface_index_to_ui_row(surface_index)
-                if self.connector.COL_TYPE in columns:
-                    widget = table.cellWidget(row, self.connector.COL_TYPE)
-                    if isinstance(widget, SurfaceTypeWidget):
-                        widget.refresh_type_info()
-                if surface_index in self.open_prop_source_rows:
-                    widget = table.cellWidget(row + 1, 0)
-                    if isinstance(widget, SurfacePropertiesWidget):
-                        widget.refresh_values()
-                for column in columns:
-                    if editing and current.row() == row and current.column() == column:
-                        continue
-                    item = table.item(row, column)
-                    if item is not None:
-                        value = display_rows[surface_index][column]
-                        text = str(value) if value is not None else ""
-                        if item.text() != text:
-                            item.setText(text)
+                self._refresh_row_widgets(row, surface_index, columns)
+                self._refresh_row_items(
+                    row, columns, display_rows[surface_index], edited_cell
+                )
         finally:
             table.blockSignals(previous)
         self.update_headers_on_selection()
+
+    def _refresh_row_widgets(self, row, surface_index, columns):
+        """Refresh the type and property-panel widgets of one surface row."""
+        table = self.tableWidget
+        if self.connector.COL_TYPE in columns:
+            widget = table.cellWidget(row, self.connector.COL_TYPE)
+            if isinstance(widget, SurfaceTypeWidget):
+                widget.refresh_type_info()
+        if surface_index in self.open_prop_source_rows:
+            widget = table.cellWidget(row + 1, 0)
+            if isinstance(widget, SurfacePropertiesWidget):
+                widget.refresh_values()
+
+    def _refresh_row_items(self, row, columns, display_row, edited_cell):
+        """Rewrite changed item texts of one row, skipping the cell being edited."""
+        table = self.tableWidget
+        for column in columns:
+            if (row, column) == edited_cell:
+                continue
+            item = table.item(row, column)
+            if item is None:
+                continue
+            value = display_row[column]
+            text = str(value) if value is not None else ""
+            if item.text() != text:
+                item.setText(text)
 
     def _refresh_structure(self):
         """Reload with surviving surface identities, including deferred batches."""
@@ -855,66 +907,77 @@ class LensEditor(QWidget):
         """Creates and configures the appropriate widget or item for a
         single table cell."""
         if col_idx == self.connector.COL_TYPE:
-            type_info = self.connector.get_surface_type_info(row)
-            params = self.connector.get_surface_geometry_params(row)
-            type_info["has_extra_params"] = bool(params)
-
-            widget = SurfaceTypeWidget(row, type_info, self.connector)
-            widget.surfaceTypeChanged.connect(
-                lambda nt, r=row: self.connector.set_surface_type(r, nt)
-            )
-            # The tool button opens the Surface Inspector, which edits every
-            # parameter of the surface; the inline panel stays in the menu.
-            widget.propertiesIconClicked.connect(
-                lambda r=row: self.inspectorRequested.emit(r)
-            )
-            self.tableWidget.setCellWidget(row, col_idx, widget)
-
-            # Badge for non-standard variable types (asphere_coeff, index, …)
-            _standard_types = {"radius", "thickness", "conic"}
-            extra_var_types = [
-                vd["type"]
-                for vd in self.connector.get_optimization_variables()
-                if vd.get("surface_number") == row
-                and vd.get("type") not in _standard_types
-            ]
-            widget.setHasVariables(extra_var_types)
+            self._install_type_cell(row, col_idx)
         else:
-            item_data = (
-                display_row[col_idx]
-                if display_row is not None
-                else self.connector.get_surface_data(row, col_idx)
-            )
-            item = QTableWidgetItem(str(item_data) if item_data is not None else "")
+            self._install_data_cell(row, col_idx, header, display_row)
 
-            # Determine if the cell should be editable
-            num_surfaces = self.connector.get_surface_count()
-            is_obj_or_img = row == 0 or row == num_surfaces - 1
-            is_non_editable_header = header in [
-                "Radius",
-                "Thickness",
-                "Material",
-                "Conic",
-                "Semi-Diameter",
-            ]
-            is_last_thickness = row == num_surfaces - 1 and header == "Thickness"
+    def _install_type_cell(self, row, col_idx):
+        """Install the surface type widget of one row."""
+        type_info = self.connector.get_surface_type_info(row)
+        params = self.connector.get_surface_geometry_params(row)
+        type_info["has_extra_params"] = bool(params)
 
-            if (is_obj_or_img and is_non_editable_header) or is_last_thickness:
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        widget = SurfaceTypeWidget(row, type_info, self.connector)
+        widget.surfaceTypeChanged.connect(
+            lambda nt, r=row: self.connector.set_surface_type(r, nt)
+        )
+        # The tool button opens the Surface Inspector, which edits every
+        # parameter of the surface; the inline panel stays in the menu.
+        widget.propertiesIconClicked.connect(
+            lambda r=row: self.inspectorRequested.emit(r)
+        )
+        self.tableWidget.setCellWidget(row, col_idx, widget)
 
-            # Free parameters carry a range gauge, painted by the delegate.
-            key = self._free_keys().get(col_idx)
-            if key is not None:
-                if self._free_map is None:
-                    self._free_map = self._compute_free_map()
-                entry = self._free_map.get((row, key))
-                if entry is not None:
-                    state = entry[1]
-                    cell = GaugeCell(row, key, state.min_val, state.max_val)
-                    item.setData(GAUGE_ROLE, cell)
-                    item.setToolTip(cell.describe(parse_number(item.text())))
+        # Badge for non-standard variable types (asphere_coeff, index, …)
+        _standard_types = {"radius", "thickness", "conic"}
+        extra_var_types = [
+            vd["type"]
+            for vd in self.connector.get_optimization_variables()
+            if vd.get("surface_number") == row and vd.get("type") not in _standard_types
+        ]
+        widget.setHasVariables(extra_var_types)
 
-            self.tableWidget.setItem(row, col_idx, item)
+    def _install_data_cell(self, row, col_idx, header, display_row):
+        """Install the text item (and range gauge) of one data cell."""
+        item_data = (
+            display_row[col_idx]
+            if display_row is not None
+            else self.connector.get_surface_data(row, col_idx)
+        )
+        item = QTableWidgetItem(str(item_data) if item_data is not None else "")
+        if not self._cell_is_editable(row, header):
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self._attach_gauge(item, row, col_idx)
+        self.tableWidget.setItem(row, col_idx, item)
+
+    def _cell_is_editable(self, row, header):
+        """Whether the data cell at ``row`` / ``header`` accepts edits."""
+        num_surfaces = self.connector.get_surface_count()
+        is_obj_or_img = row == 0 or row == num_surfaces - 1
+        is_non_editable_header = header in [
+            "Radius",
+            "Thickness",
+            "Material",
+            "Conic",
+            "Semi-Diameter",
+        ]
+        is_last_thickness = row == num_surfaces - 1 and header == "Thickness"
+        return not ((is_obj_or_img and is_non_editable_header) or is_last_thickness)
+
+    def _attach_gauge(self, item, row, col_idx):
+        """Free parameters carry a range gauge, painted by the delegate."""
+        key = self._free_keys().get(col_idx)
+        if key is None:
+            return
+        if self._free_map is None:
+            self._free_map = self._compute_free_map()
+        entry = self._free_map.get((row, key))
+        if entry is None:
+            return
+        state = entry[1]
+        cell = GaugeCell(row, key, state.min_val, state.max_val)
+        item.setData(GAUGE_ROLE, cell)
+        item.setToolTip(cell.describe(parse_number(item.text())))
 
     def _process_table_row(self, row_index, display_row=None):
         """Populates a single row in the lens data editor table."""
@@ -977,28 +1040,49 @@ class LensEditor(QWidget):
         """Advance one bounded widget batch, including property-panel restoration."""
         deadline = perf_counter() + self._BATCH_SECONDS
         count = len(self._displayed_surfaces)
-        if self._load_phase == "clear":
-            while self.tableWidget.rowCount():
-                self.tableWidget.removeRow(self.tableWidget.rowCount() - 1)
-                if not synchronous and perf_counter() >= deadline:
-                    self._load_timer.start(0)
-                    return
-            self.tableWidget.setRowCount(count)
-            self.tableWidget.setHorizontalHeaderLabels(
-                self.connector.get_column_headers()
-            )
-            self._load_phase = "capture"
-            if not synchronous:
+        if self._load_phase == "clear" and self._run_clear_phase(
+            count, synchronous, deadline
+        ):
+            return
+        if self._load_phase == "capture" and self._run_capture_phase(
+            count, synchronous
+        ):
+            return
+        if self._run_populate_phase(count, synchronous, deadline):
+            return
+        if self._restore_property_panels(synchronous, deadline):
+            return
+        self._restore_table_state()
+        self._finish_table_loading()
+
+    def _run_clear_phase(self, count, synchronous, deadline):
+        """Remove old rows; return True when the batch must yield to the timer."""
+        while self.tableWidget.rowCount():
+            self.tableWidget.removeRow(self.tableWidget.rowCount() - 1)
+            if not synchronous and perf_counter() >= deadline:
                 self._load_timer.start(0)
-                return
-        if self._load_phase == "capture":
-            self._display_rows = self.connector.get_surface_display_rows()
-            self._load_phase = "populate"
-            self._load_progress.setRange(0, count)
-            self._load_progress.setValue(0)
-            if not synchronous:
-                self._load_timer.start(0)
-                return
+                return True
+        self.tableWidget.setRowCount(count)
+        self.tableWidget.setHorizontalHeaderLabels(self.connector.get_column_headers())
+        self._load_phase = "capture"
+        if not synchronous:
+            self._load_timer.start(0)
+            return True
+        return False
+
+    def _run_capture_phase(self, count, synchronous):
+        """Capture display rows; return True when the batch must yield."""
+        self._display_rows = self.connector.get_surface_display_rows()
+        self._load_phase = "populate"
+        self._load_progress.setRange(0, count)
+        self._load_progress.setValue(0)
+        if not synchronous:
+            self._load_timer.start(0)
+            return True
+        return False
+
+    def _run_populate_phase(self, count, synchronous, deadline):
+        """Populate rows; return True when rows remain and the batch must yield."""
         while self._next_load_row < count:
             row = self._next_load_row
             self._process_table_row(row, self._display_rows[row])
@@ -1008,7 +1092,11 @@ class LensEditor(QWidget):
         self._load_progress.setValue(self._next_load_row)
         if self._next_load_row < count:
             self._load_timer.start(0)
-            return
+            return True
+        return False
+
+    def _restore_property_panels(self, synchronous, deadline):
+        """Reopen property panels; return True when the batch must yield."""
         for owner in self._pending_properties:
             self._insert_properties_widget(owner)
             panel = self.tableWidget.cellWidget(
@@ -1021,9 +1109,8 @@ class LensEditor(QWidget):
             )
             if not synchronous and perf_counter() >= deadline:
                 self._load_timer.start(0)
-                return
-        self._restore_table_state()
-        self._finish_table_loading()
+                return True
+        return False
 
     def _finish_table_loading(self, error=None):
         self._load_timer.stop()

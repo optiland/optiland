@@ -101,6 +101,95 @@ def _solve_small(S: np.ndarray, b: np.ndarray) -> np.ndarray:
         return np.linalg.lstsq(S, b, rcond=None)[0]
 
 
+class _DualActiveSet:
+    """Working state of the dual active-set method of :func:`solve_dual_qp`.
+
+    Args:
+        P: Positive semidefinite Schur complement, shape ``(q, q)``.
+        w0: The slacks at ``mu = 0``, shape ``(q,)``.
+        equality: Boolean mask of the equality rows.
+        tol: Slack margin.
+
+    Attributes:
+        mu: The multipliers, updated in place.
+        active: Mask of the working rows, updated in place.
+    """
+
+    def __init__(
+        self, P: np.ndarray, w0: np.ndarray, equality: np.ndarray, tol: float
+    ) -> None:
+        self.P = P
+        self.w0 = w0
+        self.equality = equality
+        self.tol = tol
+        self.mu = np.zeros(w0.size)
+        self.active = equality.copy()
+
+    def solve_equalities(self) -> bool:
+        """Set ``mu`` on the equality rows; False if they are inconsistent."""
+        rows = np.flatnonzero(self.equality)
+        if rows.size:
+            self.mu[rows] = np.linalg.lstsq(
+                self.P[np.ix_(rows, rows)], -self.w0[rows], rcond=None
+            )[0]
+            residual = np.abs((self.w0 + self.P @ self.mu)[rows])
+            if np.any(residual > max(self.tol, _EQUALITY_SLACK)):
+                return False
+        return True
+
+    def most_violated(self, w: np.ndarray) -> int | None:
+        """Return the waiting row with the lowest slack, or None if all are met."""
+        waiting = np.flatnonzero(~self.active)
+        if waiting.size == 0:
+            return None
+        p = waiting[np.argmin(w[waiting])]
+        return None if w[p] >= -self.tol else p
+
+    def _first_release(
+        self, working: np.ndarray, z: np.ndarray, blocking: np.ndarray
+    ) -> tuple[float, int]:
+        """Step length and position at which a working multiplier hits zero."""
+        if not np.any(blocking):
+            return np.inf, -1
+        ratios = self.mu[working][blocking] / -z[blocking]
+        k = int(np.argmin(ratios))
+        return float(ratios[k]), k
+
+    def enter(self, p: int, w: np.ndarray) -> bool:
+        """Raise ``mu_p`` until row ``p`` is satisfied, releasing rows on the way.
+
+        Args:
+            p: The violated row.
+            w: The current slacks.
+
+        Returns:
+            False if the rows are inconsistent or the change limit is reached.
+        """
+        P, mu, active = self.P, self.mu, self.active
+        for _ in range(self.w0.size + 1):
+            # The working rows stay at their slack through z.
+            working = np.flatnonzero(active)
+            z = _solve_small(P[np.ix_(working, working)], -P[working, p])
+            curvature = float(P[p, p] + P[p, working] @ z)
+            dependent = curvature <= _DEPENDENT_RTOL * max(float(P[p, p]), self.tol)
+            full = np.inf if dependent else -float(w[p]) / curvature
+            blocking = (z < 0) & ~self.equality[working]
+            release, k = self._first_release(working, z, blocking)
+            t = min(full, release)
+            if not np.isfinite(t):
+                return False
+            mu[working] += t * z
+            mu[p] += t
+            if full <= release:
+                active[p] = True
+                return True
+            out = working[blocking][k]
+            active[out] = False
+            mu[out] = 0.0
+            w = self.w0 + P @ mu
+        return False
+
+
 def solve_dual_qp(
     P: np.ndarray, w0: np.ndarray, equality: np.ndarray, tol: float
 ) -> tuple[np.ndarray, np.ndarray, bool]:
@@ -122,52 +211,18 @@ def solve_dual_qp(
         ``(mu, active, solved)``. ``solved`` is False when the rows are
         inconsistent or the change limit is reached.
     """
-    q = w0.size
-    mu = np.zeros(q)
-    active = equality.copy()
-    rows = np.flatnonzero(equality)
-    if rows.size:
-        mu[rows] = np.linalg.lstsq(P[np.ix_(rows, rows)], -w0[rows], rcond=None)[0]
-        if np.any(np.abs((w0 + P @ mu)[rows]) > max(tol, _EQUALITY_SLACK)):
-            return mu, active, False
+    qp = _DualActiveSet(P, w0, equality, tol)
+    if not qp.solve_equalities():
+        return qp.mu, qp.active, False
 
-    for _ in range(10 * (q + 1)):
-        w = w0 + P @ mu
-        waiting = np.flatnonzero(~active)
-        if waiting.size == 0:
-            return mu, active, True
-        p = waiting[np.argmin(w[waiting])]
-        if w[p] >= -tol:
-            return mu, active, True
-
-        # Raise mu_p; the working rows stay at their slack through z.
-        for _ in range(q + 1):
-            working = np.flatnonzero(active)
-            z = _solve_small(P[np.ix_(working, working)], -P[working, p])
-            curvature = float(P[p, p] + P[p, working] @ z)
-            dependent = curvature <= _DEPENDENT_RTOL * max(float(P[p, p]), tol)
-            full = np.inf if dependent else -float(w[p]) / curvature
-            blocking = (z < 0) & ~equality[working]
-            release = np.inf
-            if np.any(blocking):
-                ratios = mu[working][blocking] / -z[blocking]
-                k = int(np.argmin(ratios))
-                release = float(ratios[k])
-            t = min(full, release)
-            if not np.isfinite(t):
-                return mu, active, False
-            mu[working] += t * z
-            mu[p] += t
-            if full <= release:
-                active[p] = True
-                break
-            out = working[blocking][k]
-            active[out] = False
-            mu[out] = 0.0
-            w = w0 + P @ mu
-        else:
-            return mu, active, False
-    return mu, active, False
+    for _ in range(10 * (w0.size + 1)):
+        w = w0 + P @ qp.mu
+        p = qp.most_violated(w)
+        if p is None:
+            return qp.mu, qp.active, True
+        if not qp.enter(p, w):
+            return qp.mu, qp.active, False
+    return qp.mu, qp.active, False
 
 
 @dataclass
