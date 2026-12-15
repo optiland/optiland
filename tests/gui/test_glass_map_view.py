@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -161,6 +162,11 @@ def test_drag_enabled_payload(view):
     assert "mirror surface" in view.sent[0]
 
 
+@pytest.mark.skipif(
+    bool(os.environ.get("CI")) and not os.environ.get("OPTILAND_REAL_WEBENGINE"),
+    reason="Chromium segfaults headless on CI runners (xdist: node down); "
+    "set OPTILAND_REAL_WEBENGINE=1 to run locally.",
+)
 def test_real_page_signals_ready(qapp):
     """Page loads from disk and the channel handshake reaches Python."""
     from PySide6.QtCore import QEventLoop, QTimer

@@ -5,8 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from optiland.iso10110._base_renderer import _BaseRenderer
-from optiland.iso10110._geometry import _BOT_H, _Geo, _tol_math
-from optiland.iso10110.style import DrawingStyle
+from optiland.iso10110._geometry import _tol_math
 
 
 def _draw_glass_hatch(
@@ -92,36 +91,7 @@ class _MatplotlibRenderer(_BaseRenderer):
             scale factors and border margin. Defaults to ``DrawingStyle()``.
     """
 
-    def __init__(
-        self,
-        element,
-        spec,
-        element_index: int,
-        total_sheets: int,
-        pw: float,
-        ph: float,
-        rotational_axis_y: float = 0.0,
-        style: DrawingStyle | None = None,
-    ) -> None:
-        self.element = element
-        self.spec = spec
-        self.element_index = element_index
-        self.total_sheets = total_sheets
-        self.pw = pw
-        self.ph = ph
-        self.rotational_axis_y = rotational_axis_y
-        self.style = style if style is not None else DrawingStyle()
-        self._geo = _Geo(
-            element,
-            spec,
-            pw,
-            ph,
-            bottom_h=_BOT_H,
-            cal_x=12.0,
-            cal_y=18.0,
-            border_margin=self.style.border_margin,
-        )
-        self._ax = None
+    _ax = None
 
     # ── primitives (drawn onto self._ax, set at the top of render()) ────────
 

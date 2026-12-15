@@ -11,17 +11,27 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields
-from typing import Any, NamedTuple
+from typing import Any
 
-from optiland.tolerancing import Tolerancing
+from optiland.tolerancing import Tolerancing  # noqa: F401 (re-exported)
+
+from ._tolerancing_build import (  # noqa: F401 (re-exported)
+    BuildResult,
+    _add_row,
+    build_tolerancing,
+    validate_row,
+)
+from ._tolerancing_remap import (  # noqa: F401 (re-exported)
+    _SURFACE_KEYS,
+    _is_surface_key,
+    _remap_dict,
+    _remap_range,
+)
 
 SOURCES = ("manual", "table", "drawing", "inverse")
 DISTRIBUTIONS = ("normal", "uniform", "parabolic", "end_point")
 LIMIT_OPERATORS = ("<=", "<", ">=", ">")
 ELEMENT_TYPES = ("element_decenter", "element_tilt", "element_roll")
-
-#: Keys of a row target (or compensator kwargs) that hold a surface number.
-_SURFACE_KEYS = ("surface_number", "adjust")
 
 
 def new_uid() -> str:
@@ -180,46 +190,60 @@ def _parse_mc(data: Any, warnings: list[str]) -> MonteCarloSettings:
     return settings
 
 
-def _is_surface_key(key: str) -> bool:
-    return key in _SURFACE_KEYS or key.endswith("_surface_idx")
+#: Entry lists of a saved setup: attribute, entry parser and noun for warnings.
+_ENTRY_LISTS = (
+    ("rows", _parse_row, "tolerance"),
+    ("criteria", _parse_criterion, "criterion"),
+    ("compensators", _parse_compensator, "compensator"),
+)
+#: Scalar settings of a saved setup and the type each is converted to.
+_SCALARS = {
+    "quick_focus_kwargs": dict,
+    "compensator_method": str,
+    "compensator_tol": float,
+    "test_wavelength": float,
+    "display_units": dict,
+}
 
 
-def _remap_dict(data: dict, mapping: Mapping[int, int | None]) -> bool:
-    """Remap the surface numbers of ``data`` in place.
+def _load_entries(setup: ToleranceSetup, data: Mapping) -> None:
+    """Parse the row, criterion and compensator lists, dropping bad entries.
 
-    Returns:
-        False if a referenced surface was deleted. A deleted ``adjust``
-        surface only drops that key.
+    Args:
+        setup: The setup to fill; ``load_warnings`` records what was dropped.
+        data: The serialized setup.
     """
-    for key in [k for k in data if _is_surface_key(k)]:
-        old = data[key]
-        if old is None or old not in mapping:
+    for name, parse, noun in _ENTRY_LISTS:
+        entries = data.get(name) or []
+        if not isinstance(entries, list):
+            setup.load_warnings.append(f"Ignored {name}: not a list")
             continue
-        new = mapping[old]
-        if new is not None:
-            data[key] = new
-        elif key == "adjust":
-            del data[key]
-        else:
-            return False
-    return True
+        for index, entry in enumerate(entries):
+            try:
+                getattr(setup, name).append(parse(entry))
+            except (TypeError, ValueError) as exc:
+                setup.load_warnings.append(f"Dropped {noun} {index + 1}: {exc}")
 
 
-def _remap_range(target: dict, mapping: Mapping[int, int | None]) -> bool:
-    """Remap an element's ``first``/``last`` range in place.
+def _load_quick_focus(setup: ToleranceSetup, data: Mapping) -> None:
+    """Read the quick focus flag, keeping the default if it is not a bool."""
+    if "quick_focus" not in data:
+        return
+    if isinstance(data["quick_focus"], bool):
+        setup.quick_focus = data["quick_focus"]
+    else:
+        setup.load_warnings.append("Ignored bad quick_focus")
 
-    Returns:
-        False if no surface of the range survives.
-    """
-    first, last = target.get("first"), target.get("last")
-    if first is None or last is None:
-        return True
-    kept = [mapping.get(k, k) for k in range(first, last + 1)]
-    kept = [k for k in kept if k is not None]
-    if not kept:
-        return False
-    target["first"], target["last"] = min(kept), max(kept)
-    return True
+
+def _load_scalars(setup: ToleranceSetup, data: Mapping) -> None:
+    """Read the scalar settings, keeping the default of any that do not convert."""
+    for name, convert in _SCALARS.items():
+        if name not in data:
+            continue
+        try:
+            setattr(setup, name, convert(data[name]))
+        except (TypeError, ValueError):
+            setup.load_warnings.append(f"Ignored bad {name}")
 
 
 @dataclass
@@ -274,40 +298,9 @@ class ToleranceSetup:
         if not isinstance(data, Mapping):
             raise ValueError("Tolerancing setup must be a mapping.")
         setup = cls()
-        lists = (
-            ("rows", _parse_row, "tolerance"),
-            ("criteria", _parse_criterion, "criterion"),
-            ("compensators", _parse_compensator, "compensator"),
-        )
-        for name, parse, noun in lists:
-            entries = data.get(name) or []
-            if not isinstance(entries, list):
-                setup.load_warnings.append(f"Ignored {name}: not a list")
-                continue
-            for index, entry in enumerate(entries):
-                try:
-                    getattr(setup, name).append(parse(entry))
-                except (TypeError, ValueError) as exc:
-                    setup.load_warnings.append(f"Dropped {noun} {index + 1}: {exc}")
-
-        if "quick_focus" in data:
-            if isinstance(data["quick_focus"], bool):
-                setup.quick_focus = data["quick_focus"]
-            else:
-                setup.load_warnings.append("Ignored bad quick_focus")
-        scalars = {
-            "quick_focus_kwargs": dict,
-            "compensator_method": str,
-            "compensator_tol": float,
-            "test_wavelength": float,
-            "display_units": dict,
-        }
-        for name, convert in scalars.items():
-            if name in data:
-                try:
-                    setattr(setup, name, convert(data[name]))
-                except (TypeError, ValueError):
-                    setup.load_warnings.append(f"Ignored bad {name}")
+        _load_entries(setup, data)
+        _load_quick_focus(setup, data)
+        _load_scalars(setup, data)
         if "mc" in data:
             try:
                 setup.mc = _parse_mc(data["mc"], setup.load_warnings)
@@ -386,99 +379,3 @@ class ToleranceSetup:
         }
         text = json.dumps(payload, sort_keys=True, default=str)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-class BuildResult(NamedTuple):
-    """A core tolerancing problem and how it maps back to the GUI setup.
-
-    Attributes:
-        tolerancing: The core problem.
-        row_uids: Row uid per tolerance, in ``perturbations`` order.
-        criterion_uids: Criterion uid per operand, in ``operands`` order.
-        invalid: ``(row uid, reason)`` of rows the core rejected.
-    """
-
-    tolerancing: Tolerancing
-    row_uids: list[str]
-    criterion_uids: list[str]
-    invalid: list[tuple[str, str]]
-
-
-def _add_row(tolerancing: Tolerancing, row: ToleranceRow) -> None:
-    if row.minus == 0 and row.plus == 0:
-        raise ValueError("Both limits are zero.")
-    tolerancing.add_tolerance(
-        row.type,
-        minus=row.minus,
-        plus=row.plus,
-        distribution=row.distribution,
-        **row.target,
-    )
-
-
-def validate_row(optic: Any, row: ToleranceRow) -> str | None:
-    """Return why a row cannot be run on ``optic``, or None if it can.
-
-    The optic is only read.
-
-    Args:
-        optic: The lens.
-        row: The tolerance.
-
-    Returns:
-        A human-readable reason, or None.
-    """
-    try:
-        _add_row(Tolerancing(optic), row)
-    except Exception as exc:  # any core rejection makes the row invalid
-        return str(exc) or type(exc).__name__
-    return None
-
-
-def build_tolerancing(optic: Any, setup: ToleranceSetup) -> BuildResult:
-    """Build the core tolerancing problem of a setup.
-
-    Criteria targets are captured at the optic's current, nominal state.
-
-    Args:
-        optic: The nominal lens. Runs perturb it in place.
-        setup: The GUI setup.
-
-    Returns:
-        The problem, the uid mappings and the rejected rows.
-    """
-    tolerancing = Tolerancing(
-        optic, method=setup.compensator_method, tol=setup.compensator_tol
-    )
-    criterion_uids = []
-    for criterion in setup.criteria:
-        if not criterion.enabled:
-            continue
-        input_data = dict(criterion.input_data)
-        if input_data.get("wavelength") == "primary":
-            input_data["wavelength"] = optic.primary_wavelength
-        tolerancing.add_operand(criterion.operand_type, {"optic": optic, **input_data})
-        criterion_uids.append(criterion.uid)
-
-    row_uids, invalid = [], []
-    for row in setup.rows:
-        if not row.enabled:
-            continue
-        try:
-            _add_row(tolerancing, row)
-        except Exception as exc:  # reported to the user, not fatal
-            invalid.append((row.uid, str(exc) or type(exc).__name__))
-        else:
-            row_uids.append(row.uid)
-
-    if setup.quick_focus:
-        tolerancing.add_compensator("quick_focus", **setup.quick_focus_kwargs)
-    for compensator in setup.compensators:
-        if compensator.enabled:
-            tolerancing.add_compensator(
-                compensator.variable_type,
-                min_val=compensator.min_val,
-                max_val=compensator.max_val,
-                **compensator.kwargs,
-            )
-    return BuildResult(tolerancing, row_uids, criterion_uids, invalid)

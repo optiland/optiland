@@ -11,39 +11,39 @@ class ThinFilmOperandPlotter:
     def __init__(self, operands):
         self.operands = list(operands)
 
-    def _wavelength_range(self) -> tuple[float, float]:
-        wl_values = []
+    def _collect_range(
+        self, attr: str, default: tuple[float, float]
+    ) -> tuple[float, float]:
+        """Return the padded range spanned by an operand attribute.
+
+        Args:
+            attr: Operand attribute name, e.g. ``"wavelength_nm"``.
+            default: Range returned when no operand defines the attribute.
+
+        Returns:
+            tuple[float, float]: Lower and upper bound with a 10% margin.
+        """
+        values = []
         for operand in self.operands:
-            wavelength_nm = getattr(operand, "wavelength_nm", None)
-            if wavelength_nm is None:
+            value = getattr(operand, attr, None)
+            if value is None:
                 continue
-            if isinstance(wavelength_nm, list | np.ndarray):
-                wl_values.extend(wavelength_nm)
+            if isinstance(value, list | np.ndarray):
+                values.extend(value)
             else:
-                wl_values.append(wavelength_nm)
+                values.append(value)
 
-        if not wl_values:
-            return (400.0, 800.0)
+        if not values:
+            return default
 
-        margin = (max(wl_values) - min(wl_values)) * 0.1
-        return (min(wl_values) - margin, max(wl_values) + margin)
+        margin = (max(values) - min(values)) * 0.1
+        return (min(values) - margin, max(values) + margin)
+
+    def _wavelength_range(self) -> tuple[float, float]:
+        return self._collect_range("wavelength_nm", (400.0, 800.0))
 
     def _angle_range(self) -> tuple[float, float]:
-        angle_values = []
-        for operand in self.operands:
-            aoi_deg = getattr(operand, "aoi_deg", None)
-            if aoi_deg is None:
-                continue
-            if isinstance(aoi_deg, list | np.ndarray):
-                angle_values.extend(aoi_deg)
-            else:
-                angle_values.append(aoi_deg)
-
-        if not angle_values:
-            return (0.0, 80.0)
-
-        margin = (max(angle_values) - min(angle_values)) * 0.1
-        return (min(angle_values) - margin, max(angle_values) + margin)
+        return self._collect_range("aoi_deg", (0.0, 80.0))
 
     def plot(
         self,

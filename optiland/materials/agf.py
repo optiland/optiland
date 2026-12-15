@@ -189,6 +189,30 @@ def _floats(tokens: list[str]) -> list[float]:
     return values
 
 
+def _new_glass(tokens: list[str], catalog: str) -> AGFGlass:
+    """Start a glass record from the tokens of an ``NM`` line."""
+    values = _floats(tokens[2:6])
+    return AGFGlass(
+        name=tokens[1],
+        formula=int(values[0]),
+        coefficients=[],
+        nd=values[2] if len(values) > 2 else None,
+        vd=values[3] if len(values) > 3 else None,
+        catalog=catalog,
+    )
+
+
+def _apply_record(glass: AGFGlass, key: str, tokens: list[str], line: str) -> None:
+    """Apply one ``CD``, ``LD`` or ``GC`` line to the glass it belongs to."""
+    if key == "CD":
+        glass.coefficients = _floats(tokens[1:])
+    elif key == "LD" and len(tokens) >= 3:
+        low, high = _floats(tokens[1:3])
+        glass.wavelength_range = (low, high)
+    elif key == "GC":
+        glass.comment = line.strip()[2:].strip()
+
+
 def read_agf(path: str) -> dict[str, AGFGlass]:
     """Read the glasses of an AGF catalog.
 
@@ -208,25 +232,10 @@ def read_agf(path: str) -> dict[str, AGFGlass]:
             continue
         key = tokens[0].upper()
         if key == "NM" and len(tokens) >= 3:
-            values = _floats(tokens[2:6])
-            glass = AGFGlass(
-                name=tokens[1],
-                formula=int(values[0]),
-                coefficients=[],
-                nd=values[2] if len(values) > 2 else None,
-                vd=values[3] if len(values) > 3 else None,
-                catalog=catalog,
-            )
+            glass = _new_glass(tokens, catalog)
             glasses[glass.name] = glass
-        elif glass is None:
-            continue
-        elif key == "CD":
-            glass.coefficients = _floats(tokens[1:])
-        elif key == "LD" and len(tokens) >= 3:
-            low, high = _floats(tokens[1:3])
-            glass.wavelength_range = (low, high)
-        elif key == "GC":
-            glass.comment = line.strip()[2:].strip()
+        elif glass is not None:
+            _apply_record(glass, key, tokens, line)
     return glasses
 
 

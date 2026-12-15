@@ -221,6 +221,87 @@ def _accumulate(total: Any, term: Any) -> Any:
     return term if total is None else total + term
 
 
+def _derivative_sum(tables: _ZernikePointTables) -> Any:
+    """Add the derivatives dQ/du of the harmonics, each times its harmonic.
+
+    Args:
+        tables: The values of ``_point_tables``.
+
+    Returns:
+        The sum, or None if no harmonic has a derivative.
+    """
+    derivative_sum = None
+    for harmonic in tables.layout.harmonics:
+        if harmonic.degree == 0:
+            continue
+        term = _horner(
+            tables.coefficients,
+            harmonic.slope_offset,
+            harmonic.degree - 1,
+            tables.t,
+        )
+        if harmonic.m > 0:
+            terms = tables.sines if harmonic.sine else tables.cosines
+            term = terms[harmonic.m] * term
+        derivative_sum = _accumulate(derivative_sum, term)
+    return derivative_sum
+
+
+def _order_slope_terms(
+    m: int, p_cos: Any, p_sin: Any, cosine: Any, sine: Any
+) -> tuple[Any, Any]:
+    """Return the terms of dz/dX and dz/dY of one order m >= 2.
+
+    Args:
+        m: The azimuthal order.
+        p_cos: Q of the cosine harmonic, or None if there is none.
+        p_sin: Q of the sine harmonic, or None if there is none.
+        cosine: Re of (X + iY)^(m - 1).
+        sine: Im of (X + iY)^(m - 1).
+
+    Returns:
+        tuple: The terms of the X and of the Y derivative.
+    """
+    if p_sin is None:
+        term_x, term_y = cosine * p_cos, -(sine * p_cos)
+    elif p_cos is None:
+        term_x, term_y = sine * p_sin, cosine * p_sin
+    else:
+        term_x = cosine * p_cos + sine * p_sin
+        term_y = cosine * p_sin - sine * p_cos
+    return m * term_x, m * term_y
+
+
+def _harmonic_slopes(tables: _ZernikePointTables) -> tuple[Any, Any]:
+    """Add the terms of the derivatives of the harmonics times their Q.
+
+    The derivatives of the harmonics: d Re((X + iY)^m)/dX =
+    m Re((X + iY)^(m - 1)), d Re/dY = -m Im(...), d Im/dX = m Im(...),
+    d Im/dY = m Re(...). (X + iY)^0 = 1.
+
+    Args:
+        tables: The values of ``_point_tables``.
+
+    Returns:
+        tuple: The sums for X and for Y, None for no term.
+    """
+    slope_x = slope_y = None
+    for m, cosine_index, sine_index in tables.layout.orders:
+        if m == 0:
+            continue
+        p_cos = None if cosine_index is None else tables.radial[cosine_index]
+        p_sin = None if sine_index is None else tables.radial[sine_index]
+        if m == 1:
+            term_x, term_y = p_cos, p_sin
+        else:
+            term_x, term_y = _order_slope_terms(
+                m, p_cos, p_sin, tables.cosines[m - 1], tables.sines[m - 1]
+            )
+        slope_x = _accumulate(slope_x, term_x)
+        slope_y = _accumulate(slope_y, term_y)
+    return slope_x, slope_y
+
+
 class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
     """Represents a Zernike polynomial geometry defined as:
 
@@ -486,60 +567,9 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
         Returns:
             tuple: dz/dx and dz/dy at the points.
         """
-        x, y = tables.x, tables.y
-        if tables.root is None:
-            dzdx = be.zeros_like(x)
-            dzdy = be.zeros_like(y)
-        else:
-            denominator = self.radius * tables.root
-            valid_denominator = be.abs(denominator) > 0
-            safe_denominator = be.where(
-                valid_denominator, denominator, be.ones_like(denominator)
-            )
-            dzdx = be.where(valid_denominator, x / safe_denominator, be.zeros_like(x))
-            dzdy = be.where(valid_denominator, y / safe_denominator, be.zeros_like(y))
-
-        layout = tables.layout
-        # Add the derivatives dQ/du, each times its harmonic, in one sum.
-        derivative_sum = None
-        for harmonic in layout.harmonics:
-            if harmonic.degree == 0:
-                continue
-            term = _horner(
-                tables.coefficients,
-                harmonic.slope_offset,
-                harmonic.degree - 1,
-                tables.t,
-            )
-            if harmonic.m > 0:
-                terms = tables.sines if harmonic.sine else tables.cosines
-                term = terms[harmonic.m] * term
-            derivative_sum = _accumulate(derivative_sum, term)
-
-        # The derivatives of the harmonics: d Re((X + iY)^m)/dX =
-        # m Re((X + iY)^(m - 1)), d Re/dY = -m Im(...), d Im/dX = m Im(...),
-        # d Im/dY = m Re(...). (X + iY)^0 = 1.
-        slope_x = slope_y = None
-        for m, cosine_index, sine_index in layout.orders:
-            if m == 0:
-                continue
-            p_cos = None if cosine_index is None else tables.radial[cosine_index]
-            p_sin = None if sine_index is None else tables.radial[sine_index]
-            if m == 1:
-                term_x, term_y = p_cos, p_sin
-            else:
-                cosine = tables.cosines[m - 1]
-                sine = tables.sines[m - 1]
-                if p_sin is None:
-                    term_x, term_y = cosine * p_cos, -(sine * p_cos)
-                elif p_cos is None:
-                    term_x, term_y = sine * p_sin, cosine * p_sin
-                else:
-                    term_x = cosine * p_cos + sine * p_sin
-                    term_y = cosine * p_sin - sine * p_cos
-                term_x, term_y = m * term_x, m * term_y
-            slope_x = _accumulate(slope_x, term_x)
-            slope_y = _accumulate(slope_y, term_y)
+        dzdx, dzdy = self._conic_slopes(tables)
+        derivative_sum = _derivative_sum(tables)
+        slope_x, slope_y = _harmonic_slopes(tables)
 
         # du/dX = 2 X and du/dY = 2 Y.
         if derivative_sum is not None:
@@ -551,6 +581,27 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
             dzdx = dzdx + slope_x / self.norm_radius
         if slope_y is not None:
             dzdy = dzdy + slope_y / self.norm_radius
+        return dzdx, dzdy
+
+    def _conic_slopes(self, tables: _ZernikePointTables) -> tuple[Any, Any]:
+        """Return dz/dx and dz/dy of the base conic from the shared values.
+
+        Args:
+            tables: The values of ``_point_tables``.
+
+        Returns:
+            tuple: The slopes of the base conic; zeros for an infinite radius.
+        """
+        x, y = tables.x, tables.y
+        if tables.root is None:
+            return be.zeros_like(x), be.zeros_like(y)
+        denominator = self.radius * tables.root
+        valid_denominator = be.abs(denominator) > 0
+        safe_denominator = be.where(
+            valid_denominator, denominator, be.ones_like(denominator)
+        )
+        dzdx = be.where(valid_denominator, x / safe_denominator, be.zeros_like(x))
+        dzdy = be.where(valid_denominator, y / safe_denominator, be.zeros_like(y))
         return dzdx, dzdy
 
     def _validate_inputs(self, x_norm: float, y_norm: float) -> None:
