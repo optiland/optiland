@@ -35,6 +35,7 @@ from optiland.geometries._derivatives import (
     reverse_mode_only,
 )
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
+from optiland.geometries.standard import _is_radius_infinite
 
 try:
     import torch
@@ -202,7 +203,8 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
 
         One pass of the recurrence gives T_0 to T_n of each coordinate, up to
         the largest degree of the terms. Each value has the bits of
-        ``_chebyshev(n, x)``, so the sums keep their bits.
+        ``_chebyshev(n, x)``, so the sums keep their bits. A flat base
+        (R = inf) has no conic part: the root is None.
 
         Args:
             x (be.ndarray): The x-coordinate(s).
@@ -217,7 +219,10 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
         self._validate_inputs(x_norm, y_norm)
 
         r2 = x**2 + y**2
-        root = be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
+        if _is_radius_infinite(self.radius):
+            root = None
+        else:
+            root = be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
 
         if derivative_requested(self.coefficients):
             # A derivative can be requested: the zero terms must carry it.
@@ -238,7 +243,14 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
         T_0 to T_n of each coordinate.
         """
         terms = self._terms(x, y)
-        z = terms.r2 / (self.radius * (1 + terms.root))
+        if terms.root is None:
+            # Flat base: only the polynomial. An expression with R = inf (a
+            # division by R, or a product with R) puts inf in the autograd graph,
+            # and its backward pass gives NaN (inf * 0). The zero keeps the type
+            # and the shape of the conic expression, and r2 in the graph.
+            z = be.zeros_like(self.radius) * terms.r2
+        else:
+            z = terms.r2 / (self.radius * (1 + terms.root))
         for i, j in terms.terms:
             z = z + self.coefficients[i, j] * terms.tx[i] * terms.ty[j]
         if terms.add_zero_terms:
@@ -254,9 +266,15 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
         the recurrence of the second kind gives T_0' to T_n' of each
         coordinate.
         """
-        denom = self.radius * terms.root
-        dzdx = x / denom
-        dzdy = y / denom
+        if terms.root is None:
+            # Flat base: only the slopes of the polynomial (see _sag_and_terms).
+            zero = be.zeros_like(self.radius)
+            dzdx = zero * x
+            dzdy = zero * y
+        else:
+            denom = self.radius * terms.root
+            dzdx = x / denom
+            dzdy = y / denom
 
         if terms.terms:
             tx, ty = terms.tx, terms.ty

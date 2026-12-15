@@ -1225,6 +1225,202 @@ class TestOddAsphere:
         assert str(geometry) == "Odd Asphere"
 
 
+# Flat base (R = inf) of the geometries that write the base conic with the radius.
+# Each is built on a flat base with terms that are not zero, so that the terms are
+# the whole surface. The flat expressions are compared with a base radius of 1e12 mm.
+_FLAT_BASE_NAMES = [
+    "odd_asphere",
+    "polynomial",
+    "polynomial_without_terms",
+    "chebyshev",
+    "standard_grating",
+]
+
+
+def _flat_base_geometry(name, radius):
+    cs = CoordinateSystem()
+    if name == "odd_asphere":
+        return geometries.OddAsphere(cs, radius, 0.0, coefficients=[1e-4, 1e-5])
+    if name == "polynomial":
+        return geometries.PolynomialGeometry(
+            cs,
+            radius,
+            -0.5,
+            coefficients=[[0.0, 1e-4, 1e-5], [0.0] * 3, [1e-4, 0.0, 0.0]],
+        )
+    if name == "polynomial_without_terms":
+        return geometries.PolynomialGeometry(cs, radius, -0.5)
+    if name == "chebyshev":
+        return geometries.ChebyshevPolynomialGeometry(
+            cs,
+            radius,
+            0.0,
+            coefficients=[[0.0, 1e-4], [1e-4, 1e-5]],
+            norm_x=5.0,
+            norm_y=5.0,
+        )
+    assert name == "standard_grating"
+    return geometries.StandardGratingGeometry(cs, radius, 1, 10.0, 0.3, -0.5)
+
+
+def _flat_base_values(geometry, x, y):
+    """The sag, the normal and, for a grating, the grating vector at (x, y)."""
+    rays = RealRays(x, y, be.zeros_like(x), 0.0, 0.0, 1.0, 1.0, 0.55)
+    values = [geometry.sag(x, y), *geometry.surface_normal(rays)]
+    if hasattr(geometry, "grating_vector"):
+        values.extend(geometry.grating_vector(rays))
+    return values
+
+
+@pytest.mark.parametrize("name", _FLAT_BASE_NAMES)
+def test_flat_base_geometries_match_a_huge_radius(set_test_backend, name):
+    """R = inf gives finite values and gradients, those of a base radius of 1e12 mm.
+
+    Written with the radius, the backward pass of R = inf evaluates inf * 0
+    and gives NaN.
+    """
+    x = be.array([0.0, 0.3, -1.2, 2.5])
+    y = be.array([0.0, -0.4, 0.7, 1.1])
+
+    flat = _flat_base_values(_flat_base_geometry(name, be.inf), x, y)
+    huge = _flat_base_values(_flat_base_geometry(name, 1e12), x, y)
+    for flat_value, huge_value in zip(flat, huge, strict=True):
+        assert np.all(np.isfinite(be.to_numpy(flat_value)))
+        assert_allclose(flat_value, huge_value, rtol=0.0, atol=1e-11)
+
+    if be.get_backend() != "torch":
+        return
+
+    def gradients(radius):
+        x = be.array([0.5, -1.2])
+        y = be.array([0.3, 0.7])
+        x.requires_grad_(True)
+        y.requires_grad_(True)
+        values = _flat_base_values(_flat_base_geometry(name, radius), x, y)
+        sum(v * (i + 1) for i, v in enumerate(values)).sum().backward()
+        return x.grad, y.grad
+
+    for flat_grad, huge_grad in zip(gradients(be.inf), gradients(1e12), strict=True):
+        assert np.all(np.isfinite(be.to_numpy(flat_grad)))
+        assert_allclose(flat_grad, huge_grad, rtol=0.0, atol=1e-10)
+
+
+def test_flat_standard_grating_is_a_plane_grating(set_test_backend):
+    """A grating with R = inf gives the sag and the grating vector of a PlaneGrating.
+
+    Written with the radius, the tangent of the grating is inf / inf (NaN).
+    """
+    cs = CoordinateSystem()
+    flat = geometries.StandardGratingGeometry(cs, be.inf, -2, 8.0, -1.0, 0.0)
+    plane = geometries.PlaneGrating(cs, -2, 8.0, -1.0)
+    x = be.array([0.0, 0.3, -1.2, 2.5])
+    y = be.array([0.0, -0.4, 0.7, 1.1])
+    rays = RealRays(x, y, be.zeros_like(x), 0.0, 0.0, 1.0, 1.0, 0.55)
+
+    assert_allclose(flat.sag(x, y), plane.sag(x, y), rtol=0.0, atol=0.0)
+    for flat_value, plane_value in zip(
+        flat.grating_vector(rays), plane.grating_vector(rays), strict=True
+    ):
+        assert np.all(np.isfinite(be.to_numpy(flat_value)))
+        assert_allclose(flat_value, plane_value, rtol=0.0, atol=1e-14)
+
+
+def _freeform_optic(name, radius, coefficients):
+    """A singlet with a rear surface that has a flat base and the given terms.
+
+    The radius of the rear surface is not given when ``radius`` is None: the
+    default radius of these surface types is inf.
+    """
+    options = {
+        "odd_asphere": dict(),
+        "polynomial": dict(),
+        "chebyshev": dict(norm_x=5.0, norm_y=5.0),
+        "grating": dict(grating_order=1, grating_period=10.0),
+    }[name]
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(
+        index=1,
+        radius=20.0,
+        thickness=3.0,
+        material=IdealMaterial(n=1.5),
+        is_stop=True,
+    )
+    if radius is not None:
+        options["radius"] = radius
+    if coefficients is not None:
+        options["coefficients"] = coefficients
+    optic.surfaces.add(index=2, thickness=40.0, surface_type=name, **options)
+    optic.surfaces.add(index=3)
+    optic.set_aperture("EPD", 6.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.fields.add(y=5.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+_FREEFORM_COEFFICIENTS = {
+    "odd_asphere": [1e-4, 1e-5],
+    "polynomial": [[0.0, 1e-4, 1e-5], [0.0] * 3, [1e-4, 0.0, 0.0]],
+    "chebyshev": [[0.0, 1e-4], [1e-4, 1e-5]],
+}
+
+
+def _y_sum(optic):
+    rays = optic.ray_tracer.trace(0.0, 1.0, 0.55, num_rays=6, distribution="hexapolar")
+    return rays.y.sum()
+
+
+@pytest.mark.skipif(
+    "torch" not in be.list_available_backends(), reason="Requires the Torch backend"
+)
+@pytest.mark.parametrize("set_test_backend", ["torch"], indirect=True)
+@pytest.mark.parametrize("name", ["odd_asphere", "polynomial", "chebyshev", "grating"])
+def test_flat_base_geometries_gradient_through_a_ray_trace(set_test_backend, name):
+    """The gradients of a loss on traced rays are finite and correct.
+
+    The rear surface has a flat base. The gradient of the loss w.r.t. the front
+    radius must agree with a central difference. The gradient w.r.t. the
+    coefficients of a surface added without a radius (default: inf) must be that
+    of the same surface with a base radius of 1e12 mm.
+    """
+    has_coefficients = name in _FREEFORM_COEFFICIENTS
+
+    def loss(front_radius, coefficients, base_radius=None):
+        # A grating with an infinite radius is a PlaneGrating, so a grating gets a
+        # finite radius and then set_radius(inf), as an optimization variable would.
+        radius = 100.0 if name == "grating" else base_radius
+        optic = _freeform_optic(name, radius, coefficients)
+        if name == "grating":
+            optic.updater.set_radius(be.inf, 2)
+        optic.updater.set_radius(front_radius, 1)
+        return _y_sum(optic)
+
+    def coefficient_tensor():
+        coefficients = be.array(_FREEFORM_COEFFICIENTS[name])
+        coefficients.requires_grad_(True)
+        return coefficients
+
+    # One backward pass gives both gradients.
+    radius = be.array(20.0)
+    radius.requires_grad_(True)
+    coefficients = coefficient_tensor() if has_coefficients else None
+    loss(radius, coefficients).backward()
+
+    h = 1e-4
+    values = _FREEFORM_COEFFICIENTS.get(name)
+    central = (loss(20.0 + h, values) - loss(20.0 - h, values)) / (2 * h)
+    assert np.isfinite(be.to_numpy(radius.grad))
+    assert_allclose(radius.grad, central, rtol=1e-6, atol=0.0)
+
+    if has_coefficients:
+        reference = coefficient_tensor()
+        loss(20.0, reference, base_radius=1e12).backward()
+        assert np.all(np.isfinite(be.to_numpy(coefficients.grad)))
+        assert_allclose(coefficients.grad, reference.grad, rtol=1e-6, atol=1e-9)
+
+
 class TestZernikeGeometry:
     def coefficients_dict_to_list(
         self, coefficients: dict[int, float], zernike_type: str

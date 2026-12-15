@@ -41,6 +41,7 @@ import numpy as np
 import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
+from optiland.geometries.standard import _is_radius_infinite
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -368,6 +369,11 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
         if not self._has_terms():
             # Without a term, the sag is the sag of the base conic.
             r2 = x**2 + y**2
+            if _is_radius_infinite(self.radius):
+                # A flat base has no sag. The zero keeps the type and the shape
+                # of the conic expression, and r2 in the autograd graph (an
+                # expression with R = inf would give NaN gradients).
+                return be.zeros_like(self.radius) * r2
             return r2 / (
                 self.radius * (1 + be.sqrt(1 - (1 + self.k) * r2 / self.radius**2))
             )
@@ -442,7 +448,15 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
         the conic root and the row values P_i(y).
         """
         terms = self._terms(x, y)
-        z = terms.r2 / (self.radius * (1 + terms.root))
+        if _is_radius_infinite(self.radius):
+            # Flat base: only the polynomial. An expression with R = inf (a
+            # division by R, or a product with R) puts inf in the autograd graph,
+            # and its backward pass gives NaN (inf * 0). The zero keeps the type
+            # and the shape of the conic expression, and r2 in the graph. The
+            # root is not used: it is 1 for R = inf.
+            z = be.zeros_like(self.radius) * terms.r2
+        else:
+            z = terms.r2 / (self.radius * (1 + terms.root))
         if terms.rows:
             polynomial = _horner_in_x(terms.rows, x)
             if polynomial is not None:
@@ -459,9 +473,15 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
         sum in x of P_i'(y), and each P_i'(y) is the Horner sum in y of the
         coefficients j * Cij.
         """
-        denom = self.radius * terms.root
-        dzdx = x / denom
-        dzdy = y / denom
+        if _is_radius_infinite(self.radius):
+            # Flat base: only the slopes of the polynomial (see _sag_and_terms).
+            zero = be.zeros_like(self.radius)
+            dzdx = zero * x
+            dzdy = zero * y
+        else:
+            denom = self.radius * terms.root
+            dzdx = x / denom
+            dzdy = y / denom
         coefficients = terms.coefficients
         if coefficients.num_rows > 1:  # terms in x
             weighted = [
@@ -495,10 +515,15 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
             dzdx, dzdy = self._slopes_from_terms(x, y, terms)
         else:
             # Without a term, the slopes are the slopes of the base conic.
-            r2 = x**2 + y**2
-            denom = self.radius * be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
-            dzdx = x / denom
-            dzdy = y / denom
+            if _is_radius_infinite(self.radius):
+                zero = be.zeros_like(self.radius)
+                dzdx = zero * x
+                dzdy = zero * y
+            else:
+                r2 = x**2 + y**2
+                denom = self.radius * be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
+                dzdx = x / denom
+                dzdy = y / denom
 
         norm = be.sqrt(dzdx**2 + dzdy**2 + 1)
         nx = dzdx / norm
