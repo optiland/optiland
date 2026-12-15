@@ -115,18 +115,20 @@ def test_engine_setters_emit_theme_changed_once_per_change(qapp):
     engine.themeChanged.connect(lambda: seen.append(engine.mode))
     engine.set_mode("dark")  # no change
     engine.set_mode("light")
-    engine.set_palette("B")
+    engine.set_palette("A")  # no change
     engine.set_density("comfortable")
     engine.set_reduce_motion(True)
-    assert len(seen) == 4
+    assert len(seen) == 3
     assert (engine.mode, engine.palette, engine.density) == (
         "light",
-        "B",
+        "A",
         "comfortable",
     )
     assert engine.token("dur-base") == "0"
     with pytest.raises(ValueError):
         engine.set_mode("sepia")
+    with pytest.raises(ValueError):
+        engine.set_palette("B")
 
 
 def test_engine_color_parses_hex_and_rgba(qapp):

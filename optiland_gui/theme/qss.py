@@ -79,7 +79,7 @@ def render_mode_qss(
 
     Args:
         mode: ``"dark"`` or ``"light"``.
-        palette: ``"A"`` or ``"B"``; defaults to the default palette.
+        palette: ``"A"`` (the only palette); defaults to the default palette.
         density: ``"compact"`` or ``"comfortable"``.
         reduce_motion: Whether motion tokens are zero.
 

@@ -6,9 +6,8 @@ code that may contain raw colour literals.
 
 Layers:
 
-1. **Palettes** (``PALETTES``): two candidate palettes, ``"A"`` (Event horizon:
-   violet accent, cool graphite surfaces, cyan ``live``) and ``"B"`` (Aurora:
-   violet chrome, teal ``live``). Gate G1 keeps only one.
+1. **Palettes** (``PALETTES``): the single palette ``"A"`` (Event horizon:
+   violet accent, cool graphite surfaces, cyan ``live``), chosen at gate G1.
 2. **Semantic tokens** per mode (``dark`` / ``light``).
 3. **Sizing** per density (``compact`` / ``comfortable``).
 4. **Motion** (durations are zero when reduce-motion is on).
@@ -22,7 +21,7 @@ from __future__ import annotations
 from typing import Final
 
 MODES: Final[tuple[str, ...]] = ("dark", "light")
-PALETTE_NAMES: Final[tuple[str, ...]] = ("A", "B")
+PALETTE_NAMES: Final[tuple[str, ...]] = ("A",)
 DENSITIES: Final[tuple[str, ...]] = ("compact", "comfortable")
 
 DEFAULT_MODE: Final[str] = "dark"
@@ -203,70 +202,8 @@ _A_LIGHT: dict[str, str] = {
     "plot-cycle-6": "#00BCD4",
 }
 
-# --------------------------------------------------------------------------
-# Palette B "Aurora": violet chrome, teal live data. Only overrides differ.
-# --------------------------------------------------------------------------
-_B_DARK_OVERRIDES: dict[str, str] = {
-    "surface-0": "#16131F",
-    "surface-1": "#1E1A2B",
-    "surface-2": "#272238",
-    "surface-3": "#322C47",
-    "surface-popover": "#2A2540",
-    "text-primary": "#E9E6F2",
-    "text-secondary": "#AEA8C2",
-    "text-muted": "#8C86A3",
-    "text-disabled": "#5E5877",
-    "border": "#3A3352",
-    "border-strong": "#52496E",
-    "accent": "#A78BFA",
-    "accent-hover": "#BBA5FC",
-    "accent-pressed": "#8B6CE8",
-    "accent-solid": "#6446C8",
-    "accent-muted": "rgba(167, 139, 250, 0.20)",
-    "on-accent": "#1A1033",
-    "focus-ring": "#C4B5FD",
-    "live": "#2DD4BF",
-    "selection-bg": "#43397A",
-    "fill-ghost": "#2F2A40",
-    "plot-bg": "#1E1A2B",
-    "plot-fig-bg": "#1E1A2B",
-    "plot-axes": "#52496E",
-    "plot-grid": "#3A3352",
-    "plot-text": "#CFCAE0",
-    "plot-tick": "#AEA8C2",
-    "q-accent": "#C4B5FD",
-    "q-dot": "#C4B5FD",
-    "q-line": "#443D5E",
-}
-_B_LIGHT_OVERRIDES: dict[str, str] = {
-    "surface-0": "#EFEDF6",
-    "surface-1": "#F7F6FB",
-    "surface-3": "#E6E3F0",
-    "text-secondary": "#4D4766",
-    "border": "#D8D4E6",
-    "border-strong": "#B9B3CF",
-    "accent": "#6D4AE0",
-    "accent-hover": "#5A38C9",
-    "accent-pressed": "#472AAA",
-    "accent-solid": "#5A3FCB",
-    "accent-muted": "rgba(109, 74, 224, 0.12)",
-    "focus-ring": "#6D4AE0",
-    "live": "#0E8F80",
-    "selection-bg": "#DDD3F8",
-    "fill-ghost": "#E4E0F0",
-    "plot-fig-bg": "#F7F6FB",
-    "plot-axes": "#B9B3CF",
-    "plot-grid": "#E6E3F0",
-    "q-accent": "#6D4AE0",
-    "q-dot": "#6D4AE0",
-}
-
 PALETTES: Final[dict[str, dict[str, dict[str, str]]]] = {
     "A": {"dark": _A_DARK, "light": _A_LIGHT},
-    "B": {
-        "dark": {**_A_DARK, **_B_DARK_OVERRIDES},
-        "light": {**_A_LIGHT, **_B_LIGHT_OVERRIDES},
-    },
 }
 
 # Provenance badges reuse the badge hues (aliases resolved in resolve_tokens).
@@ -351,7 +288,7 @@ def resolve_tokens(
 
     Args:
         mode: ``"dark"`` or ``"light"``.
-        palette: ``"A"`` or ``"B"``.
+        palette: ``"A"`` (the only palette).
         density: ``"compact"`` or ``"comfortable"``.
         reduce_motion: If ``True`` all motion durations are ``"0"``.
 
@@ -378,7 +315,7 @@ def plot_params(mode: str, palette: str = DEFAULT_PALETTE) -> dict[str, object]:
 
     Args:
         mode: ``"dark"`` or ``"light"``.
-        palette: ``"A"`` or ``"B"``.
+        palette: ``"A"`` (the only palette).
 
     Returns:
         A dict of rcParam names to values, with colours taken from the tokens.

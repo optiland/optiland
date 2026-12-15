@@ -64,7 +64,7 @@ class ThemeEngine(QObject):
 
         Args:
             mode: ``"dark"`` or ``"light"``.
-            palette: ``"A"`` or ``"B"``.
+            palette: ``"A"`` (the only palette).
             density: ``"compact"`` or ``"comfortable"``.
             reduce_motion: If ``True`` motion durations are zero.
             parent: Optional Qt parent.
@@ -125,7 +125,7 @@ class ThemeEngine(QObject):
         self._update(_mode=self._check(mode, _tokens.MODES, "mode"))
 
     def set_palette(self, palette: str) -> None:
-        """Set the palette (``"A"`` or ``"B"``) and emit ``themeChanged``."""
+        """Set the palette (``"A"``) and emit ``themeChanged``."""
         self._update(_palette=self._check(palette, _tokens.PALETTE_NAMES, "palette"))
 
     def set_density(self, density: str) -> None:
