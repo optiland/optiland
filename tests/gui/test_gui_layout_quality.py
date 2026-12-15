@@ -86,6 +86,7 @@ def test_sidebar_workspace_buttons_select_without_signalling(qapp):
     sidebar.select("analysis")
     assert seen == []
     assert sidebar._button_group.checkedButton().objectName() == "sidebar-btn-analysis"
+    sidebar._wip_buttons.append("materials")  # no workspace is WIP today
     sidebar.select("materials")  # coming soon: never becomes current
     assert sidebar._button_group.checkedButton().objectName() == "sidebar-btn-analysis"
 
@@ -98,12 +99,14 @@ def test_coming_soon_buttons_are_subdued_with_a_tooltip(qapp):
         assert (item["widget"].toolTip() == "Coming soon") == wip
     assert "dash" not in sidebar._wip_buttons  # the Dash workspace is live
     assert "tolerancing" not in sidebar._wip_buttons
-    sidebar._wip_buttons.remove("materials")
-    sidebar.refresh_wip_state()
+    assert "materials" not in sidebar._wip_buttons  # the Materials workspace is live
     materials = sidebar.findChild(
         type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-materials"
     )
     assert not materials.property("wip") and materials.toolTip() == ""
+    sidebar._wip_buttons.append("materials")
+    sidebar.refresh_wip_state()
+    assert materials.property("wip") and materials.toolTip() == "Coming soon"
 
 
 def test_default_window_size_scales_with_screen():
