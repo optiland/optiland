@@ -68,3 +68,4 @@ def fake_protolens(monkeypatch, set_test_backend):
 def _restore_backend():
     yield
     be.set_backend("numpy")
+    be.set_precision("float64")  # a hostile fake may leave numpy at float32
