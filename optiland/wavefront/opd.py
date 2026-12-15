@@ -235,14 +235,10 @@ class OPD(Wavefront):
 
         """
         data = self.get_data(self.fields[0], self.wavelengths[0])
-        x = be.to_numpy(data.pupil_x)
-        y = be.to_numpy(data.pupil_y)
+        x = be.to_numpy(self.distribution.x)
+        y = be.to_numpy(self.distribution.y)
         z = be.to_numpy(data.opd)
         intensity = be.to_numpy(data.intensity)
-
-        # Using the actual pupil coordinates, normalize to [-1, 1] for interpolation
-        x = x / be.nanmax(be.abs(x))
-        y = y / be.nanmax(be.abs(y))
 
         # Retain positive-intensity samples without scaling their OPD values.
         mask = intensity > 0
