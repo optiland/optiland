@@ -13,7 +13,6 @@ from __future__ import annotations
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,6 +26,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from optiland_gui.theme.icons import icon
 
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
@@ -233,7 +234,7 @@ class SagViewer(QWidget):
     def update_theme(self, theme="dark"):
         self.current_theme = theme
         self.toolbar.update_theme(theme)
-        self.settings_toggle_btn.setIcon(QIcon(f":/icons/{theme}/settings.svg"))
+        self.settings_toggle_btn.setIcon(icon("settings", mode=theme))
         self.layout_job.redraw()
 
     @Slot()
@@ -542,7 +543,7 @@ class MatplotlibViewer(QWidget):
             gui_plot_utils.apply_gui_matplotlib_styles(theme=self.current_theme)
             self.layout_job.redraw()
         self.toolbar.update_theme(theme)
-        self.settings_toggle_btn.setIcon(QIcon(f":/icons/{theme}/settings.svg"))
+        self.settings_toggle_btn.setIcon(icon("settings", mode=theme))
 
     def set_interaction_state(self, state):
         """Attach shared editor state without recomputing the existing scene."""

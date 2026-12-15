@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
 
 import optiland.samples
 from optiland.optic import Optic
+from optiland_gui.theme.icons import icon
 
 from . import gui_plot_utils
 from .action_manager import ActionManager
@@ -566,7 +567,7 @@ class MainWindow(FramelessWindow):
 
         theme_name = "dark" if is_dark else "light"
         self.panel_manager.sidebar.toggleViewAction().setIcon(
-            QIcon(f":/icons/{theme_name}/menu.svg")
+            icon("menu", mode=theme_name)
         )
         set_active_palette(engine.palette)
         gui_plot_utils.apply_gui_matplotlib_styles(theme=theme_name)

@@ -71,6 +71,7 @@ from optiland.analysis import (
     YYbar,
 )
 from optiland.mtf import FFTMTF, GeometricMTF
+from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 
 from . import gui_plot_utils
@@ -963,16 +964,14 @@ class AnalysisPanel(QWidget):
         theme_name = "dark" if "dark" in theme.lower() else "light"
 
         self.current_theme = theme_name
-        refresh_icon_path = f":/icons/{self.current_theme}/refresh.svg"
-        self.btnRefreshPlot.setIcon(QIcon(refresh_icon_path))
-        settings_icon_path = f":/icons/{self.current_theme}/settings.svg"
-        self.toggleSettingsButton.setIcon(QIcon(settings_icon_path))
-        self.btnRun.setIcon(QIcon(f":/icons/{theme_name}/run.svg"))
-        self.btnStop.setIcon(QIcon(f":/icons/{theme_name}/stop.svg"))
-        self.btnRunAll.setIcon(QIcon(f":/icons/{theme_name}/run_all.svg"))
-        self.btnApplySettings.setIcon(QIcon(f":/icons/{theme_name}/check_apply.svg"))
-        self.btnSaveSettings.setIcon(QIcon(f":/icons/{theme_name}/save_settings.svg"))
-        self.btnLoadSettings.setIcon(QIcon(f":/icons/{theme_name}/load_settings.svg"))
+        self.btnRefreshPlot.setIcon(icon("refresh", mode=self.current_theme))
+        self.toggleSettingsButton.setIcon(icon("settings", mode=self.current_theme))
+        self.btnRun.setIcon(icon("run", mode=theme_name))
+        self.btnStop.setIcon(icon("stop", mode=theme_name))
+        self.btnRunAll.setIcon(icon("run_all", mode=theme_name))
+        self.btnApplySettings.setIcon(icon("check_apply", mode=theme_name))
+        self.btnSaveSettings.setIcon(icon("save_settings", mode=theme_name))
+        self.btnLoadSettings.setIcon(icon("load_settings", mode=theme_name))
 
         # Reinstall detached results only; changing theme never runs optics.
         self.display_plot_page(self.current_plot_page_index, update_settings=False)

@@ -12,7 +12,6 @@ from __future__ import annotations
 import webbrowser
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,6 +23,8 @@ from PySide6.QtWidgets import (
     QToolButton,
     QWidget,
 )
+
+from optiland_gui.theme.icons import icon
 
 _GITHUB_URL = "https://github.com/optiland/optiland"
 _HELP_URL = "https://docs.optiland.org/"
@@ -164,12 +165,12 @@ class CustomTitleBar(QWidget):
             theme: The theme name (``"dark"`` or ``"light"``).
         """
         self.current_theme = theme
-        self.minimize_button.setIcon(QIcon(f":/icons/{theme}/minimize.svg"))
-        self.close_button.setIcon(QIcon(f":/icons/{theme}/close.svg"))
+        self.minimize_button.setIcon(icon("minimize", mode=theme))
+        self.close_button.setIcon(icon("close", mode=theme))
         self.update_maximize_button_state(self.maximize_button.isChecked())
-        self.settings_button.setIcon(QIcon(f":/icons/{theme}/settings.svg"))
-        self.github_button.setIcon(QIcon(f":/icons/{theme}/brand_github.svg"))
-        self.help_button.setIcon(QIcon(f":/icons/{theme}/help.svg"))
+        self.settings_button.setIcon(icon("settings", mode=theme))
+        self.github_button.setIcon(icon("brand_github", mode=theme))
+        self.help_button.setIcon(icon("help", mode=theme))
 
     def set_project_name(self, name: str) -> None:
         """Set the displayed project name label.
@@ -192,9 +193,7 @@ class CustomTitleBar(QWidget):
         self.maximize_button.setChecked(is_maximized)
         self.maximize_button.setToolTip("Restore" if is_maximized else "Maximize")
         icon_name = "maximize_restore" if is_maximized else "maximize"
-        self.maximize_button.setIcon(
-            QIcon(f":/icons/{self.current_theme}/{icon_name}.svg")
-        )
+        self.maximize_button.setIcon(icon(icon_name, mode=self.current_theme))
 
     def mousePressEvent(self, event) -> None:  # noqa: ANN001
         """Pass background presses to the frame's single gesture controller."""

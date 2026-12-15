@@ -29,7 +29,6 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
-    QIcon,
     QPainter,
     QPen,
 )
@@ -57,6 +56,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
 from .editor_hover_presentation import EditorHoverPresentation
@@ -249,7 +250,7 @@ class SurfaceTypeWidget(QWidget):
         # properties button
         self.props_button = QToolButton()
         self.props_button.setObjectName("PropertiesButton")
-        self.props_button.setIcon(QIcon(":/icons/dark/tool.svg"))
+        self.props_button.setIcon(icon("tool", mode="dark"))
         self.props_button.setFixedSize(20, 20)
         self.props_button.setIconSize(QSize(16, 16))
         self.props_button.setToolTip("Open in Surface Inspector")

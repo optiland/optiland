@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.icons import icon
+
 COLLAPSE_THRESHOLD_WIDTH = 80
 SIDEBAR_MIN_WIDTH = 60
 SIDEBAR_MAX_WIDTH = 150
@@ -153,13 +155,13 @@ class SidebarWidget(QWidget):
         self.current_theme = "dark"
 
         button_definitions = [
-            ("dash", "Dash", "dash.svg"),
-            ("design", "Design", "design.svg"),
-            ("analysis", "Analysis", "analysis.svg"),
-            ("optimization", "Optimization", "optimization.svg"),
-            ("materials", "Materials", "materials.svg"),
-            ("tolerancing", "Tolerancing", "tolerancing.svg"),
-            ("scripts", "Scripts", "terminal.svg"),
+            ("dash", "Dash", "dash"),
+            ("design", "Design", "design"),
+            ("analysis", "Analysis", "analysis"),
+            ("optimization", "Optimization", "optimization"),
+            ("materials", "Materials", "materials"),
+            ("tolerancing", "Tolerancing", "tolerancing"),
+            ("scripts", "Scripts", "scripts"),
         ]
 
         for name, text, icon_filename in button_definitions:
@@ -331,8 +333,7 @@ class SidebarWidget(QWidget):
         """
         self.current_theme = theme
         for item in self._buttons_list:
-            icon_path = f":/icons/{self.current_theme}/{item['icon_filename']}"
-            icon = QIcon(icon_path)
+            glyph = icon(item["icon_filename"], mode=self.current_theme)
             if item["name"] in self._wip_buttons:
-                icon = self._dimmed(icon)
-            item["widget"].setIcon(icon)
+                glyph = self._dimmed(glyph)
+            item["widget"].setIcon(glyph)

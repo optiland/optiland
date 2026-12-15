@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
 from .widgets.merit_table import (
@@ -939,7 +941,7 @@ class OptimizationPanel(QWidget):
         self.btnRefreshVariables = QPushButton()
         self.btnRefreshVariables.setToolTip("Refresh current values")
         self.btnRefreshVariables.setFixedSize(25, 25)
-        self.btnRefreshVariables.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        self.btnRefreshVariables.setIcon(icon("refresh", mode="dark"))
 
         btn_layout.addWidget(self.btnAddVariable)
         btn_layout.addWidget(self.btnRemoveVariable)
@@ -1025,7 +1027,7 @@ class OptimizationPanel(QWidget):
         self.btnRefreshOperands = QPushButton()
         self.btnRefreshOperands.setToolTip("Refresh current values")
         self.btnRefreshOperands.setFixedSize(25, 25)
-        self.btnRefreshOperands.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        self.btnRefreshOperands.setIcon(icon("refresh", mode="dark"))
         self.btnSortOperands = QPushButton("Sort by %")
         self.btnSortOperands.setObjectName("btnSortOperands")
         self.btnSortOperands.setCheckable(True)

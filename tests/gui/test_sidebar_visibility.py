@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt
-from PySide6.QtGui import QIcon
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -24,6 +23,7 @@ from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.main_window import MainWindow
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.panel_manager import PanelManager
+from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.sidebar import SidebarDockWidget, SidebarWidget
 
 
@@ -107,7 +107,7 @@ def test_leftmost_toolbar_sidebar_action_syncs_menu_keyboard_and_native_state(
     theme = "dark" if theme_path == THEME_DARK_PATH else "light"
     assert (
         button.icon().pixmap(24, 24).toImage()
-        == QIcon(f":/icons/{theme}/menu.svg").pixmap(24, 24).toImage()
+        == icon("menu", mode=theme).pixmap(24, 24).toImage()
     )
     assert (
         button.geometry().right()

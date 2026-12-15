@@ -25,7 +25,6 @@ from PySide6.QtGui import (
     QAction,
     QColor,
     QFont,
-    QIcon,
     QSyntaxHighlighter,
     QTextCharFormat,
 )
@@ -50,6 +49,8 @@ from PySide6.QtWidgets import (
 )
 from qtconsole.inprocess import QtInProcessKernelManager
 from qtconsole.rich_jupyter_widget import RichJupyterWidget
+
+from optiland_gui.theme.icons import icon, icon_file
 
 from ..config import DEFAULT_TAB_POSITION
 from .custom_dock_title_bar import CustomDockTitleBar
@@ -527,12 +528,13 @@ class PythonTerminalWidget(QWidget):
 
     def _toggle_snippets_collapse(self) -> None:
         """Toggle the Quick-Actions panel between collapsed and expanded states."""
-        icon_name = f":/icons/{self.current_theme}/flash.svg"
         if self.snippets_list.isVisible():
             self.snippets_list.setVisible(False)
             self.snippets_panel.setFixedWidth(40)
             self.snippets_title_label.setText("")
-            self.snippets_title_label.setPixmap(QIcon(icon_name).pixmap(24))
+            self.snippets_title_label.setPixmap(
+                icon("flash", mode=self.current_theme).pixmap(24)
+            )
         else:
             self.snippets_list.setVisible(True)
             self.snippets_panel.setFixedWidth(200)
@@ -733,16 +735,14 @@ class PythonTerminalWidget(QWidget):
             f"color: {theme_palette['title_snippets']};"
         )
 
-        self.btn_new_script.setIcon(QIcon(f":/icons/{theme_name}/add.svg"))
-        self.btn_run_script.setIcon(QIcon(f":/icons/{theme_name}/run.svg"))
-        self.btn_save_script.setIcon(QIcon(f":/icons/{theme_name}/save_settings.svg"))
-        self.btn_load_script.setIcon(QIcon(f":/icons/{theme_name}/load_settings.svg"))
-        self.btn_save_quick_action.setIcon(
-            QIcon(f":/icons/{theme_name}/add_quick_action.svg")
-        )
+        self.btn_new_script.setIcon(icon("add", mode=theme_name))
+        self.btn_run_script.setIcon(icon("run", mode=theme_name))
+        self.btn_save_script.setIcon(icon("save_settings", mode=theme_name))
+        self.btn_load_script.setIcon(icon("load_settings", mode=theme_name))
+        self.btn_save_quick_action.setIcon(icon("add_quick_action", mode=theme_name))
         self.script_tabs.setStyleSheet(
             "QTabBar::close-button {"
-            f" image: url(:/icons/{theme_name}/close.svg);"
+            f" image: url({icon_file('close', mode=theme_name)});"
             " margin: 2px 8px; }"
             "QTabBar::close-button:hover {"
             f" background: {theme_palette['btn_hover']}; }}"
@@ -772,8 +772,9 @@ class PythonTerminalWidget(QWidget):
                 highlighter.update_theme(theme_palette)
 
         if not self.snippets_list.isVisible():
-            icon_name = f":/icons/{self.current_theme}/flash.svg"
-            self.snippets_title_label.setPixmap(QIcon(icon_name).pixmap(24))
+            self.snippets_title_label.setPixmap(
+                icon("flash", mode=self.current_theme).pixmap(24)
+            )
 
     def shutdown_kernel(self) -> None:
         """Shut down the Jupyter kernel cleanly on application exit."""

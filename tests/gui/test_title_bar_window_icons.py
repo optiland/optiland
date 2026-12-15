@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QSize
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMenuBar
 
 from optiland_gui.main_window import MainWindow
+from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.custom_title_bar import CustomTitleBar
 from optiland_gui.widgets.frameless_window import FramelessWindow
 
@@ -50,9 +50,7 @@ def assert_window_action(window, theme):
     button = window.custom_title_bar_widget.maximize_button
     assert button.isChecked() is maximized
     assert button.toolTip() == ("Restore" if maximized else "Maximize")
-    expected = QIcon(
-        f":/icons/{theme}/{'maximize_restore' if maximized else 'maximize'}.svg"
-    )
+    expected = icon("maximize_restore" if maximized else "maximize", mode=theme)
     assert not expected.isNull()
     assert not button.icon().isNull()
     size = QSize(24, 24)
@@ -60,10 +58,10 @@ def assert_window_action(window, theme):
     assert image == expected.pixmap(size).toImage()
     if not maximized:
         # A hollow, single rectangle, rather than the offset Restore windows.
-        assert image.pixelColor(12, 4).alpha() > 0
-        assert image.pixelColor(4, 12).alpha() > 0
+        assert image.pixelColor(12, 3).alpha() > 0
+        assert image.pixelColor(3, 12).alpha() > 0
         assert image.pixelColor(12, 12).alpha() == 0
-        assert image.pixelColor(2, 12).alpha() == 0
+        assert image.pixelColor(1, 12).alpha() == 0
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
