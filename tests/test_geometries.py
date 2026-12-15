@@ -833,6 +833,59 @@ class TestEvenAsphere:
         assert np.isfinite(be.to_numpy(radius.grad))
         assert_allclose(radius.grad, central, rtol=1e-6, atol=0.0)
 
+    @pytest.mark.parametrize("radius", [8.0, np.inf])
+    def test_a_ray_with_a_nan_direction_does_not_change_the_others(
+        self, set_test_backend, radius
+    ):
+        """A ray lost at an earlier surface has a NaN direction (#1263).
+
+        Its seed was -z / 1e-14, about 1e14, which raised the tolerance of the
+        whole bundle to about 0.18 mm, so the other rays kept a seed off the
+        surface. With a curved base the seed is the plane seed, with a flat
+        base the seed of the base. The tolerance 1e-6 is the one that
+        Optic.surfaces.add gives an asphere.
+        """
+        x = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+        n = len(x)
+
+        def rays(lost):
+            m = n + lost
+            direction = [0.0] * n + [np.nan] * lost
+            return RealRays(
+                x=x + [0.0] * lost,
+                y=[0.0] * m,
+                z=[-1.0] * m,
+                L=direction,
+                M=direction,
+                N=[1.0] * n + [np.nan] * lost,
+                intensity=np.ones(m),
+                wavelength=np.full(m, 0.55),
+            )
+
+        def check():
+            geometry = geometries.EvenAsphere(
+                CoordinateSystem(),
+                radius=radius,
+                conic=0.0,
+                coefficients=[0.0, 0.03, -0.002],
+                tol=1e-6,
+            )
+            alone = be.to_numpy(geometry.distance(rays(0)))
+            with_lost = be.to_numpy(geometry.distance(rays(1)))
+            assert np.isnan(with_lost[n])
+            assert_allclose(with_lost[:n], alone, rtol=1e-12, atol=0.0)
+
+        check()
+        if be.get_backend() == "torch":
+            # The torch fixture turns gradient mode on, and its implicit step
+            # moves the hits most of the way to the surface. Check the plain
+            # solve too, with a geometry built while gradient mode is off.
+            be.grad_mode.disable()
+            try:
+                check()
+            finally:
+                be.grad_mode.enable()
+
 
 class TestPolynomialGeometry:
     def test_str(self, set_test_backend):
