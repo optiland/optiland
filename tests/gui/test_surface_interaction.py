@@ -5,7 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from PySide6.QtCore import QItemSelectionModel, QPoint, Qt
+from PySide6.QtCore import QItemSelectionModel, QPoint, QPointF, Qt
+from PySide6.QtGui import QEnterEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QWidget
 
@@ -200,6 +201,25 @@ def test_overlapping_window_and_pending_pointer_callbacks(qapp, minimal_optic):
     editor.close()
     editor.deleteLater()
     QTest.qWait(5)  # Owned timers must not access widgets after destruction.
+
+
+def test_hover_filter_ignores_widgets_outside_the_table(qapp, minimal_optic):
+    """No application-wide filter: PySide crashes wrapping QtWebEngine internals."""
+    editor, _ = make_editor(minimal_optic)
+    tracker = editor.hover_tracker
+    tracker.update_at = MagicMock()
+    outside = QWidget()
+    try:
+        position = QPointF(1, 1)
+        qapp.sendEvent(outside, QEnterEvent(position, position, position))
+        tracker.update_at.assert_not_called()
+        viewport = editor.tableWidget.viewport()
+        qapp.sendEvent(viewport, QEnterEvent(position, position, position))
+        tracker.update_at.assert_called()
+    finally:
+        outside.deleteLater()
+        editor.close()
+        editor.deleteLater()
 
 
 def test_keyboard_selection_scroll_and_pointer_leave(qapp, minimal_optic):
