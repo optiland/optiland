@@ -312,6 +312,8 @@ def _ideal_lens(field_type: str, object_distance: float = 100.0) -> Optic:
         ("object_height", 100.0),
         ("paraxial_image_height", 100.0),
         ("paraxial_image_height", np.inf),
+        ("real_image_height", 100.0),
+        ("real_image_height", np.inf),
     ],
 )
 def test_f_tan_is_linear_for_height_fields(
@@ -327,10 +329,44 @@ def test_f_tan_is_linear_for_height_fields(
         assert_allclose(be.to_numpy(line.data[0])[1:], 0.0, atol=1e-4)
 
 
-def test_f_theta_uses_the_angle_for_paraxial_image_height(set_test_backend):
+@pytest.mark.parametrize("field_type", ["paraxial_image_height", "real_image_height"])
+def test_f_theta_uses_the_angle_for_image_height_fields(set_test_backend, field_type):
     # A perfect lens maps tan(angle) linearly, so against an ideal linear in
     # the angle it shows tan(a) / a - 1. Here tan(a) = 20 mm / 50 mm.
-    op = _ideal_lens("paraxial_image_height", np.inf)
+    op = _ideal_lens(field_type, np.inf)
     line = analysis.Distortion(op, num_points=5, distortion_type="f-theta")
     expected = 100 * (0.4 / np.arctan(0.4) - 1)
     assert_allclose(be.to_numpy(line.data[0])[-1], expected, rtol=1e-4)
+
+
+@pytest.mark.parametrize("distortion_type", ["f-tan", "f-theta"])
+def test_real_image_height_matches_the_equivalent_angle_field(
+    set_test_backend, distortion_type
+):
+    # The same chief rays, given by angle or by their real image height, must
+    # give the same distortion. Treating the image height in mm as degrees
+    # gave -3.4 % instead of 0.064 % at the f-tan edge.
+    angle_lens = CookeTriplet()
+    by_angle = analysis.Distortion(
+        angle_lens, num_points=5, distortion_type=distortion_type
+    )
+    angle_lens.trace_generic(
+        Hx=0.0, Hy=1.0, Px=0.0, Py=0.0, wavelength=angle_lens.primary_wavelength
+    )
+    edge_height = float(be.to_numpy(angle_lens.surfaces.y[-1]).ravel()[0])
+
+    height_lens = CookeTriplet()
+    height_lens.fields.set_type("real_image_height")
+    for index in reversed(range(height_lens.fields.num_fields)):
+        height_lens.fields.remove(index)
+    for y in (0.0, edge_height):
+        height_lens.fields.add(y=y)
+    by_height = analysis.Distortion(
+        height_lens, num_points=5, distortion_type=distortion_type
+    )
+
+    assert_allclose(
+        be.to_numpy(by_height.data[0])[-1],
+        be.to_numpy(by_angle.data[0])[-1],
+        rtol=1e-6,
+    )

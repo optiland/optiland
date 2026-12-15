@@ -8,10 +8,13 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
 
-import optiland.backend as be
+from optiland.fileio._surface_common import (
+    SurfaceHandlerBase,
+    SurfaceHandlerRegistry,
+    parse_surface_kwargs,
+)
 from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 
 if TYPE_CHECKING:
@@ -21,34 +24,40 @@ if TYPE_CHECKING:
 # Registry
 # ---------------------------------------------------------------------------
 
-_REGISTRY: dict[str, BaseSurfaceHandler] = {}
-
-
-def register(handler: type[BaseSurfaceHandler]) -> type[BaseSurfaceHandler]:
-    """Class decorator to register a surface handler by its oslo_type key."""
-    _REGISTRY[handler.oslo_type] = handler()
-    return handler
+_registry = SurfaceHandlerRegistry("oslo_type", "OSLO")
+_REGISTRY = _registry.handlers
+register = _registry.register
 
 
 def get_handler(oslo_type: str) -> BaseSurfaceHandler:
-    """Look up a registered handler by OSLO surface type string."""
-    if oslo_type not in _REGISTRY:
-        raise NotImplementedError(
-            f"OSLO surface type '{oslo_type}' is not supported. "
-            "Supported types: " + ", ".join(sorted(_REGISTRY))
-        )
-    return _REGISTRY[oslo_type]
+    """Look up a registered handler by OSLO surface type string.
+
+    Args:
+        oslo_type: The OSLO surface type identifier (e.g. ``"standard"``).
+
+    Returns:
+        The registered handler instance.
+
+    Raises:
+        NotImplementedError: If ``oslo_type`` is not in the registry.
+    """
+    return _registry.get(oslo_type)
 
 
 def get_handler_for_optiland_type(optiland_type: str) -> BaseSurfaceHandler:
-    """Look up a registered handler by Optiland surface type string."""
-    for handler in _REGISTRY.values():
-        if handler.optiland_type == optiland_type:
-            return handler
-    raise NotImplementedError(
-        f"No handler registered for Optiland surface type '{optiland_type}'. "
-        "Supported types: " + ", ".join(h.optiland_type for h in _REGISTRY.values())
-    )
+    """Look up a registered handler by Optiland surface type string.
+
+    Args:
+        optiland_type: The Optiland surface type string
+            (e.g. ``"standard"``).
+
+    Returns:
+        The registered handler instance.
+
+    Raises:
+        NotImplementedError: If no handler matches ``optiland_type``.
+    """
+    return _registry.get_for_optiland_type(optiland_type)
 
 
 # ---------------------------------------------------------------------------
@@ -56,19 +65,10 @@ def get_handler_for_optiland_type(optiland_type: str) -> BaseSurfaceHandler:
 # ---------------------------------------------------------------------------
 
 
-class BaseSurfaceHandler(ABC):
+class BaseSurfaceHandler(SurfaceHandlerBase):
     """Handles serialisation and deserialisation for one OSLO surface type."""
 
     oslo_type: ClassVar[str]
-    optiland_type: ClassVar[str]
-
-    @abstractmethod
-    def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Convert a raw OsloDataParser surface dict to optiland surface kwargs."""
-
-    @abstractmethod
-    def format(self, surface: Surface) -> dict[str, Any]:
-        """Convert an Optiland Surface to a raw command dict for OsloDataFormatter."""
 
 
 # ---------------------------------------------------------------------------
@@ -84,11 +84,7 @@ class StandardSurfaceHandler(BaseSurfaceHandler):
     optiland_type: ClassVar[str] = "standard"
 
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "surface_type": self.optiland_type,
-            "radius": raw.get("RD", float(be.inf)),
-            "conic": raw.get("CC", 0.0),
-        }
+        return parse_surface_kwargs(self.optiland_type, raw, "RD", "CC")
 
     def format(self, surface: Surface) -> dict[str, Any]:
         geom = surface.geometry
@@ -119,12 +115,7 @@ class EvenAsphereSurfaceHandler(BaseSurfaceHandler):
             raw.get("AF", 0.0),
             raw.get("AG", 0.0),
         ]
-        return {
-            "surface_type": self.optiland_type,
-            "radius": raw.get("RD", float(be.inf)),
-            "conic": raw.get("CC", 0.0),
-            "coefficients": coeffs,
-        }
+        return parse_surface_kwargs(self.optiland_type, raw, "RD", "CC", coeffs)
 
     def format(self, surface: Surface) -> dict[str, Any]:
         geom = surface.geometry

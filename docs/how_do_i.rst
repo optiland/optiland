@@ -299,6 +299,10 @@ Interoperate with other tools
      - :doc:`Tutorial 1d <examples/Tutorial_1d_Saving_and_Loading>`
    * - export a prescription for a report?
      - :doc:`gallery/analysis/prescription`
+   * - let an AI assistant load a lens and run analyses without code?
+     - :ref:`mcp_server`
+   * - get spot, ray fan or distortion results as JSON-ready numbers?
+     - ``SpotDiagram(lens).to_dict()``; also ``RayFan`` and ``Distortion``
 
 ----
 

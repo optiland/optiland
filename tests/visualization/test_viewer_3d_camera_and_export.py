@@ -19,9 +19,10 @@ from optiland.visualization.system import OpticViewer3D
 
 # Camera recorded on upstream master with ReverseTelephoto.view() defaults
 # after a real render (interactor Start patched). Used to lock the default
-# preset so view() with no new arguments looks as before.
-_DEFAULT_POSITION = (-10.493988086870143, 0.014922022819519043, -3.6040260761915963)
-_DEFAULT_FOCAL = (0.0, 0.014922022819519043, 2.454680770635605)
+# preset so view() with no new arguments looks as before. Re-recorded when the
+# image plane started spanning the traced rays (#1313).
+_DEFAULT_POSITION = (-10.660548991489364, 0.0, -3.7001900593099712)
+_DEFAULT_FOCAL = (0.0, 0.0, 2.454680770635605)
 _DEFAULT_VIEW_UP = (0.0, 1.0, 0.0)
 
 _PRESETS = {

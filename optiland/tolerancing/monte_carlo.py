@@ -11,21 +11,21 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import math
 import operator
 import pickle
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import TYPE_CHECKING
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 
 import optiland.backend as be
+from optiland.tolerancing._plotting import plot_correlation_heatmap, plot_distributions
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
@@ -66,7 +66,14 @@ class MonteCarlo:
         self._results = pd.DataFrame()
         self._validate()
 
-    def run(self, num_iterations: int, seed: int | None = None, workers: int = 1):
+    def run(
+        self,
+        num_iterations: int,
+        seed: int | None = None,
+        workers: int = 1,
+        *,
+        callback: Callable[[int, int, dict], None] | None = None,
+    ) -> None:
         """Executes the Monte Carlo simulation for a specified number of
         iterations.
 
@@ -88,6 +95,16 @@ class MonteCarlo:
                 ``add_perturbation`` perturbations, whose samplers would repeat
                 the same values in every process). On Windows and macOS, call
                 it from code under ``if __name__ == "__main__":``.
+            callback (callable, optional): Called as
+                ``callback(index, total, row)`` once per finished trial, to
+                report progress. ``index`` is the trial index, ``total`` is
+                ``num_iterations`` and ``row`` is a copy of the trial's result
+                row. With one worker, trials are reported in order. With more,
+                they are reported in this process as each chunk of trials
+                finishes, so the order of the indices can vary. An exception
+                raised by the callback stops the run and propagates; trials
+                that have not started are cancelled. The callback must not
+                modify the tolerancing system. Defaults to None.
 
         Returns:
             None: The results are stored in the instance variable `_results`
@@ -121,7 +138,7 @@ class MonteCarlo:
         if workers > 1:
             self._check_parallel()
             self._results = pd.DataFrame(
-                self._run_parallel(num_iterations, seed, workers)
+                self._run_parallel(num_iterations, seed, workers, callback)
             )
             return
 
@@ -132,7 +149,9 @@ class MonteCarlo:
             generators = [np.random.default_rng(child) for child in children]
 
         try:
-            results = _run_trials(self.tolerancing, self.operand_names, generators)
+            results = _run_trials(
+                self.tolerancing, self.operand_names, generators, callback
+            )
             self._results = pd.DataFrame(results)
         finally:
             self.tolerancing.reset()
@@ -149,31 +168,42 @@ class MonteCarlo:
             )
 
     def _run_parallel(
-        self, num_iterations: int, seed: int | None, workers: int
+        self,
+        num_iterations: int,
+        seed: int | None,
+        workers: int,
+        callback: Callable[[int, int, dict], None] | None,
     ) -> list[dict]:
         """Run the trials in ``workers`` processes, in contiguous chunks.
+
+        The chunks are small (about eight per worker), so that progress is
+        reported often and a cancelled run stops soon.
 
         Returns:
             One result row per trial, in trial order.
         """
-        sequence = np.random.SeedSequence(seed)
-        chunks = [
-            list(chunk)
-            for chunk in np.array_split(
-                np.array(sequence.spawn(num_iterations), dtype=object),
-                min(workers, num_iterations),
-            )
-            if len(chunk)
-        ]
+        seeds = np.random.SeedSequence(seed).spawn(num_iterations)
+        size = max(1, math.ceil(num_iterations / (workers * 8)))
+        starts = range(0, num_iterations, size)
         payload = pickle.dumps(self.tolerancing)
-        with ProcessPoolExecutor(max_workers=len(chunks)) as executor:
-            futures = [executor.submit(_run_chunk, payload, chunk) for chunk in chunks]
-            try:
-                return [row for future in futures for row in future.result()]
-            except BaseException:
-                for future in futures:
-                    future.cancel()
-                raise
+        results: list[dict] = [{}] * num_iterations
+        executor = ProcessPoolExecutor(max_workers=min(workers, len(starts)))
+        try:
+            futures = {
+                executor.submit(_run_chunk, payload, seeds[s : s + size]): s
+                for s in starts
+            }
+            for future in as_completed(futures):
+                for index, row in enumerate(future.result(), futures[future]):
+                    results[index] = row
+                    if callback is not None:
+                        callback(index, num_iterations, dict(row))
+        except BaseException:
+            # do not wait for the chunks that are already running
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
+        executor.shutdown()
+        return results
 
     def get_results(self) -> pd.DataFrame:
         """Return the Monte Carlo analysis results.
@@ -294,25 +324,7 @@ class MonteCarlo:
             tuple: A tuple containing the figure and axes of the heatmap.
 
         """
-        df = self._results
-        corr = df.corr()
-        mask = np.triu(np.ones_like(corr, dtype=bool))
-        fig, ax = plt.subplots(figsize=figsize)
-        cmap = sns.diverging_palette(230, 20, as_cmap=True)
-        sns.heatmap(
-            corr,
-            mask=mask,
-            cmap=cmap,
-            center=0,
-            square=True,
-            linewidths=0.5,
-            vmin=vmin,
-            vmax=vmax,
-            cbar_kws={"shrink": 0.5},
-            ax=ax,
-        )
-        fig.tight_layout()
-        return fig, ax
+        return plot_correlation_heatmap(self._results, figsize, vmin, vmax)
 
     def _plot(
         self, plot_type: str, kde: bool = True
@@ -330,56 +342,9 @@ class MonteCarlo:
             ValueError: If an invalid plot type is provided.
 
         """
-        num = len(self.operand_names)
-        cols = 3
-        rows = (num + cols - 1) // cols
-
-        fig, axes = plt.subplots(rows, cols, figsize=(12, 4 * rows))
-        axes = axes.flatten()
-
-        colors = sns.color_palette("viridis", len(self.operand_names))
-
-        df = self._results
-        for i in range(num):
-            key = self.operand_names[i]
-            if plot_type == "histogram":
-                if kde:
-                    sns.kdeplot(
-                        df[key],
-                        ax=axes[i],
-                        color=colors[i],
-                        fill=True,
-                        alpha=0.3,
-                    )
-                else:
-                    sns.histplot(
-                        df[key],
-                        kde=False,
-                        ax=axes[i],
-                        color=colors[i],
-                        alpha=0.5,
-                    )
-
-            elif plot_type == "cdf":
-                data = df[key]
-                data_sorted = np.sort(data)
-                cdf = np.arange(1, len(data_sorted) + 1) / len(data_sorted)
-                axes[i].plot(data_sorted, cdf, color=colors[i])
-                axes[i].fill_between(data_sorted, 0, cdf, color=colors[i], alpha=0.3)
-                axes[i].grid()
-                axes[i].set_xlim([None, data_sorted[-1]])
-                axes[i].set_ylim([0, None])
-                axes[i].set_xlabel(key)
-                axes[i].set_title(key)
-
-            else:
-                raise ValueError(f"Invalid plot type: {plot_type}")
-
-        for j in range(num, len(axes)):
-            fig.delaxes(axes[j])
-
-        fig.tight_layout()
-        return fig, axes
+        return plot_distributions(
+            self._results, self.operand_names, plot_type, kde, clip_cdf_axes=True
+        )
 
     def _validate(self):
         """Validates the tolerancing system before performing Monte Carlo
@@ -421,6 +386,7 @@ def _run_trials(
     tolerancing: Tolerancing,
     operand_names: list[str],
     generators: list[np.random.Generator | None],
+    callback: Callable[[int, int, dict], None] | None = None,
 ) -> list[dict]:
     """Run one trial per generator and return one result row per trial.
 
@@ -429,6 +395,7 @@ def _run_trials(
         operand_names: Result column names of the operands.
         generators: Generator for the tolerances of each trial, or None to
             use each tolerance's own generator.
+        callback: Called as ``callback(index, total, row)`` after each trial.
 
     Returns:
         The result rows.
@@ -461,4 +428,6 @@ def _run_trials(
         result.update(compensator_result)
 
         results.append(result)
+        if callback is not None:
+            callback(len(results) - 1, len(generators), dict(result))
     return results

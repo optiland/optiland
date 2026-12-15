@@ -24,6 +24,7 @@ import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries._derivatives import derivative_requested
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
+from optiland.geometries.standard import _is_radius_infinite
 
 
 class EvenAsphere(NewtonRaphsonGeometry):
@@ -133,8 +134,13 @@ class EvenAsphere(NewtonRaphsonGeometry):
         return self._sag_and_terms(x, y)[0]
 
     def _base_terms(self, x, y):
-        """Return r**2 and the root sqrt(1 - (1 + k) r**2 / R**2) of the conic."""
+        """Return r**2 and the root sqrt(1 - (1 + k) r**2 / R**2) of the conic.
+
+        A flat base (R = inf) has no conic part: the root is None.
+        """
         r2 = x**2 + y**2
+        if _is_radius_infinite(self.radius):
+            return r2, None
         return r2, be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
 
     def _sag_and_terms(self, x, y):
@@ -145,7 +151,13 @@ class EvenAsphere(NewtonRaphsonGeometry):
         # The compiled trace plan repeats these expressions (_asphere_sag in
         # optiland/backend/numpy_backend/_trace_kernel.py). Change both.
         r2, root = self._base_terms(x, y)
-        z = r2 / (self.radius * (1 + root))
+        if root is None:
+            # Flat base: only the polynomial. The zero keeps the type and the
+            # shape of the conic expression, and r2 in the autograd graph (an
+            # expression with R = inf would put inf in the graph: NaN gradients).
+            z = be.zeros_like(self.radius) * r2
+        else:
+            z = r2 / (self.radius * (1 + root))
         # Use the length: the coefficients can also be an array or a tensor.
         n = len(self.coefficients)
         if n > 0:
@@ -165,9 +177,15 @@ class EvenAsphere(NewtonRaphsonGeometry):
         # and _step in optiland/backend/numpy_backend/_trace_kernel.py).
         # Change both.
         r2, root = terms
-        denom = self.radius * root
-        dfdx = x / denom
-        dfdy = y / denom
+        if root is None:
+            # Flat base: only the slopes of the polynomial (see _sag_and_terms).
+            zero = be.zeros_like(self.radius)
+            dfdx = zero * x
+            dfdy = zero * y
+        else:
+            denom = self.radius * root
+            dfdx = x / denom
+            dfdy = y / denom
         n = len(self.coefficients)
         if n > 0:
             # d(sag)/d(r2) of the polynomial, C1 + 2 C2 r2 + ... + n Cn r2^(n-1),

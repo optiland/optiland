@@ -304,6 +304,67 @@ class TestStandardGeometry:
         with pytest.raises(ValueError):
             geometries.StandardGeometry.from_dict({"invalid_key": "invalid_value"})
 
+    @pytest.mark.parametrize("radius", [be.inf, -be.inf])
+    @pytest.mark.parametrize("conic", [0.0, -0.5, 2.0])
+    def test_infinite_radius_is_a_plane(self, set_test_backend, radius, conic):
+        """With R = inf the sag is 0 and the normal is (0, 0, -1)."""
+        geometry = geometries.StandardGeometry(CoordinateSystem(), radius, conic)
+        x = be.array([[0.0, 0.3], [-1.2, 2.5]])
+        y = be.array([[0.0, -0.4], [0.7, 1.1]])
+        zeros = be.zeros_like(x)
+
+        assert_array_equal(geometry.sag(x, y), zeros)
+        assert_allclose(geometry.sag(), 0.0)
+        assert_allclose(geometry.sag(1.5, -2.0), 0.0)
+        rays = RealRays(x, y, zeros, 0.0, 0.0, 1.0, 1.0, 1.0)
+        nx, ny, nz = geometry.surface_normal(rays)
+        assert_array_equal(nx, zeros)
+        assert_array_equal(ny, zeros)
+        assert_array_equal(nz, -be.ones_like(x))
+
+    @pytest.mark.parametrize("conic", [0.0, -0.5, 2.0])
+    def test_infinite_radius_is_the_limit_of_a_huge_radius(
+        self, set_test_backend, conic
+    ):
+        """A radius of 1e12 mm gives the flat values within its own sag."""
+        flat = geometries.StandardGeometry(CoordinateSystem(), be.inf, conic)
+        huge = geometries.StandardGeometry(CoordinateSystem(), 1e12, conic)
+        x = be.array([0.0, 0.3, -1.2, 2.5])
+        y = be.array([0.0, -0.4, 0.7, 1.1])
+        rays = RealRays(x, y, be.zeros_like(x), 0.0, 0.0, 1.0, 1.0, 1.0)
+
+        assert_allclose(flat.sag(x, y), huge.sag(x, y), rtol=0.0, atol=1e-11)
+        for flat_n, huge_n in zip(
+            flat.surface_normal(rays), huge.surface_normal(rays), strict=True
+        ):
+            assert_allclose(flat_n, huge_n, rtol=0.0, atol=1e-11)
+
+    @pytest.mark.parametrize("conic", [0.0, -0.5])
+    def test_infinite_radius_gradients_are_finite(self, set_test_backend, conic):
+        """A flat surface has finite gradients in x and y, those of a huge radius.
+
+        Written with the radius, the backward pass of R = inf evaluates inf * 0
+        and gives NaN.
+        """
+        if be.get_backend() != "torch":
+            pytest.skip("Gradients need the torch backend.")
+
+        def gradients(radius):
+            geometry = geometries.StandardGeometry(CoordinateSystem(), radius, conic)
+            x = be.array([0.5, -1.2])
+            y = be.array([0.3, 0.7])
+            x.requires_grad_(True)
+            y.requires_grad_(True)
+            rays = RealRays(x, y, geometry.sag(x, y), 0.0, 0.0, 1.0, 1.0, 1.0)
+            nx, ny, nz = geometry.surface_normal(rays)
+            (nx + 2 * ny + 3 * nz + geometry.sag(x, y)).sum().backward()
+            return x.grad, y.grad
+
+        flat = gradients(be.inf)
+        for flat_grad, huge_grad in zip(flat, gradients(1e12), strict=True):
+            assert np.all(np.isfinite(be.to_numpy(flat_grad)))
+            assert_allclose(flat_grad, huge_grad, rtol=0.0, atol=1e-11)
+
 
 # The tests of Horner's method in EvenAsphere compare it with the sum of powers
 # that EvenAsphere used before. Both forms evaluate the same polynomial with
@@ -600,6 +661,177 @@ class TestEvenAsphere:
         geometry.sag(x, y).sum().backward()
         assert coefficients.grad is not None
         assert_allclose(coefficients.grad[0], (x**2 + y**2).sum(), rtol=1e-14, atol=0.0)
+
+    @pytest.mark.parametrize("radius", [be.inf, -be.inf])
+    @pytest.mark.parametrize("conic", [0.0, -0.6])
+    @pytest.mark.parametrize("coefficients", [[], [1e-3], [1e-3, -1e-5]])
+    def test_flat_base_is_the_polynomial(
+        self, set_test_backend, radius, conic, coefficients
+    ):
+        """With R = inf, the sag and the slopes are those of the polynomial alone."""
+        geometry = geometries.EvenAsphere(
+            CoordinateSystem(), radius, conic, coefficients=coefficients
+        )
+        x = be.array([[0.0, 0.3], [-1.2, 2.5]])
+        y = be.array([[0.0, -0.4], [0.7, 1.1]])
+        r2 = x**2 + y**2
+        polynomial = be.zeros_like(r2)
+        d_polynomial = be.zeros_like(r2)
+        for i, c in enumerate(coefficients, start=1):
+            polynomial = polynomial + c * r2**i
+            d_polynomial = d_polynomial + i * c * r2 ** (i - 1)
+        mag = be.sqrt((2 * x * d_polynomial) ** 2 + (2 * y * d_polynomial) ** 2 + 1)
+
+        assert_allclose(geometry.sag(x, y), polynomial, rtol=1e-14, atol=0.0)
+        nx, ny, nz = geometry._surface_normal(x, y)
+        assert_allclose(nx, 2 * x * d_polynomial / mag, rtol=1e-14, atol=0.0)
+        assert_allclose(ny, 2 * y * d_polynomial / mag, rtol=1e-14, atol=0.0)
+        assert_allclose(nz, -1 / mag, rtol=1e-14, atol=0.0)
+        assert_allclose(geometry.sag(), 0.0)
+
+    @pytest.mark.parametrize("conic", [0.0, -0.6])
+    def test_flat_base_is_the_limit_of_a_huge_radius(self, set_test_backend, conic):
+        """A base radius of 1e12 mm gives the flat-base values within its own sag."""
+        coefficients = [1e-3, -1e-5]
+        flat = geometries.EvenAsphere(
+            CoordinateSystem(), be.inf, conic, coefficients=coefficients
+        )
+        huge = geometries.EvenAsphere(
+            CoordinateSystem(), 1e12, conic, coefficients=coefficients
+        )
+        x = be.array([0.0, 0.3, -1.2, 2.5])
+        y = be.array([0.0, -0.4, 0.7, 1.1])
+
+        assert_allclose(flat.sag(x, y), huge.sag(x, y), rtol=0.0, atol=1e-11)
+        for flat_n, huge_n in zip(
+            flat._surface_normal(x, y), huge._surface_normal(x, y), strict=True
+        ):
+            assert_allclose(flat_n, huge_n, rtol=0.0, atol=1e-11)
+
+    def test_flat_base_distance_matches_a_huge_radius(self, set_test_backend):
+        """The Newton-Raphson distance to a flat-base asphere."""
+        coefficients = [1e-3, -1e-5]
+        flat = geometries.EvenAsphere(
+            CoordinateSystem(), be.inf, coefficients=coefficients
+        )
+        huge = geometries.EvenAsphere(
+            CoordinateSystem(), 1e12, coefficients=coefficients
+        )
+        x = be.array([0.0, 0.3, -1.2, 2.5])
+        y = be.array([0.0, -0.4, 0.7, 1.1])
+        L = be.array([0.0, 0.05, -0.02, 0.1])
+        M = be.array([0.0, 0.01, 0.03, -0.05])
+        N = be.sqrt(1 - L**2 - M**2)
+        z = be.full_like(x, -3.0)
+
+        def distance(geometry):
+            return geometry.distance(RealRays(x, y, z, L, M, N, 1.0, 0.55))
+
+        assert np.all(np.isfinite(be.to_numpy(distance(flat))))
+        assert_allclose(distance(flat), distance(huge), rtol=0.0, atol=1e-9)
+
+    def test_flat_base_gradients_are_finite(self, set_test_backend):
+        """A flat base has finite gradients that match central differences.
+
+        Written with the radius, the backward pass of R = inf evaluates inf * 0
+        and gives NaN.
+        """
+        if be.get_backend() != "torch":
+            pytest.skip("Gradients need the torch backend.")
+        geometry = geometries.EvenAsphere(
+            CoordinateSystem(), be.inf, coefficients=[0.0, 1e-5]
+        )
+        y = be.array([0.3])
+
+        def nx_at(x):
+            return geometry._surface_normal(x, y)[0]
+
+        x = be.array([0.5])
+        x.requires_grad_(True)
+        nx_at(x).sum().backward()
+        h = 1e-6
+        central = (nx_at(be.array([0.5 + h])) - nx_at(be.array([0.5 - h]))) / (2 * h)
+        assert np.all(np.isfinite(be.to_numpy(x.grad)))
+        assert_allclose(x.grad, central, rtol=1e-6, atol=0.0)
+
+    def test_flat_base_gradient_in_the_coefficients(self, set_test_backend):
+        """With R = inf, d(sag)/dC_i = r^(2i): the coefficients stay in the graph."""
+        if be.get_backend() != "torch":
+            pytest.skip("Gradients need the torch backend.")
+        coefficients = be.array([1e-3, -1e-5])
+        coefficients.requires_grad_(True)
+        geometry = geometries.EvenAsphere(CoordinateSystem(), be.inf)
+        geometry.coefficients = coefficients
+        x = be.array([1.0, 2.0])
+        y = be.array([0.5, -1.0])
+        r2 = x**2 + y**2
+        geometry.sag(x, y).sum().backward()
+        assert_allclose(coefficients.grad[0], r2.sum(), rtol=1e-14, atol=0.0)
+        assert_allclose(coefficients.grad[1], (r2**2).sum(), rtol=1e-14, atol=0.0)
+
+    def test_flat_base_jacobian_with_torch_func(self, set_test_backend):
+        """torch.func.jacrev over the points gives the finite slopes of a flat base."""
+        if be.get_backend() != "torch":
+            pytest.skip("Gradients need the torch backend.")
+        torch = pytest.importorskip("torch")
+        geometry = geometries.EvenAsphere(
+            CoordinateSystem(), be.inf, coefficients=[0.0, 1e-5]
+        )
+        x = be.array([0.5, -1.2, 2.0])
+        y = be.array([0.3, 0.7, -0.1])
+
+        jacobian = torch.func.jacrev(lambda v: geometry.sag(v, y))(x)
+
+        # The polynomial C_2 r2^2 has d(sag)/dx = 2 x * 2 C_2 r2 = 4 C_2 x r2.
+        expected = torch.diag(4e-5 * x * (x**2 + y**2))
+        assert_allclose(jacobian, expected, rtol=1e-12, atol=1e-15)
+
+    def test_flat_base_gradient_through_a_ray_trace(self, set_test_backend):
+        """The gradient of a loss on traced rays w.r.t. another surface is finite.
+
+        The rear surface is a flat even asphere. The gradient of the loss w.r.t.
+        the front radius must agree with a central difference.
+        """
+        if be.get_backend() != "torch":
+            pytest.skip("Gradients need the torch backend.")
+
+        def loss(radius):
+            optic = Optic()
+            optic.surfaces.add(index=0, thickness=be.inf)
+            optic.surfaces.add(
+                index=1,
+                radius=20.0,
+                thickness=3.0,
+                material=IdealMaterial(n=1.5),
+                is_stop=True,
+            )
+            optic.surfaces.add(
+                index=2,
+                radius=be.inf,
+                thickness=40.0,
+                surface_type="even_asphere",
+                conic=0.0,
+                coefficients=[0.0, 1e-5],
+            )
+            optic.surfaces.add(index=3)
+            optic.set_aperture("EPD", 6.0)
+            optic.fields.set_type("angle")
+            optic.fields.add(y=0.0)
+            optic.fields.add(y=5.0)
+            optic.wavelengths.add(0.55, is_primary=True)
+            optic.updater.set_radius(radius, 1)
+            rays = optic.ray_tracer.trace(
+                0.0, 1.0, 0.55, num_rays=6, distribution="hexapolar"
+            )
+            return (rays.x**2 + rays.y**2).mean()
+
+        radius = be.array(20.0)
+        radius.requires_grad_(True)
+        loss(radius).backward()
+        h = 1e-4
+        central = (loss(20.0 + h) - loss(20.0 - h)) / (2 * h)
+        assert np.isfinite(be.to_numpy(radius.grad))
+        assert_allclose(radius.grad, central, rtol=1e-6, atol=0.0)
 
 
 class TestPolynomialGeometry:

@@ -126,22 +126,7 @@ class ParticleSwarm(OptimizerGeneric):
         x0 = np.asarray(be.to_numpy(x0_backend), dtype=float)
         ndim = x0.size
 
-        # Read variable bounds from the optimization problem
-        bounds = [var.bounds for var in self.problem.variables]
-        if any(bound is None or len(bound) != 2 for bound in bounds):
-            raise ValueError("PSO requires all variables to have finite bounds.")
-
-        lower = np.asarray([bound[0] for bound in bounds], dtype=float)
-        upper = np.asarray([bound[1] for bound in bounds], dtype=float)
-
-        # This implementation relies on box-bounded search:
-        # particles are initialized uniformly inside [lower, upper] and clipped
-        # back into that box after each move.
-        # Therefore every variable must have valid finite bounds.
-        if np.any(~np.isfinite(lower)) or np.any(~np.isfinite(upper)):
-            raise ValueError("PSO requires all variables to have finite bounds.")
-        if np.any(upper < lower):
-            raise ValueError("Each variable bound must satisfy lower <= upper.")
+        lower, upper = self._read_bounds()
 
         # Heuristic default swarm size:
         # - at least 20 particles to maintain some search diversity,
@@ -155,72 +140,14 @@ class ParticleSwarm(OptimizerGeneric):
 
         rng = np.random.default_rng(seed)
 
-        # Per-dimension search span. Useful for initialization and for detecting
-        # fixed variables, i.e. dimensions where lower == upper.
-        span = upper - lower
-        movable_mask = span > 0.0
+        swarm = _Swarm(lower, upper, (inertia, individual, social))
+        swarm.initialize(rng, x0, swarm_size)
 
-        # Initialize swarm positions.
-        #
-        # Standard PSO practice is to spread particles across the feasible box
-        # to obtain broad initial coverage. That gives the swarm a chance to
-        # discover promising basins early instead of starting from a narrow cloud.
-        # Positions is the state vector of the problem.
-        # Each row `positions[i]` is one particle, each particle contains all variables.
-        positions = rng.uniform(lower, upper, size=(swarm_size, ndim))
-
-        # Inject the current design as the first particle. This is an informed
-        # engineering decision:
-        #   - it guarantees the existing design is evaluated,
-        #   - it prevents losing a potentially good baseline,
-        #   - it can accelerate convergence when the current point is already
-        #     near a useful region.
-        #
-        # We still clip it for safety in case stored variable values drifted
-        # slightly outside the formal bounds.
-        # Position[0] is the initial state vector of the problem.
-        positions[0] = np.clip(x0, lower, upper)
-
-        # Initialize swarm velocities.
-        #
-        # Starting at zero everywhere would make the first movement depend only
-        # on the individual/social terms, which are initially weak or degenerate
-        # because personal best = current position and the global best may be
-        # poorly informative at iteration 0.
-        #
-        # Giving particles random initial velocities encourages immediate motion
-        # and better early exploration.
-        velocities = np.zeros((swarm_size, ndim), dtype=float)
-        if np.any(movable_mask):
-            velocities[:, movable_mask] = rng.uniform(
-                -span[movable_mask],
-                span[movable_mask],
-                size=(swarm_size, int(np.count_nonzero(movable_mask))),
-            )
-
-        # Evaluate the initial swarm.
-        #
-        # At iteration 0, each particle's personal best is simply its starting
-        # position, because that is the only point it has visited.
-        personal_best_positions = positions.copy()
-        personal_best_values = np.empty(swarm_size, dtype=float)
-        nfev = 0
-
-        for i in range(swarm_size):
-            personal_best_values[i] = float(self._fun(positions[i]))
-            nfev += 1
-
-        # The global best is the best personal best among all particles.
-        # In standard global-best PSO, every particle is influenced by this same
-        # elite point, which typically accelerates convergence but can increase
-        # the risk of premature swarm collapse on difficult multimodal problems.
-        best_idx = int(np.argmin(personal_best_values))
-        global_best_position = personal_best_positions[best_idx].copy()
-        global_best_value = float(personal_best_values[best_idx])
+        self._evaluate_initial(swarm)
 
         if disp:
             print(
-                f"PSO start: best merit = {global_best_value:.12g}, "
+                f"PSO start: best merit = {swarm.global_best_value:.12g}, "
                 f"swarm_size = {swarm_size}, ndim = {ndim}"
             )
 
@@ -229,82 +156,12 @@ class ParticleSwarm(OptimizerGeneric):
         no_improve_count = 0
 
         for iteration in range(1, maxiter + 1):
-            prev_global_best_value = global_best_value
+            prev_global_best_value = swarm.global_best_value
 
-            # r1 and r2 are defined as independently sampled random coefficients.
-            # In PSO this stochasticity is important:
-            #   - it prevents deterministic lockstep motion,
-            #   - it diversifies trajectories even under the same global best,
-            #   - it helps the swarm probe neighborhoods rather than collapsing
-            #     along a single rigid path.
-            r1 = rng.random((swarm_size, ndim))
-            r2 = rng.random((swarm_size, ndim))
+            swarm.move(rng)
+            self._evaluate_moved(swarm)
 
-            # Core PSO velocity update:
-            #
-            #   v <- w*v
-            #        + c1*r1*(pbest - x)
-            #        + c2*r2*(gbest - x)
-            #
-            # Interpretation:
-            #   - inertia * velocities:
-            #       preserves momentum, enabling exploration and directional
-            #       continuity across iterations.
-            #
-            #   - individual * r1 * (personal_best_positions - positions):
-            #       pulls each particle back toward what it has discovered to
-            #       be good in the past.
-            #
-            #   - social * r2 * (global_best_position - positions):
-            #       pulls each particle toward the best-known point found by the
-            #       swarm as a whole.
-            #
-            # This simple model is one of the reasons PSO is attractive:
-            # it can search effectively without requiring gradients or Hessians.
-            velocities = (
-                inertia * velocities
-                + individual * r1 * (personal_best_positions - positions)
-                + social * r2 * (global_best_position - positions)
-            )
-
-            # Advance particles (ie update each particle in the state vector)
-            positions = positions + velocities  # shape (swarm_size, ndim)
-
-            # Enforce feasibility with simple box clipping.
-            positions = np.clip(positions, lower, upper)
-
-            # Zero velocity for fixed variables and for particles stuck on bounds.
-            #
-            # For fixed variables (lower == upper), velocity must remain zero.
-            # Otherwise meaningless numerical motion could accumulate.
-            #
-            # Note: despite the comment, the actual code only guarantees zero
-            # velocity for fixed variables. It does not explicitly zero the
-            # velocity of movable variables that happen to sit on bounds.
-            # If bound-stick behavior becomes important, a more explicit rule
-            # could be implemented here.
-            velocities[:, ~movable_mask] = 0.0
-
-            for i in range(swarm_size):
-                # Evaluate the current particle position (ie merit function value)
-                merit_function_value = float(self._fun(positions[i]))
-                nfev += 1
-
-                # Personal-best update:
-                # if the particle improved upon its own historical record,
-                # retain this position as its new memory anchor.
-                if merit_function_value < personal_best_values[i]:
-                    personal_best_values[i] = merit_function_value
-                    personal_best_positions[i] = positions[i].copy()
-
-                    # Global-best update:
-                    # only triggered when a personal best beats the current
-                    # best-known swarm solution.
-                    if merit_function_value < global_best_value:
-                        global_best_value = merit_function_value
-                        global_best_position = positions[i].copy()
-
-            improvement = prev_global_best_value - global_best_value
+            improvement = prev_global_best_value - swarm.global_best_value
 
             # Stall-based convergence criterion.
             #
@@ -324,7 +181,7 @@ class ParticleSwarm(OptimizerGeneric):
             if disp:
                 print(
                     f"Iter {iteration:4d} | "
-                    f"best merit = {global_best_value:.12g} | "
+                    f"best merit = {swarm.global_best_value:.12g} | "
                     f"improvement = {improvement:.6g}"
                 )
 
@@ -338,28 +195,22 @@ class ParticleSwarm(OptimizerGeneric):
                 )
                 break
 
-        if success and global_best_value == _FAILED_EVALUATION_MERIT:
+        if success and swarm.global_best_value == _FAILED_EVALUATION_MERIT:
             success = False
             message = (
                 "No valid merit evaluation: every candidate failed (NaN or "
                 "ValueError), so the returned point is not a solution. " + message
             )
 
-        # Update problem variables with the final best solution found by the swarm.
-        for idvar, var in enumerate(self.problem.variables):
-            var.update(global_best_position[idvar])
-
-        # Recompute the optical system so that the problem state is consistent
-        # with the final optimized variable values.
-        self.problem.update_optics()
+        self._apply_best(swarm)
 
         # Return a SciPy-style result object for consistency
         # with the optimizer ecosystem.
         return optimize.OptimizeResult(
-            x=global_best_position.copy(),
-            fun=float(global_best_value),
+            x=swarm.global_best_position.copy(),
+            fun=float(swarm.global_best_value),
             nit=iteration,
-            nfev=nfev,
+            nfev=swarm.nfev,
             success=success,
             message=message,
             swarm_size=swarm_size,
@@ -367,3 +218,232 @@ class ParticleSwarm(OptimizerGeneric):
             individual=individual,
             social=social,
         )
+
+    def _evaluate_initial(self, swarm: _Swarm) -> None:
+        """Evaluate the initial swarm and seed the global best.
+
+        At iteration 0, each particle's personal best is simply its starting
+        position, because that is the only point it has visited.
+        """
+        for i in range(swarm.positions.shape[0]):
+            swarm.personal_best_values[i] = float(self._fun(swarm.positions[i]))
+            swarm.nfev += 1
+        swarm.seed_global_best()
+
+    def _evaluate_moved(self, swarm: _Swarm) -> None:
+        """Evaluate every particle at its new position and update the bests."""
+        for i in range(swarm.positions.shape[0]):
+            # Evaluate the current particle position (ie merit function value)
+            swarm.record(i, float(self._fun(swarm.positions[i])))
+            swarm.nfev += 1
+
+    def _apply_best(self, swarm: _Swarm) -> None:
+        """Write the swarm's best solution to the problem and refresh the optics."""
+        # Update problem variables with the final best solution found by the swarm.
+        for idvar, var in enumerate(self.problem.variables):
+            var.update(swarm.global_best_position[idvar])
+
+        # Recompute the optical system so that the problem state is consistent
+        # with the final optimized variable values.
+        self.problem.update_optics()
+
+    def _read_bounds(self) -> tuple[np.ndarray, np.ndarray]:
+        """Validate and return the finite lower and upper variable bounds.
+
+        Raises:
+            ValueError: If a variable has no finite bounds, or a lower bound
+                exceeds its upper bound.
+        """
+        bounds = [var.bounds for var in self.problem.variables]
+        if any(bound is None or len(bound) != 2 for bound in bounds):
+            raise ValueError("PSO requires all variables to have finite bounds.")
+
+        lower = np.asarray([bound[0] for bound in bounds], dtype=float)
+        upper = np.asarray([bound[1] for bound in bounds], dtype=float)
+
+        # This implementation relies on box-bounded search:
+        # particles are initialized uniformly inside [lower, upper] and clipped
+        # back into that box after each move.
+        # Therefore every variable must have valid finite bounds.
+        if np.any(~np.isfinite(lower)) or np.any(~np.isfinite(upper)):
+            raise ValueError("PSO requires all variables to have finite bounds.")
+        if np.any(upper < lower):
+            raise ValueError("Each variable bound must satisfy lower <= upper.")
+        return lower, upper
+
+
+class _Swarm:
+    """State and dynamics of a particle swarm inside a bounding box.
+
+    Args:
+        lower: Lower bound of each variable.
+        upper: Upper bound of each variable.
+        coefficients: ``(inertia, individual, social)`` of the velocity update.
+
+    Attributes:
+        positions: Particle positions, shape ``(swarm_size, ndim)``.
+        velocities: Particle velocities, same shape.
+        personal_best_positions: Best position visited by each particle.
+        personal_best_values: Merit at each personal best.
+        global_best_position: Best personal best of the swarm.
+        global_best_value: Merit at the global best.
+        nfev: Merit evaluations counted so far.
+    """
+
+    def __init__(
+        self,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        coefficients: tuple[float, float, float],
+    ) -> None:
+        self.lower = lower
+        self.upper = upper
+        self.inertia, self.individual, self.social = coefficients
+        # Per-dimension search span. Useful for initialization and for detecting
+        # fixed variables, i.e. dimensions where lower == upper.
+        self.span = upper - lower
+        self.movable_mask = self.span > 0.0
+        self.nfev = 0
+
+    def initialize(self, rng: np.random.Generator, x0: np.ndarray, size: int) -> None:
+        """Draw the initial positions and velocities, current design first.
+
+        Args:
+            rng: Random generator (positions are drawn before velocities).
+            x0: The current design, injected as the first particle.
+            size: Number of particles.
+        """
+        lower, upper = self.lower, self.upper
+        span, movable_mask = self.span, self.movable_mask
+        ndim = x0.size
+
+        # Initialize swarm positions.
+        #
+        # Standard PSO practice is to spread particles across the feasible box
+        # to obtain broad initial coverage. That gives the swarm a chance to
+        # discover promising basins early instead of starting from a narrow cloud.
+        # Positions is the state vector of the problem.
+        # Each row `positions[i]` is one particle, each particle contains all variables.
+        self.positions = rng.uniform(lower, upper, size=(size, ndim))
+
+        # Inject the current design as the first particle. This is an informed
+        # engineering decision:
+        #   - it guarantees the existing design is evaluated,
+        #   - it prevents losing a potentially good baseline,
+        #   - it can accelerate convergence when the current point is already
+        #     near a useful region.
+        #
+        # We still clip it for safety in case stored variable values drifted
+        # slightly outside the formal bounds.
+        # Position[0] is the initial state vector of the problem.
+        self.positions[0] = np.clip(x0, lower, upper)
+
+        # Initialize swarm velocities.
+        #
+        # Starting at zero everywhere would make the first movement depend only
+        # on the individual/social terms, which are initially weak or degenerate
+        # because personal best = current position and the global best may be
+        # poorly informative at iteration 0.
+        #
+        # Giving particles random initial velocities encourages immediate motion
+        # and better early exploration.
+        self.velocities = np.zeros((size, ndim), dtype=float)
+        if np.any(movable_mask):
+            self.velocities[:, movable_mask] = rng.uniform(
+                -span[movable_mask],
+                span[movable_mask],
+                size=(size, int(np.count_nonzero(movable_mask))),
+            )
+
+        self.personal_best_positions = self.positions.copy()
+        self.personal_best_values = np.empty(size, dtype=float)
+
+    def seed_global_best(self) -> None:
+        """Take the best personal best as the global best.
+
+        In standard global-best PSO, every particle is influenced by this same
+        elite point, which typically accelerates convergence but can increase
+        the risk of premature swarm collapse on difficult multimodal problems.
+        """
+        best_idx = int(np.argmin(self.personal_best_values))
+        self.global_best_position = self.personal_best_positions[best_idx].copy()
+        self.global_best_value = float(self.personal_best_values[best_idx])
+
+    def move(self, rng: np.random.Generator) -> None:
+        """Advance every particle one step and clip it back into the box."""
+        shape = self.positions.shape
+
+        # r1 and r2 are defined as independently sampled random coefficients.
+        # In PSO this stochasticity is important:
+        #   - it prevents deterministic lockstep motion,
+        #   - it diversifies trajectories even under the same global best,
+        #   - it helps the swarm probe neighborhoods rather than collapsing
+        #     along a single rigid path.
+        r1 = rng.random(shape)
+        r2 = rng.random(shape)
+
+        # Core PSO velocity update:
+        #
+        #   v <- w*v
+        #        + c1*r1*(pbest - x)
+        #        + c2*r2*(gbest - x)
+        #
+        # Interpretation:
+        #   - inertia * velocities:
+        #       preserves momentum, enabling exploration and directional
+        #       continuity across iterations.
+        #
+        #   - individual * r1 * (personal_best_positions - positions):
+        #       pulls each particle back toward what it has discovered to
+        #       be good in the past.
+        #
+        #   - social * r2 * (global_best_position - positions):
+        #       pulls each particle toward the best-known point found by the
+        #       swarm as a whole.
+        #
+        # This simple model is one of the reasons PSO is attractive:
+        # it can search effectively without requiring gradients or Hessians.
+        self.velocities = (
+            self.inertia * self.velocities
+            + self.individual * r1 * (self.personal_best_positions - self.positions)
+            + self.social * r2 * (self.global_best_position - self.positions)
+        )
+
+        # Advance particles (ie update each particle in the state vector)
+        self.positions = self.positions + self.velocities  # (swarm_size, ndim)
+
+        # Enforce feasibility with simple box clipping.
+        self.positions = np.clip(self.positions, self.lower, self.upper)
+
+        # Zero velocity for fixed variables and for particles stuck on bounds.
+        #
+        # For fixed variables (lower == upper), velocity must remain zero.
+        # Otherwise meaningless numerical motion could accumulate.
+        #
+        # Note: despite the comment, the actual code only guarantees zero
+        # velocity for fixed variables. It does not explicitly zero the
+        # velocity of movable variables that happen to sit on bounds.
+        # If bound-stick behavior becomes important, a more explicit rule
+        # could be implemented here.
+        self.velocities[:, ~self.movable_mask] = 0.0
+
+    def record(self, index: int, value: float) -> None:
+        """Update the personal and global bests with a particle's new merit.
+
+        Args:
+            index: Particle index.
+            value: Merit of the particle's current position.
+        """
+        # Personal-best update:
+        # if the particle improved upon its own historical record,
+        # retain this position as its new memory anchor.
+        if value < self.personal_best_values[index]:
+            self.personal_best_values[index] = value
+            self.personal_best_positions[index] = self.positions[index].copy()
+
+            # Global-best update:
+            # only triggered when a personal best beats the current
+            # best-known swarm solution.
+            if value < self.global_best_value:
+                self.global_best_value = value
+                self.global_best_position = self.positions[index].copy()

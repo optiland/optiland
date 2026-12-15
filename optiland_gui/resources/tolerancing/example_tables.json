@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "notes": "Numbers are core units unless an entry says display_unit 'pct' (percent of the nominal). Fringe and irregularity values use one fringe = half a test wavelength.",
+  "tables": [
+    {
+      "name": "Commercial (example)",
+      "description": "Optimax Commercial column, prototype optics f/1 or slower. Radius uses the chart's fringe alternative (5 fr). Irregularity 1 wave PV = 2 fringes. Wedge (ETD), diameter and sag rows are not applied. Thickness is the chart's centre-thickness value; applying the table also places it on air gaps, so review those rows.",
+      "source": {
+        "url": "https://www.optimaxsi.com/manufacturing-tolerance-chart",
+        "publisher": "Optimax Systems, Inc.",
+        "accessed": "2026-12-13"
+      },
+      "values": {
+        "fringes": 5,
+        "irregularity": 2,
+        "thickness": 0.15,
+        "index": 0.001,
+        "abbe": {"limit": 0.8, "display_unit": "pct"}
+      }
+    },
+    {
+      "name": "Precision (example)",
+      "description": "Optimax Precision column, prototype optics f/1 or slower. Radius uses the chart's fringe alternative (3 fr). Irregularity 0.25 wave PV = 0.5 fringes. Wedge (ETD), diameter and sag rows are not applied. Thickness is the chart's centre-thickness value; applying the table also places it on air gaps, so review those rows.",
+      "source": {
+        "url": "https://www.optimaxsi.com/manufacturing-tolerance-chart",
+        "publisher": "Optimax Systems, Inc.",
+        "accessed": "2026-12-13"
+      },
+      "values": {
+        "fringes": 3,
+        "irregularity": 0.5,
+        "thickness": 0.05,
+        "index": 0.0005,
+        "abbe": {"limit": 0.5, "display_unit": "pct"}
+      }
+    },
+    {
+      "name": "High precision (example)",
+      "description": "Optimax High Precision column, prototype optics f/1 or slower. Radius uses the chart's fringe alternative (1 fr). Irregularity 0.05 wave PV = 0.1 fringes. The chart gives no index or Abbe number (melt rebalanced and controlled), so none is applied. Wedge (ETD), diameter and sag rows are not applied. Thickness is the chart's centre-thickness value; applying the table also places it on air gaps, so review those rows.",
+      "source": {
+        "url": "https://www.optimaxsi.com/manufacturing-tolerance-chart",
+        "publisher": "Optimax Systems, Inc.",
+        "accessed": "2026-12-13"
+      },
+      "values": {
+        "fringes": 1,
+        "irregularity": 0.1,
+        "thickness": 0.02
+      }
+    }
+  ]
+}

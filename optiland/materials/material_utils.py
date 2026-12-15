@@ -91,6 +91,10 @@ def get_nd_vd(glass: str) -> tuple[float, float]:
         the refractive index and Abbe number, in the form:
         glass_dict = {'S-BSM22': (1.62, 53.16), 'LF5G19': (1.59, 39.89), ...}
     """
+    fast = _table_nd_vd(glass)
+    if fast is not None:
+        return fast
+
     material = Material(glass)
     yml_path, _ = material._retrieve_file()
     with Path(yml_path).open("r", encoding="utf-8") as f:
@@ -102,6 +106,21 @@ def get_nd_vd(glass: str) -> tuple[float, float]:
     except KeyError:
         nd, vd = 0, 0
     return nd, vd
+
+
+def _table_nd_vd(glass: str) -> tuple[float, float] | None:
+    """Look up catalog (n_d, V_d) in the pre-parsed glass table.
+
+    Only unambiguous built-in names are answered; anything else (user
+    materials registered, duplicate names, no catalog nd/Vd) returns ``None``
+    so :func:`get_nd_vd` keeps its file-based behavior.
+    """
+    from optiland.materials.glass_table import GlassTable
+    from optiland.materials.registry import MaterialRegistry
+
+    if getattr(MaterialRegistry.instance(), "_user_entries", None):
+        return None
+    return GlassTable.load(include_user_catalogs=False)._catalog_nd_vd(glass)
 
 
 def downsample_glass_map(glass_dict: dict, num_glasses_to_keep: int) -> dict:

@@ -74,15 +74,35 @@ def assert_clipped_sphere(optic: Optic, k: float) -> None:
 
 
 @pytest.mark.parametrize("k", [0, 1e-6])
-def test_extinction_before_geometry_miss_survives_native_reload(
-    k, tmp_path, set_test_backend
+def test_extinction_before_geometry_miss_survives_dict_round_trip(
+    k, set_test_backend
 ):
     optic = clipped_sphere(k)
-    snapshot = optic.to_dict()
     assert_clipped_sphere(optic, k)
-    assert_clipped_sphere(Optic.from_dict(snapshot), k)
-    path = tmp_path / "original-native-system.json"
-    path.write_text(json.dumps(snapshot), encoding="utf-8")
+    assert_clipped_sphere(Optic.from_dict(optic.to_dict()), k)
+
+
+def test_extinction_before_geometry_miss_survives_native_reload(tmp_path):
+    """A fresh interpreter rebuilds every saved system without material files.
+
+    One subprocess checks every backend and ``k``: starting an interpreter
+    that imports optiland costs seconds, the check itself almost nothing.
+    """
+    cases = []
+    try:
+        for backend in be.list_available_backends():
+            be.set_backend(backend)
+            if backend == "torch":
+                be.set_device("cpu")
+                be.set_precision("float64")
+            for k in (0, 1e-6):
+                path = tmp_path / f"original-native-system-{backend}-{k}.json"
+                path.write_text(
+                    json.dumps(clipped_sphere(k).to_dict()), encoding="utf-8"
+                )
+                cases.append([str(path), backend, k])
+    finally:
+        be.set_backend("numpy")
     script = """
 import json, sys
 import optiland.backend as be
@@ -92,23 +112,26 @@ from tests.test_polarization_extinction import assert_clipped_sphere
 def forbidden(*args, **kwargs):
     raise AssertionError('External material access')
 MaterialFile._read_file = forbidden
-be.set_backend(sys.argv[2])
-be.set_precision('float64')
-if be.get_backend() == 'torch':
-    be.set_device('cpu')
-with open(sys.argv[1], encoding='utf-8') as stream:
-    optic = Optic.from_dict(json.load(stream))
-assert_clipped_sphere(optic, float(sys.argv[3]))
-print('verified')
+for path, backend, k in json.loads(sys.argv[1]):
+    be.set_backend(backend)
+    be.set_precision('float64')
+    if be.get_backend() == 'torch':
+        be.set_device('cpu')
+    with open(path, encoding='utf-8') as stream:
+        optic = Optic.from_dict(json.load(stream))
+    assert_clipped_sphere(optic, k)
+    print('verified', backend, k)
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, str(path), be.get_backend(), str(k)],
+        [sys.executable, "-c", script, json.dumps(cases)],
         capture_output=True,
         text=True,
         check=True,
-        timeout=60,
+        timeout=120,
     )
-    assert result.stdout.strip() == "verified"
+    assert result.stdout.split("\n")[:-1] == [
+        f"verified {backend} {k}" for _, backend, k in cases
+    ]
 
 
 @pytest.mark.parametrize("ray_type", [RealRays, PolarizedRays])

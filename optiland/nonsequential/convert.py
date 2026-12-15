@@ -199,61 +199,10 @@ def sequential_to_nonsequential(
     scene = NSQScene()
     report = ConversionReport()
 
-    surfs = optic.surfaces.surfaces  # list of all surfaces including obj and img
-    n = len(surfs)
-
+    n = len(optic.surfaces.surfaces)  # all surfaces including obj and img
     i = 1
-    elem_idx = 0
     while i < n - 1:
-        surf = surfs[i]
-        _check_geometry(surf, i)
-
-        if _is_reflective(surf):
-            _add_mirror(scene, optic, surf, i, report)
-            elem_idx += 1
-            i += 1
-            continue
-
-        if _is_glass(surf):
-            # Gather all surfaces that start or continue a glass element.
-            # element_surfaces collects the glass-entry surfaces;
-            # the loop advances j until we find the glass->air boundary.
-            element_surfaces = [surf]
-            element_indices = [i]
-            j = i + 1
-            while j < n - 1 and _is_glass(surfs[j]):
-                _check_geometry(surfs[j], j)
-                element_surfaces.append(surfs[j])
-                element_indices.append(j)
-                j += 1
-            # surfs[j] is the last surface of the element (exits to air / image)
-            if j < n - 1:
-                _check_geometry(surfs[j], j)
-                element_surfaces.append(surfs[j])
-                element_indices.append(j)
-
-            if len(element_surfaces) == 2:
-                _add_lens(scene, optic, element_surfaces, element_indices, report)
-            elif len(element_surfaces) == 3:
-                _add_doublet(scene, optic, element_surfaces, element_indices, report)
-            else:
-                raise ConversionError(
-                    f"Lens element starting at surface index {i} has "
-                    f"{len(element_surfaces)} surfaces -- only singlets (2) "
-                    f"and cemented doublets (3) are supported."
-                )
-
-            elem_idx += 1
-            i = j + 1
-            continue
-
-        # Standalone air-air surface (e.g. pure aperture stop in air).
-        raise ConversionError(
-            f"Surface at index {i} is an air-to-air surface "
-            "(not reflective, not entering glass). "
-            "Standalone aperture stops in air are not supported by the converter. "
-            "Move the stop to a glass surface or remove it before converting."
-        )
+        i = _convert_element(scene, optic, i, report)
 
     _add_sources(scene, optic, beam_diameter, half_angle_deg)
 
@@ -261,35 +210,121 @@ def sequential_to_nonsequential(
 
     if _has_polarization_surfaces(optic):
         report.polarization_dropped = True
-        warnings.warn(
-            "Polarization coatings and Jones matrices on sequential surfaces are not "
-            "carried over to the NSQ scene. Polarization tracking in NSQ is deferred.",
-            UserWarning,
-            stacklevel=2,
-        )
+        _warn_polarization_dropped()
 
     if report.uncoated_surfaces:
-        coated_note = (
-            f" ({len(report.coated_surfaces)} surface(s) had a coating carried "
-            "over and agree with the sequential engine on R.)"
-            if report.coated_surfaces
-            else ""
-        )
-        warnings.warn(
-            f"{len(report.uncoated_surfaces)} refractive surface(s) had no "
-            "usable coating in the sequential system and use bare Fresnel "
-            "reflection/refraction in NSQ; the sequential engine always "
-            "transmits 100% at an uncoated surface, so ghost reflections may "
-            "appear in NSQ ray traces that don't exist in the sequential "
-            "trace. See scene.conversion_report.uncoated_surfaces for which "
-            "ones, or attach SurfaceConfig.coating after conversion to "
-            f"suppress this.{coated_note}",
-            UserWarning,
-            stacklevel=2,
-        )
+        _warn_uncoated(report)
 
     scene.conversion_report = report
     return scene
+
+
+def _warn_polarization_dropped() -> None:
+    """Warn that polarization coatings are not carried over to the NSQ scene."""
+    warnings.warn(
+        "Polarization coatings and Jones matrices on sequential surfaces are not "
+        "carried over to the NSQ scene. Polarization tracking in NSQ is deferred.",
+        UserWarning,
+        stacklevel=3,  # the caller of sequential_to_nonsequential
+    )
+
+
+def _warn_uncoated(report: ConversionReport) -> None:
+    """Warn that uncoated refractive surfaces use bare Fresnel in NSQ."""
+    coated_note = (
+        f" ({len(report.coated_surfaces)} surface(s) had a coating carried "
+        "over and agree with the sequential engine on R.)"
+        if report.coated_surfaces
+        else ""
+    )
+    warnings.warn(
+        f"{len(report.uncoated_surfaces)} refractive surface(s) had no "
+        "usable coating in the sequential system and use bare Fresnel "
+        "reflection/refraction in NSQ; the sequential engine always "
+        "transmits 100% at an uncoated surface, so ghost reflections may "
+        "appear in NSQ ray traces that don't exist in the sequential "
+        "trace. See scene.conversion_report.uncoated_surfaces for which "
+        "ones, or attach SurfaceConfig.coating after conversion to "
+        f"suppress this.{coated_note}",
+        UserWarning,
+        stacklevel=3,  # the caller of sequential_to_nonsequential
+    )
+
+
+def _gather_glass_element(surfs: list, i: int) -> tuple[list, list[int], int]:
+    """Collect the surfaces of the glass element that starts at surface ``i``.
+
+    Args:
+        surfs: All surfaces including object and image.
+        i: Index of the surface entering the element.
+
+    Returns:
+        The element's surfaces, their indices, and the index ``j`` of the
+        first surface after the glass-to-air boundary.
+    """
+    n = len(surfs)
+    # element_surfaces collects the glass-entry surfaces; the loop advances j
+    # until we find the glass->air boundary.
+    element_surfaces = [surfs[i]]
+    element_indices = [i]
+    j = i + 1
+    while j < n - 1 and _is_glass(surfs[j]):
+        _check_geometry(surfs[j], j)
+        element_surfaces.append(surfs[j])
+        element_indices.append(j)
+        j += 1
+    # surfs[j] is the last surface of the element (exits to air / image)
+    if j < n - 1:
+        _check_geometry(surfs[j], j)
+        element_surfaces.append(surfs[j])
+        element_indices.append(j)
+    return element_surfaces, element_indices, j
+
+
+def _convert_element(scene, optic, i: int, report: ConversionReport) -> int:
+    """Convert the mirror or glass element starting at surface ``i``.
+
+    Args:
+        scene: The scene receiving the component.
+        optic: Sequential Optic.
+        i: Index of the first surface of the element.
+        report: Report collecting what the conversion drops or approximates.
+
+    Returns:
+        The index of the first surface after the element.
+
+    Raises:
+        ConversionError: If the surface cannot be converted.
+    """
+    surfs = optic.surfaces.surfaces
+    surf = surfs[i]
+    _check_geometry(surf, i)
+
+    if _is_reflective(surf):
+        _add_mirror(scene, optic, surf, i, report)
+        return i + 1
+
+    if _is_glass(surf):
+        element_surfaces, element_indices, j = _gather_glass_element(surfs, i)
+        if len(element_surfaces) == 2:
+            _add_lens(scene, optic, element_surfaces, element_indices, report)
+        elif len(element_surfaces) == 3:
+            _add_doublet(scene, optic, element_surfaces, element_indices, report)
+        else:
+            raise ConversionError(
+                f"Lens element starting at surface index {i} has "
+                f"{len(element_surfaces)} surfaces -- only singlets (2) "
+                f"and cemented doublets (3) are supported."
+            )
+        return j + 1
+
+    # Standalone air-air surface (e.g. pure aperture stop in air).
+    raise ConversionError(
+        f"Surface at index {i} is an air-to-air surface "
+        "(not reflective, not entering glass). "
+        "Standalone aperture stops in air are not supported by the converter. "
+        "Move the stop to a glass surface or remove it before converting."
+    )
 
 
 def _check_geometry(surf, index: int) -> None:

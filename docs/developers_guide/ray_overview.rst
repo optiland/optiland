@@ -199,7 +199,7 @@ Available Strategies
 ^^^^^^^^^^^^^^^^^^^^
 - **Paraxial**: Standard aiming using paraxial entrance pupil approximation. Fast but less accurate for wide-angle/aberrated systems.
 - **Iterative**: Uses a Newton-Raphson-like iterative solver to refine ray launch coordinates until they hit the physical stop.
-- **Robust**: An extension of the iterative method using **Chief-Ray Calibration** (or Pupil Map). It determines the entrance-pupil center per field first (via field-marching continuation), fits a local 2D affine pupil map from cardinal edge probes, and uses this map to seed a fast and precise 2-DOF Newton-Broyden polish step. This guarantees convergence in highly stressed and wide-angle systems.
+- **Robust**: An extension of the iterative method using **Chief-Ray Calibration** (or Pupil Map). It determines the entrance-pupil center per field first (via field-marching continuation), fits a local 2D affine pupil map from cardinal edge probes, and uses this map to seed a fast and precise 2-DOF Newton-Broyden polish step. It is the most reliable choice for highly stressed and wide-angle systems. Rays that cannot be aimed (for example, vignetted rays) come back as NaN instead of stopping the trace; ``optic.ray_tracer.ray_generator.aimer.last_report`` gives the counts.
 - **Cached**: A wrapper that caches intermediate results from any other strategy. Retained for backward compatibility (explicit ``cache=True``), but retired-by-default for the ``robust`` aimer, which implements its own intrinsic, always-on warm-start ``PupilMapCache``.
 
 Configuration

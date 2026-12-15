@@ -18,6 +18,8 @@ from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from numpy.typing import ArrayLike
 
     from ...evaluators import AimPolicy
@@ -161,56 +163,17 @@ class LeastSquares(OptimizerGeneric):
         if method_choice != "dls":
             reject_hard_constraints(self.problem, f"LeastSquares({method_choice!r})")
 
-        x0_scaled_values = [var.value for var in self.problem.variables]
-        self._x.append(list(x0_scaled_values))
-        x0_numpy = be.to_numpy(x0_scaled_values)
-
-        current_bounds_scaled = tuple([var.bounds for var in self.problem.variables])
-        lower_bounds_np = be.to_numpy(
-            [b[0] if b[0] is not None else -be.inf for b in current_bounds_scaled]
-        )
-        upper_bounds_np = be.to_numpy(
-            [b[1] if b[1] is not None else be.inf for b in current_bounds_scaled]
-        )
-
-        num_residuals = self.problem.num_residuals
-        num_variables = len(x0_numpy)
-        original_method_choice = method_choice  # Store for warning message
+        x0_numpy = self._start_point()
+        lower_bounds_np, upper_bounds_np = self._numpy_bounds()
 
         if method_choice == "dls":
             return self._optimize_dls(
                 maxiter, disp, plot, tol, callback, x_scale, aim_policy
             )
 
-        # Validate and adjust method_choice
-        if method_choice == "lm":
-            if num_residuals < num_variables:
-                warnings.warn(
-                    f"Method 'lm' (Levenberg-Marquardt) "
-                    f"chosen, but number of residuals ({num_residuals}) is less "
-                    f"than number of variables ({num_variables}). "
-                    "This is not supported by 'lm'. Switching to 'trf' method.",
-                    stacklevel=2,
-                )
-                method_choice = "trf"
-            elif be.any(lower_bounds_np != -be.inf) or be.any(
-                upper_bounds_np != be.inf
-            ):
-                # This warning is for 'lm' when bounds are present but m >= n
-                warnings.warn(
-                    "Method 'lm' (Levenberg-Marquardt) chosen, "
-                    "but variable bounds are set. "
-                    "SciPy's 'lm' method does not support bounds; bounds will "
-                    "be ignored.",
-                    stacklevel=2,
-                )
-        elif method_choice not in ["trf", "dogbox"]:
-            warnings.warn(
-                f"Unknown method_choice '{original_method_choice}'. "
-                "Defaulting to 'trf' method.",
-                stacklevel=2,
-            )
-            method_choice = "trf"
+        method_choice = self._resolve_method(
+            method_choice, x0_numpy.size, lower_bounds_np, upper_bounds_np
+        )
 
         # Determine actual_bounds_for_scipy and adjust x0 if needed based on
         # the *final* method_choice
@@ -222,19 +185,7 @@ class LeastSquares(OptimizerGeneric):
             # method_choice is 'trf' or 'dogbox' (either originally or
             # after adjustment)
             actual_bounds_for_scipy = (lower_bounds_np, upper_bounds_np)
-            # Ensure x0 is strictly within bounds
-            eps = be.finfo(be.float64).eps
-            for i in range(x0_numpy.shape[0]):
-                if lower_bounds_np[i] != -be.inf and x0_numpy[i] <= lower_bounds_np[i]:
-                    x0_numpy[i] = lower_bounds_np[i] + eps
-                if upper_bounds_np[i] != be.inf and x0_numpy[i] >= upper_bounds_np[i]:
-                    x0_numpy[i] = upper_bounds_np[i] - eps
-                # Clip if adjustment pushed it out of the other bound
-                # (e.g. narrow bound range)
-                if x0_numpy[i] > upper_bounds_np[i] and upper_bounds_np[i] != be.inf:
-                    x0_numpy[i] = upper_bounds_np[i]
-                if x0_numpy[i] < lower_bounds_np[i] and lower_bounds_np[i] != -be.inf:
-                    x0_numpy[i] = lower_bounds_np[i]
+            self._clamp_start(x0_numpy, lower_bounds_np, upper_bounds_np)
 
         scipy_verbose_level = 1 if disp else 0
         # 'lm' ignores bounds, so its Jacobian steps ignore them too
@@ -244,7 +195,7 @@ class LeastSquares(OptimizerGeneric):
         max_nfev = maxiter
         if method_choice == "lm" and maxiter is not None and _LM_COUNTS_FD_COLUMNS:
             # Keep the iteration budget of SciPy's own 'lm' differences
-            max_nfev = max(math.ceil(maxiter / (num_variables + 1)), 1)
+            max_nfev = max(math.ceil(maxiter / (x0_numpy.size + 1)), 1)
 
         # Seed F_last and the best finite point from x0
         self._f_last = 0.0
@@ -256,13 +207,6 @@ class LeastSquares(OptimizerGeneric):
         if plot:
             live_plotter = LiveOptimizationPlotter(self)
             live_plotter.initialize()
-
-        def _wrapped_callback(*args: Any, **kwargs: Any) -> None:
-            if callback is not None:
-                callback(*args, **kwargs)
-
-            if live_plotter is not None:
-                live_plotter.update()
 
         least_squares_kwargs: dict[str, Any] = {}
         if x_scale is not None:
@@ -279,23 +223,111 @@ class LeastSquares(OptimizerGeneric):
                 max_nfev=max_nfev,
                 verbose=scipy_verbose_level,
                 ftol=tol,
-                callback=_wrapped_callback,
+                callback=_make_callback(callback, live_plotter),
                 **least_squares_kwargs,
             )
 
-        x_final = result.x
-        self._compute_residuals_vector(x_final)
-        if not self._last_finite and self._best_x is not None:
-            x_final = self._best_x
-        for i, optiland_var_wrapper in enumerate(self.problem.variables):
-            optiland_var_wrapper.update(x_final[i])
-        self.problem.update_optics()  # Final update to the optical system
+        self._apply_solution(result.x)
 
         if live_plotter is not None:
             live_plotter.update()
             live_plotter.finalize()
 
         return result
+
+    def _start_point(self) -> np.ndarray:
+        """Record the scaled start values and return them as a NumPy array."""
+        x0_scaled_values = [var.value for var in self.problem.variables]
+        self._x.append(list(x0_scaled_values))
+        return be.to_numpy(x0_scaled_values)
+
+    def _numpy_bounds(self) -> tuple[np.ndarray, np.ndarray]:
+        """Lower and upper bounds of the scaled variables (``+-inf`` if unset)."""
+        current_bounds_scaled = tuple([var.bounds for var in self.problem.variables])
+        lower_bounds_np = be.to_numpy(
+            [b[0] if b[0] is not None else -be.inf for b in current_bounds_scaled]
+        )
+        upper_bounds_np = be.to_numpy(
+            [b[1] if b[1] is not None else be.inf for b in current_bounds_scaled]
+        )
+        return lower_bounds_np, upper_bounds_np
+
+    def _resolve_method(
+        self,
+        method_choice: str,
+        num_variables: int,
+        lower_bounds_np: np.ndarray,
+        upper_bounds_np: np.ndarray,
+    ) -> str:
+        """Validate ``method_choice`` and switch to 'trf' where SciPy requires it.
+
+        Warns when 'lm' cannot honor the problem (fewer residuals than
+        variables, or bounds) and when the method is unknown.
+
+        Args:
+            method_choice: The method requested by the caller.
+            num_variables: Number of variables.
+            lower_bounds_np: Lower bounds of the variables.
+            upper_bounds_np: Upper bounds of the variables.
+
+        Returns:
+            The method to run: 'lm', 'trf' or 'dogbox'.
+        """
+        num_residuals = self.problem.num_residuals
+        if method_choice == "lm":
+            if num_residuals < num_variables:
+                warnings.warn(
+                    f"Method 'lm' (Levenberg-Marquardt) "
+                    f"chosen, but number of residuals ({num_residuals}) is less "
+                    f"than number of variables ({num_variables}). "
+                    "This is not supported by 'lm'. Switching to 'trf' method.",
+                    stacklevel=3,
+                )
+                return "trf"
+            if be.any(lower_bounds_np != -be.inf) or be.any(upper_bounds_np != be.inf):
+                # This warning is for 'lm' when bounds are present but m >= n
+                warnings.warn(
+                    "Method 'lm' (Levenberg-Marquardt) chosen, "
+                    "but variable bounds are set. "
+                    "SciPy's 'lm' method does not support bounds; bounds will "
+                    "be ignored.",
+                    stacklevel=3,
+                )
+            return method_choice
+        if method_choice not in ["trf", "dogbox"]:
+            warnings.warn(
+                f"Unknown method_choice '{method_choice}'. Defaulting to 'trf' method.",
+                stacklevel=3,
+            )
+            return "trf"
+        return method_choice
+
+    @staticmethod
+    def _clamp_start(
+        x0_numpy: np.ndarray, lower_bounds_np: np.ndarray, upper_bounds_np: np.ndarray
+    ) -> None:
+        """Move ``x0_numpy`` strictly inside the bounds, in place."""
+        eps = be.finfo(be.float64).eps
+        for i in range(x0_numpy.shape[0]):
+            if lower_bounds_np[i] != -be.inf and x0_numpy[i] <= lower_bounds_np[i]:
+                x0_numpy[i] = lower_bounds_np[i] + eps
+            if upper_bounds_np[i] != be.inf and x0_numpy[i] >= upper_bounds_np[i]:
+                x0_numpy[i] = upper_bounds_np[i] - eps
+            # Clip if adjustment pushed it out of the other bound
+            # (e.g. narrow bound range)
+            if x0_numpy[i] > upper_bounds_np[i] and upper_bounds_np[i] != be.inf:
+                x0_numpy[i] = upper_bounds_np[i]
+            if x0_numpy[i] < lower_bounds_np[i] and lower_bounds_np[i] != -be.inf:
+                x0_numpy[i] = lower_bounds_np[i]
+
+    def _apply_solution(self, x_final: np.ndarray) -> None:
+        """Write the solver's solution (or the best finite point) to the optics."""
+        self._compute_residuals_vector(x_final)
+        if not self._last_finite and self._best_x is not None:
+            x_final = self._best_x
+        for i, optiland_var_wrapper in enumerate(self.problem.variables):
+            optiland_var_wrapper.update(x_final[i])
+        self.problem.update_optics()  # Final update to the optical system
 
     def _optimize_dls(
         self,
@@ -399,6 +431,21 @@ class _SciPyFiniteDiffEvaluator(FiniteDiffEvaluator):
         if xj < 0.0 and fits_down:
             return -h
         return FiniteDiffEvaluator._interior_step(xj, h, lo, hi, fits_up, fits_down)
+
+
+def _make_callback(
+    callback: Any, live_plotter: LiveOptimizationPlotter | None
+) -> Callable[..., None]:
+    """Combine the user callback and the live plot into one SciPy callback."""
+
+    def _wrapped_callback(*args: Any, **kwargs: Any) -> None:
+        if callback is not None:
+            callback(*args, **kwargs)
+
+        if live_plotter is not None:
+            live_plotter.update()
+
+    return _wrapped_callback
 
 
 class _PlotObserver:

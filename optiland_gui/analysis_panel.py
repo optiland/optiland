@@ -17,6 +17,7 @@ import inspect
 import json
 import uuid
 from enum import Enum
+from functools import partial
 from typing import TYPE_CHECKING, Literal, get_args, get_origin, get_type_hints
 
 import matplotlib.pyplot as plt
@@ -73,6 +74,7 @@ from optiland.mtf import FFTMTF, GeometricMTF
 from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 
 from . import gui_plot_utils
+from ._analysis_params import apply_param_overrides, resolve_annotation
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
 from .widgets.analysis_canvas_viewport import AnalysisCanvasViewport
@@ -167,6 +169,23 @@ class CustomMatplotlibToolbar(PlotNavigationToolbar):
             action.setIcon(icon)
 
 
+#: Widget types and the signal that reports a user edit of each.
+_EDIT_SIGNALS = (
+    ((QSpinBox, QDoubleSpinBox), "valueChanged"),
+    ((QCheckBox,), "toggled"),
+    ((QComboBox,), "currentIndexChanged"),
+    ((QLineEdit,), "textEdited"),
+)
+
+
+def _edit_signal(widget):
+    """Return the signal reporting edits of a settings widget, if it has one."""
+    for types, name in _EDIT_SIGNALS:
+        if isinstance(widget, types):
+            return getattr(widget, name)
+    return None
+
+
 class AnalysisPanel(QWidget):
     """A comprehensive panel for running and displaying various optical analyses.
 
@@ -246,8 +265,8 @@ class AnalysisPanel(QWidget):
     def _setup_main_layout(self):
         """Sets up the main QVBoxLayout for the panel."""
         self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(10, 10, 10, 10)
-        self.main_layout.setSpacing(10)
+        self.main_layout.setContentsMargins(12, 12, 12, 12)
+        self.main_layout.setSpacing(8)
 
     def _setup_top_bar(self):
         """Creates the top bar with analysis selection and control buttons."""
@@ -455,6 +474,7 @@ class AnalysisPanel(QWidget):
         page_buttons_container_widget = QWidget()
         self.vertical_page_buttons_layout = QVBoxLayout(page_buttons_container_widget)
         self.vertical_page_buttons_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.vertical_page_buttons_layout.setContentsMargins(2, 2, 2, 2)
         self.page_buttons_scroll_area.setWidget(page_buttons_container_widget)
 
         parent_layout.addWidget(self.page_buttons_scroll_area)
@@ -671,70 +691,10 @@ class AnalysisPanel(QWidget):
             else param_info.get("default")
         )
 
-        annotation = param_info.get("annotation")
-        if isinstance(annotation, str):
-            # Forward-reference string — map common patterns to actual types.
-            ann_lower = annotation.lower()
-            if "tuple" in ann_lower:
-                annotation = tuple
-            elif annotation in ("int",):
-                annotation = int
-            elif annotation in ("float",):
-                annotation = float
-            elif annotation in ("bool",):
-                annotation = bool
-            elif annotation in ("str",):
-                annotation = str
-            else:
-                # Unknown string annotation — infer from the default value.
-                annotation = None
-
-        if annotation in (inspect.Parameter.empty, None):
-            if isinstance(default_value, bool):
-                annotation = bool
-            elif isinstance(default_value, int):
-                annotation = int
-            elif isinstance(default_value, float):
-                annotation = float
-            elif isinstance(default_value, str):
-                annotation = str
-
-        if param_name == "max_freq":
-            annotation = str
-        if param_name == "grid_size":
-            annotation = int
-            if default_value in [None, inspect.Parameter.empty]:
-                default_value = 128
-        if param_name in ["field", "pupil"] and default_value in [
-            None,
-            inspect.Parameter.empty,
-            "",
-        ]:
-            annotation = tuple
-            default_value = (0.0, 0.0)
-
-        # wavelength (singular) is required — default to primary
-        if param_name == "wavelength" and default_value in [
-            None,
-            inspect.Parameter.empty,
-            "",
-        ]:
-            annotation = str
-            default_value = "primary"
-        # MMDFTPSF requires explicit image_size/pixel_pitch when they are None
-        if param_name == "image_size" and default_value in [
-            None,
-            inspect.Parameter.empty,
-        ]:
-            annotation = int
-            default_value = 128
-        if param_name == "pixel_pitch" and default_value in [
-            None,
-            inspect.Parameter.empty,
-        ]:
-            annotation = float
-            default_value = 5e-6
-
+        annotation = resolve_annotation(param_info.get("annotation"), default_value)
+        annotation, default_value = apply_param_overrides(
+            param_name, annotation, default_value
+        )
         return label_text, default_value, annotation
 
     def _create_widget_for_param(self, param_name, annotation, default_value):
@@ -794,48 +754,42 @@ class AnalysisPanel(QWidget):
         )
         widget = self._create_widget_for_param(param_name, annotation, default_value)
 
-        if widget:
-            if param_name == "num_rays":
-                family = self.analysisTypeCombo.currentText()
-                per_axis = "PSF" in family or family == "FFT MTF"
-                widget.setToolTip(
-                    "Pupil samples per axis; work grows with the square of this value."
-                    if per_axis
-                    else "Sampling count; available memory is checked before Run."
-                )
-            if (
-                isinstance(widget, (QSpinBox, QDoubleSpinBox))
-                and param_info.get("default") is None
-            ):
-                widget.setProperty("allowNone", True)
-                widget.setMinimum(0)
-                widget.setSpecialValueText("Auto")
-                widget.setValue(0)
-            if isinstance(widget, QDoubleSpinBox) and param_name == "pixel_pitch":
-                widget.setDecimals(9)
-            if isinstance(widget, QCheckBox):
-                self.settings_form_layout.addRow(widget)
-            else:
-                self.settings_form_layout.addRow(QLabel(label_text), widget)
-            self.current_settings_widgets[param_name] = widget
-            signal = (
-                widget.valueChanged
-                if isinstance(widget, (QSpinBox, QDoubleSpinBox))
-                else widget.toggled
-                if isinstance(widget, QCheckBox)
-                else widget.currentIndexChanged
-                if isinstance(widget, QComboBox)
-                else widget.textEdited
-                if isinstance(widget, QLineEdit)
-                else None
-            )
-            if signal is not None:
-                signal.connect(self._settings_edited)
-        else:
+        if not widget:
             print(
                 f"Warning: No widget created for '{param_name}' "
                 f"(annotation: {annotation})"
             )
+            return
+        self._configure_setting_widget(widget, param_name, param_info)
+        if isinstance(widget, QCheckBox):
+            self.settings_form_layout.addRow(widget)
+        else:
+            self.settings_form_layout.addRow(QLabel(label_text), widget)
+        self.current_settings_widgets[param_name] = widget
+        signal = _edit_signal(widget)
+        if signal is not None:
+            signal.connect(self._settings_edited)
+
+    def _configure_setting_widget(self, widget, param_name, param_info):
+        """Apply tooltip, optional-value and precision tweaks to a new widget."""
+        if param_name == "num_rays":
+            family = self.analysisTypeCombo.currentText()
+            per_axis = "PSF" in family or family == "FFT MTF"
+            widget.setToolTip(
+                "Pupil samples per axis; work grows with the square of this value."
+                if per_axis
+                else "Sampling count; available memory is checked before Run."
+            )
+        if (
+            isinstance(widget, (QSpinBox, QDoubleSpinBox))
+            and param_info.get("default") is None
+        ):
+            widget.setProperty("allowNone", True)
+            widget.setMinimum(0)
+            widget.setSpecialValueText("Auto")
+            widget.setValue(0)
+        if isinstance(widget, QDoubleSpinBox) and param_name == "pixel_pitch":
+            widget.setDecimals(9)
 
     def _get_analysis_params(self, analysis_class):
         """Gets constructor and view parameters for a given analysis class."""
@@ -1247,9 +1201,23 @@ class AnalysisPanel(QWidget):
                 self._set_widget_value(widget, value, param_name)
         self._settings_edited()
 
+    def _initial_figsize(self, page_data):
+        """Return the first figure size in inches, matching the plot area.
+
+        The canvas refits to its widget on every resize; starting from the
+        container's real size avoids a first draw at the analysis' own
+        (arbitrary) figure size. Falls back to that size before the panel has
+        been laid out.
+        """
+        dpi = 100
+        size = self.plot_container_widget.size()
+        if size.width() >= 100 and size.height() >= 100:
+            return (size.width() / dpi, size.height() / dpi)
+        return page_data.get("figsize", (7, 5))
+
     def _create_new_plot_canvas(self, page_data):
         """Creates a new FigureCanvas and connects mouse interaction events."""
-        fig = Figure(figsize=page_data.get("figsize", (7, 5)), dpi=100)
+        fig = Figure(figsize=self._initial_figsize(page_data), dpi=100)
         canvas = RetainedAnalysisCanvas(fig)
         canvas.setFocusPolicy(Qt.FocusPolicy.ClickFocus | Qt.FocusPolicy.StrongFocus)
 
@@ -1500,45 +1468,53 @@ class AnalysisPanel(QWidget):
     def _get_value_from_combobox(self, widget, param_name):
         """Extracts the value from a QComboBox, handling special cases."""
         if param_name in ["fields", "wavelengths", "wavelength"]:
-            value_str = widget.currentData()
-            if not value_str:
-                return None
-            try:
-                value = ast.literal_eval(value_str)
-                if (
-                    param_name == "wavelength"
-                    and isinstance(value, list)
-                    and len(value) == 1
-                ):
-                    return value[0]
-                return value
-            except (ValueError, SyntaxError):
-                return value_str
-        elif param_name == "axis":
+            return self._get_data_value_from_combobox(widget, param_name)
+        if param_name == "axis":
             return 1 if "Y-Axis" in widget.currentText() else 0
-
         return widget.currentText()
+
+    @staticmethod
+    def _get_data_value_from_combobox(widget, param_name):
+        """Parses the stored data string of a field/wavelength combo box."""
+        value_str = widget.currentData()
+        if not value_str:
+            return None
+        try:
+            value = ast.literal_eval(value_str)
+        except (ValueError, SyntaxError):
+            return value_str
+        is_single = isinstance(value, list) and len(value) == 1
+        return value[0] if param_name == "wavelength" and is_single else value
 
     def _get_value_from_lineedit(self, widget, param_name):
         """Extracts and parses the value from a QLineEdit."""
         text = widget.text().strip()
         if not text:
             return None
+        parsers = {
+            "max_freq": self._parse_max_freq,
+            "field": partial(
+                self._parse_tuple_str, expected_type=float, expected_len=2
+            ),
+            "pupil": partial(
+                self._parse_tuple_str, expected_type=float, expected_len=2
+            ),
+            "res": partial(self._parse_tuple_str, expected_type=int, expected_len=2),
+            "px_size": partial(
+                self._parse_tuple_str, expected_type=int, expected_len=2
+            ),
+            "cross_section": self._parse_cross_section,
+        }
+        parser = parsers.get(param_name)
+        return text if parser is None else parser(text)
 
-        if param_name == "max_freq":
-            try:
-                return int(text)
-            except (ValueError, TypeError):
-                return text  # Return text on failure
-
-        if param_name in ["field", "pupil"]:
-            return self._parse_tuple_str(text, float, 2)
-        if param_name in ["res", "px_size"]:
-            return self._parse_tuple_str(text, int, 2)
-        if param_name == "cross_section":
-            return self._parse_cross_section(text)
-
-        return text
+    @staticmethod
+    def _parse_max_freq(text):
+        """Parses an integer frequency, keeping the text when it is not one."""
+        try:
+            return int(text)
+        except (ValueError, TypeError):
+            return text  # Return text on failure
 
     def _validate_all_inputs(self):
         """Validates all input widgets in the current settings panel.
@@ -1547,29 +1523,29 @@ class AnalysisPanel(QWidget):
             Tuple[bool, str]: (Is valid, Error message)
         """
         for param_name, widget in self.current_settings_widgets.items():
-            if isinstance(widget, QLineEdit) and param_name in [
-                "field",
-                "pupil",
-                "res",
-                "px_size",
-            ]:
-                # Check tuple logic (field, pupil, res, etc.)
-                val = self._get_value_from_lineedit(widget, param_name)
-                if val is None:
-                    return (
-                        False,
-                        f"Invalid '{param_name}'. Expected 'x, y' format.",
-                    )
-
-                # Range check for normalized coords
-                if param_name in ["field", "pupil"]:
-                    for v in val:
-                        if not (-1.0001 <= v <= 1.0001):
-                            return (
-                                False,
-                                f"'{param_name}' coord {v} outside [-1, 1].",
-                            )
+            if not (
+                isinstance(widget, QLineEdit)
+                and param_name in ["field", "pupil", "res", "px_size"]
+            ):
+                continue
+            error = self._tuple_input_error(param_name, widget)
+            if error:
+                return False, error
         return True, ""
+
+    def _tuple_input_error(self, param_name, widget):
+        """Returns the error message for a tuple input, or None when valid."""
+        # Check tuple logic (field, pupil, res, etc.)
+        val = self._get_value_from_lineedit(widget, param_name)
+        if val is None:
+            return f"Invalid '{param_name}'. Expected 'x, y' format."
+
+        # Range check for normalized coords
+        if param_name in ["field", "pupil"]:
+            for v in val:
+                if not (-1.0001 <= v <= 1.0001):
+                    return f"'{param_name}' coord {v} outside [-1, 1]."
+        return None
 
     def _parse_cross_section(self, text):
         """Parses a cross-section string (e.g., 'cross-x, 128')."""

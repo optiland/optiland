@@ -106,8 +106,16 @@ most.
       :link: ai_assistants
       :link-type: doc
 
-      Install the Optiland agent skill and point assistants such as Claude
-      Code or Codex at the plain-text documentation.
+      Install the Optiland agent skill, point assistants such as Claude
+      Code or Codex at the plain-text documentation, or connect any MCP
+      client to the Optiland MCP server.
+
+   .. grid-item-card:: Command Line
+      :link: command_line
+      :link-type: doc
+
+      Show version and backends, check a saved lens file and install the
+      agent skill without opening the GUI.
 
 .. toctree::
    :hidden:
@@ -126,3 +134,4 @@ most.
    tolerancing_guide
    gui_quickstart
    ai_assistants
+   command_line

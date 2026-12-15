@@ -150,6 +150,8 @@ def test_presets_recover_floating_hidden_tabs_without_replacing_contents(
 ):
     manager = workspace.panel_manager
     manager.system_properties_dock.hide()
+    # The default workspace leaves this panel hidden; float a visible one.
+    manager.optimization_dock.show()
     manager.optimization_dock.setFloating(True)
     manager.viewer_dock.setFloating(True)
     terminal = manager.python_terminal
@@ -274,6 +276,9 @@ def test_script_dock_identities_and_outer_inner_states_restore_repeatedly(
     assert terminal.console_dock.objectName() == "ScriptConsoleDock"
     manager.system_properties_dock.hide()
     manager.viewer_dock.setFloating(True)
+    # The default workspace parks the terminal; nested state needs it visible.
+    manager.terminal_dock.show()
+    qapp.processEvents()
     terminal.dock_area.tabifyDockWidget(terminal.editor_dock, terminal.console_dock)
     terminal.editor_dock.hide()
     qapp.processEvents()
@@ -367,9 +372,20 @@ def test_failed_restore_keeps_working_outer_inner_state_and_geometry(
 def test_workspace_commands_are_reachable_from_main_menu_and_palette(workspace):
     # Populate the real application entry points, not only the workspace helper.
     for key in (
-        "new", "open", "save", "save_as", "import_zemax", "import_codev",
-        "export_zemax", "export_codev", "exit", "undo", "redo", "dark_theme",
-        "light_theme", "about",
+        "new",
+        "open",
+        "save",
+        "save_as",
+        "import_zemax",
+        "import_codev",
+        "export_zemax",
+        "export_codev",
+        "exit",
+        "undo",
+        "redo",
+        "dark_theme",
+        "light_theme",
+        "about",
     ):
         workspace.action_manager._create_action(key, key)
     bar = QMenuBar(workspace)
@@ -384,7 +400,9 @@ def test_workspace_commands_are_reachable_from_main_menu_and_palette(workspace):
     workspace._register_palette_commands()
     workspace.command_registry.find("Arrange Two Panes").callback()
     manager = workspace.panel_manager
-    assert manager.viewer_dock in workspace.tabifiedDockWidgets(manager.lens_editor_dock)
+    assert manager.viewer_dock in workspace.tabifiedDockWidgets(
+        manager.lens_editor_dock
+    )
     workspace.command_registry.find("Save Workspace 1").callback()
     assert workspace.settings.contains("Layouts/Config1TerminalState")
 

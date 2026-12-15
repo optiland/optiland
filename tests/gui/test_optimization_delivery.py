@@ -7,7 +7,6 @@ import threading
 import pytest
 
 from optiland_gui.optimization_panel import OptimizationPanel
-from optiland_gui.optimization_preview import OptimizationPreview
 from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.layout_tasks import prepare_2d
 from optiland_gui.services.optimization_jobs import build_problem, optimize
@@ -34,32 +33,168 @@ def test_no_document_reports_error_to_signal_and_callback(qapp, owned_service):
     panel.close()
 
 
-def test_repeated_preview_keeps_navigation_without_changing_document(
-    qapp, minimal_optic
-):
-    snapshot = OpticSnapshot.capture(minimal_optic)
-    scene = prepare_2d(
-        snapshot,
+def preview_scene(optic):
+    return prepare_2d(
+        OpticSnapshot.capture(optic),
         {"num_rays": 3, "distribution": "line_y"},
         lambda *args: None,
         threading.Event(),
     )
-    preview = OptimizationPreview(None)
-    preview.update_theme("light")
-    context = {
-        "document_id": "candidate",
-        "surface_identities": tuple(minimal_optic.surfaces),
-    }
+
+
+def test_monitor_tracks_merit_and_variables_without_layout(qapp):
+    from optiland_gui.widgets.optimization_monitor import OptimizationMonitor
+
+    monitor = OptimizationMonitor()
     try:
-        preview.install(scene, context)
-        preview.ax.set_xlim(-12, 17)
-        preview.ax.set_ylim(-7, 9)
-        preview.install(scene, context)
-        assert preview.ax.get_xlim() == (-12, 17)
-        assert preview.ax.get_ylim() == (-7, 9)
-        assert OpticSnapshot.capture(minimal_optic).data == snapshot.data
+        monitor.set_theme("light")
+        monitor.begin_run(["S1 thickness"], [5.0])
+        monitor.update_progress({"merit": 2.0, "evaluations": 1})
+        monitor.update_progress(
+            {"merit": 1.0, "evaluations": 4, "variables": [6.0], "preview": {}}
+        )
+        assert monitor.tblVars.item(0, 2).text() == "6"
+        assert monitor.tblVars.item(0, 3).text() == "+20.0"
+        assert not hasattr(monitor, "_layout_canvas")
     finally:
-        preview.close()
+        monitor.close()
+
+
+def test_viewer_shows_candidate_over_ghost_then_returns_to_document(
+    qapp, owned_service
+):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, service = owned_service
+    optic = connector.get_optic()
+    scene = preview_scene(optic)
+    before = OpticSnapshot.capture(optic).data
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._on_optimization_progress({"preview": scene})
+        assert viewer._preview_active and not viewer.preview_badge.isHidden()
+        assert "document unchanged" in viewer.preview_badge.text()
+        assert viewer.ax.patches  # Candidate bodies and the dashed ghost.
+        dashed = [p for p in viewer.ax.patches if p.get_linestyle() == "--"]
+        assert dashed
+        # Document-driven refreshes do not repaint over the preview.
+        artists = list(viewer.ax.lines)
+        viewer._present_layout(scene, viewer._preview_context)
+        assert list(viewer.ax.lines) == artists
+        service.completed.emit("done")
+        assert not viewer._preview_active and viewer.preview_badge.isHidden()
+        assert OpticSnapshot.capture(optic).data == before
+    finally:
+        viewer.close()
+
+
+def test_viewer_preview_keeps_the_users_zoom_and_never_grows_smaller(
+    qapp, owned_service
+):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, _ = owned_service
+    scene = preview_scene(connector.get_optic())
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._on_optimization_progress({"preview": scene})
+        fitted = viewer.ax.get_xlim()
+        viewer._on_optimization_progress({"preview": scene})
+        assert viewer.ax.get_xlim() == pytest.approx(fitted)
+        assert not viewer._user_initiated_view_change
+        viewer.preserve_zoom = True
+        viewer.ax.set_xlim(-3, 4)
+        viewer._on_optimization_progress({"preview": scene})
+        assert viewer.ax.get_xlim() == (-3, 4)
+    finally:
+        viewer.close()
+
+
+def test_viewer_preview_pauses_when_the_document_is_edited(qapp, owned_service):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, service = owned_service
+    scene = preview_scene(connector.get_optic())
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._on_optimization_progress({"preview": scene})
+        connector.notify_change("metadata")
+        wait_for(qapp, lambda: viewer._preview_paused, timeout=5)
+        assert "paused" in viewer.preview_badge.text()
+        artists = list(viewer.ax.lines)
+        viewer._on_optimization_progress({"preview": scene})  # Ignored.
+        assert list(viewer.ax.lines) == artists
+        service.failed.emit("boom")
+        assert not viewer._preview_active and viewer.preview_badge.isHidden()
+    finally:
+        viewer.close()
+
+
+def test_viewer_title_is_blank_without_an_optic_name(qapp, owned_service):
+    from optiland_gui.viewer_panel import MatplotlibViewer
+
+    connector, _ = owned_service
+    scene = preview_scene(connector.get_optic())
+    context = {
+        "document_id": "d",
+        "surface_identities": tuple(connector.get_optic().surfaces),
+    }
+    viewer = MatplotlibViewer(connector)
+    try:
+        viewer._present_layout({**scene, "name": None}, context)
+        assert viewer.ax.get_title() == ""
+        viewer._present_layout({**scene, "name": "Cooke"}, context)
+        assert viewer.ax.get_title() == "Cooke"
+    finally:
+        viewer.close()
+
+
+def test_monitor_keeps_last_run_until_the_next_one(qapp):
+    from optiland_gui.widgets.optimization_monitor import OptimizationMonitor
+
+    monitor = OptimizationMonitor()
+    assert not monitor.has_run
+    monitor.update_progress({"merit": 1.0, "evaluations": 1})  # Ignored: no run.
+    assert not monitor._merits
+    monitor.begin_run(["a"], [1.0])
+    for i, merit in enumerate([4.0, 2.0, 0.0, 1.0], start=1):
+        monitor.update_progress({"merit": merit, "evaluations": i, "variables": [i]})
+    assert monitor._best == (3.0, 0.0)  # A zero merit must not break the log axis.
+    assert monitor.lblChange.text().startswith("-75.0")
+    monitor.finish("finished", 1.0)
+    assert monitor.lblStatus.text() == "Finished" and monitor._merits
+    monitor.begin_run(["a"], [1.0])
+    assert not monitor._merits and monitor.lblStatus.text() == "Running"
+    monitor.close()
+
+
+def test_result_bar_confirms_a_stale_apply_inline(qapp):
+    from optiland_gui.widgets.optimization_monitor import OptimizationResultBar
+
+    bar = OptimizationResultBar()
+    clicks = []
+    bar.applyClicked.connect(lambda: clicks.append("apply"))
+    bar.applyConfirmed.connect(lambda: clicks.append("confirmed"))
+    bar.discardClicked.connect(lambda: clicks.append("discard"))
+    bar.show_outcome(
+        {"state": "retained", "initial_merit": 2.0, "final_merit": 1.0, "stale": True}
+    )
+    assert "Candidate retained" in bar.lblText.text() and "→" in bar.lblText.text()
+    bar.btnApply.click()
+    bar.ask_confirm()
+    assert "Apply anyway" in bar.btnApply.text()
+    bar.btnDiscard.click()  # Cancel returns to the plain message.
+    assert bar.btnApply.text() == "Apply" and "Candidate retained" in bar.lblText.text()
+    bar.ask_confirm()
+    bar.btnApply.click()
+    assert clicks == ["apply", "confirmed"]
+    bar.show_outcome(
+        {"state": "applied", "initial_merit": 2.0, "final_merit": 1.0, "stale": False}
+    )
+    assert bar.lblText.text().startswith("Applied") and not bar.btnUndo.isHidden()
+    assert bar.btnApply.isHidden() and bar.btnDiscard.isHidden()
+    bar.set_undo_available(False)
+    assert bar.btnUndo.isHidden()
 
 
 @pytest.mark.parametrize("converged", [True, False])
@@ -295,37 +430,16 @@ def test_algorithm_without_convergence_status_is_retained_from_panel(
     wait_for(qapp, lambda: completed or errors, timeout=25)
     assert not errors
     assert "without convergence" in completed[0] and "not reported" in completed[0]
-    assert panel.btnCandidate.isEnabled()
+    assert not panel.resultBar.isHidden()
+    assert panel.resultBar.btnApply.text() == "Apply"
     assert connector.get_optic() is original
     panel.close()
 
 
-def test_candidate_open_errors_retain_candidate_and_preview_error_is_visible(
-    qapp, owned_service, monkeypatch
-):
-    from dataclasses import replace
-
-    from optiland_gui.services.job_records import BackendConfig
-
+def test_preview_error_is_visible_and_stale_apply_asks_first(qapp, owned_service):
     connector, service = owned_service
     panel = OptimizationPanel(connector)
     panel.update_theme("light")
-    panel._open_candidate()  # There is no retained result yet.
-    snapshot = OpticSnapshot.capture(connector.get_optic())
-    service._candidate = {
-        "candidate": replace(snapshot, backend=BackendConfig("unavailable"))
-    }
-    panel._open_candidate()
-    assert "Switch back" in panel.txtLog.toPlainText()
-    service._candidate = {"candidate": snapshot}
-
-    def fail(_):
-        raise ValueError("restore unavailable")
-
-    monkeypatch.setattr(OpticSnapshot, "restore", fail)
-    panel._open_candidate()
-    assert "Could not open candidate" in panel.txtLog.toPlainText()
-    assert service._candidate is not None
     panel._on_optimization_progress(
         {
             "stage": "Optimizing",
@@ -334,10 +448,30 @@ def test_candidate_open_errors_retain_candidate_and_preview_error_is_visible(
         }
     )
     assert "Candidate preview unavailable: No layout" in panel.txtLog.toPlainText()
+    snapshot = OpticSnapshot.capture(connector.get_optic())
+    service._candidate = {
+        "candidate": snapshot,
+        "initial_merit": 2.0,
+        "final_merit": 1.0,
+    }
+    service._candidate_edit_token = connector.document_state.edit_token
+    panel._on_apply_clicked()  # Not stale: applied immediately.
+    assert not service.has_candidate
+    service._candidate = {
+        "candidate": snapshot,
+        "initial_merit": 2.0,
+        "final_merit": 1.0,
+    }
+    service._candidate_edit_token = None
+    panel._on_apply_clicked()  # Stale: asks, and applies nothing yet.
+    assert service.has_candidate
+    assert "Apply anyway?" in panel.resultBar.lblText.text()
+    panel.resultBar.btnApply.click()
+    assert not service.has_candidate
     panel.close()
 
 
-def test_panel_progress_reuses_preview_and_tolerates_pending_table_refresh(
+def test_panel_progress_feeds_the_monitor_and_tolerates_pending_table_refresh(
     qapp, owned_service
 ):
     connector, service = owned_service
@@ -349,19 +483,19 @@ def test_panel_progress_reuses_preview_and_tolerates_pending_table_refresh(
         threading.Event(),
     )
     panel = OptimizationPanel(connector)
-    panel._preview_context = {
-        "document_id": "candidate",
-        "surface_identities": tuple(optic.surfaces),
-    }
     panel.chkLiveVars.setChecked(True)
     panel.tblVariables.setRowCount(0)
-    payload = {"stage": "Optimizing", "variables": [8.0], "preview": scene}
+    payload = {
+        "stage": "Optimizing",
+        "variables": [8.0],
+        "preview": scene,
+        "merit": 1.0,
+        "evaluations": 1,
+        "elapsed": 0.1,
+    }
     panel._on_optimization_progress(payload)
-    preview = panel._preview
-    preview.ax.set_xlim(-12, 17)
     panel._on_optimization_progress(payload)
-    assert panel._preview is preview
-    assert preview.ax.get_xlim() == (-12, 17)
+    assert len(panel.monitor._merits) == 1  # Same evaluation count: replaced.
     assert panel.tblVariables.rowCount() == 0
     assert connector.get_optic() is optic
     panel.close()

@@ -309,9 +309,14 @@ def test_production_sidebar_enables_native_visibility_action(
         widget.viewer3D = None
         return widget
 
+    def lens_editor(*args, **kwargs):
+        widget = QWidget()
+        widget.inspectorRequested = MagicMock()
+        return widget
+
     monkeypatch.setattr(panels, "ViewerPanel", viewer)
+    monkeypatch.setattr(panels, "LensEditor", lens_editor)
     for name in (
-        "LensEditor",
         "SystemPropertiesPanel",
         "AnalysisPanel",
         "OptimizationPanel",

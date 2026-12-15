@@ -50,6 +50,10 @@ interpreting the brackets.)
    * - ``manufacturing``
      - DXF export of ISO 10110 fabrication drawings (``ezdxf``). PDF and PNG
        drawings work without it.
+   * - ``mcp``
+     - The experimental MCP server, which lets AI assistants such as Claude
+       load lenses and run analyses through tool calls. See
+       :ref:`mcp_server`.
 
 GPU support
 -----------

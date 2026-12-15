@@ -15,11 +15,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-import optiland.backend as be
+from optiland.tolerancing._plotting import plot_sensitivity_grid
 from optiland.tolerancing.perturbation import BaseSampler, RangeSampler
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
@@ -57,7 +59,11 @@ class SensitivityAnalysis:
         self._row_owner: list[int] = []
         self._validate()
 
-    def run(self):
+    def run(
+        self,
+        *,
+        callback: Callable[[int, int, dict], None] | None = None,
+    ) -> None:
         """Run the sensitivity analysis.
 
         This method performs a sensitivity analysis by iterating over the
@@ -79,6 +85,15 @@ class SensitivityAnalysis:
         compensators applied. ``rss_estimate`` and ``view_tornado`` report
         changes relative to these values.
 
+        Args:
+            callback: Called as ``callback(index, total, row)`` once per
+                finished trial, in order, to report progress. ``index`` counts
+                the trials from 0, ``total`` is the number of trials (the
+                nominal evaluation is not counted) and ``row`` is a copy of the
+                trial's result row. An exception raised by the callback stops
+                the run and propagates. The callback must not modify the
+                tolerancing system. Defaults to None.
+
         Raises:
             ValueError: If a perturbation sampler other than RangeSampler is
                 used.
@@ -88,8 +103,11 @@ class SensitivityAnalysis:
         row_owner = []
 
         try:
+            steps = [self._trial_steps(p) for p in self.tolerancing.perturbations]
+            total = sum(len(s) for s in steps)
+
             for index, perturbation in enumerate(self.tolerancing.perturbations):
-                for apply in self._trial_steps(perturbation):
+                for apply in steps[index]:
                     # reset system
                     self.tolerancing.reset()
 
@@ -123,6 +141,8 @@ class SensitivityAnalysis:
 
                     results.append(result)
                     row_owner.append(index)
+                    if callback is not None:
+                        callback(len(results) - 1, total, dict(result))
 
             # nominal operand values, compensated like every trial
             self.tolerancing.reset()
@@ -283,47 +303,9 @@ class SensitivityAnalysis:
             tuple: A tuple containing the figure and axes of the plot.
 
         """
-        df = self._results
-        unique_types = df["perturbation_type"].unique()
-
-        m = len(self.operand_names)
-        n = len(unique_types)
-
-        size_x = m * figsize[0]
-        size_y = n * figsize[1]
-
-        fig, axes = plt.subplots(
-            m,
-            n,
-            figsize=(size_y, size_x),
-            sharex=sharex,
-            sharey=sharey,
+        return plot_sensitivity_grid(
+            self._results, self.operand_names, figsize, sharex, sharey
         )
-
-        # handle single row and/or column
-        axes = np.array(axes).reshape(m, n)
-
-        for i, name in enumerate(self.operand_names):
-            for j, pert_type in enumerate(unique_types):
-                x = df.loc[
-                    df.perturbation_type == pert_type, "perturbation_value"
-                ].values
-                y = df.loc[df.perturbation_type == pert_type, name].values
-
-                axes[i, j].plot(
-                    be.to_numpy(x), be.to_numpy(y), color=f"C{i}", linewidth=2
-                )
-                axes[i, j].grid()
-
-                if j == 0:
-                    axes[i, j].set_ylabel(name)
-
-                if i == m - 1:
-                    axes[i, j].set_xlabel(pert_type)
-
-        fig.tight_layout()
-
-        return fig, fig.get_axes()
 
     def _validate(self):
         """Validates the tolerancing system before performing sensitivity

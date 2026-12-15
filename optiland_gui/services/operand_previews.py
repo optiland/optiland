@@ -192,11 +192,20 @@ class OperandPreviews(QObject):
         self.statusChanged.emit("Operand values queued", 0, len(self.rows))
 
     def _accepts(self, request):
+        return self._is_active_request(request) and self._still_current(request)
+
+    def _is_active_request(self, request) -> bool:
+        """Whether *request* is the outstanding request for the current key."""
         return (
             self._request is not None
             and request.job_id == self._request.job_id
             and request.context == self._key
-            and self.jobs.is_current(request)
+        )
+
+    def _still_current(self, request) -> bool:
+        """Whether the job and the operand definitions are still current."""
+        return (
+            self.jobs.is_current(request)
             and definition_key(self.connector.get_optimization_operands()) == self._key
         )
 
