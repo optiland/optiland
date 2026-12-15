@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtGui import QBrush, QColor
@@ -11,16 +9,14 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
 
 from optiland_gui.lens_editor import LensEditor
+from optiland_gui.theme import render_mode_qss
 from tests.gui.test_surface_interaction import make_editor, move_pointer, move_to_cell
 
 
 @pytest.fixture(params=["dark", "light"])
 def themed_editor(qapp, minimal_optic, request):
     previous = qapp.styleSheet()
-    path = Path(__file__).parents[2] / "optiland_gui/resources/styles"
-    qapp.setStyleSheet(
-        (path / f"{request.param}_theme.qss").read_text(encoding="utf-8")
-    )
+    qapp.setStyleSheet(render_mode_qss(request.param))
     editor, connector = make_editor(minimal_optic)
     yield editor, connector, request.param
     for widget, _ in tuple(editor.hover_presentation._editors.values()):
@@ -203,9 +199,8 @@ def test_theme_change_with_open_editor_preserves_the_draft(themed_editor, qapp):
     active.setText("Uncommitted draft")
     move_pointer(active, QPoint(20, 8))
     tint = editor.hover_presentation.tint(1, 2)
-    path = Path(__file__).parents[2] / "optiland_gui/resources/styles"
     other = "light" if theme == "dark" else "dark"
-    qapp.setStyleSheet((path / f"{other}_theme.qss").read_text(encoding="utf-8"))
+    qapp.setStyleSheet(render_mode_qss(other))
     qapp.processEvents()
     assert active.text() == "Uncommitted draft"
     assert active.hasFocus()

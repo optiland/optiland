@@ -14,9 +14,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
 
 from optiland_gui.analysis_panel import AnalysisPanel, CustomMatplotlibToolbar
-from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.resources import resources_rc  # noqa: F401
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.viewer_panel import MatplotlibViewer, SagViewer
 
 
@@ -53,8 +53,7 @@ def controls(qapp):
 
 
 def set_theme(qapp, controls, theme):
-    path = THEME_DARK_PATH if theme == "dark" else THEME_LIGHT_PATH
-    qapp.setStyleSheet(Path(path).read_text())
+    qapp.setStyleSheet(render_mode_qss(theme))
     controls[2].update_theme(theme)
     qapp.processEvents()
 

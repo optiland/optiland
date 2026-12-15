@@ -77,6 +77,7 @@ from . import gui_plot_utils
 from ._analysis_params import apply_param_overrides, resolve_annotation
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
+from .utils.plot_theme import style_figure
 from .widgets.analysis_canvas_viewport import AnalysisCanvasViewport
 from .widgets.retained_analysis_canvas import RetainedAnalysisCanvas
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
@@ -1217,7 +1218,7 @@ class AnalysisPanel(QWidget):
 
     def _create_new_plot_canvas(self, page_data):
         """Creates a new FigureCanvas and connects mouse interaction events."""
-        fig = Figure(figsize=self._initial_figsize(page_data), dpi=100)
+        fig = style_figure(Figure(figsize=self._initial_figsize(page_data), dpi=100))
         canvas = RetainedAnalysisCanvas(fig)
         canvas.setFocusPolicy(Qt.FocusPolicy.ClickFocus | Qt.FocusPolicy.StrongFocus)
 

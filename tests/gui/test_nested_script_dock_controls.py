@@ -10,7 +10,7 @@ from PySide6.QtGui import QEnterEvent, QFont, QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTextEdit, QWidget
 
-from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.custom_dock_title_bar import CustomDockTitleBar
 from optiland_gui.widgets.python_terminal import PythonTerminalWidget
 
@@ -58,8 +58,7 @@ def controls(qapp, monkeypatch):
 
 
 def set_theme(qapp, controls, theme):
-    path = THEME_DARK_PATH if theme == "dark" else THEME_LIGHT_PATH
-    qapp.setStyleSheet(Path(path).read_text())
+    qapp.setStyleSheet(render_mode_qss(theme))
     controls[3].set_theme(theme)
     qapp.processEvents()
 

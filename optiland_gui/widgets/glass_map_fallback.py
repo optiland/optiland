@@ -15,6 +15,8 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QLabel, QToolTip, QVBoxLayout, QWidget
 
+from optiland_gui.utils.plot_theme import style_figure
+
 #: Pixel radius within which the pointer picks a glass.
 PICK_RADIUS_PX = 8.0
 _DEFAULT_THEME = {
@@ -70,7 +72,7 @@ class GlassMapFallback(QWidget):
         self.notice_label.setObjectName("GlassMapNotice")
         self.notice_label.setWordWrap(True)
         self.notice_label.setVisible(bool(notice))
-        self.figure = Figure(figsize=(5, 4), tight_layout=True)
+        self.figure = style_figure(Figure(figsize=(5, 4), tight_layout=True))
         self.canvas = FigureCanvasQTAgg(self.figure)
         self.axes = self.figure.add_subplot(111)
         layout = QVBoxLayout(self)

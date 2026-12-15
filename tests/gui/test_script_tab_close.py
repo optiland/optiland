@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.resources import resources_rc  # noqa: F401
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.python_terminal import PythonTerminalWidget
 
 
@@ -67,8 +67,7 @@ def controls(qapp, monkeypatch):
 
 
 def set_theme(qapp, controls, theme):
-    path = THEME_DARK_PATH if theme == "dark" else THEME_LIGHT_PATH
-    qapp.setStyleSheet(Path(path).read_text())
+    qapp.setStyleSheet(render_mode_qss(theme))
     controls[3].set_theme(theme)
     qapp.processEvents()
 

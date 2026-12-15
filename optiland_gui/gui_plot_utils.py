@@ -15,6 +15,7 @@ import logging
 import matplotlib
 
 from optiland.visualization.themes import get_active_theme, set_theme
+from optiland_gui.utils.plot_theme import apply_token_colors
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ def apply_gui_matplotlib_styles(theme: str = "light") -> None:
         k: v for k, v in active_theme.parameters.items() if k in matplotlib.rcParams
     }
     matplotlib.rcParams.update(valid_params)
+    # Token backgrounds/axes colours, so worker-rendered plots match the GUI.
+    apply_token_colors(theme == "dark")
 
 
 _SKIP_PARAMS = frozenset({"self", "cls", "optic", "optical_system"})

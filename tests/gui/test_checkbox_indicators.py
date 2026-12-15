@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QCheckBox, QStyle, QStyleFactory, QStyleOptionButton
 
 from optiland_gui.resources import resources_rc  # noqa: F401
+from optiland_gui.theme import render_mode_qss
 
 
 @pytest.fixture(params=["fusion", "windows11"])
@@ -46,8 +45,7 @@ def _indicator_pixels(box):
 def test_checked_and_mixed_glyphs_render(checkbox_style, theme, enabled):
     box = QCheckBox("Example option")
     box.setAttribute(Qt.WA_ShowWithoutActivating)
-    stylesheet = Path(__file__).parents[2] / "optiland_gui/resources/styles"
-    box.setStyleSheet((stylesheet / f"{theme}_theme.qss").read_text(encoding="utf-8"))
+    box.setStyleSheet(render_mode_qss(theme))
     box.setTristate(True)
     box.setEnabled(enabled)
     box.resize(200, 40)

@@ -54,6 +54,7 @@ from .layout_presenter import (
     style_chief_rays,
 )
 from .services.job_records import OpticSnapshot
+from .utils.plot_theme import style_figure
 from .widgets.layout_job_view import LayoutJobView
 from .widgets.ray_count import RayCountSpinBox
 
@@ -94,7 +95,7 @@ class SagViewer(QWidget):
         plot_layout.addWidget(toolbar_container)
 
         # --- Matplotlib Canvas ---
-        self.figure = Figure(figsize=(5, 5), dpi=100)
+        self.figure = style_figure(Figure(figsize=(5, 5), dpi=100))
         self.canvas = FigureCanvas(self.figure)
         plot_layout.addWidget(self.canvas, 1)
 
@@ -396,7 +397,7 @@ class MatplotlibViewer(QWidget):
         plot_layout.setContentsMargins(0, 0, 0, 0)
         self.layout.addWidget(plot_container, 1)
 
-        self.figure = Figure(figsize=(5, 4), dpi=100)
+        self.figure = style_figure(Figure(figsize=(5, 4), dpi=100))
         self.canvas = FigureCanvas(self.figure)
         plot_layout.addWidget(self.canvas)
         self.ax = self.figure.add_subplot(111)

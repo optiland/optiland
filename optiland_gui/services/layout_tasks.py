@@ -12,6 +12,7 @@ import numpy as np
 import optiland.backend as be
 from optiland_gui.services.job_records import check_cancelled
 from optiland_gui.services.layout_rays import trace_layout_rays
+from optiland_gui.utils.plot_theme import style_figure
 
 
 def _surface_indices(component, indices):
@@ -161,7 +162,7 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
     progress("Restoring optical snapshot")
     optic = snapshot.restore()
     indices = {id(surface): i for i, surface in enumerate(optic.surfaces)}
-    figure = Figure()
+    figure = style_figure(Figure())
     axes = figure.add_subplot()
     rays = Rays2D(optic)
     progress("Tracing layout rays")

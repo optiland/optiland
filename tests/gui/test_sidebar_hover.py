@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QHoverEvent
@@ -17,8 +15,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from optiland_gui.config import SIDEBAR_QSS_PATH, THEME_DARK_PATH, THEME_LIGHT_PATH
+from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.resources import resources_rc  # noqa: F401
+from optiland_gui.theme import ThemeEngine, render_mode_qss
 from optiland_gui.widgets.sidebar import SidebarWidget
 
 
@@ -45,9 +44,7 @@ def sidebar_frame(qapp, request):
     dock.setWidget(sidebar)
     window.addDockWidget(Qt.LeftDockWidgetArea, dock)
     window.setStyleSheet(
-        Path(request.param).read_text(encoding="utf-8")
-        + "\n"
-        + Path(SIDEBAR_QSS_PATH).read_text(encoding="utf-8")
+        render_mode_qss("dark" if request.param == THEME_DARK_PATH else "light")
     )
     sidebar.update_icons("dark" if request.param == THEME_DARK_PATH else "light")
     window.show()
@@ -56,6 +53,16 @@ def sidebar_frame(qapp, request):
     window.close()
     window.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def theme_engine(theme_path):
+    """Engine for the theme identifier used by a test parameter."""
+    return ThemeEngine(mode="dark" if theme_path == THEME_DARK_PATH else "light")
+
+
+def hover_token(theme_path):
+    """Sidebar hover background: the ``fill-ghost`` token of the theme."""
+    return theme_engine(theme_path).token("fill-ghost").lower()
 
 
 def live_background(window, button):
@@ -89,7 +96,7 @@ def test_icon_paths_repaint_without_forced_grabs(qapp, sidebar_frame, width, sel
     window, dock, sidebar, theme = sidebar_frame
     dock.setFixedWidth(width)
     qapp.processEvents()
-    expected = "#5a5a5a" if theme == THEME_DARK_PATH else "#dee2e6"
+    expected = hover_token(theme)
     outside = QPoint(window.width() - 20, window.height() // 2)
     navigation, wip = [], []
     sidebar.menuSelected.connect(navigation.append)
@@ -145,7 +152,7 @@ def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
     )
     QTest.qWait(20)
     baseline = live_background(window, button)
-    expected = "#5a5a5a" if theme == THEME_DARK_PATH else "#dee2e6"
+    expected = hover_token(theme)
     navigation = []
     sidebar.menuSelected.connect(navigation.append)
     geometry = button.geometry()
@@ -208,8 +215,8 @@ def test_sidebar_hover_crossings_work_for_selected_and_unselected_buttons(
     navigation, wip = [], []
     sidebar.menuSelected.connect(navigation.append)
     sidebar.showWipMessage.connect(wip.append)
-    hover_color = "#5a5a5a" if theme_path == THEME_DARK_PATH else "#dee2e6"
-    selected_border = "#007acc" if theme_path == THEME_DARK_PATH else "#6c757d"
+    hover_color = hover_token(theme_path)
+    selected_border = theme_engine(theme_path).token("accent").lower()
     outside = QPoint(window.width() - 20, window.height() // 2)
 
     def move_to(button):

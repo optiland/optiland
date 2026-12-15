@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QAccessible, QHoverEvent, QMouseEvent
@@ -18,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.custom_dock_widget import CustomDockWidget
 
 
@@ -35,13 +34,8 @@ def dock_style(qapp, request):
 
 @pytest.fixture(params=["light", "dark"])
 def panel_window(dock_style, request):
-    theme = (
-        Path(__file__).parents[2]
-        / "optiland_gui/resources/styles"
-        / f"{request.param}_theme.qss"
-    )
     window = QMainWindow()
-    window.setStyleSheet(theme.read_text(encoding="utf-8"))
+    window.setStyleSheet(render_mode_qss(request.param))
     window.setAnimated(False)
     window.setDockNestingEnabled(True)
     window.setCentralWidget(QWidget())
@@ -236,12 +230,7 @@ def test_header_uses_a_theme_matched_background(qapp, panel_window):
 def test_action_glyphs_keep_contrast_after_theme_switch(qapp, panel_window):
     window, dock, theme = panel_window
     for current in (theme, "dark" if theme == "light" else "light"):
-        theme_path = (
-            Path(__file__).parents[2]
-            / "optiland_gui/resources/styles"
-            / f"{current}_theme.qss"
-        )
-        window.setStyleSheet(theme_path.read_text(encoding="utf-8"))
+        window.setStyleSheet(render_mode_qss(current))
         qapp.processEvents()
         for button in (
             dock.titleBarWidget().undock_btn,

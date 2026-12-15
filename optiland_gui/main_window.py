@@ -59,14 +59,14 @@ from .config import (
     DEFAULT_TAB_POSITION,
     OPTILAND_ICON_PATH,
     ORGANIZATION_NAME,
-    SIDEBAR_QSS_PATH,
     THEME_DARK_PATH,
 )
 from .optiland_connector import OptilandConnector
 from .panel_manager import PanelManager, default_window_size
+from .theme import ThemeEngine, register_theme, unregister_theme
 from .tolerancing_extras import TolerancingExtras
 from .utils import logging_handler as _log_handler
-from .utils.plot_theme import apply_plot_theme
+from .utils.plot_theme import apply_plot_theme, set_active_palette
 from .widgets.command_palette import (
     CommandPaletteWidget,
     CommandRegistry,
@@ -248,6 +248,7 @@ class MainWindow(FramelessWindow):
         """Initializes non-UI core components like settings, the connector,
         and the scripting interface."""
         self.current_theme_path = THEME_DARK_PATH
+        self._ensure_theme_engine()
         self.analysis_panels = []
         self.settings = QSettings(ORGANIZATION_NAME, APPLICATION_NAME)
         self.next_save_slot_index = self.settings.value(
@@ -538,36 +539,38 @@ class MainWindow(FramelessWindow):
                 self.isMaximized()
             )
 
+    def _ensure_theme_engine(self) -> ThemeEngine:
+        """Create and register this window's :class:`ThemeEngine` on first use.
+
+        Returns:
+            The window's theme engine (dark, palette A, compact by default).
+        """
+        engine = getattr(self, "theme_engine", None)
+        if engine is None:
+            engine = self.theme_engine = ThemeEngine(mode="dark")
+            register_theme(engine)
+            self.destroyed.connect(lambda *_, eng=engine: unregister_theme(eng))
+        return engine
+
     def load_stylesheets(self) -> None:
-        """Load and apply the current theme and sidebar stylesheets."""
-        style_str = ""
-        # The .qss files contain non-ASCII glyphs (e.g. the dropdown arrow);
-        # decode as UTF-8 so the read does not fall back to the platform
-        # default (cp1252/cp936 on Windows), which would raise and leave the
-        # app unstyled.
-        try:
-            with open(self.current_theme_path, encoding="utf-8") as f_theme:
-                style_str += f_theme.read()
-        except Exception as e:
-            print(f"Error loading main theme {self.current_theme_path}: {e}")
+        """Render the theme for the current mode and apply it.
 
-        if os.path.exists(SIDEBAR_QSS_PATH):
-            try:
-                with open(SIDEBAR_QSS_PATH, encoding="utf-8") as f_sidebar:
-                    style_str += "\n" + f_sidebar.read()
-
-            except Exception as e:
-                print(f"Error loading sidebar stylesheet {SIDEBAR_QSS_PATH}: {e}")
-
+        The mode is derived from :attr:`current_theme_path` on every call;
+        anything other than the dark identifier selects light.
+        """
+        is_dark = self.current_theme_path == THEME_DARK_PATH
+        engine = self._ensure_theme_engine()
+        engine.set_mode("dark" if is_dark else "light")
+        style_str = engine.render_qss()
         self.setStyleSheet(style_str)
 
-        is_dark = self.current_theme_path == THEME_DARK_PATH
         theme_name = "dark" if is_dark else "light"
         self.panel_manager.sidebar.toggleViewAction().setIcon(
             QIcon(f":/icons/{theme_name}/menu.svg")
         )
+        set_active_palette(engine.palette)
         gui_plot_utils.apply_gui_matplotlib_styles(theme=theme_name)
-        # Also apply the new theme-specific rcParams overrides
+        # Token rcParams go after the optiland theme so they win.
         apply_plot_theme(is_dark)
 
         if hasattr(self, "custom_title_bar_widget"):

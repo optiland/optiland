@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFont
@@ -12,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionTabWidgetFrame
 
 from optiland_gui import lens_editor
 from optiland_gui.lens_editor import SurfacePropertiesWidget
+from optiland_gui.theme import ThemeEngine, render_mode_qss
 from tests.gui.test_properties_expansion_position import make_large_connector
 from tests.gui.test_surface_properties_panels import editor as editor
 from tests.gui.test_surface_properties_panels import panel
@@ -124,8 +123,7 @@ def test_close_alignment_and_theme_border_survive_resize_and_font_change(
     editor, qapp, theme
 ):
     previous_style = qapp.styleSheet()
-    path = Path(lens_editor.__file__).parent / "resources/styles"
-    qapp.setStyleSheet((path / f"{theme}_theme.qss").read_text(encoding="utf-8"))
+    qapp.setStyleSheet(render_mode_qss(theme))
     widget = SurfacePropertiesWidget(1, editor.connector)
     widget.show()
     try:
@@ -145,7 +143,7 @@ def test_close_alignment_and_theme_border_survive_resize_and_font_change(
                 assert button.top() == widget.tabs.tabBar().geometry().top()
                 assert button.right() == pane.right()
                 pixels = widget.close_button.grab().toImage()
-                border = "#909090" if theme == "dark" else "#6c757d"
+                border = ThemeEngine(mode=theme).token("text-muted").lower()
                 assert pixels.pixelColor(pixels.width() // 2, 0).name() == border
                 assert (
                     pixels.pixelColor(pixels.width() - 1, pixels.height() // 2).name()

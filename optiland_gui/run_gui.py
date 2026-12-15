@@ -21,6 +21,30 @@ from PySide6.QtWidgets import QApplication, QSplashScreen
 from .config import APPLICATION_NAME, OPTILAND_ICON_PATH, ORGANIZATION_NAME
 from .main_window import MainWindow
 from .resources import resources_rc  # noqa: F401
+from .theme import load_fonts, make_app_font
+from .utils.plot_theme import apply_token_colors
+
+
+def create_application(argv: list[str] | None = None) -> QApplication:
+    """Create the ``QApplication`` with the shared GUI defaults.
+
+    Sets the default locale to en_US (so numbers never use decimal commas),
+    registers the bundled fonts and applies the application font. Use this in
+    every entry point that builds a GUI.
+
+    Args:
+        argv: Command line arguments; defaults to ``sys.argv``.
+
+    Returns:
+        The ``QApplication`` instance (an existing one is reused).
+    """
+    QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+    app = QApplication.instance() or QApplication(sys.argv if argv is None else argv)
+    load_fonts()
+    app.setFont(make_app_font())
+    # First launch is dark: figures created before the theme loads (F12).
+    apply_token_colors(True)
+    return app
 
 
 def main() -> None:
@@ -35,9 +59,8 @@ def main() -> None:
     if sys.platform.startswith("linux"):
         os.environ["QT_QPA_PLATFORM"] = "xcb"
 
-    app = QApplication(sys.argv)
+    app = create_application(sys.argv)
     app.setWindowIcon(QIcon(OPTILAND_ICON_PATH))
-    QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
 
     original_pixmap = QPixmap(":/images/logo.png")
     desired_size = QSize(700, 400)

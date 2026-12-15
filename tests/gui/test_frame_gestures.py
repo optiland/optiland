@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.custom_dock_widget import CustomDockWidget
 from optiland_gui.widgets.custom_title_bar import CustomTitleBar
 from optiland_gui.widgets.frameless_window import FramelessWindow
@@ -1152,12 +1153,7 @@ def test_long_project_name_clips_without_inflating_frame_resize_minimum(
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_frame_grips_preserve_actual_theme_pixels(frame, theme):
-    path = (
-        Path(__file__).parents[2]
-        / "optiland_gui/resources/styles"
-        / f"{theme}_theme.qss"
-    )
-    frame.setStyleSheet(path.read_text())
+    frame.setStyleSheet(render_mode_qss(theme))
     QApplication.processEvents()
     with_grips = frame.grab().toImage()
     for grip in frame._grips.values():
