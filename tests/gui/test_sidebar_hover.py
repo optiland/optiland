@@ -253,6 +253,9 @@ def test_sidebar_hover_crossings_work_for_selected_and_unselected_buttons(
             assert not target.underMouse()
             assert target.grab().toImage() == normal
             assert (len(navigation), len(wip)) == counts
+    # No button is under development any more; mark one to keep the WIP path covered.
+    sidebar._wip_buttons = ["materials"]
+    sidebar.refresh_wip_state()
     # WIP clicks still preserve the last selected panel and emit one notice.
     QTest.mouseClick(buttons[-1], Qt.LeftButton)
     soon = next(b for b in buttons if b.objectName() == "sidebar-btn-materials")

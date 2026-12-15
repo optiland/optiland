@@ -24,6 +24,12 @@ def load_file(snapshot, parameters, progress, cancelled):
         with open(parameters["path"], encoding="utf-8") as stream:
             data = json.load(stream, object_hook=json_inf_nan_hook)
         gui = data.get("gui")
+        from optiland_gui.services.material_library import (
+            embedded_entries,
+            register_embedded,
+        )
+
+        register_embedded(embedded_entries(gui))
         candidate = Optic.from_dict(data)
     elif file_format == "zemax":
         candidate = load_zemax_file(parameters["path"])

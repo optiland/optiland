@@ -647,7 +647,28 @@ class SurfaceInspector(QWidget):
         )
         lay.addWidget(edit, 1)
         self.material_edit = edit
+        self._attach_glass_picker(edit, row)
         return box
+
+    def _attach_glass_picker(self, edit: QLineEdit, row: int) -> None:
+        from .widgets.glass_picker import attach_glass_picker, make_shared_picker
+
+        if getattr(self, "_glass_picker", None) is None:
+            self._glass_picker = make_shared_picker(self)
+
+        def apply(ref: Any) -> None:
+            self.connector.set_surface_glass(row, ref)
+            edit.setText(
+                str(self.connector.get_surface_data(row, self.connector.COL_MATERIAL))
+            )
+
+        attach_glass_picker(
+            edit,
+            self._glass_picker,
+            lambda: row,
+            lambda: self.connector.get_surface_glass(row),
+            apply,
+        )
 
     def _apply_material(self, row: int, text: str) -> None:
         current = str(self.connector.get_surface_data(row, self.connector.COL_MATERIAL))

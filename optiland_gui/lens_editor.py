@@ -9,6 +9,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import contextlib
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -377,6 +378,10 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             protect_spinbox_editor(widget)
         if widget is not None:
             self.editor.hover_presentation.register_editor(widget, index)
+        if isinstance(widget, QLineEdit) and (
+            index.column() == self.editor.connector.COL_MATERIAL
+        ):
+            self.editor.attach_glass_picker(widget, index, self)
         return widget
 
     def destroyEditor(self, editor: QWidget, index: QModelIndex) -> None:
@@ -725,6 +730,35 @@ class LensEditor(QWidget):
         suggested_type = _col_var_type.get(ui_col, "radius")
         self.connector.requestAddOptimizationVariable.emit(
             surface_index, suggested_type
+        )
+
+    def attach_glass_picker(
+        self, widget: QLineEdit, index: QModelIndex, delegate: QStyledItemDelegate
+    ) -> None:
+        """Attach the smart glass picker to a material cell editor."""
+        from .widgets.glass_picker import attach_glass_picker, make_shared_picker
+
+        if getattr(self, "_glass_picker", None) is None:
+            self._glass_picker = make_shared_picker(self)
+        surface = self.map_ui_row_to_surface_index(index.row())
+
+        def apply(ref) -> None:
+            self.connector.set_surface_glass(surface, ref)
+
+            def close() -> None:
+                with contextlib.suppress(RuntimeError):
+                    delegate.closeEditor.emit(
+                        widget, QStyledItemDelegate.EndEditHint.RevertModelCache
+                    )
+
+            QTimer.singleShot(0, close)
+
+        attach_glass_picker(
+            widget,
+            self._glass_picker,
+            lambda: surface,
+            lambda: self.connector.get_surface_glass(surface),
+            apply,
         )
 
     def map_ui_row_to_surface_index(self, ui_row):
