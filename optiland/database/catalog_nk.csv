@@ -1147,7 +1147,7 @@ glass,soda-lime,Soda lime glass,Vogt-703ppm,"Vogt et al. 2016: 703 ppm Fe2O3; n,
 glass,BGG,BGG (barium gallogermanate) glass,Zelmon,Zelmon et al. 2002: n 0.4–5.0 µm,glass/misc/BGG/Zelmon.yml,0.4,5.0,Zelmon
 glass,ZBLAN,ZBLAN fluoride glass,Gan,Gan 1995: n 0.365–3.50 µm,glass/misc/ZBLAN/Gan.yml,0.365,3.5,Gan
 glass,SCHOTT-multipurpose,SCHOTT - multiple purpose,ZERODUR,ZERODUR®,glass/schott/misc/ZERODUR.yml,0.365,2.325,ZERODUR
-glass,SCHOTT-multipurpose,SCHOTT - multiple purpose,B270,B 270® Superwite,glass/schott/misc/B270.yml,0.43583,0.65627,B270
+glass,SCHOTT-multipurpose,SCHOTT - multiple purpose,B270,B 270® Superwite,glass/schott/misc/B270.yml,0.334,2.5,B270
 glass,SCHOTT-multipurpose,SCHOTT - multiple purpose,AF32ECO,AF 32® eco Thin Glass,glass/schott/misc/AF32ECO.yml,0.31,2.325,AF32ECO
 glass,SCHOTT-multipurpose,SCHOTT - multiple purpose,D263TECO,D 263® T eco Thin Glass,glass/schott/misc/D263TECO.yml,0.334,2.325,D263TECO
 glass,SCHOTT-multipurpose,SCHOTT - multiple purpose,BOROFLOAT33,BOROFLOAT® 33,glass/schott/misc/BOROFLOAT33.yml,0.36501,1.55,BOROFLOAT33
