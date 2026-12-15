@@ -95225,601 +95225,7 @@ o\xae\x85U*\xf5\x93\xb0\x10*\x95\xcb \xbb\x12a\
 \xb3_\xf9\xfc\xe7?\xf3\xd5\xdfdD\x9f\xbd\xbe\xee\xaf\
 \xff\x05-**\x8f\x22}\xbb\x92\x00\x00\x00\x00IE\
 ND\xaeB`\x82\
-\x00\x00\x00\xb3\
-<\
-svg xmlns=\x22http:\
-//www.w3.org/200\
-0/svg\x22 width=\x2224\
-\x22 height=\x2224\x22 vi\
-ewBox=\x220 0 24 24\
-\x22><rect x=\x224\x22 y=\
-\x224\x22 width=\x2216\x22 h\
-eight=\x2216\x22 fill=\
-\x22none\x22 stroke=\x22#\
-6C757D\x22 stroke-w\
-idth=\x222\x22/></svg>\
-\x0d\x0a\
-\x00\x00\x01\xa6\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-square-rounded\
--check\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M9 12l2 2l4 \
--4\x22 /><path d=\x22M\
-12 3c7.2 0 9 1.8\
- 9 9s-1.8 9 -9 9\
-s-9 -1.8 -9 -9s1\
-.8 -9 9 -9z\x22 /><\
-/svg>\
-\x00\x00\x01\x9c\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-refresh\x22><path\
- stroke=\x22none\x22 d\
-=\x22M0 0h24v24H0z\x22\
- fill=\x22none\x22/><p\
-ath d=\x22M20 11a8.\
-1 8.1 0 0 0 -15.\
-5 -2m-.5 -4v4h4\x22\
- /><path d=\x22M4 1\
-3a8.1 8.1 0 0 0 \
-15.5 2m.5 4v-4h-\
-4\x22 /></svg>\
-\x00\x00\x01\xc0\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-help\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M12 12m-9 0a\
-9 9 0 1 0 18 0a9\
- 9 0 1 0 -18 0\x22 \
-/><path d=\x22M12 1\
-7l0 .01\x22 /><path\
- d=\x22M12 13.5a1.5\
- 1.5 0 0 1 1 -1.\
-5a2.6 2.6 0 1 0 \
--3 -4\x22 /></svg>\
-\x00\x00\x02V\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#34\
-3A40\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-c\
-urrent-location\x22\
-><path stroke=\x22n\
-one\x22 d=\x22M0 0h24v\
-24H0z\x22 fill=\x22non\
-e\x22/><path d=\x22M12\
- 1a1 1 0 0 1 1 1\
-v1.055a9.004 9.0\
-04 0 0 1 7.946 7\
-.945h1.054a1 1 0\
- 0 1 0 2h-1.055a\
-9.004 9.004 0 0 \
-1 -7.944 7.945l-\
-.001 1.055a1 1 0\
- 0 1 -2 0v-1.055\
-a9.004 9.004 0 0\
- 1 -7.945 -7.944\
-l-1.055 -.001a1 \
-1 0 0 1 0 -2h1.0\
-55a9.004 9.004 0\
- 0 1 7.945 -7.94\
-5v-1.055a1 1 0 0\
- 1 1 -1m0 4a7 7 \
-0 1 0 0 14a7 7 0\
- 0 0 0 -14m0 3a4\
- 4 0 1 1 -4 4l.0\
-05 -.2a4 4 0 0 1\
- 3.995 -3.8\x22 /><\
-/svg>\
-\x00\x00\x03}\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-settings\x22><pat\
-h stroke=\x22none\x22 \
-d=\x22M0 0h24v24H0z\
-\x22 fill=\x22none\x22/><\
-path d=\x22M10.325 \
-4.317c.426 -1.75\
-6 2.924 -1.756 3\
-.35 0a1.724 1.72\
-4 0 0 0 2.573 1.\
-066c1.543 -.94 3\
-.31 .826 2.37 2.\
-37a1.724 1.724 0\
- 0 0 1.065 2.572\
-c1.756 .426 1.75\
-6 2.924 0 3.35a1\
-.724 1.724 0 0 0\
- -1.066 2.573c.9\
-4 1.543 -.826 3.\
-31 -2.37 2.37a1.\
-724 1.724 0 0 0 \
--2.572 1.065c-.4\
-26 1.756 -2.924 \
-1.756 -3.35 0a1.\
-724 1.724 0 0 0 \
--2.573 -1.066c-1\
-.543 .94 -3.31 -\
-.826 -2.37 -2.37\
-a1.724 1.724 0 0\
- 0 -1.065 -2.572\
-c-1.756 -.426 -1\
-.756 -2.924 0 -3\
-.35a1.724 1.724 \
-0 0 0 1.066 -2.5\
-73c-.94 -1.543 .\
-826 -3.31 2.37 -\
-2.37c1 .608 2.29\
-6 .07 2.572 -1.0\
-65z\x22 /><path d=\x22\
-M9 12a3 3 0 1 0 \
-6 0a3 3 0 0 0 -6\
- 0\x22 /></svg>\
-\x00\x00\x01T\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-player-play\x22><\
-path stroke=\x22non\
-e\x22 d=\x22M0 0h24v24\
-H0z\x22 fill=\x22none\x22\
-/><path d=\x22M7 4v\
-16l13 -8z\x22 /></s\
-vg>\
-\x00\x00\x03\xa4\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#34\
-3A40\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-b\
-ulb\x22><path strok\
-e=\x22none\x22 d=\x22M0 0\
-h24v24H0z\x22 fill=\
-\x22none\x22/><path d=\
-\x22M4 11a1 1 0 0 1\
- .117 1.993l-.11\
-7 .007h-1a1 1 0 \
-0 1 -.117 -1.993\
-l.117 -.007h1z\x22 \
-/><path d=\x22M12 2\
-a1 1 0 0 1 .993 \
-.883l.007 .117v1\
-a1 1 0 0 1 -1.99\
-3 .117l-.007 -.1\
-17v-1a1 1 0 0 1 \
-1 -1z\x22 /><path d\
-=\x22M21 11a1 1 0 0\
- 1 .117 1.993l-.\
-117 .007h-1a1 1 \
-0 0 1 -.117 -1.9\
-93l.117 -.007h1z\
-\x22 /><path d=\x22M4.\
-893 4.893a1 1 0 \
-0 1 1.32 -.083l.\
-094 .083l.7 .7a1\
- 1 0 0 1 -1.32 1\
-.497l-.094 -.083\
-l-.7 -.7a1 1 0 0\
- 1 0 -1.414z\x22 />\
-<path d=\x22M17.693\
- 4.893a1 1 0 0 1\
- 1.497 1.32l-.08\
-3 .094l-.7 .7a1 \
-1 0 0 1 -1.497 -\
-1.32l.083 -.094l\
-.7 -.7z\x22 /><path\
- d=\x22M14 18a1 1 0\
- 0 1 1 1a3 3 0 0\
- 1 -6 0a1 1 0 0 \
-1 .883 -.993l.11\
-7 -.007h4z\x22 /><p\
-ath d=\x22M12 6a6 6\
- 0 0 1 3.6 10.8a\
-1 1 0 0 1 -.471 \
-.192l-.129 .008h\
--6a1 1 0 0 1 -.6\
- -.2a6 6 0 0 1 3\
-.6 -10.8z\x22 /></s\
-vg>\
-\x00\x00\x01\xb1\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-square-x\x22><pat\
-h stroke=\x22none\x22 \
-d=\x22M0 0h24v24H0z\
-\x22 fill=\x22none\x22/><\
-path d=\x22M3 5a2 2\
- 0 0 1 2 -2h14a2\
- 2 0 0 1 2 2v14a\
-2 2 0 0 1 -2 2h-\
-14a2 2 0 0 1 -2 \
--2v-14z\x22 /><path\
- d=\x22M9 9l6 6m0 -\
-6l-6 6\x22 /></svg>\
-\
-\x00\x00\x01\xe3\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-navigation-bol\
-t\x22><path stroke=\
-\x22none\x22 d=\x22M0 0h2\
-4v24H0z\x22 fill=\x22n\
-one\x22/><path d=\x22M\
-16.559 12.882l-4\
-.559 -9.882l-7.9\
-7 17.275c-.07 .2\
- -.017 .424 .135\
- .572c.15 .148 .\
-374 .193 .57 .11\
-6l7.265 -2.463l1\
-.036 .351\x22 /><pa\
-th d=\x22M19 16l-2 \
-3h4l-2 3\x22 /></sv\
-g>\
-\x00\x00\x01\xef\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-file-download\x22\
-><path stroke=\x22n\
-one\x22 d=\x22M0 0h24v\
-24H0z\x22 fill=\x22non\
-e\x22/><path d=\x22M14\
- 3v4a1 1 0 0 0 1\
- 1h4\x22 /><path d=\
-\x22M17 21h-10a2 2 \
-0 0 1 -2 -2v-14a\
-2 2 0 0 1 2 -2h7\
-l5 5v11a2 2 0 0 \
-1 -2 2z\x22 /><path\
- d=\x22M12 17v-6\x22 /\
-><path d=\x22M9.5 1\
-4.5l2.5 2.5l2.5 \
--2.5\x22 /></svg>\
-\x00\x00\x01\x92\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#6C7\
-57D\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-tool\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M7 10h3v-3l-\
-3.5 -3.5a6 6 0 0\
- 1 8 8l6 6a2 2 0\
- 0 1 -3 3l-6 -6a\
-6 6 0 0 1 -8 -8l\
-3.5 3.5\x22 /></svg\
->\
-\x00\x00\x01J\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#6C7\
-57D\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-minus\x22><path s\
-troke=\x22none\x22 d=\x22\
-M0 0h24v24H0z\x22 f\
-ill=\x22none\x22/><pat\
-h d=\x22M5 12l14 0\x22\
- /></svg>\
-\x00\x00\x02 \
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#34\
-3A40\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-l\
-ayout-dashboard\x22\
-><path stroke=\x22n\
-one\x22 d=\x22M0 0h24v\
-24H0z\x22 fill=\x22non\
-e\x22/><path d=\x22M9 \
-3a2 2 0 0 1 2 2v\
-6a2 2 0 0 1 -2 2\
-h-4a2 2 0 0 1 -2\
- -2v-6a2 2 0 0 1\
- 2 -2zm0 12a2 2 \
-0 0 1 2 2v2a2 2 \
-0 0 1 -2 2h-4a2 \
-2 0 0 1 -2 -2v-2\
-a2 2 0 0 1 2 -2z\
-m10 -4a2 2 0 0 1\
- 2 2v6a2 2 0 0 1\
- -2 2h-4a2 2 0 0\
- 1 -2 -2v-6a2 2 \
-0 0 1 2 -2zm0 -8\
-a2 2 0 0 1 2 2v2\
-a2 2 0 0 1 -2 2h\
--4a2 2 0 0 1 -2 \
--2v-2a2 2 0 0 1 \
-2 -2z\x22 /></svg>\
-\x00\x00\x01\x86\
-<\
-svg xmlns=\x22http:\
-//www.w3.org/200\
-0/svg\x22 width=\x2224\
-\x22 height=\x2224\x22 vi\
-ewBox=\x220 0 24 24\
-\x22><path fill=\x22#6\
-C757D\x22 d=\x22M19 2H\
-9a3 3 0 0 0-3 3v\
-1H5a3 3 0 0 0-3 \
-3v10a3 3 0 0 0 3\
- 3h10a3 3 0 0 0 \
-3-3v-1h1a3 3 0 0\
- 0 3-3V5a3 3 0 0\
- 0-3-3m-3 17a1 1\
- 0 0 1-1 1H5a1 1\
- 0 0 1-1-1v-7h12\
-Zm0-9H4V9a1 1 0 \
-0 1 1-1h10a1 1 0\
- 0 1 1 1Zm4 5a1 \
-1 0 0 1-1 1h-1V9\
-a3 3 0 0 0-.18-1\
-H20Zm0-9H8V5a1 1\
- 0 0 1 1-1h10a1 \
-1 0 0 1 1 1Z\x22/><\
-/svg>\
-\x00\x00\x01\xec\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-file-upload\x22><\
-path stroke=\x22non\
-e\x22 d=\x22M0 0h24v24\
-H0z\x22 fill=\x22none\x22\
-/><path d=\x22M14 3\
-v4a1 1 0 0 0 1 1\
-h4\x22 /><path d=\x22M\
-17 21h-10a2 2 0 \
-0 1 -2 -2v-14a2 \
-2 0 0 1 2 -2h7l5\
- 5v11a2 2 0 0 1 \
--2 2z\x22 /><path d\
-=\x22M12 11v6\x22 /><p\
-ath d=\x22M9.5 13.5\
-l2.5 -2.5l2.5 2.\
-5\x22 /></svg>\
-\x00\x00\x01`\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-plus\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M12 5l0 14\x22 \
-/><path d=\x22M5 12\
-l14 0\x22 /></svg>\
-\x00\x00\x02\x81\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#34\
-3A40\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-s\
-tack\x22><path stro\
-ke=\x22none\x22 d=\x22M0 \
-0h24v24H0z\x22 fill\
-=\x22none\x22/><path d\
-=\x22M20.894 13.553\
-a1 1 0 0 1 -.447\
- 1.341l-8 4a1 1 \
-0 0 1 -.894 0l-8\
- -4a1 1 0 0 1 .8\
-94 -1.788l7.553 \
-3.774l7.554 -3.7\
-75a1 1 0 0 1 1.3\
-41 .447m-8.887 -\
-8.552q .056 0 .1\
-11 .007l.111 .02\
-l.086 .024l.012 \
-.006l.012 .002l.\
-029 .014l.05 .01\
-9l.016 .009l.012\
- .005l8 4a1 1 0 \
-0 1 0 1.788l-8 4\
-a1 1 0 0 1 -.894\
- 0l-8 -4a1 1 0 0\
- 1 0 -1.788l8 -4\
-l.011 -.005l.018\
- -.01l.078 -.032\
-l.011 -.002l.013\
- -.006l.086 -.02\
-4l.11 -.02l.056 \
--.005z\x22 /></svg>\
-\
-\x00\x00\x00\xc9\
+\x00\x00\x02\x1b\
 <\
 svg xmlns=\x22http:\
 //www.w3.org/200\
@@ -95827,867 +95233,35 @@ svg xmlns=\x22http:\
 \x22 height=\x2224\x22 vi\
 ewBox=\x220 0 24 24\
 \x22 fill=\x22none\x22 st\
-roke=\x22#343A40\x22 s\
-troke-width=\x222\x22 \
-stroke-linecap=\x22\
-round\x22>\x0d\x0a  <path\
- d=\x22M4 6h16M4 12\
-h16M4 18h16\x22/>\x0d\x0a\
-</svg>\x0d\x0a\
-\x00\x00\x01\xc5\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-terminal-2\x22><p\
-ath stroke=\x22none\
-\x22 d=\x22M0 0h24v24H\
-0z\x22 fill=\x22none\x22/\
-><path d=\x22M8 9l3\
- 3l-3 3\x22 /><path\
- d=\x22M13 15l3 0\x22 \
-/><path d=\x22M3 4m\
-0 2a2 2 0 0 1 2 \
--2h14a2 2 0 0 1 \
-2 2v12a2 2 0 0 1\
- -2 2h-14a2 2 0 \
-0 1 -2 -2z\x22 /></\
-svg>\
-\x00\x00\x03\xa3\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#34\
-3A40\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-a\
-djustments\x22><pat\
-h stroke=\x22none\x22 \
-d=\x22M0 0h24v24H0z\
-\x22 fill=\x22none\x22/><\
-path d=\x22M6 3a1 1\
- 0 0 1 .993 .883\
-l.007 .117v3.171\
-a3.001 3.001 0 0\
- 1 0 5.658v7.171\
-a1 1 0 0 1 -1.99\
-3 .117l-.007 -.1\
-17v-7.17a3.002 3\
-.002 0 0 1 -1.99\
-5 -2.654l-.005 -\
-.176l.005 -.176a\
-3.002 3.002 0 0 \
-1 1.995 -2.654v-\
-3.17a1 1 0 0 1 1\
- -1z\x22 /><path d=\
-\x22M12 3a1 1 0 0 1\
- .993 .883l.007 \
-.117v9.171a3.001\
- 3.001 0 0 1 0 5\
-.658v1.171a1 1 0\
- 0 1 -1.993 .117\
-l-.007 -.117v-1.\
-17a3.002 3.002 0\
- 0 1 -1.995 -2.6\
-54l-.005 -.176l.\
-005 -.176a3.002 \
-3.002 0 0 1 1.99\
-5 -2.654v-9.17a1\
- 1 0 0 1 1 -1z\x22 \
-/><path d=\x22M18 3\
-a1 1 0 0 1 .993 \
-.883l.007 .117v.\
-171a3.001 3.001 \
-0 0 1 0 5.658v10\
-.171a1 1 0 0 1 -\
-1.993 .117l-.007\
- -.117v-10.17a3.\
-002 3.002 0 0 1 \
--1.995 -2.654l-.\
-005 -.176l.005 -\
-.176a3.002 3.002\
- 0 0 1 1.995 -2.\
-654v-.17a1 1 0 0\
- 1 1 -1z\x22 /></sv\
-g>\
-\x00\x00\x02k\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-brand-github\x22>\
-<path stroke=\x22no\
-ne\x22 d=\x22M0 0h24v2\
-4H0z\x22 fill=\x22none\
-\x22/><path d=\x22M9 1\
-9c-4.3 1.4 -4.3 \
--2.5 -6 -3m12 5v\
--3.5c0 -1 .1 -1.\
-4 -.5 -2c2.8 -.3\
- 5.5 -1.4 5.5 -6\
-a4.6 4.6 0 0 0 -\
-1.3 -3.2a4.2 4.2\
- 0 0 0 -.1 -3.2s\
--1.1 -.3 -3.5 1.\
-3a12.3 12.3 0 0 \
-0 -6.2 0c-2.4 -1\
-.6 -3.5 -1.3 -3.\
-5 -1.3a4.2 4.2 0\
- 0 0 -.1 3.2a4.6\
- 4.6 0 0 0 -1.3 \
-3.2c0 4.6 2.7 5.\
-7 5.5 6c-.6 .6 -\
-.6 1.2 -.5 2v3.5\
-\x22 /></svg>\
-\x00\x00\x02\xce\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#34\
-3A40\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-c\
-hart-dots-2\x22><pa\
-th stroke=\x22none\x22\
- d=\x22M0 0h24v24H0\
-z\x22 fill=\x22none\x22/>\
-<path d=\x22M3 2a1 \
-1 0 0 1 1 1v17h1\
-7a1 1 0 0 1 .993\
- .883l.007 .117a\
-1 1 0 0 1 -1 1h-\
-18a1 1 0 0 1 -1 \
--1v-18a1 1 0 0 1\
- 1 -1m18.97 .757\
-a1 1 0 0 1 -.727\
- 1.213l-5.256 1.\
-314a3 3 0 0 1 -.\
-55 1.465l1.768 2\
-.358a3.003 3.003\
- 0 0 1 3.795 2.8\
-93a3 3 0 0 1 -5.\
-436 1.751l-3.57 \
-1.428a3 3 0 0 1 \
--5.994 -.179l.00\
-5 -.176a3 3 0 0 \
-1 5.43 -1.576l3.\
-57 -1.428l.015 -\
-.17c.06 -.518 .2\
-53 -.996 .542 -1\
-.4l-1.767 -2.357\
-a3.003 3.003 0 0\
- 1 -3.795 -2.893\
-l.005 -.176a3 3 \
-0 0 1 5.497 -1.4\
-8l5.255 -1.314a1\
- 1 0 0 1 1.213 .\
-727\x22 /></svg>\
-\x00\x00\x01t\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-player-track-n\
-ext\x22><path strok\
-e=\x22none\x22 d=\x22M0 0\
-h24v24H0z\x22 fill=\
-\x22none\x22/><path d=\
-\x22M3 5v14l8 -7z\x22 \
-/><path d=\x22M14 5\
-v14l8 -7z\x22 /></s\
-vg>\
-\x00\x00\x01\x95\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-player-stop\x22><\
-path stroke=\x22non\
-e\x22 d=\x22M0 0h24v24\
-H0z\x22 fill=\x22none\x22\
-/><path d=\x22M5 5m\
-0 2a2 2 0 0 1 2 \
--2h10a2 2 0 0 1 \
-2 2v10a2 2 0 0 1\
- -2 2h-10a2 2 0 \
-0 1 -2 -2z\x22 /></\
-svg>\
-\x00\x00\x01b\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#343\
-A40\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-bolt\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M13 3l0 7l6 \
-0l-8 11l0 -7l-6 \
-0l8 -11\x22 /></svg\
->\
-\x00\x00\x00\xb3\
-<\
-svg xmlns=\x22http:\
-//www.w3.org/200\
-0/svg\x22 width=\x2224\
-\x22 height=\x2224\x22 vi\
-ewBox=\x220 0 24 24\
-\x22><rect x=\x224\x22 y=\
-\x224\x22 width=\x2216\x22 h\
-eight=\x2216\x22 fill=\
-\x22none\x22 stroke=\x22#\
-e0e0e0\x22 stroke-w\
-idth=\x222\x22/></svg>\
-\x0d\x0a\
-\x00\x00\x01\xa6\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-square-rounded\
--check\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M9 12l2 2l4 \
--4\x22 /><path d=\x22M\
-12 3c7.2 0 9 1.8\
- 9 9s-1.8 9 -9 9\
-s-9 -1.8 -9 -9s1\
-.8 -9 9 -9z\x22 /><\
-/svg>\
-\x00\x00\x01\x9c\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-refresh\x22><path\
- stroke=\x22none\x22 d\
-=\x22M0 0h24v24H0z\x22\
- fill=\x22none\x22/><p\
-ath d=\x22M20 11a8.\
-1 8.1 0 0 0 -15.\
-5 -2m-.5 -4v4h4\x22\
- /><path d=\x22M4 1\
-3a8.1 8.1 0 0 0 \
-15.5 2m.5 4v-4h-\
-4\x22 /></svg>\
-\x00\x00\x01\xc0\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-help\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M12 12m-9 0a\
-9 9 0 1 0 18 0a9\
- 9 0 1 0 -18 0\x22 \
-/><path d=\x22M12 1\
-7l0 .01\x22 /><path\
- d=\x22M12 13.5a1.5\
- 1.5 0 0 1 1 -1.\
-5a2.6 2.6 0 1 0 \
--3 -4\x22 /></svg>\
-\x00\x00\x02V\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#E0\
-E0E0\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-c\
-urrent-location\x22\
-><path stroke=\x22n\
-one\x22 d=\x22M0 0h24v\
-24H0z\x22 fill=\x22non\
-e\x22/><path d=\x22M12\
- 1a1 1 0 0 1 1 1\
-v1.055a9.004 9.0\
-04 0 0 1 7.946 7\
-.945h1.054a1 1 0\
- 0 1 0 2h-1.055a\
-9.004 9.004 0 0 \
-1 -7.944 7.945l-\
-.001 1.055a1 1 0\
- 0 1 -2 0v-1.055\
-a9.004 9.004 0 0\
- 1 -7.945 -7.944\
-l-1.055 -.001a1 \
-1 0 0 1 0 -2h1.0\
-55a9.004 9.004 0\
- 0 1 7.945 -7.94\
-5v-1.055a1 1 0 0\
- 1 1 -1m0 4a7 7 \
-0 1 0 0 14a7 7 0\
- 0 0 0 -14m0 3a4\
- 4 0 1 1 -4 4l.0\
-05 -.2a4 4 0 0 1\
- 3.995 -3.8\x22 /><\
-/svg>\
-\x00\x00\x03}\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-settings\x22><pat\
-h stroke=\x22none\x22 \
-d=\x22M0 0h24v24H0z\
-\x22 fill=\x22none\x22/><\
-path d=\x22M10.325 \
-4.317c.426 -1.75\
-6 2.924 -1.756 3\
-.35 0a1.724 1.72\
-4 0 0 0 2.573 1.\
-066c1.543 -.94 3\
-.31 .826 2.37 2.\
-37a1.724 1.724 0\
- 0 0 1.065 2.572\
-c1.756 .426 1.75\
-6 2.924 0 3.35a1\
-.724 1.724 0 0 0\
- -1.066 2.573c.9\
-4 1.543 -.826 3.\
-31 -2.37 2.37a1.\
-724 1.724 0 0 0 \
--2.572 1.065c-.4\
-26 1.756 -2.924 \
-1.756 -3.35 0a1.\
-724 1.724 0 0 0 \
--2.573 -1.066c-1\
-.543 .94 -3.31 -\
-.826 -2.37 -2.37\
-a1.724 1.724 0 0\
- 0 -1.065 -2.572\
-c-1.756 -.426 -1\
-.756 -2.924 0 -3\
-.35a1.724 1.724 \
-0 0 0 1.066 -2.5\
-73c-.94 -1.543 .\
-826 -3.31 2.37 -\
-2.37c1 .608 2.29\
-6 .07 2.572 -1.0\
-65z\x22 /><path d=\x22\
-M9 12a3 3 0 1 0 \
-6 0a3 3 0 0 0 -6\
- 0\x22 /></svg>\
-\x00\x00\x01T\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-player-play\x22><\
-path stroke=\x22non\
-e\x22 d=\x22M0 0h24v24\
-H0z\x22 fill=\x22none\x22\
-/><path d=\x22M7 4v\
-16l13 -8z\x22 /></s\
-vg>\
-\x00\x00\x03\xa4\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#E0\
-E0E0\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-b\
-ulb\x22><path strok\
-e=\x22none\x22 d=\x22M0 0\
-h24v24H0z\x22 fill=\
-\x22none\x22/><path d=\
-\x22M4 11a1 1 0 0 1\
- .117 1.993l-.11\
-7 .007h-1a1 1 0 \
-0 1 -.117 -1.993\
-l.117 -.007h1z\x22 \
-/><path d=\x22M12 2\
-a1 1 0 0 1 .993 \
-.883l.007 .117v1\
-a1 1 0 0 1 -1.99\
-3 .117l-.007 -.1\
-17v-1a1 1 0 0 1 \
-1 -1z\x22 /><path d\
-=\x22M21 11a1 1 0 0\
- 1 .117 1.993l-.\
-117 .007h-1a1 1 \
-0 0 1 -.117 -1.9\
-93l.117 -.007h1z\
-\x22 /><path d=\x22M4.\
-893 4.893a1 1 0 \
-0 1 1.32 -.083l.\
-094 .083l.7 .7a1\
- 1 0 0 1 -1.32 1\
-.497l-.094 -.083\
-l-.7 -.7a1 1 0 0\
- 1 0 -1.414z\x22 />\
-<path d=\x22M17.693\
- 4.893a1 1 0 0 1\
- 1.497 1.32l-.08\
-3 .094l-.7 .7a1 \
-1 0 0 1 -1.497 -\
-1.32l.083 -.094l\
-.7 -.7z\x22 /><path\
- d=\x22M14 18a1 1 0\
- 0 1 1 1a3 3 0 0\
- 1 -6 0a1 1 0 0 \
-1 .883 -.993l.11\
-7 -.007h4z\x22 /><p\
-ath d=\x22M12 6a6 6\
- 0 0 1 3.6 10.8a\
-1 1 0 0 1 -.471 \
-.192l-.129 .008h\
--6a1 1 0 0 1 -.6\
- -.2a6 6 0 0 1 3\
-.6 -10.8z\x22 /></s\
-vg>\
-\x00\x00\x01\xb1\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-square-x\x22><pat\
-h stroke=\x22none\x22 \
-d=\x22M0 0h24v24H0z\
-\x22 fill=\x22none\x22/><\
-path d=\x22M3 5a2 2\
- 0 0 1 2 -2h14a2\
- 2 0 0 1 2 2v14a\
-2 2 0 0 1 -2 2h-\
-14a2 2 0 0 1 -2 \
--2v-14z\x22 /><path\
- d=\x22M9 9l6 6m0 -\
-6l-6 6\x22 /></svg>\
-\
-\x00\x00\x01\xe3\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-navigation-bol\
-t\x22><path stroke=\
-\x22none\x22 d=\x22M0 0h2\
-4v24H0z\x22 fill=\x22n\
-one\x22/><path d=\x22M\
-16.559 12.882l-4\
-.559 -9.882l-7.9\
-7 17.275c-.07 .2\
- -.017 .424 .135\
- .572c.15 .148 .\
-374 .193 .57 .11\
-6l7.265 -2.463l1\
-.036 .351\x22 /><pa\
-th d=\x22M19 16l-2 \
-3h4l-2 3\x22 /></sv\
-g>\
-\x00\x00\x01\xef\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-file-download\x22\
-><path stroke=\x22n\
-one\x22 d=\x22M0 0h24v\
-24H0z\x22 fill=\x22non\
-e\x22/><path d=\x22M14\
- 3v4a1 1 0 0 0 1\
- 1h4\x22 /><path d=\
-\x22M17 21h-10a2 2 \
-0 0 1 -2 -2v-14a\
-2 2 0 0 1 2 -2h7\
-l5 5v11a2 2 0 0 \
-1 -2 2z\x22 /><path\
- d=\x22M12 17v-6\x22 /\
-><path d=\x22M9.5 1\
-4.5l2.5 2.5l2.5 \
--2.5\x22 /></svg>\
-\x00\x00\x01\x92\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-tool\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M7 10h3v-3l-\
-3.5 -3.5a6 6 0 0\
- 1 8 8l6 6a2 2 0\
- 0 1 -3 3l-6 -6a\
-6 6 0 0 1 -8 -8l\
-3.5 3.5\x22 /></svg\
->\
-\x00\x00\x01J\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-minus\x22><path s\
-troke=\x22none\x22 d=\x22\
-M0 0h24v24H0z\x22 f\
-ill=\x22none\x22/><pat\
-h d=\x22M5 12l14 0\x22\
- /></svg>\
-\x00\x00\x02 \
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#E0\
-E0E0\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-l\
-ayout-dashboard\x22\
-><path stroke=\x22n\
-one\x22 d=\x22M0 0h24v\
-24H0z\x22 fill=\x22non\
-e\x22/><path d=\x22M9 \
-3a2 2 0 0 1 2 2v\
-6a2 2 0 0 1 -2 2\
-h-4a2 2 0 0 1 -2\
- -2v-6a2 2 0 0 1\
- 2 -2zm0 12a2 2 \
-0 0 1 2 2v2a2 2 \
-0 0 1 -2 2h-4a2 \
-2 0 0 1 -2 -2v-2\
-a2 2 0 0 1 2 -2z\
-m10 -4a2 2 0 0 1\
- 2 2v6a2 2 0 0 1\
- -2 2h-4a2 2 0 0\
- 1 -2 -2v-6a2 2 \
-0 0 1 2 -2zm0 -8\
-a2 2 0 0 1 2 2v2\
-a2 2 0 0 1 -2 2h\
--4a2 2 0 0 1 -2 \
--2v-2a2 2 0 0 1 \
-2 -2z\x22 /></svg>\
-\x00\x00\x01\x86\
-<\
-svg xmlns=\x22http:\
-//www.w3.org/200\
-0/svg\x22 width=\x2224\
-\x22 height=\x2224\x22 vi\
-ewBox=\x220 0 24 24\
-\x22><path fill=\x22#e\
-0e0e0\x22 d=\x22M19 2H\
-9a3 3 0 0 0-3 3v\
-1H5a3 3 0 0 0-3 \
-3v10a3 3 0 0 0 3\
- 3h10a3 3 0 0 0 \
-3-3v-1h1a3 3 0 0\
- 0 3-3V5a3 3 0 0\
- 0-3-3m-3 17a1 1\
- 0 0 1-1 1H5a1 1\
- 0 0 1-1-1v-7h12\
-Zm0-9H4V9a1 1 0 \
-0 1 1-1h10a1 1 0\
- 0 1 1 1Zm4 5a1 \
-1 0 0 1-1 1h-1V9\
-a3 3 0 0 0-.18-1\
-H20Zm0-9H8V5a1 1\
- 0 0 1 1-1h10a1 \
-1 0 0 1 1 1Z\x22/><\
-/svg>\
-\x00\x00\x01\xec\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-file-upload\x22><\
-path stroke=\x22non\
-e\x22 d=\x22M0 0h24v24\
-H0z\x22 fill=\x22none\x22\
-/><path d=\x22M14 3\
-v4a1 1 0 0 0 1 1\
-h4\x22 /><path d=\x22M\
-17 21h-10a2 2 0 \
-0 1 -2 -2v-14a2 \
-2 0 0 1 2 -2h7l5\
- 5v11a2 2 0 0 1 \
--2 2z\x22 /><path d\
-=\x22M12 11v6\x22 /><p\
-ath d=\x22M9.5 13.5\
-l2.5 -2.5l2.5 2.\
-5\x22 /></svg>\
-\x00\x00\x01`\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#e0e\
-0e0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-plus\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M12 5l0 14\x22 \
-/><path d=\x22M5 12\
-l14 0\x22 /></svg>\
-\x00\x00\x02\x81\
-<\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#E0\
-E0E0\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-s\
-tack\x22><path stro\
-ke=\x22none\x22 d=\x22M0 \
-0h24v24H0z\x22 fill\
-=\x22none\x22/><path d\
-=\x22M20.894 13.553\
-a1 1 0 0 1 -.447\
- 1.341l-8 4a1 1 \
-0 0 1 -.894 0l-8\
- -4a1 1 0 0 1 .8\
-94 -1.788l7.553 \
-3.774l7.554 -3.7\
-75a1 1 0 0 1 1.3\
-41 .447m-8.887 -\
-8.552q .056 0 .1\
-11 .007l.111 .02\
-l.086 .024l.012 \
-.006l.012 .002l.\
-029 .014l.05 .01\
-9l.016 .009l.012\
- .005l8 4a1 1 0 \
-0 1 0 1.788l-8 4\
-a1 1 0 0 1 -.894\
- 0l-8 -4a1 1 0 0\
- 1 0 -1.788l8 -4\
-l.011 -.005l.018\
- -.01l.078 -.032\
-l.011 -.002l.013\
- -.006l.086 -.02\
-4l.11 -.02l.056 \
--.005z\x22 /></svg>\
-\
-\x00\x00\x00\xc9\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0a<!-- Pat\
+h derived from T\
+abler Icons \x22bra\
+nd-github\x22 (MIT \
+licence). -->\x0a  \
+<path d=\x22M9 19c-\
+4.3 1.4-4.3-2.5-\
+6-3m12 5v-3.5c0-\
+1 .1-1.4-.5-2 2.\
+8-.3 5.5-1.4 5.5\
+-6a4.6 4.6 0 0 0\
+-1.3-3.2 4.2 4.2\
+ 0 0 0-.1-3.2s-1\
+.1-.3-3.5 1.3a12\
+.3 12.3 0 0 0-6.\
+2 0C6.5 2.8 5.4 \
+3.1 5.4 3.1a4.2 \
+4.2 0 0 0-.1 3.2\
+ 4.6 4.6 0 0 0-1\
+.3 3.2c0 4.6 2.7\
+ 5.7 5.5 6-.6.6-\
+.6 1.2-.5 2v3.5\x22\
+/>\x0a</svg>\x0a\
+\x00\x00\x01B\
 <\
 svg xmlns=\x22http:\
 //www.w3.org/200\
@@ -96695,272 +95269,745 @@ svg xmlns=\x22http:\
 \x22 height=\x2224\x22 vi\
 ewBox=\x220 0 24 24\
 \x22 fill=\x22none\x22 st\
-roke=\x22#E0E0E0\x22 s\
-troke-width=\x222\x22 \
-stroke-linecap=\x22\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
 round\x22>\x0d\x0a  <path\
- d=\x22M4 6h16M4 12\
-h16M4 18h16\x22/>\x0d\x0a\
-</svg>\x0d\x0a\
-\x00\x00\x01\xc5\
+ d=\x22M8 8V5a1 1 0\
+ 0 1 1-1h10a1 1 \
+0 0 1 1 1v10a1 1\
+ 0 0 1-1 1h-3\x22/>\
+\x0d\x0a  <rect x=\x224\x22 \
+y=\x228\x22 width=\x2212\x22\
+ height=\x2212\x22 rx=\
+\x221.5\x22/>\x0d\x0a</svg>\x0d\
+\x0a\
+\x00\x00\x01\x7f\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-terminal-2\x22><p\
-ath stroke=\x22none\
-\x22 d=\x22M0 0h24v24H\
-0z\x22 fill=\x22none\x22/\
-><path d=\x22M8 9l3\
- 3l-3 3\x22 /><path\
- d=\x22M13 15l3 0\x22 \
-/><path d=\x22M3 4m\
-0 2a2 2 0 0 1 2 \
--2h14a2 2 0 0 1 \
-2 2v12a2 2 0 0 1\
- -2 2h-14a2 2 0 \
-0 1 -2 -2z\x22 /></\
-svg>\
-\x00\x00\x03\xa3\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M12 6a2 2 \
+0 0 1 3.414-1.41\
+4l6 6a2 2 0 0 1 \
+0 2.828l-6 6A2 2\
+ 0 0 1 12 18z\x22 /\
+>\x0a  <path d=\x22M2 \
+6a2 2 0 0 1 3.41\
+4-1.414l6 6a2 2 \
+0 0 1 0 2.828l-6\
+ 6A2 2 0 0 1 2 1\
+8z\x22 />\x0a</svg>\x0a\
+\x00\x00\x01\x03\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#E0\
-E0E0\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-a\
-djustments\x22><pat\
-h stroke=\x22none\x22 \
-d=\x22M0 0h24v24H0z\
-\x22 fill=\x22none\x22/><\
-path d=\x22M6 3a1 1\
- 0 0 1 .993 .883\
-l.007 .117v3.171\
-a3.001 3.001 0 0\
- 1 0 5.658v7.171\
-a1 1 0 0 1 -1.99\
-3 .117l-.007 -.1\
-17v-7.17a3.002 3\
-.002 0 0 1 -1.99\
-5 -2.654l-.005 -\
-.176l.005 -.176a\
-3.002 3.002 0 0 \
-1 1.995 -2.654v-\
-3.17a1 1 0 0 1 1\
- -1z\x22 /><path d=\
-\x22M12 3a1 1 0 0 1\
- .993 .883l.007 \
-.117v9.171a3.001\
- 3.001 0 0 1 0 5\
-.658v1.171a1 1 0\
- 0 1 -1.993 .117\
-l-.007 -.117v-1.\
-17a3.002 3.002 0\
- 0 1 -1.995 -2.6\
-54l-.005 -.176l.\
-005 -.176a3.002 \
-3.002 0 0 1 1.99\
-5 -2.654v-9.17a1\
- 1 0 0 1 1 -1z\x22 \
-/><path d=\x22M18 3\
-a1 1 0 0 1 .993 \
-.883l.007 .117v.\
-171a3.001 3.001 \
-0 0 1 0 5.658v10\
-.171a1 1 0 0 1 -\
-1.993 .117l-.007\
- -.117v-10.17a3.\
-002 3.002 0 0 1 \
--1.995 -2.654l-.\
-005 -.176l.005 -\
-.176a3.002 3.002\
- 0 0 1 1.995 -2.\
-654v-.17a1 1 0 0\
- 1 1 -1z\x22 /></sv\
-g>\
-\x00\x00\x02k\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M5 12h14\x22 \
+/>\x0a  <path d=\x22M1\
+2 5v14\x22 />\x0a</svg\
+>\x0a\
+\x00\x00\x015\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-brand-github\x22>\
-<path stroke=\x22no\
-ne\x22 d=\x22M0 0h24v2\
-4H0z\x22 fill=\x22none\
-\x22/><path d=\x22M9 1\
-9c-4.3 1.4 -4.3 \
--2.5 -6 -3m12 5v\
--3.5c0 -1 .1 -1.\
-4 -.5 -2c2.8 -.3\
- 5.5 -1.4 5.5 -6\
-a4.6 4.6 0 0 0 -\
-1.3 -3.2a4.2 4.2\
- 0 0 0 -.1 -3.2s\
--1.1 -.3 -3.5 1.\
-3a12.3 12.3 0 0 \
-0 -6.2 0c-2.4 -1\
-.6 -3.5 -1.3 -3.\
-5 -1.3a4.2 4.2 0\
- 0 0 -.1 3.2a4.6\
- 4.6 0 0 0 -1.3 \
-3.2c0 4.6 2.7 5.\
-7 5.5 6c-.6 .6 -\
-.6 1.2 -.5 2v3.5\
-\x22 /></svg>\
-\x00\x00\x02\xce\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M5 5a2 2 0\
+ 0 1 3.008-1.728\
+l11.997 6.998a2 \
+2 0 0 1 .003 3.4\
+58l-12 7A2 2 0 0\
+ 1 5 19z\x22 />\x0a</s\
+vg>\x0a\
+\x00\x00\x01\x8b\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22#E0\
-E0E0\x22  class=\x22ic\
-on icon-tabler i\
-cons-tabler-fill\
-ed icon-tabler-c\
-hart-dots-2\x22><pa\
-th stroke=\x22none\x22\
- d=\x22M0 0h24v24H0\
-z\x22 fill=\x22none\x22/>\
-<path d=\x22M3 2a1 \
-1 0 0 1 1 1v17h1\
-7a1 1 0 0 1 .993\
- .883l.007 .117a\
-1 1 0 0 1 -1 1h-\
-18a1 1 0 0 1 -1 \
--1v-18a1 1 0 0 1\
- 1 -1m18.97 .757\
-a1 1 0 0 1 -.727\
- 1.213l-5.256 1.\
-314a3 3 0 0 1 -.\
-55 1.465l1.768 2\
-.358a3.003 3.003\
- 0 0 1 3.795 2.8\
-93a3 3 0 0 1 -5.\
-436 1.751l-3.57 \
-1.428a3 3 0 0 1 \
--5.994 -.179l.00\
-5 -.176a3 3 0 0 \
-1 5.43 -1.576l3.\
-57 -1.428l.015 -\
-.17c.06 -.518 .2\
-53 -.996 .542 -1\
-.4l-1.767 -2.357\
-a3.003 3.003 0 0\
- 1 -3.795 -2.893\
-l.005 -.176a3 3 \
-0 0 1 5.497 -1.4\
-8l5.255 -1.314a1\
- 1 0 0 1 1.213 .\
-727\x22 /></svg>\
-\x00\x00\x01t\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M3 12a9 9 \
+0 0 1 9-9 9.75 9\
+.75 0 0 1 6.74 2\
+.74L21 8\x22 />\x0a  <\
+path d=\x22M21 3v5h\
+-5\x22 />\x0a  <path d\
+=\x22M21 12a9 9 0 0\
+ 1-9 9 9.75 9.75\
+ 0 0 1-6.74-2.74\
+L3 16\x22 />\x0a  <pat\
+h d=\x22M8 16H3v5\x22 \
+/>\x0a</svg>\x0a\
+\x00\x00\x02M\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-player-track-n\
-ext\x22><path strok\
-e=\x22none\x22 d=\x22M0 0\
-h24v24H0z\x22 fill=\
-\x22none\x22/><path d=\
-\x22M3 5v14l8 -7z\x22 \
-/><path d=\x22M14 5\
-v14l8 -7z\x22 /></s\
-vg>\
-\x00\x00\x01\x95\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M9.671 4.1\
+36a2.34 2.34 0 0\
+ 1 4.659 0 2.34 \
+2.34 0 0 0 3.319\
+ 1.915 2.34 2.34\
+ 0 0 1 2.33 4.03\
+3 2.34 2.34 0 0 \
+0 0 3.831 2.34 2\
+.34 0 0 1-2.33 4\
+.033 2.34 2.34 0\
+ 0 0-3.319 1.915\
+ 2.34 2.34 0 0 1\
+-4.659 0 2.34 2.\
+34 0 0 0-3.32-1.\
+915 2.34 2.34 0 \
+0 1-2.33-4.033 2\
+.34 2.34 0 0 0 0\
+-3.831A2.34 2.34\
+ 0 0 1 6.35 6.05\
+1a2.34 2.34 0 0 \
+0 3.319-1.915\x22 /\
+>\x0a  <circle cx=\x22\
+12\x22 cy=\x2212\x22 r=\x223\
+\x22 />\x0a</svg>\x0a\
+\x00\x00\x01\x08\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#E0E\
-0E0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-player-stop\x22><\
-path stroke=\x22non\
-e\x22 d=\x22M0 0h24v24\
-H0z\x22 fill=\x22none\x22\
-/><path d=\x22M5 5m\
-0 2a2 2 0 0 1 2 \
--2h10a2 2 0 0 1 \
-2 2v10a2 2 0 0 1\
- -2 2h-10a2 2 0 \
-0 1 -2 -2z\x22 /></\
-svg>\
-\x00\x00\x01b\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <re\
+ct width=\x2218\x22 he\
+ight=\x2218\x22 x=\x223\x22 \
+y=\x223\x22 rx=\x222\x22 />\x0a\
+</svg>\x0a\
+\x00\x00\x01\xa4\
 <\
-svg  xmlns=\x22http\
-://www.w3.org/20\
-00/svg\x22  width=\x22\
-24\x22  height=\x2224\x22\
-  viewBox=\x220 0 2\
-4 24\x22  fill=\x22non\
-e\x22  stroke=\x22#e0e\
-0e0\x22  stroke-wid\
-th=\x222\x22  stroke-l\
-inecap=\x22round\x22  \
-stroke-linejoin=\
-\x22round\x22  class=\x22\
-icon icon-tabler\
- icons-tabler-ou\
-tline icon-table\
-r-bolt\x22><path st\
-roke=\x22none\x22 d=\x22M\
-0 0h24v24H0z\x22 fi\
-ll=\x22none\x22/><path\
- d=\x22M13 3l0 7l6 \
-0l-8 11l0 -7l-6 \
-0l8 -11\x22 /></svg\
->\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M14.7 6.3a\
+1 1 0 0 0 0 1.4l\
+1.6 1.6a1 1 0 0 \
+0 1.4 0l3.106-3.\
+105c.32-.322.863\
+-.22.983.218a6 6\
+ 0 0 1-8.259 7.0\
+57l-7.91 7.91a1 \
+1 0 0 1-2.999-3l\
+7.91-7.91a6 6 0 \
+0 1 7.057-8.259c\
+.438.12.54.662.2\
+19.984z\x22 />\x0a</sv\
+g>\x0a\
+\x00\x00\x01\xae\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M6 22a2 2 \
+0 0 1-2-2V4a2 2 \
+0 0 1 2-2h8a2.4 \
+2.4 0 0 1 1.704.\
+706l3.588 3.588A\
+2.4 2.4 0 0 1 20\
+ 8v12a2 2 0 0 1-\
+2 2z\x22 />\x0a  <path\
+ d=\x22M14 2v5a1 1 \
+0 0 0 1 1h5\x22 />\x0a\
+  <path d=\x22M12 1\
+8v-6\x22 />\x0a  <path\
+ d=\x22m9 15 3 3 3-\
+3\x22 />\x0a</svg>\x0a\
+\x00\x00\x01\x07\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M18 6 6 18\
+\x22 />\x0a  <path d=\x22\
+m6 6 12 12\x22 />\x0a<\
+/svg>\x0a\
+\x00\x00\x01\x1a\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M4 5h16\x22 /\
+>\x0a  <path d=\x22M4 \
+12h16\x22 />\x0a  <pat\
+h d=\x22M4 19h16\x22 /\
+>\x0a</svg>\x0a\
+\x00\x00\x01\x93\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M15.914 4a\
+1.5 1.5 0 0 0-2.\
+474-1.561l-9 9A1\
+.5 1.5 0 0 0 5.5\
+ 14h4.002a.5.5 0\
+ 0 1 .471.666L8.\
+086 20a1.5 1.5 0\
+ 0 0 2.475 1.56l\
+9-9A1.5 1.5 0 0 \
+0 18.5 10h-3.997\
+a.5.5 0 0 1-.472\
+-.667z\x22 />\x0a</svg\
+>\x0a\
+\x00\x00\x00\xeb\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M5 12h14\x22 \
+/>\x0a</svg>\x0a\
+\x00\x00\x01\xae\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M6 22a2 2 \
+0 0 1-2-2V4a2 2 \
+0 0 1 2-2h8a2.4 \
+2.4 0 0 1 1.704.\
+706l3.588 3.588A\
+2.4 2.4 0 0 1 20\
+ 8v12a2 2 0 0 1-\
+2 2z\x22 />\x0a  <path\
+ d=\x22M14 2v5a1 1 \
+0 0 0 1 1h5\x22 />\x0a\
+  <path d=\x22M12 1\
+2v6\x22 />\x0a  <path \
+d=\x22m15 15-3-3-3 \
+3\x22 />\x0a</svg>\x0a\
+\x00\x00\x01\x88\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <pa\
+th d=\x22M12 7v6\x22 /\
+>\x0a  <path d=\x22M15\
+ 10H9\x22 />\x0a  <pat\
+h d=\x22M17 3a2 2 0\
+ 0 1 2 2v15a1 1 \
+0 0 1-1.496.868l\
+-4.512-2.578a2 2\
+ 0 0 0-1.984 0l-\
+4.512 2.578A1 1 \
+0 0 1 5 20V5a2 2\
+ 0 0 1 2-2z\x22 />\x0a\
+</svg>\x0a\
+\x00\x00\x01E\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <ci\
+rcle cx=\x2212\x22 cy=\
+\x2212\x22 r=\x2210\x22 />\x0a \
+ <path d=\x22M9 9.5\
+a3 2.5 0 0 1 6 0\
+c0 2-2 2-3 3.5\x22 \
+/>\x0a  <path d=\x22M1\
+2 17h.01\x22 />\x0a</s\
+vg>\x0a\
+\x00\x00\x01\x19\
+<\
+svg\x0a  xmlns=\x22htt\
+p://www.w3.org/2\
+000/svg\x22\x0a  width\
+=\x2224\x22\x0a  height=\x22\
+24\x22\x0a  viewBox=\x220\
+ 0 24 24\x22\x0a  fill\
+=\x22none\x22\x0a  stroke\
+=\x22currentColor\x22\x0a\
+  stroke-width=\x22\
+1.75\x22\x0a  stroke-l\
+inecap=\x22round\x22\x0a \
+ stroke-linejoin\
+=\x22round\x22\x0a>\x0a  <ci\
+rcle cx=\x2212\x22 cy=\
+\x2212\x22 r=\x2210\x22 />\x0a \
+ <path d=\x22m16 9-\
+5.5 5.5L8 12\x22 />\
+\x0a</svg>\x0a\
+\x00\x00\x01D\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M19 4v16\x22/>\x0d\
+\x0a  <path d=\x22M3 6\
+l16 6M3 18l16-6\x22\
+/>\x0d\x0a  <circle cx\
+=\x2219\x22 cy=\x2212\x22 r=\
+\x221.4\x22 fill=\x22curr\
+entColor\x22 stroke\
+=\x22none\x22/>\x0d\x0a</svg\
+>\x0d\x0a\
+\x00\x00\x01 \
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <rect\
+ x=\x223\x22 y=\x224\x22 wid\
+th=\x2218\x22 height=\x22\
+16\x22 rx=\x222\x22/>\x0d\x0a  \
+<path d=\x22m7 9 3.\
+5 3L7 15M13 15.5\
+h4\x22/>\x0d\x0a</svg>\x0d\x0a\
+\x00\x00\x01/\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M4 17.5h16\x22/\
+>\x0d\x0a  <path d=\x22M6\
+ 21l2-3.5M11 21l\
+2-3.5M16 21l2-3.\
+5\x22/>\x0d\x0a  <path d=\
+\x22M5 3.5l7 14 7-1\
+4\x22/>\x0d\x0a</svg>\x0d\x0a\
+\x00\x00\x01\x14\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M8 4H5v16h3M\
+16 4h3v16h-3\x22/>\x0d\
+\x0a  <path d=\x22M12 \
+7v5M9.5 9.5h5M9.\
+5 16h5\x22/>\x0d\x0a</svg\
+>\x0d\x0a\
+\x00\x00\x01 \
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M12 4.5C17 8\
+ 17 16 12 19.5C7\
+ 16 7 8 12 4.5Z\x22\
+/>\x0d\x0a  <path d=\x22M\
+2.5 12H8M16 12h5\
+.5\x22/>\x0d\x0a</svg>\x0d\x0a\
+\x00\x00\x01c\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M4 9V5a1 1 0\
+ 0 1 1-1h4M15 4h\
+4a1 1 0 0 1 1 1v\
+4M20 15v4a1 1 0 \
+0 1-1 1h-4M9 20H\
+5a1 1 0 0 1-1-1v\
+-4\x22/>\x0d\x0a  <rect x\
+=\x229\x22 y=\x229\x22 width\
+=\x226\x22 height=\x226\x22 \
+rx=\x221\x22/>\x0d\x0a</svg>\
+\x0d\x0a\
+\x00\x00\x01=\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M6.5 3.5C12 \
+5.5 15 8.5 15 12\
+s-3 6.5-8.5 8.5\x22\
+/>\x0d\x0a  <path d=\x22M\
+6.5 3.5Q18 12 6.\
+5 20.5\x22 stroke-d\
+asharray=\x222 2.4\x22\
+/>\x0d\x0a</svg>\x0d\x0a\
+\x00\x00\x01\x15\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M12 3v6M12 1\
+5v6M9.5 9h5M9.5 \
+15h5\x22/>\x0d\x0a  <path\
+ d=\x22M2.5 12H7M17\
+ 12h4.5\x22/>\x0d\x0a</sv\
+g>\x0d\x0a\
+\x00\x00\x01\x9c\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <rect\
+ x=\x223\x22 y=\x223\x22 wid\
+th=\x228\x22 height=\x221\
+0\x22 rx=\x221.5\x22/>\x0d\x0a \
+ <rect x=\x2213\x22 y=\
+\x223\x22 width=\x228\x22 he\
+ight=\x225\x22 rx=\x221.5\
+\x22/>\x0d\x0a  <rect x=\x22\
+13\x22 y=\x2210\x22 width\
+=\x228\x22 height=\x2211\x22\
+ rx=\x221.5\x22/>\x0d\x0a  <\
+rect x=\x223\x22 y=\x2215\
+\x22 width=\x228\x22 heig\
+ht=\x226\x22 rx=\x221.5\x22/\
+>\x0d\x0a</svg>\x0d\x0a\
+\x00\x00\x02h\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M3 3v18h18\x22/\
+>\x0d\x0a  <circle cx=\
+\x227.5\x22 cy=\x229\x22 r=\x22\
+1.1\x22 fill=\x22curre\
+ntColor\x22 stroke=\
+\x22none\x22/>\x0d\x0a  <cir\
+cle cx=\x2210.5\x22 cy\
+=\x2213.5\x22 r=\x221.1\x22 \
+fill=\x22currentCol\
+or\x22 stroke=\x22none\
+\x22/>\x0d\x0a  <circle c\
+x=\x2213\x22 cy=\x228\x22 r=\
+\x221.1\x22 fill=\x22curr\
+entColor\x22 stroke\
+=\x22none\x22/>\x0d\x0a  <ci\
+rcle cx=\x228\x22 cy=\x22\
+17\x22 r=\x221.1\x22 fill\
+=\x22currentColor\x22 \
+stroke=\x22none\x22/>\x0d\
+\x0a  <circle cx=\x221\
+6.5\x22 cy=\x2214\x22 r=\x22\
+3\x22/>\x0d\x0a  <circle \
+cx=\x2216.5\x22 cy=\x2214\
+\x22 r=\x221.2\x22 fill=\x22\
+currentColor\x22 st\
+roke=\x22none\x22/>\x0d\x0a<\
+/svg>\x0d\x0a\
+\x00\x00\x01P\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M3 3v18h18\x22/\
+>\x0d\x0a  <path d=\x22M6\
+.5 6.5C8 13 11 1\
+6 15.5 16.7\x22/>\x0d\x0a\
+  <circle cx=\x2218\
+\x22 cy=\x2217\x22 r=\x221.9\
+\x22 fill=\x22currentC\
+olor\x22 stroke=\x22no\
+ne\x22/>\x0d\x0a</svg>\x0d\x0a\
+\x00\x00\x013\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <path\
+ d=\x22M20 12a8 8 0\
+ 1 1-2.34-5.66\x22/\
+>\x0d\x0a  <circle cx=\
+\x2212\x22 cy=\x2212\x22 r=\x22\
+2.4\x22 fill=\x22curre\
+ntColor\x22 stroke=\
+\x22none\x22/>\x0d\x0a</svg>\
+\x0d\x0a\
+\x00\x00\x02\xb2\
+<\
+svg xmlns=\x22http:\
+//www.w3.org/200\
+0/svg\x22 width=\x2224\
+\x22 height=\x2224\x22 vi\
+ewBox=\x220 0 24 24\
+\x22 fill=\x22none\x22 st\
+roke=\x22currentCol\
+or\x22 stroke-width\
+=\x221.75\x22 stroke-l\
+inecap=\x22round\x22 s\
+troke-linejoin=\x22\
+round\x22>\x0d\x0a  <rect\
+ x=\x223\x22 y=\x223\x22 wid\
+th=\x2218\x22 height=\x22\
+18\x22 rx=\x222\x22/>\x0d\x0a  \
+<circle cx=\x229.5\x22\
+ cy=\x229.5\x22 r=\x221.2\
+5\x22 fill=\x22current\
+Color\x22 stroke=\x22n\
+one\x22/>\x0d\x0a  <circl\
+e cx=\x2213.5\x22 cy=\x22\
+9\x22 r=\x221.25\x22 fill\
+=\x22currentColor\x22 \
+stroke=\x22none\x22/>\x0d\
+\x0a  <circle cx=\x221\
+2\x22 cy=\x2212.5\x22 r=\x22\
+1.25\x22 fill=\x22curr\
+entColor\x22 stroke\
+=\x22none\x22/>\x0d\x0a  <ci\
+rcle cx=\x2215.5\x22 c\
+y=\x2212.5\x22 r=\x221.25\
+\x22 fill=\x22currentC\
+olor\x22 stroke=\x22no\
+ne\x22/>\x0d\x0a  <circle\
+ cx=\x2210\x22 cy=\x2215\x22\
+ r=\x221.25\x22 fill=\x22\
+currentColor\x22 st\
+roke=\x22none\x22/>\x0d\x0a \
+ <circle cx=\x2213.\
+5\x22 cy=\x2216\x22 r=\x221.\
+25\x22 fill=\x22curren\
+tColor\x22 stroke=\x22\
+none\x22/>\x0d\x0a</svg>\x0d\
+\x0a\
 "
 
 qt_resource_name = b"\
@@ -96981,257 +96028,239 @@ qt_resource_name = b"\
 \x00c\
 \x00h\x00e\x00c\x00k\x00b\x00o\x00x\x00-\x00m\x00i\x00n\x00u\x00s\x00.\x00s\x00v\
 \x00g\
-\x00\x04\
-\x00\x06\xa8\x8b\
-\x00d\
-\x00a\x00r\x00k\
+\x00\x06\
+\x07g\xaf\xa3\
+\x00o\
+\x00p\x00t\x00i\x00c\x00s\
 \x00\x11\
 \x0d\x18\x9d\x07\
 \x00c\
 \x00h\x00e\x00c\x00k\x00b\x00o\x00x\x00-\x00t\x00i\x00c\x00k\x00.\x00s\x00v\x00g\
 \
-\x00\x05\
-\x00r\xfd\xf4\
+\x00\x06\
+\x07;\x9f\xa5\
 \x00l\
-\x00i\x00g\x00h\x00t\
+\x00u\x00c\x00i\x00d\x00e\
+\x00\x02\
+\x00\x00\x07\xb9\
+\x00u\
+\x00i\
 \x00\x11\
 \x0f0p\xa7\
 \x00o\
 \x00p\x00t\x00i\x00l\x00a\x00n\x00d\x00_\x00i\x00c\x00o\x00n\x00.\x00p\x00n\x00g\
 \
-\x00\x0c\
-\x0fy\xbaG\
-\x00m\
-\x00a\x00x\x00i\x00m\x00i\x00z\x00e\x00.\x00s\x00v\x00g\
-\x00\x0f\
-\x00{M\x87\
-\x00c\
-\x00h\x00e\x00c\x00k\x00_\x00a\x00p\x00p\x00l\x00y\x00.\x00s\x00v\x00g\
+\x00\x0a\
+\x0f\xb8\x9b\x87\
+\x00g\
+\x00i\x00t\x00h\x00u\x00b\x00.\x00s\x00v\x00g\
 \x00\x0b\
-\x0cj!\xc7\
+\x06y\xcf\xa7\
 \x00r\
-\x00e\x00f\x00r\x00e\x00s\x00h\x00.\x00s\x00v\x00g\
+\x00e\x00s\x00t\x00o\x00r\x00e\x00.\x00s\x00v\x00g\
+\x00\x10\
+\x06\xe6\xab\xe7\
+\x00f\
+\x00a\x00s\x00t\x00-\x00f\x00o\x00r\x00w\x00a\x00r\x00d\x00.\x00s\x00v\x00g\
 \x00\x08\
-\x0c3W\x07\
-\x00h\
-\x00e\x00l\x00p\x00.\x00s\x00v\x00g\
-\x00\x0f\
-\x0d\xdb>g\
-\x00t\
-\x00o\x00l\x00e\x00r\x00a\x00n\x00c\x00i\x00n\x00g\x00.\x00s\x00v\x00g\
+\x03\xc6T'\
+\x00p\
+\x00l\x00u\x00s\x00.\x00s\x00v\x00g\
+\x00\x08\
+\x02\x8cT'\
+\x00p\
+\x00l\x00a\x00y\x00.\x00s\x00v\x00g\
+\x00\x0e\
+\x04\x1b\xd7\x87\
+\x00r\
+\x00e\x00f\x00r\x00e\x00s\x00h\x00-\x00c\x00w\x00.\x00s\x00v\x00g\
 \x00\x0c\
 \x0b\xdf,\xc7\
 \x00s\
 \x00e\x00t\x00t\x00i\x00n\x00g\x00s\x00.\x00s\x00v\x00g\
-\x00\x07\
-\x09\xc1Z'\
-\x00r\
-\x00u\x00n\x00.\x00s\x00v\x00g\
 \x00\x0a\
-\x0f\xec\x03\xe7\
-\x00d\
-\x00e\x00s\x00i\x00g\x00n\x00.\x00s\x00v\x00g\
-\x00\x09\
-\x06\x98\x8e\xa7\
-\x00c\
-\x00l\x00o\x00s\x00e\x00.\x00s\x00v\x00g\
-\x00\x14\
-\x03\x11\xb3\xa7\
-\x00a\
-\x00d\x00d\x00_\x00q\x00u\x00i\x00c\x00k\x00_\x00a\x00c\x00t\x00i\x00o\x00n\x00.\
-\x00s\x00v\x00g\
-\x00\x11\
-\x08=\x1d\x87\
+\x08\x8b\x0b\xa7\
 \x00s\
-\x00a\x00v\x00e\x00_\x00s\x00e\x00t\x00t\x00i\x00n\x00g\x00s\x00.\x00s\x00v\x00g\
-\
-\x00\x08\
-\x06_U\xa7\
-\x00t\
-\x00o\x00o\x00l\x00.\x00s\x00v\x00g\
-\x00\x0c\
-\x0f\x88\xfaG\
-\x00m\
-\x00i\x00n\x00i\x00m\x00i\x00z\x00e\x00.\x00s\x00v\x00g\
-\x00\x08\
-\x08\x9bW\x87\
-\x00d\
-\x00a\x00s\x00h\x00.\x00s\x00v\x00g\
-\x00\x14\
-\x03\x98\xf2G\
-\x00m\
-\x00a\x00x\x00i\x00m\x00i\x00z\x00e\x00_\x00r\x00e\x00s\x00t\x00o\x00r\x00e\x00.\
-\x00s\x00v\x00g\
-\x00\x11\
-\x08\x12qG\
-\x00l\
-\x00o\x00a\x00d\x00_\x00s\x00e\x00t\x00t\x00i\x00n\x00g\x00s\x00.\x00s\x00v\x00g\
-\
-\x00\x07\
-\x07\xa7Z\x07\
-\x00a\
-\x00d\x00d\x00.\x00s\x00v\x00g\
+\x00q\x00u\x00a\x00r\x00e\x00.\x00s\x00v\x00g\
+\x00\x0a\
+\x04\x94\x8bG\
+\x00w\
+\x00r\x00e\x00n\x00c\x00h\x00.\x00s\x00v\x00g\
 \x00\x0d\
-\x03#\xca\xe7\
-\x00m\
-\x00a\x00t\x00e\x00r\x00i\x00a\x00l\x00s\x00.\x00s\x00v\x00g\
+\x0c\xe4\x5c\x07\
+\x00f\
+\x00i\x00l\x00e\x00-\x00d\x00o\x00w\x00n\x00.\x00s\x00v\x00g\
+\x00\x05\
+\x00{Z\xc7\
+\x00x\
+\x00.\x00s\x00v\x00g\
 \x00\x08\
 \x0cXT\xa7\
 \x00m\
 \x00e\x00n\x00u\x00.\x00s\x00v\x00g\
-\x00\x0c\
-\x0b&r\xc7\
+\x00\x07\
+\x00\x83[\xc7\
+\x00z\
+\x00a\x00p\x00.\x00s\x00v\x00g\
+\x00\x09\
+\x05\xc6\xb2\xc7\
+\x00m\
+\x00i\x00n\x00u\x00s\x00.\x00s\x00v\x00g\
+\x00\x0b\
+\x04\x19_\xc7\
+\x00f\
+\x00i\x00l\x00e\x00-\x00u\x00p\x00.\x00s\x00v\x00g\
+\x00\x11\
+\x05r\x0a\xa7\
+\x00b\
+\x00o\x00o\x00k\x00m\x00a\x00r\x00k\x00-\x00p\x00l\x00u\x00s\x00.\x00s\x00v\x00g\
+\
+\x00\x18\
+\x0a\xc0\xd1g\
+\x00c\
+\x00i\x00r\x00c\x00l\x00e\x00-\x00q\x00u\x00e\x00s\x00t\x00i\x00o\x00n\x00-\x00m\
+\x00a\x00r\x00k\x00.\x00s\x00v\x00g\
+\x00\x10\
+\x0f\xc8\xab'\
+\x00c\
+\x00i\x00r\x00c\x00l\x00e\x00-\x00c\x00h\x00e\x00c\x00k\x00.\x00s\x00v\x00g\
+\x00\x0f\
+\x0b\xf9\x14G\
+\x00i\
+\x00m\x00a\x00g\x00e\x00-\x00p\x00l\x00a\x00n\x00e\x00.\x00s\x00v\x00g\
+\x00\x0b\
+\x07I\x08\xc7\
+\x00s\
+\x00c\x00r\x00i\x00p\x00t\x00s\x00.\x00s\x00v\x00g\
+\x00\x0a\
+\x09k\xdb\xe7\
+\x00m\
+\x00i\x00r\x00r\x00o\x00r\x00.\x00s\x00v\x00g\
+\x00\x0f\
+\x0d\xdb>g\
 \x00t\
-\x00e\x00r\x00m\x00i\x00n\x00a\x00l\x00.\x00s\x00v\x00g\
+\x00o\x00l\x00e\x00r\x00a\x00n\x00c\x00i\x00n\x00g\x00.\x00s\x00v\x00g\
+\x00\x0a\
+\x0f\xec\x03\xe7\
+\x00d\
+\x00e\x00s\x00i\x00g\x00n\x00.\x00s\x00v\x00g\
+\x00\x0c\
+\x02j\xb3G\
+\x00f\
+\x00i\x00t\x00-\x00v\x00i\x00e\x00w\x00.\x00s\x00v\x00g\
+\x00\x0b\
+\x0cY\x17\x07\
+\x00a\
+\x00s\x00p\x00h\x00e\x00r\x00e\x00.\x00s\x00v\x00g\
+\x00\x10\
+\x01\x1ff\xc7\
+\x00s\
+\x00t\x00o\x00p\x00-\x00s\x00u\x00r\x00f\x00a\x00c\x00e\x00.\x00s\x00v\x00g\
+\x00\x08\
+\x08\x9bW\x87\
+\x00d\
+\x00a\x00s\x00h\x00.\x00s\x00v\x00g\
+\x00\x0d\
+\x03#\xca\xe7\
+\x00m\
+\x00a\x00t\x00e\x00r\x00i\x00a\x00l\x00s\x00.\x00s\x00v\x00g\
 \x00\x10\
 \x00\xfe\xd5g\
 \x00o\
 \x00p\x00t\x00i\x00m\x00i\x00z\x00a\x00t\x00i\x00o\x00n\x00.\x00s\x00v\x00g\
-\x00\x10\
-\x06\xe7y\x87\
-\x00b\
-\x00r\x00a\x00n\x00d\x00_\x00g\x00i\x00t\x00h\x00u\x00b\x00.\x00s\x00v\x00g\
+\x00\x08\
+\x068W'\
+\x00h\
+\x00o\x00m\x00e\x00.\x00s\x00v\x00g\
 \x00\x0c\
 \x07\x0fR\xc7\
 \x00a\
 \x00n\x00a\x00l\x00y\x00s\x00i\x00s\x00.\x00s\x00v\x00g\
-\x00\x0b\
-\x08\xdc\xd2g\
-\x00r\
-\x00u\x00n\x00_\x00a\x00l\x00l\x00.\x00s\x00v\x00g\
-\x00\x08\
-\x0bcU\x87\
-\x00s\
-\x00t\x00o\x00p\x00.\x00s\x00v\x00g\
-\x00\x09\
-\x08\x9b\x80\x87\
-\x00f\
-\x00l\x00a\x00s\x00h\x00.\x00s\x00v\x00g\
 "
 
 qt_resource_struct = b"\
 \x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x01\
 \x00\x00\x00\x00\x00\x00\x00\x00\
-\x00\x00\x00\x00\x00\x02\x00\x00\x00\x05\x00\x00\x00\x04\
+\x00\x00\x00\x00\x00\x02\x00\x00\x00\x06\x00\x00\x00\x04\
 \x00\x00\x00\x00\x00\x00\x00\x00\
 \x00\x00\x00\x10\x00\x02\x00\x00\x00\x01\x00\x00\x00\x03\
 \x00\x00\x00\x00\x00\x00\x00\x00\
 \x00\x00\x00\x22\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\
-\x00\x00\x01\xa1@)#\x05\
-\x00\x00\x00b\x00\x02\x00\x00\x00\x1a\x00\x00\x00#\
+\x00\x00\x01\xa2|\x00\x1c\x06\
+\x00\x00\x00\xae\x00\x02\x00\x00\x00\x02\x00\x00\x00'\
 \x00\x00\x00\x00\x00\x00\x00\x00\
-\x00\x00\x00\x98\x00\x02\x00\x00\x00\x1a\x00\x00\x00\x09\
+\x00\x00\x00\x9c\x00\x02\x00\x00\x00\x10\x00\x00\x00\x17\
 \x00\x00\x00\x00\x00\x00\x00\x00\
-\x00\x00\x00p\x00\x00\x00\x00\x00\x01\x00\x12F\xda\
-\x00\x00\x01\xa1@)\x22\xef\
+\x00\x00\x00b\x00\x02\x00\x00\x00\x0d\x00\x00\x00\x0a\
+\x00\x00\x00\x00\x00\x00\x00\x00\
+\x00\x00\x00t\x00\x00\x00\x00\x00\x01\x00\x12F\xda\
+\x00\x00\x01\xa2|\x00\x1b\xe6\
 \x00\x00\x008\x00\x00\x00\x00\x00\x01\x00\x12F\x1d\
-\x00\x00\x01\xa1@)\x22\xee\
-\x00\x00\x00\xa8\x00\x00\x00\x00\x00\x01\x00\x12G\xb4\
-\x00\x00\x01\xa1@)\x22\xff\
-\x00\x00\x00\xee\x00\x00\x00\x00\x00\x01\x00\x17?V\
-\x00\x00\x01\xa1@)\x22\xf8\
-\x00\x00\x03*\x00\x00\x00\x00\x00\x01\x00\x17c\xcf\
-\x00\x00\x01\xa1@)\x22\xfb\
-\x00\x00\x01\xcc\x00\x00\x00\x00\x00\x01\x00\x17P\xf4\
-\x00\x00\x01\xa1@)\x22\xf7\
-\x00\x00\x02\xd6\x00\x00\x00\x00\x00\x01\x00\x17^\xb4\
-\x00\x00\x01\xa1@)\x22\xfa\
-\x00\x00\x02l\x00\x00\x00\x00\x00\x01\x00\x17Y\xd6\
-\x00\x00\x01\xa1@)\x22\xfa\
-\x00\x00\x02\x22\x00\x00\x00\x00\x00\x01\x00\x17T\xce\
-\x00\x00\x01\xa1@)\x22\xfd\
-\x00\x00\x01\xb4\x00\x00\x00\x00\x00\x01\x00\x17O?\
-\x00\x00\x01\xa1@)\x22\xf8\
-\x00\x00\x03P\x00\x00\x00\x00\x00\x01\x00\x17gv\
-\x00\x00\x01\xa1@)\x22\xf8\
-\x00\x00\x03v\x00\x00\x00\x00\x00\x01\x00\x17i\xe5\
-\x00\x00\x01\xa1@)\x22\xf7\
-\x00\x00\x02\xc2\x00\x00\x00\x00\x00\x01\x00\x17]P\
-\x00\x00\x01\xa1@)\x22\xf6\
-\x00\x00\x02\x9a\x00\x00\x00\x00\x00\x01\x00\x17[`\
-\x00\x00\x01\xa1@)\x22\xfa\
-\x00\x00\x01\xfa\x00\x00\x00\x00\x00\x01\x00\x17R\xdb\
-\x00\x00\x01\xa1@)\x22\xfc\
-\x00\x00\x02V\x00\x00\x00\x00\x00\x01\x00\x17W\xb2\
-\x00\x00\x01\xa1@)\x22\xf8\
-\x00\x00\x03\xc6\x00\x00\x00\x00\x00\x01\x00\x17o\xc8\
-\x00\x00\x01\xa1@)\x22\xf9\
-\x00\x00\x03\x94\x00\x00\x00\x00\x00\x01\x00\x17l\xb7\
-\x00\x00\x01\xa1@)\x22\xfc\
-\x00\x00\x01\x86\x00\x00\x00\x00\x00\x01\x00\x17J?\
-\x00\x00\x01\xa1@)\x22\xfb\
-\x00\x00\x03\x0c\x00\x00\x00\x00\x00\x01\x00\x17b\x06\
-\x00\x00\x01\xa1@)\x22\xfd\
-\x00\x00\x03\xb0\x00\x00\x00\x00\x00\x01\x00\x17n/\
-\x00\x00\x01\xa1@)\x22\xfc\
-\x00\x00\x01h\x00\x00\x00\x00\x00\x01\x00\x17F\xbe\
-\x00\x00\x01\xa1@)\x22\xfc\
-\x00\x00\x01.\x00\x00\x00\x00\x00\x01\x00\x17B\xa0\
-\x00\x00\x01\xa1@)\x22\xf9\
-\x00\x00\x02\xf6\x00\x00\x00\x00\x00\x01\x00\x17a9\
-\x00\x00\x01\xa1\x9d\x004\xc5\
-\x00\x00\x01\x12\x00\x00\x00\x00\x00\x01\x00\x17A\x00\
-\x00\x00\x01\xa1@)\x22\xfb\
-\x00\x00\x01D\x00\x00\x00\x00\x00\x01\x00\x17Dd\
-\x00\x00\x01\xa1@)\x22\xfd\
-\x00\x00\x00\xd0\x00\x00\x00\x00\x00\x01\x00\x17>\x9f\
-\x00\x00\x01\xa1\x9d\x003o\
-\x00\x00\x028\x00\x00\x00\x00\x00\x01\x00\x17Vd\
-\x00\x00\x01\xa1@)\x22\xfa\
-\x00\x00\x01\x9a\x00\x00\x00\x00\x00\x01\x00\x17K\x97\
-\x00\x00\x01\xa1@)\x22\xf9\
-\x00\x00\x00\xee\x00\x00\x00\x00\x00\x01\x00\x17q\xe5\
-\x00\x00\x01\xa1@)\x22\xf0\
-\x00\x00\x03*\x00\x00\x00\x00\x00\x01\x00\x17\x96^\
-\x00\x00\x01\xa1@)\x22\xf3\
-\x00\x00\x01\xcc\x00\x00\x00\x00\x00\x01\x00\x17\x83\x83\
-\x00\x00\x01\xa1@)\x22\xef\
-\x00\x00\x02\xd6\x00\x00\x00\x00\x00\x01\x00\x17\x91C\
-\x00\x00\x01\xa1@)\x22\xf3\
-\x00\x00\x02l\x00\x00\x00\x00\x00\x01\x00\x17\x8ce\
-\x00\x00\x01\xa1@)\x22\xf3\
-\x00\x00\x02\x22\x00\x00\x00\x00\x00\x01\x00\x17\x87]\
-\x00\x00\x01\xa1@)\x22\xf6\
-\x00\x00\x01\xb4\x00\x00\x00\x00\x00\x01\x00\x17\x81\xce\
-\x00\x00\x01\xa1@)\x22\xf1\
-\x00\x00\x03P\x00\x00\x00\x00\x00\x01\x00\x17\x9a\x05\
-\x00\x00\x01\xa1@)\x22\xf0\
-\x00\x00\x03v\x00\x00\x00\x00\x00\x01\x00\x17\x9ct\
-\x00\x00\x01\xa1@)\x22\xf0\
-\x00\x00\x02\xc2\x00\x00\x00\x00\x00\x01\x00\x17\x8f\xdf\
-\x00\x00\x01\xa1@)\x22\xef\
-\x00\x00\x02\x9a\x00\x00\x00\x00\x00\x01\x00\x17\x8d\xef\
-\x00\x00\x01\xa1@)\x22\xf2\
-\x00\x00\x01\xfa\x00\x00\x00\x00\x00\x01\x00\x17\x85j\
-\x00\x00\x01\xa1@)\x22\xf5\
-\x00\x00\x02V\x00\x00\x00\x00\x00\x01\x00\x17\x8aA\
-\x00\x00\x01\xa1@)\x22\xf1\
-\x00\x00\x03\xc6\x00\x00\x00\x00\x00\x01\x00\x17\xa2W\
-\x00\x00\x01\xa1@)\x22\xf2\
-\x00\x00\x03\x94\x00\x00\x00\x00\x00\x01\x00\x17\x9fF\
-\x00\x00\x01\xa1@)\x22\xf4\
-\x00\x00\x01\x86\x00\x00\x00\x00\x00\x01\x00\x17|\xce\
-\x00\x00\x01\xa1@)\x22\xf4\
-\x00\x00\x03\x0c\x00\x00\x00\x00\x00\x01\x00\x17\x94\x95\
-\x00\x00\x01\xa1@)\x22\xf5\
-\x00\x00\x03\xb0\x00\x00\x00\x00\x00\x01\x00\x17\xa0\xbe\
-\x00\x00\x01\xa1@)\x22\xf5\
-\x00\x00\x01h\x00\x00\x00\x00\x00\x01\x00\x17yM\
-\x00\x00\x01\xa1@)\x22\xf5\
-\x00\x00\x01.\x00\x00\x00\x00\x00\x01\x00\x17u/\
-\x00\x00\x01\xa1@)\x22\xf2\
-\x00\x00\x02\xf6\x00\x00\x00\x00\x00\x01\x00\x17\x93\xc8\
-\x00\x00\x01\xa1\x9d\x004\xc4\
-\x00\x00\x01\x12\x00\x00\x00\x00\x00\x01\x00\x17s\x8f\
-\x00\x00\x01\xa1@)\x22\xf4\
-\x00\x00\x01D\x00\x00\x00\x00\x00\x01\x00\x17v\xf3\
-\x00\x00\x01\xa1@)\x22\xf6\
-\x00\x00\x00\xd0\x00\x00\x00\x00\x00\x01\x00\x17q.\
-\x00\x00\x01\xa1\x9d\x003n\
-\x00\x00\x028\x00\x00\x00\x00\x00\x01\x00\x17\x88\xf3\
-\x00\x00\x01\xa1@)\x22\xf3\
-\x00\x00\x01\x9a\x00\x00\x00\x00\x00\x01\x00\x17~&\
-\x00\x00\x01\xa1@)\x22\xf1\
+\x00\x00\x01\xa2|\x00\x1b\xe6\
+\x00\x00\x00\xb8\x00\x00\x00\x00\x00\x01\x00\x12G\xb4\
+\x00\x00\x01\xa2|\x00\x1b\xf7\
+\x00\x00\x04\x1c\x00\x00\x00\x00\x00\x01\x00\x17f\x08\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x03\xc0\x00\x00\x00\x00\x00\x01\x00\x17`\xe3\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x03\x86\x00\x00\x00\x00\x00\x01\x00\x17^;\
+\x00\x00\x01\xa2|\x01\xee\x0a\
+\x00\x00\x03\xfc\x00\x00\x00\x00\x00\x01\x00\x17c\x9c\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x04B\x00\x00\x00\x00\x00\x01\x00\x17g\x5c\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x04X\x00\x00\x00\x00\x00\x01\x00\x17h\x93\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x03\x12\x00\x00\x00\x00\x00\x01\x00\x17Y\xa8\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x03\xe6\x00\x00\x00\x00\x00\x01\x00\x17a\xfc\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x03.\x00\x00\x00\x00\x00\x01\x00\x17Z\xcc\
+\x00\x00\x01\xa2|\x01\xee\x0a\
+\x00\x00\x02\xee\x00\x00\x00\x00\x00\x01\x00\x17X`\
+\x00\x00\x01\xa2|\x01\xee\x0a\
+\x00\x00\x03\xa4\x00\x00\x00\x00\x00\x01\x00\x17_\xa2\
+\x00\x00\x01\xa2|\x03\x96\x92\
+\x00\x00\x03H\x00\x00\x00\x00\x00\x01\x00\x17[\xff\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x03l\x00\x00\x00\x00\x00\x01\x00\x17]\x17\
+\x00\x00\x01\xa2|\x01\xee\x01\
+\x00\x00\x01\xfc\x00\x00\x00\x00\x00\x01\x00\x17N\x0d\
+\x00\x00\x01\xa2|\x01\xb8\x15\
+\x00\x00\x02\x22\x00\x00\x00\x00\x00\x01\x00\x17P6\
+\x00\x00\x01\xa2|\x01\xb7%\
+\x00\x00\x01R\x00\x00\x00\x00\x00\x01\x00\x17D\x8e\
+\x00\x00\x01\xa2|\x01\xb7E\
+\x00\x00\x01<\x00\x00\x00\x00\x00\x01\x00\x17C\x87\
+\x00\x00\x01\xa2|\x01\xb7\x04\
+\x00\x00\x02N\x00\x00\x00\x00\x00\x01\x00\x17R\xbc\
+\x00\x00\x01\xa2|\x01\xb8u\
+\x00\x00\x01h\x00\x00\x00\x00\x00\x01\x00\x17E\xc7\
+\x00\x00\x01\xa2|\x01\xb7\x95\
+\x00\x00\x01\xc2\x00\x00\x00\x00\x00\x01\x00\x17J\xb3\
+\x00\x00\x01\xa2|\x01\xb9\x04\
+\x00\x00\x02j\x00\x00\x00\x00\x00\x01\x00\x17Tn\
+\x00\x00\x01\xa2|\x01\xb9t\
+\x00\x00\x026\x00\x00\x00\x00\x00\x01\x00\x17Q\xcd\
+\x00\x00\x01\xa2|\x01\xb85\
+\x00\x00\x01\x16\x00\x00\x00\x00\x00\x01\x00\x17B\x04\
+\x00\x00\x01\xa2|\x01\xb9$\
+\x00\x00\x01\xa8\x00\x00\x00\x00\x00\x01\x00\x17I\xa7\
+\x00\x00\x01\xa2|\x01\xb7d\
+\x00\x00\x02\x92\x00\x00\x00\x00\x00\x01\x00\x17U\xfa\
+\x00\x00\x01\xa2|\x01\xb7\xf5\
+\x00\x00\x01\x8a\x00\x00\x00\x00\x00\x01\x00\x17GV\
+\x00\x00\x01\xa2|\x01\xb7\xb5\
+\x00\x00\x02\x0c\x00\x00\x00\x00\x00\x01\x00\x17O\x18\
+\x00\x00\x01\xa2|\x01\xb8]\
+\x00\x00\x01\xdc\x00\x00\x00\x00\x00\x01\x00\x17L[\
+\x00\x00\x01\xa2|\x01\xb8\xa4\
+\x00\x00\x02\xc8\x00\x00\x00\x00\x00\x01\x00\x17WC\
+\x00\x00\x01\xa2|\x01\xb8\xd4\
+\x00\x00\x00\xfa\x00\x00\x00\x00\x00\x01\x00\x17@\xbe\
+\x00\x00\x01\xa2|\x01\xee\x0a\
+\x00\x00\x00\xe0\x00\x00\x00\x00\x00\x01\x00\x17>\x9f\
+\x00\x00\x01\xa2|\x02@\xe8\
 "
 
 def qInitResources():
