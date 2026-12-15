@@ -275,9 +275,31 @@ class ScalarFFTMTF(BaseMTF):
         either directional bandwidth in general. Like the pupil FFT itself,
         this calibration assumes approximately affine pupil-to-cosine mapping.
         See `optiland.psf._fft_sampling.pupil_frequency_steps`.
+
+        An edge pair with a clipped or non-finite ray is replaced by a pair at
+        a smaller pupil fraction. If no fraction works, the clipped full-pupil
+        pair is used if it is finite. One axis never borrows the bandwidth of
+        the other.
+
+        Args:
+            field: The normalized (Hx, Hy) field coordinates.
+
+        Returns:
+            The tangential and sagittal frequency steps in cycles/mm.
+
+        Raises:
+            ValueError: If the chief ray is not finite, or if an axis has no
+                usable edge pair.
+
+        Warns:
+            UserWarning: If an axis does not use an unclipped full-pupil pair.
         """
         return pupil_frequency_steps(
-            self.optic, field, self.resolved_wavelength, self.num_rays
+            self.optic,
+            field,
+            self.resolved_wavelength,
+            self.num_rays,
+            retrace_edge_pairs=True,
         )
 
     def _get_mtf_units_tang(self, k):
