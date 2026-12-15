@@ -18,7 +18,10 @@ from __future__ import annotations
 import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.base import BaseGeometry
-from optiland.geometries.standard import _conic_intersection_distance
+from optiland.geometries.standard import (
+    _conic_intersection_distance,
+    _is_radius_infinite,
+)
 
 
 class StandardGratingGeometry(BaseGeometry):
@@ -102,6 +105,12 @@ class StandardGratingGeometry(BaseGeometry):
 
         """
         r2 = x**2 + y**2
+        if _is_radius_infinite(self.radius):
+            # A flat surface has no sag. An expression with R = inf puts inf in
+            # the autograd graph and gives NaN gradients (inf * 0). The zero
+            # keeps the type and the shape of the conic expression, and r2 in
+            # the graph.
+            return be.zeros_like(self.radius) * r2
         return r2 / (
             self.radius * (1 + be.sqrt(1 - (1 + self.k) * r2 / self.radius**2))
         )
@@ -119,6 +128,14 @@ class StandardGratingGeometry(BaseGeometry):
             tuple[be.ndarray, be.ndarray, be.ndarray]: The x, y, and z
             components of the tangent vector.
         """
+        if _is_radius_infinite(self.radius):
+            # A flat surface: the expression below is inf / inf. The tangent of the
+            # plane is (1, tan(alfa), 0), normalized (see ``sag``).
+            dzdx = be.zeros_like(self.radius) * (x + y * be.tan(alfa))
+            tx = be.ones_like(dzdx)
+            ty = be.ones_like(dzdx) * be.tan(alfa)
+            norm_t = be.sqrt(tx**2 + ty**2 + dzdx**2)
+            return tx / norm_t, ty / norm_t, dzdx / norm_t
         dzdx = (
             (x + y * be.tan(alfa))
             * (
@@ -191,11 +208,17 @@ class StandardGratingGeometry(BaseGeometry):
             components of the surface normal vectors.
 
         """
-        r2 = rays.x**2 + rays.y**2
+        if _is_radius_infinite(self.radius):
+            # A flat surface has zero slopes (see ``sag``).
+            zero = be.zeros_like(self.radius)
+            dfdx = zero * rays.x
+            dfdy = zero * rays.y
+        else:
+            r2 = rays.x**2 + rays.y**2
 
-        denom = self.radius * be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
-        dfdx = rays.x / denom
-        dfdy = rays.y / denom
+            denom = self.radius * be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
+            dfdx = rays.x / denom
+            dfdy = rays.y / denom
         dfdz = -1
 
         mag = be.sqrt(dfdx**2 + dfdy**2 + dfdz**2)

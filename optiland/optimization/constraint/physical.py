@@ -69,6 +69,34 @@ def _is_air(optic: Optic, surface_number: int) -> bool:
     return abs(float(index) - 1.0) < _AIR_INDEX_TOL
 
 
+def _mirrored_limits(
+    lower: float | None, upper: float | None
+) -> tuple[float | None, float | None]:
+    """Reflect a magnitude limit onto the negative side, as after a mirror."""
+    return (
+        None if upper is None else -upper,
+        None if lower is None else -lower,
+    )
+
+
+def _gap_specs(
+    optic: Optic, surface_number: int, glass: ThicknessLimits, air: ThicknessLimits
+) -> list[tuple[str, float | None, float | None, dict]]:
+    """Operand specs of one gap, using the limits of its medium."""
+    limits = air if _is_air(optic, surface_number) else glass
+    thickness = float(
+        np.ravel(be.to_numpy(optic.surfaces.get_thickness(surface_number)))[0]
+    )
+    specs = []
+    for operand, lower, upper in limits.specs():
+        if thickness < 0:
+            lower, upper = _mirrored_limits(lower, upper)
+        specs.append(
+            (operand, lower, upper, {"optic": optic, "surface_number": surface_number})
+        )
+    return specs
+
+
 def thickness_specs(
     optic: Optic, glass: ThicknessLimits, air: ThicknessLimits
 ) -> list[tuple[str, float | None, float | None, dict]]:
@@ -96,13 +124,5 @@ def thickness_specs(
 
     specs = []
     for s in gaps:
-        limits = air if _is_air(optic, s) else glass
-        thickness = float(np.ravel(be.to_numpy(optic.surfaces.get_thickness(s)))[0])
-        for operand, lower, upper in limits.specs():
-            if thickness < 0:
-                lower, upper = (
-                    None if upper is None else -upper,
-                    None if lower is None else -lower,
-                )
-            specs.append((operand, lower, upper, {"optic": optic, "surface_number": s}))
+        specs.extend(_gap_specs(optic, s, glass, air))
     return specs

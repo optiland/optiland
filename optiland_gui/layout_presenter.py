@@ -16,105 +16,163 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
     theme = get_active_theme().parameters
     viewer._is_plotting = True
     try:
-        same_document = (
-            getattr(viewer, "_scene_document_id", None) == context["document_id"]
-        )
-        preserve = (
-            same_document
-            and not reset
-            and (
-                restyle
-                or viewer.preserve_zoom
-                or viewer._preserve_next
-                or viewer._user_initiated_view_change
-            )
-        )
+        preserve = _preserves_view(viewer, context, restyle, reset)
         xlim, ylim = viewer.ax.get_xlim(), viewer.ax.get_ylim()
-        viewer.toolbar.finish_navigation()
-        if hasattr(viewer, "clear_2d_highlights"):
-            viewer.clear_2d_highlights()
-        viewer.ax.clear()
-        if hasattr(viewer, "connect_limit_callbacks"):
-            viewer.connect_limit_callbacks()
-        background = matplotlib.rcParams["figure.facecolor"]
-        viewer.figure.set_facecolor(background)
-        viewer.ax.set_facecolor(background)
-        body_artists, surface_artists = {}, {}
-        viewer._chief_ray_artists = []
-        identities = context["surface_identities"]
-        for item in data["primitives"]:
-            owned = tuple(identities[i] for i in item["surfaces"])
-            if item["kind"] == "polygon":
-                patch = Polygon(
-                    item["xy"],
-                    closed=True,
-                    facecolor=theme.get("lens.color", (0.8, 0.8, 0.8, 0.6)),
-                    edgecolor=theme.get("axes.edgecolor", "gray"),
-                    linewidth=item["linewidth"],
-                )
-                viewer.ax.add_patch(patch)
-                body_artists[patch] = owned
-            else:
-                role = item["role"]
-                if role == "ray":
-                    cycle = theme.get("ray_cycle", ["C0", "C1", "C2"])
-                    color = cycle[item["color_index"] % len(cycle)]
-                else:
-                    color = (
-                        "black"
-                        if role == "aperture"
-                        else theme.get("axes.edgecolor", "gray")
-                    )
-                (line,) = viewer.ax.plot(
-                    item["xy"][:, 0],
-                    item["xy"][:, 1],
-                    color=color,
-                    linewidth=item["linewidth"],
-                    linestyle=item["linestyle"],
-                    label=item["label"],
-                )
-                if role == "surface" and len(owned) == 1:
-                    surface_artists[line] = owned[0]
-                elif role == "ray" and item["chief"]:
-                    viewer._chief_ray_artists.append(
-                        (line, color, item["linewidth"], line.get_zorder())
-                    )
-        for annotation in data["annotations"]:
-            viewer.ax.annotate(
-                "",
-                xy=annotation["xy"],
-                xytext=annotation["xytext"],
-                arrowprops={
-                    **annotation["arrowprops"],
-                    "facecolor": theme.get("axes.edgecolor", "gray"),
-                },
-            )
-        # The dock title already says "System Viewer": name the plot only when
-        # the optic actually has a name.
-        viewer.ax.set_title(f"{data['name']}" if data.get("name") else "")
-        viewer.ax.set_xlabel("Z-axis (mm)")
-        viewer.ax.set_ylabel("Y-axis (mm)")
-        viewer.ax.grid(True, linestyle="--", alpha=0.7)
-        viewer.ax.autoscale_view()
+        _reset_2d_canvas(viewer)
+        body_artists, surface_artists = _add_2d_primitives(viewer, data, context, theme)
+        _add_2d_annotations(viewer, data, theme)
+        _decorate_2d_axes(viewer, data)
         if preserve:
             viewer.ax.set_xlim(xlim)
             viewer.ax.set_ylim(ylim)
             viewer.ax.set_aspect("auto")
         else:
             viewer.ax.set_aspect("equal", adjustable="box")
-        # The interaction feature provides this seam; its absence requires no
-        # calculation fallback or dependence on the combined feature branch.
-        if hasattr(viewer, "install_2d_highlight_bindings"):
-            viewer.install_2d_highlight_bindings(
-                body_artists,
-                surface_artists,
-                {identities[i]: xy for i, xy in data["boundaries"].items()},
-                {identities[i]: xy for i, xy in data["references"].items()},
-            )
+        _install_2d_highlights(viewer, data, context, (body_artists, surface_artists))
         viewer.canvas.draw_idle()
         viewer._scene_document_id = context["document_id"]
     finally:
         viewer._is_plotting = False
+
+
+def _view_change_requested(viewer, restyle):
+    """Whether the current request or the user asks to keep the axis limits."""
+    if restyle:
+        return True
+    return bool(
+        viewer.preserve_zoom
+        or viewer._preserve_next
+        or viewer._user_initiated_view_change
+    )
+
+
+def _preserves_view(viewer, context, restyle, reset):
+    """Whether the new scene keeps the limits of the document already shown."""
+    same_document = (
+        getattr(viewer, "_scene_document_id", None) == context["document_id"]
+    )
+    if not same_document or reset:
+        return False
+    return _view_change_requested(viewer, restyle)
+
+
+def _reset_2d_canvas(viewer):
+    """Clear the axes and restore the theme background before redrawing."""
+    viewer.toolbar.finish_navigation()
+    if hasattr(viewer, "clear_2d_highlights"):
+        viewer.clear_2d_highlights()
+    viewer.ax.clear()
+    if hasattr(viewer, "connect_limit_callbacks"):
+        viewer.connect_limit_callbacks()
+    background = matplotlib.rcParams["figure.facecolor"]
+    viewer.figure.set_facecolor(background)
+    viewer.ax.set_facecolor(background)
+
+
+def _add_2d_primitives(viewer, data, context, theme):
+    """Draw polygons and lines, returning the body and surface artist maps."""
+    body_artists, surface_artists = {}, {}
+    viewer._chief_ray_artists = []
+    identities = context["surface_identities"]
+    for item in data["primitives"]:
+        owned = tuple(identities[i] for i in item["surfaces"])
+        if item["kind"] == "polygon":
+            body_artists[_add_2d_polygon(viewer, item, theme)] = owned
+            continue
+        line, color = _add_2d_line(viewer, item, theme)
+        role = item["role"]
+        if role == "surface" and len(owned) == 1:
+            surface_artists[line] = owned[0]
+        elif role == "ray" and item["chief"]:
+            viewer._chief_ray_artists.append(
+                (line, color, item["linewidth"], line.get_zorder())
+            )
+    return body_artists, surface_artists
+
+
+def _add_2d_polygon(viewer, item, theme):
+    """Add one lens body polygon and return its patch."""
+    patch = Polygon(
+        item["xy"],
+        closed=True,
+        facecolor=theme.get("lens.color", (0.8, 0.8, 0.8, 0.6)),
+        edgecolor=theme.get("axes.edgecolor", "gray"),
+        linewidth=item["linewidth"],
+    )
+    viewer.ax.add_patch(patch)
+    return patch
+
+
+def _line_color(role, item, theme):
+    """Theme color of a line primitive from its role."""
+    if role == "ray":
+        cycle = theme.get("ray_cycle", ["C0", "C1", "C2"])
+        return cycle[item["color_index"] % len(cycle)]
+    if role == "aperture":
+        return "black"
+    return theme.get("axes.edgecolor", "gray")
+
+
+def _add_2d_line(viewer, item, theme):
+    """Plot one line primitive and return the line with its color."""
+    color = _line_color(item["role"], item, theme)
+    (line,) = viewer.ax.plot(
+        item["xy"][:, 0],
+        item["xy"][:, 1],
+        color=color,
+        linewidth=item["linewidth"],
+        linestyle=item["linestyle"],
+        label=item["label"],
+    )
+    return line, color
+
+
+def _add_2d_annotations(viewer, data, theme):
+    """Draw the prepared annotation arrows."""
+    for annotation in data["annotations"]:
+        viewer.ax.annotate(
+            "",
+            xy=annotation["xy"],
+            xytext=annotation["xytext"],
+            arrowprops={
+                **annotation["arrowprops"],
+                "facecolor": theme.get("axes.edgecolor", "gray"),
+            },
+        )
+
+
+def _decorate_2d_axes(viewer, data):
+    """Set the title, labels, grid and autoscale of the 2D axes."""
+    # The dock title already says "System Viewer": name the plot only when
+    # the optic actually has a name.
+    viewer.ax.set_title(f"{data['name']}" if data.get("name") else "")
+    viewer.ax.set_xlabel("Z-axis (mm)")
+    viewer.ax.set_ylabel("Y-axis (mm)")
+    viewer.ax.grid(True, linestyle="--", alpha=0.7)
+    viewer.ax.autoscale_view()
+
+
+def _install_2d_highlights(viewer, data, context, artists):
+    """Hand retained artists to the highlight controller when it exists.
+
+    Args:
+        viewer: The 2D viewer.
+        data: Prepared layout with boundary and reference coordinates.
+        context: Document context holding the surface identities.
+        artists: ``(body_artists, surface_artists)`` maps.
+    """
+    # The interaction feature provides this seam; its absence requires no
+    # calculation fallback or dependence on the combined feature branch.
+    if not hasattr(viewer, "install_2d_highlight_bindings"):
+        return
+    identities = context["surface_identities"]
+    body_artists, surface_artists = artists
+    viewer.install_2d_highlight_bindings(
+        body_artists,
+        surface_artists,
+        {identities[i]: xy for i, xy in data["boundaries"].items()},
+        {identities[i]: xy for i, xy in data["references"].items()},
+    )
 
 
 #: Tween length bounds in milliseconds; the actual length follows the refresh rate.
@@ -391,16 +449,21 @@ def present_2d_preview(viewer, data, context, ghost, *, animate=True):
     """
     keep = bool(viewer.preserve_zoom or viewer._user_initiated_view_change)
     state = getattr(viewer, "_preview_state", None)
-    if (
-        state is None
-        or state.ax is not viewer.ax
-        or state.theme != viewer.current_theme
-        or state.signature != _signature(data)
-        or len(state.polygons) + len(state.lines) != len(data["primitives"])
-    ):
+    if _preview_needs_rebuild(viewer, state, data):
         _build_preview(viewer, data, context, ghost, keep)
         return
     _retarget_preview(viewer, state, data, ghost, keep, animate)
+
+
+def _preview_needs_rebuild(viewer, state, data):
+    """Whether the retained preview artists cannot be retargeted to ``data``."""
+    if state is None or state.ax is not viewer.ax:
+        return True
+    if state.theme != viewer.current_theme:
+        return True
+    if state.signature != _signature(data):
+        return True
+    return len(state.polygons) + len(state.lines) != len(data["primitives"])
 
 
 def style_chief_rays(viewer):
@@ -418,9 +481,6 @@ def style_chief_rays(viewer):
 
 def present_3d(viewer, data, context, restyle=False):
     """Install bulk polydata and preserve the user's existing camera."""
-    import vtk
-    from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
-
     gui_plot_utils.apply_gui_matplotlib_styles(viewer.current_theme)
     theme = get_active_theme().parameters
     viewer.clear_3d_highlights()
@@ -441,42 +501,59 @@ def present_3d(viewer, data, context, restyle=False):
         # and its overlay need independent actors/materials, one retained mesh.
         geometry_key = id(mesh["points"]), id(mesh["cells"]), id(mesh.get("normals"))
         if geometry_key not in geometry_cache:
-            points = vtk.vtkPoints()
-            points.SetData(numpy_to_vtk(mesh["points"], deep=True))
-            polydata = vtk.vtkPolyData()
-            polydata.SetPoints(points)
-            if mesh.get("normals") is not None:
-                polydata.GetPointData().SetNormals(
-                    numpy_to_vtk(mesh["normals"], deep=True)
-                )
-            for name, (offsets, connectivity) in mesh["cells"].items():
-                cells = vtk.vtkCellArray()
-                cells.SetData(
-                    numpy_to_vtkIdTypeArray(offsets, deep=True),
-                    numpy_to_vtkIdTypeArray(connectivity, deep=True),
-                )
-                {
-                    "polys": polydata.SetPolys,
-                    "lines": polydata.SetLines,
-                    "verts": polydata.SetVerts,
-                    "strips": polydata.SetStrips,
-                }[name](cells)
-            geometry_cache[geometry_key] = polydata
-        polydata = geometry_cache[geometry_key]
-        mapper = vtk.vtkPolyDataMapper()
-        mapper.SetInputData(polydata)
-        actor = vtk.vtkActor()
-        actor.SetMapper(mapper)
-        matrix = vtk.vtkMatrix4x4()
-        matrix.DeepCopy(mesh["matrix"].ravel())
-        actor.SetUserMatrix(matrix)
-        if mesh["role"] in ("face_highlight", "body_edge", "surface_edge"):
-            actor.UseBoundsOff()
-            mapper.SetResolveCoincidentTopologyToPolygonOffset()
-            mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(-1, -1)
-            mapper.SetRelativeCoincidentTopologyLineOffsetParameters(-1, -1)
-        _style_3d_actor(actor, mesh, theme)
-        actors.append(actor)
+            geometry_cache[geometry_key] = _build_polydata(mesh)
+        actors.append(_build_3d_actor(mesh, geometry_cache[geometry_key], theme))
+    _install_3d_scene(viewer, actors, data, context)
+
+
+def _build_polydata(mesh):
+    """Create the vtkPolyData of one prepared mesh."""
+    import vtk
+    from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+
+    points = vtk.vtkPoints()
+    points.SetData(numpy_to_vtk(mesh["points"], deep=True))
+    polydata = vtk.vtkPolyData()
+    polydata.SetPoints(points)
+    if mesh.get("normals") is not None:
+        polydata.GetPointData().SetNormals(numpy_to_vtk(mesh["normals"], deep=True))
+    for name, (offsets, connectivity) in mesh["cells"].items():
+        cells = vtk.vtkCellArray()
+        cells.SetData(
+            numpy_to_vtkIdTypeArray(offsets, deep=True),
+            numpy_to_vtkIdTypeArray(connectivity, deep=True),
+        )
+        {
+            "polys": polydata.SetPolys,
+            "lines": polydata.SetLines,
+            "verts": polydata.SetVerts,
+            "strips": polydata.SetStrips,
+        }[name](cells)
+    return polydata
+
+
+def _build_3d_actor(mesh, polydata, theme):
+    """Create and style the actor that shows ``polydata`` for ``mesh``."""
+    import vtk
+
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputData(polydata)
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    matrix = vtk.vtkMatrix4x4()
+    matrix.DeepCopy(mesh["matrix"].ravel())
+    actor.SetUserMatrix(matrix)
+    if mesh["role"] in ("face_highlight", "body_edge", "surface_edge"):
+        actor.UseBoundsOff()
+        mapper.SetResolveCoincidentTopologyToPolygonOffset()
+        mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(-1, -1)
+        mapper.SetRelativeCoincidentTopologyLineOffsetParameters(-1, -1)
+    _style_3d_actor(actor, mesh, theme)
+    return actor
+
+
+def _install_3d_scene(viewer, actors, data, context):
+    """Replace the renderer's props with ``actors`` and refresh the camera."""
     viewer._scene_actor_specs = list(zip(actors, data["meshes"], strict=True))
     viewer.renderer.RemoveAllViewProps()
     for actor in actors:

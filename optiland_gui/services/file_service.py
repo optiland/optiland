@@ -22,6 +22,8 @@ from optiland.fileio import (
 from optiland.optic import Optic
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland_gui.services.material_library import EmbedReport
 
 
@@ -229,6 +231,42 @@ class FileService:
         except Exception as e:
             self._toast(f"Failed to load system from sample object: {e}", "error")
 
+    def _import_file(
+        self, loader: Callable[[str], Optic], filepath: str, label: str
+    ) -> None:
+        """Load *filepath* with *loader* and publish it as the current system.
+
+        Args:
+            loader: Function that reads *filepath* and returns an ``Optic``.
+            filepath: Path of the file to import.
+            label: Format name used in the error toast.
+        """
+        self.operations.cancel_pending()
+        try:
+            candidate = loader(filepath)
+            self._publish_candidate(candidate, None, modified=True)
+        except Exception as e:
+            self._toast(f"Failed to import {label} file from {filepath}: {e}", "error")
+
+    def _export_file(
+        self, saver: Callable[[Optic, str], object], filepath: str, label: str
+    ) -> None:
+        """Write the current system to *filepath* with *saver*.
+
+        Args:
+            saver: Function taking ``(optic, filepath)`` that writes the file.
+            filepath: Destination path.
+            label: Format name used in the error toast.
+        """
+        try:
+            optic = self._connector._optic
+            if optic is None:
+                self._toast("No optical system loaded to export.", "warning")
+                return
+            saver(optic, filepath)
+        except Exception as e:
+            self._toast(f"Failed to export {label} file to {filepath}: {e}", "error")
+
     def import_zemax(self, filepath: str) -> None:
         """Import a Zemax ``.zmx`` file, replacing the current system.
 
@@ -238,12 +276,7 @@ class FileService:
         Args:
             filepath: Path to the ``.zmx`` file to import.
         """
-        self.operations.cancel_pending()
-        try:
-            candidate = load_zemax_file(filepath)
-            self._publish_candidate(candidate, None, modified=True)
-        except Exception as e:
-            self._toast(f"Failed to import Zemax file from {filepath}: {e}", "error")
+        self._import_file(load_zemax_file, filepath, "Zemax")
 
     def import_codev(self, filepath: str) -> None:
         """Import a CODE V ``.seq`` file, replacing the current system.
@@ -254,12 +287,7 @@ class FileService:
         Args:
             filepath: Path to the ``.seq`` file to import.
         """
-        self.operations.cancel_pending()
-        try:
-            candidate = load_codev_file(filepath)
-            self._publish_candidate(candidate, None, modified=True)
-        except Exception as e:
-            self._toast(f"Failed to import CODE V file from {filepath}: {e}", "error")
+        self._import_file(load_codev_file, filepath, "CODE V")
 
     def export_zemax(self, filepath: str) -> None:
         """Export the current system to a Zemax ``.zmx`` file.
@@ -270,14 +298,7 @@ class FileService:
         Args:
             filepath: Destination path for the ``.zmx`` file.
         """
-        try:
-            optic = self._connector._optic
-            if optic is None:
-                self._toast("No optical system loaded to export.", "warning")
-                return
-            save_zemax_file(optic, filepath)
-        except Exception as e:
-            self._toast(f"Failed to export Zemax file to {filepath}: {e}", "error")
+        self._export_file(save_zemax_file, filepath, "Zemax")
 
     def export_codev(self, filepath: str) -> None:
         """Export the current system to a CODE V ``.seq`` file.
@@ -288,14 +309,7 @@ class FileService:
         Args:
             filepath: Destination path for the ``.seq`` file.
         """
-        try:
-            optic = self._connector._optic
-            if optic is None:
-                self._toast("No optical system loaded to export.", "warning")
-                return
-            save_codev_file(optic, filepath)
-        except Exception as e:
-            self._toast(f"Failed to export CODE V file to {filepath}: {e}", "error")
+        self._export_file(save_codev_file, filepath, "CODE V")
 
     def get_current_filepath(self) -> str | None:
         """Return the path of the last successfully saved/loaded JSON file.

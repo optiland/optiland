@@ -10,7 +10,7 @@ from .diagnostics import (
 )
 from .field import ScalarField, gaussian_field
 from .gaussian_beam import GaussianBeam
-from .propagation import angular_spectrum
+from .propagation import angular_spectrum, fresnel_transform
 
 __all__ = [
     "BoundaryDiagnostic",
@@ -19,6 +19,7 @@ __all__ = [
     "WraparoundDiagnostic",
     "angular_spectrum",
     "boundary_diagnostic",
+    "fresnel_transform",
     "gaussian_field",
     "wraparound_diagnostic",
 ]

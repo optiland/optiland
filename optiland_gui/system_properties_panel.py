@@ -864,33 +864,43 @@ class FieldsEditor(PropertyEditorBase):
         """Loads field data from the current optical system into the table."""
         self.is_loading = True
         optic = self.connector.get_optic()
-        if optic and optic.fields and optic.fields.field_definition:
-            key = _FIELD_TYPE_MAP.get(type(optic.fields.field_definition))
-            if key is not None:
-                for i in range(self.cmbFieldType.count()):
-                    if self.cmbFieldType.itemData(i) == key:
-                        self.cmbFieldType.setCurrentIndex(i)
-                        break
+        self._select_field_type(optic)
         self._set_headers(field_unit(optic))
 
         self.tableFields.setRowCount(0)
         if optic and optic.fields:
-            num_fields = optic.fields.num_fields
-            self.tableFields.setRowCount(num_fields)
-            for i, field_obj in enumerate(optic.fields.fields):
-                self.tableFields.setVerticalHeaderItem(i, QTableWidgetItem(str(i)))
-                for column, value in enumerate(
-                    (
-                        field_obj.x,
-                        field_obj.y,
-                        field_obj.vx,
-                        field_obj.vy,
-                        field_obj.weight,
-                    )
-                ):
-                    self._set_cell(i, column, self._cell_text(value))
+            self._fill_field_rows(optic)
         self.is_loading = False
         self._update_map()
+
+    def _select_field_type(self, optic) -> None:
+        """Select the combo entry that matches the optic's field definition."""
+        if not (optic and optic.fields and optic.fields.field_definition):
+            return
+        key = _FIELD_TYPE_MAP.get(type(optic.fields.field_definition))
+        if key is None:
+            return
+        for i in range(self.cmbFieldType.count()):
+            if self.cmbFieldType.itemData(i) == key:
+                self.cmbFieldType.setCurrentIndex(i)
+                break
+
+    def _fill_field_rows(self, optic) -> None:
+        """Write one table row per field of ``optic``."""
+        num_fields = optic.fields.num_fields
+        self.tableFields.setRowCount(num_fields)
+        for i, field_obj in enumerate(optic.fields.fields):
+            self.tableFields.setVerticalHeaderItem(i, QTableWidgetItem(str(i)))
+            for column, value in enumerate(
+                (
+                    field_obj.x,
+                    field_obj.y,
+                    field_obj.vx,
+                    field_obj.vy,
+                    field_obj.weight,
+                )
+            ):
+                self._set_cell(i, column, self._cell_text(value))
 
     @Slot()
     def apply_field_type_change(self):
@@ -1292,25 +1302,7 @@ class WavelengthsEditor(PropertyEditorBase):
             return
         wavelengths = optic.wavelengths.wavelengths
         try:
-            drafts: list[tuple[float, float]] = []
-            for row, wavelength in enumerate(wavelengths):
-                value_item = self.tableWavelengths.item(row, 0)
-                weight_item = self.tableWavelengths.item(row, 3)
-                value = (
-                    wavelength.value
-                    if value_item.text() == value_item.data(BASELINE_ROLE)
-                    else float(value_item.text())
-                )
-                weight = (
-                    wavelength.weight
-                    if weight_item.text() == weight_item.data(BASELINE_ROLE)
-                    else float(weight_item.text())
-                )
-                if not (math.isfinite(value) and value > 0):
-                    raise ValueError("Wavelengths must be finite and positive")
-                if not (math.isfinite(weight) and weight >= 0):
-                    raise ValueError("Weights must be finite and non-negative")
-                drafts.append((value, weight))
+            drafts = self._read_wavelength_drafts(wavelengths)
         except (ValueError, AttributeError):
             self.load_data()
             return
@@ -1326,6 +1318,33 @@ class WavelengthsEditor(PropertyEditorBase):
                 wavelength._value_in_um = value
             wavelength.weight = weight
         self._notify_optical_edit()
+
+    def _read_wavelength_drafts(self, wavelengths) -> list[tuple[float, float]]:
+        """Read and validate the (value, weight) pair of every table row.
+
+        Raises:
+            ValueError: If a cell is not a valid number or is out of range.
+            AttributeError: If a table cell is missing.
+        """
+        drafts: list[tuple[float, float]] = []
+        for row, wavelength in enumerate(wavelengths):
+            value_item = self.tableWavelengths.item(row, 0)
+            weight_item = self.tableWavelengths.item(row, 3)
+            value = self._draft_cell(value_item, wavelength.value)
+            weight = self._draft_cell(weight_item, wavelength.weight)
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError("Wavelengths must be finite and positive")
+            if not (math.isfinite(weight) and weight >= 0):
+                raise ValueError("Weights must be finite and non-negative")
+            drafts.append((value, weight))
+        return drafts
+
+    @staticmethod
+    def _draft_cell(item: QTableWidgetItem, current: float) -> float:
+        """Return ``current`` for an untouched cell, else the parsed cell text."""
+        if item.text() == item.data(BASELINE_ROLE):
+            return current
+        return float(item.text())
 
 
 class PolarizationEditor(PropertyEditorBase):

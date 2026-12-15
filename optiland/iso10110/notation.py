@@ -34,8 +34,12 @@ from __future__ import annotations
 import dataclasses
 import re
 import warnings
+from typing import TYPE_CHECKING
 
 from optiland.iso10110._validation import coerce_fields, field_names, strict_dataclass
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -307,46 +311,9 @@ class SurfaceSpec:
 
     def __post_init__(self) -> None:
         coerce_fields(self)
-        if self.centration is not None and self.centration < 0:
-            raise ValueError(f"centration must be ≥ 0, got {self.centration}")
-        if self.ca_diameter is not None and self.ca_diameter <= 0:
-            raise ValueError(f"ca_diameter must be > 0, got {self.ca_diameter}")
-
-        # ISO 10110-6: the lateral decentration δ appears inside σ'(δ); without σ
-        # the parenthesis is absent and δ is silently dropped.
-        if self.centration_decentration is not None and self.centration is None:
-            warnings.warn(
-                "centration_decentration (δ) is set but centration (σ) is not. "
-                "Per ISO 10110-6 the decentration appears only inside '4/ σ′(δ)'; "
-                "without σ, δ will not be rendered. "
-                "Set centration as well to include the decentration value.",
-                stacklevel=4,
-            )
-
-        # ISO 10110-5 §4.2: the rotationally-symmetric irregularity component C
-        # is the second element inside the parenthesis (A(B/C)); B must be set.
-        # Without B the parenthesis is absent and C is silently dropped.
-        if self.rotationally_symmetric is not None and self.irregularity is None:
-            warnings.warn(
-                "rotationally_symmetric (C) is set but irregularity (B) is not. "
-                "Per ISO 10110-5 §4.2 the C value appears only inside the '(B/C)' "
-                "parenthesis; without B, C will not be rendered in the 3/ code. "
-                "Set irregularity as well to include the RSI component.",
-                stacklevel=4,
-            )
-        # ISO 10110-5 §4.2: the RSI component C cannot exceed total irregularity B,
-        # because C is the rotationally-symmetric *part* of B.
-        if (
-            self.rotationally_symmetric is not None
-            and self.irregularity is not None
-            and self.rotationally_symmetric > self.irregularity
-        ):
-            warnings.warn(
-                f"rotationally_symmetric (C={self.rotationally_symmetric}) exceeds "
-                f"irregularity (B={self.irregularity}). "
-                "Per ISO 10110-5 §4.2, C is the RSI component of B and must be ≤ B.",
-                stacklevel=4,
-            )
+        self._check_ranges()
+        for msg in self._pairing_advisories():
+            warnings.warn(msg, stacklevel=4)
         if self.form_unit not in ("fr", "nm"):
             raise ValueError(
                 f"form_unit must be 'fr' (fringes) or 'nm' (nanometres), "
@@ -375,25 +342,70 @@ class SurfaceSpec:
             if _field is not None:
                 _r5_advisory(_field, _fname)
 
+        for msg in self._notation_advisories():
+            warnings.warn(msg, stacklevel=4)
+
+    def _check_ranges(self) -> None:
+        """Raise ``ValueError`` for an out-of-range centration or ca_diameter."""
+        if self.centration is not None and self.centration < 0:
+            raise ValueError(f"centration must be ≥ 0, got {self.centration}")
+        if self.ca_diameter is not None and self.ca_diameter <= 0:
+            raise ValueError(f"ca_diameter must be > 0, got {self.ca_diameter}")
+
+    def _pairing_advisories(self) -> Iterator[str]:
+        """Yield warnings for fields that are set without the field they need."""
+        # ISO 10110-6: the lateral decentration δ appears inside σ'(δ); without σ
+        # the parenthesis is absent and δ is silently dropped.
+        if self.centration_decentration is not None and self.centration is None:
+            yield (
+                "centration_decentration (δ) is set but centration (σ) is not. "
+                "Per ISO 10110-6 the decentration appears only inside '4/ σ′(δ)'; "
+                "without σ, δ will not be rendered. "
+                "Set centration as well to include the decentration value."
+            )
+
+        # ISO 10110-5 §4.2: the rotationally-symmetric irregularity component C
+        # is the second element inside the parenthesis (A(B/C)); B must be set.
+        # Without B the parenthesis is absent and C is silently dropped.
+        if self.rotationally_symmetric is not None and self.irregularity is None:
+            yield (
+                "rotationally_symmetric (C) is set but irregularity (B) is not. "
+                "Per ISO 10110-5 §4.2 the C value appears only inside the '(B/C)' "
+                "parenthesis; without B, C will not be rendered in the 3/ code. "
+                "Set irregularity as well to include the RSI component."
+            )
+        # ISO 10110-5 §4.2: the RSI component C cannot exceed total irregularity B,
+        # because C is the rotationally-symmetric *part* of B.
+        if (
+            self.rotationally_symmetric is not None
+            and self.irregularity is not None
+            and self.rotationally_symmetric > self.irregularity
+        ):
+            yield (
+                f"rotationally_symmetric (C={self.rotationally_symmetric}) exceeds "
+                f"irregularity (B={self.irregularity}). "
+                "Per ISO 10110-5 §4.2, C is the RSI component of B and must be ≤ B."
+            )
+
+    def _notation_advisories(self) -> Iterator[str]:
+        """Yield warnings for a polish grade, grating type or 13/ format."""
         # Advisory for invalid polish grade (ISO 10110-8:2019 §4.3.3 — only P1–P4)
         if self.roughness is not None:
             _pg = re.match(r"^P(\d+)\b", self.roughness.strip())
             if _pg:
                 grade_str = f"P{_pg.group(1)}"
                 if grade_str not in _POLISH_GRADES:
-                    warnings.warn(
+                    yield (
                         f"'{grade_str}' is not a valid ISO 10110-8:2019 polish grade. "
                         "Only P1, P2, P3, P4 are defined in Table 1. "
-                        f"Got {grade_str}.",
-                        stacklevel=4,
+                        f"Got {grade_str}."
                     )
 
         # Advisory for unknown grating type (ISO 10110-16:2017 Table 5)
         if self.grating_type and self.grating_type not in GRATING_TYPES:
-            warnings.warn(
+            yield (
                 f"grating_type '{self.grating_type}' is not a standard ISO 10110-16 "
-                f"Table 5 designator.  Known types: {sorted(GRATING_TYPES)}.",
-                stacklevel=4,
+                f"Table 5 designator.  Known types: {sorted(GRATING_TYPES)}."
             )
 
         # Advisory for 13/ wavefront deformation format (ISO 10110-14)
@@ -404,12 +416,11 @@ class SurfaceSpec:
                 r"(?:\(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?\))?$"
             )
             if not _wf_pat.match(self.wavefront_deformation.strip()):
-                warnings.warn(
+                yield (
                     f"13/ wavefront_deformation '{self.wavefront_deformation}' "
                     "does not match the ISO 10110-14 format A(B/C) where A, B, "
                     "C are non-negative numbers "
-                    "(e.g. '0.25', '0.25(0.1)', '0.25(0.1/0.05)').",
-                    stacklevel=4,
+                    "(e.g. '0.25', '0.25(0.1)', '0.25(0.1/0.05)')."
                 )
 
     # ------------------------------------------------------------------

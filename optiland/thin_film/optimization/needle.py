@@ -425,6 +425,12 @@ class NeedleSynthesis:
         mat_idx = self.candidate_materials.index(candidate.material)
         rejected.add((candidate.layer_index, candidate.position_fraction, mat_idx))
 
+    @staticmethod
+    def _log(verbose: bool, message: str) -> None:
+        """Print ``message`` when verbose output is requested."""
+        if verbose:
+            print(message)
+
     def run(self, verbose: bool = False) -> NeedleSynthesisResult:
         """Execute the needle synthesis algorithm.
 
@@ -443,8 +449,7 @@ class NeedleSynthesis:
         current_merit = self._reoptimize(self.stack)
         initial_merit = current_merit
 
-        if verbose:
-            print(f"Initial merit after refinement: {current_merit:.6e}")
+        self._log(verbose, f"Initial merit after refinement: {current_merit:.6e}")
 
         # Track rejected (layer_index, fraction, material_idx) combos to
         # avoid retrying the same positions.  Reset after each accepted needle
@@ -466,12 +471,12 @@ class NeedleSynthesis:
             # Reject insertion if merit worsened after full re-optimization
             if new_merit >= merit_before_insert:
                 self._reject_insertion(snapshot, candidate, rejected)
-                if verbose:
-                    print(
-                        f"Iteration {iteration}: {candidate.material_name} "
-                        f"rejected (merit {new_merit:.6e} "
-                        f">= {merit_before_insert:.6e})"
-                    )
+                self._log(
+                    verbose,
+                    f"Iteration {iteration}: {candidate.material_name} "
+                    f"rejected (merit {new_merit:.6e} "
+                    f">= {merit_before_insert:.6e})",
+                )
                 continue
 
             # Accepted — reset rejected set since stack geometry changed
@@ -490,18 +495,17 @@ class NeedleSynthesis:
             )
             history.append(entry)
 
-            if verbose:
-                print(
-                    f"Iteration {iteration}: inserted {candidate.material_name} "
-                    f"({optimal_delta:.1f} nm), "
-                    f"layers={len(self.stack.layers)}, "
-                    f"merit = {current_merit:.6e}"
-                )
+            self._log(
+                verbose,
+                f"Iteration {iteration}: inserted {candidate.material_name} "
+                f"({optimal_delta:.1f} nm), "
+                f"layers={len(self.stack.layers)}, "
+                f"merit = {current_merit:.6e}",
+            )
 
             # Step 3g: early stop
-            if self.target_merit is not None and current_merit <= self.target_merit:
-                if verbose:
-                    print(f"Target merit {self.target_merit:.6e} reached.")
+            if self._target_reached(current_merit):
+                self._log(verbose, f"Target merit {self.target_merit:.6e} reached.")
                 break
 
         return NeedleSynthesisResult(
@@ -513,3 +517,7 @@ class NeedleSynthesis:
             history=history,
             stack=self.stack,
         )
+
+    def _target_reached(self, merit: float) -> bool:
+        """Whether a target merit is set and the merit has reached it."""
+        return self.target_merit is not None and merit <= self.target_merit

@@ -966,6 +966,164 @@ class TestElementDrawingSmoke:
         assert pdf.exists()
 
 
+class TestAnnotationLabelLayout:
+    def test_aperture_labels_clear_optical_axis(self):
+        """Aperture diameter labels must clear both axes and axis label."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+        from optiland.samples.objectives import DoubleGauss
+
+        lens = DoubleGauss()
+        spec = DrawingSpec(lens)
+        fig = ElementDrawing(
+            spec.elements[3], spec, element_index=3, orientation="landscape"
+        )._mpl_figure()
+        try:
+            ax = fig.axes[0]
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            axis_label = next(t for t in ax.texts if t.get_text() == "opt./rot. axis")
+            axis_y = next(
+                line.get_ydata()[0]
+                for line in ax.lines
+                if len(line.get_xdata()) == 2
+                and line.get_ydata()[0] == line.get_ydata()[1]
+                and line.get_linewidth() < 1
+            )
+            labels = [
+                t
+                for t in ax.texts
+                if t.get_text().startswith("Øₑ")
+                and abs(t.get_position()[1] - axis_y) < 5
+            ]
+            for label in labels:
+                bbox = label.get_window_extent(renderer)
+                y_px = ax.transData.transform((0, axis_y))[1]
+                assert not bbox.y0 <= y_px <= bbox.y1
+                assert not bbox.overlaps(axis_label.get_window_extent(renderer))
+            assert len(labels) == 2
+        finally:
+            plt.close(fig)
+
+    def test_cemented_component_labels_clear_edge_thickness(self):
+        """Matplotlib component labels must not overlap edge thickness."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(_make_cemented_doublet())
+        fig = ElementDrawing(spec.elements[0], spec, element_index=0)._mpl_figure()
+        try:
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            texts = {t.get_text(): t for t in fig.axes[0].texts}
+            edge = texts[
+                next(s for s in texts if s.startswith("(") and s.endswith(")"))
+            ]
+            edge_bbox = edge.get_window_extent(renderer)
+            component_labels = [
+                t for t in texts.values() if t.get_text().startswith("t")
+            ]
+            assert len(component_labels) == 2
+            assert all(
+                not edge_bbox.overlaps(label.get_window_extent(renderer))
+                for label in component_labels
+            )
+            assert (
+                not component_labels[0]
+                .get_window_extent(renderer)
+                .overlaps(component_labels[1].get_window_extent(renderer))
+            )
+        finally:
+            plt.close(fig)
+
+    def test_dxf_cemented_component_labels_clear_each_other_and_edge(self):
+        """DXF component labels must clear one another and edge thickness."""
+        pytest.importorskip("ezdxf")
+        from ezdxf import bbox
+
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(_make_cemented_doublet())
+        doc = ElementDrawing(spec.elements[0], spec, element_index=0).generate()
+        texts = {
+            entity.dxf.text: entity
+            for entity in doc.modelspace().query("TEXT")
+            if entity.dxf.text.startswith("t") or entity.dxf.text.startswith("(")
+        }
+        component_labels = [texts[text] for text in texts if text.startswith("t")]
+        edge_label = next(texts[text] for text in texts if text.startswith("("))
+        assert len(component_labels) == 2
+
+        def extents(entity):
+            bounds = bbox.extents([entity], fast=True)
+            return bounds.extmin.x, bounds.extmin.y, bounds.extmax.x, bounds.extmax.y
+
+        def overlaps(a, b):
+            ax0, ay0, ax1, ay1 = a
+            bx0, by0, bx1, by1 = b
+            return ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1
+
+        bounds = [extents(entity) for entity in component_labels]
+        assert not overlaps(*bounds)
+        assert all(not overlaps(extents(edge_label), bound) for bound in bounds)
+
+    def test_dxf_aperture_labels_clear_optical_axis(self):
+        """DXF aperture labels must not sit on or overlap the optical axis."""
+        pytest.importorskip("ezdxf")
+        from ezdxf import bbox
+
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+        from optiland.samples.objectives import DoubleGauss
+
+        lens = DoubleGauss()
+        spec = DrawingSpec(lens)
+        doc = ElementDrawing(
+            spec.elements[3], spec, element_index=3, orientation="landscape"
+        ).generate()
+        msp = doc.modelspace()
+        optical_axis = max(
+            (line for line in msp.query("LINE[layer=='AXIS']")),
+            key=lambda line: abs(line.dxf.end.x - line.dxf.start.x),
+        )
+        axis_y = optical_axis.dxf.start.y
+        text_entities = list(msp.query("TEXT"))
+        aperture_labels = [
+            text
+            for text in text_entities
+            if text.dxf.text.startswith("Øₑ") and abs(text.dxf.insert.y - axis_y) < 5
+        ]
+        axis_label = next(
+            text for text in text_entities if text.dxf.text == "opt./rot. axis"
+        )
+
+        def extents(entity):
+            bounds = bbox.extents([entity], fast=True)
+            return bounds.extmin.x, bounds.extmin.y, bounds.extmax.x, bounds.extmax.y
+
+        def overlaps(a, b):
+            ax0, ay0, ax1, ay1 = a
+            bx0, by0, bx1, by1 = b
+            return ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1
+
+        assert len(aperture_labels) == 2
+        axis_bounds = extents(axis_label)
+        axis_x0, axis_x1 = optical_axis.dxf.start.x, optical_axis.dxf.end.x
+        for label in aperture_labels:
+            x0, y0, x1, y1 = extents(label)
+            assert not y0 <= axis_y <= y1
+            assert not overlaps((x0, y0, x1, y1), axis_bounds)
+            assert 0 < y0 < y1 < 210
+            assert axis_x0 < x0 < x1 < axis_x1
+
+
 class TestTripletSmoke:
     @pytest.fixture
     def triplet_spec(self):

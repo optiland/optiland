@@ -17,12 +17,11 @@ import pickle
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import TYPE_CHECKING
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 
 import optiland.backend as be
+from optiland.tolerancing._plotting import plot_correlation_heatmap, plot_distributions
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
@@ -325,25 +324,7 @@ class MonteCarlo:
             tuple: A tuple containing the figure and axes of the heatmap.
 
         """
-        df = self._results
-        corr = df.corr()
-        mask = np.triu(np.ones_like(corr, dtype=bool))
-        fig, ax = plt.subplots(figsize=figsize)
-        cmap = sns.diverging_palette(230, 20, as_cmap=True)
-        sns.heatmap(
-            corr,
-            mask=mask,
-            cmap=cmap,
-            center=0,
-            square=True,
-            linewidths=0.5,
-            vmin=vmin,
-            vmax=vmax,
-            cbar_kws={"shrink": 0.5},
-            ax=ax,
-        )
-        fig.tight_layout()
-        return fig, ax
+        return plot_correlation_heatmap(self._results, figsize, vmin, vmax)
 
     def _plot(
         self, plot_type: str, kde: bool = True
@@ -361,56 +342,9 @@ class MonteCarlo:
             ValueError: If an invalid plot type is provided.
 
         """
-        num = len(self.operand_names)
-        cols = 3
-        rows = (num + cols - 1) // cols
-
-        fig, axes = plt.subplots(rows, cols, figsize=(12, 4 * rows))
-        axes = axes.flatten()
-
-        colors = sns.color_palette("viridis", len(self.operand_names))
-
-        df = self._results
-        for i in range(num):
-            key = self.operand_names[i]
-            if plot_type == "histogram":
-                if kde:
-                    sns.kdeplot(
-                        df[key],
-                        ax=axes[i],
-                        color=colors[i],
-                        fill=True,
-                        alpha=0.3,
-                    )
-                else:
-                    sns.histplot(
-                        df[key],
-                        kde=False,
-                        ax=axes[i],
-                        color=colors[i],
-                        alpha=0.5,
-                    )
-
-            elif plot_type == "cdf":
-                data = df[key]
-                data_sorted = np.sort(data)
-                cdf = np.arange(1, len(data_sorted) + 1) / len(data_sorted)
-                axes[i].plot(data_sorted, cdf, color=colors[i])
-                axes[i].fill_between(data_sorted, 0, cdf, color=colors[i], alpha=0.3)
-                axes[i].grid()
-                axes[i].set_xlim([None, data_sorted[-1]])
-                axes[i].set_ylim([0, None])
-                axes[i].set_xlabel(key)
-                axes[i].set_title(key)
-
-            else:
-                raise ValueError(f"Invalid plot type: {plot_type}")
-
-        for j in range(num, len(axes)):
-            fig.delaxes(axes[j])
-
-        fig.tight_layout()
-        return fig, axes
+        return plot_distributions(
+            self._results, self.operand_names, plot_type, kde, clip_cdf_axes=True
+        )
 
     def _validate(self):
         """Validates the tolerancing system before performing Monte Carlo

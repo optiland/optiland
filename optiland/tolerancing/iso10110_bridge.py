@@ -58,7 +58,8 @@ from optiland.tolerancing.types.surface import (
 )
 
 if TYPE_CHECKING:
-    from optiland.iso10110 import DrawingSpec
+    from optiland.iso10110 import DrawingSpec, SurfaceSpec
+    from optiland.iso10110.elements import LensElement
     from optiland.tolerancing.core import Tolerancing
     from optiland.tolerancing.distributions import Distribution
     from optiland.tolerancing.tolerance import Tolerance
@@ -165,64 +166,82 @@ def _add_all(
     adjust_thickness: bool,
 ) -> None:
     """Add the tolerances of every element of the drawing."""
-    optic = builder.tolerancing.optic
     for e, element in enumerate(drawing.elements):
         for s in element.surface_indices:
-            spec = drawing.get_surface_spec(s)
-            if spec.r_tolerance is not None:
-                if math.isinf(_scalar(optic.surfaces[s].geometry.radius)):
-                    builder.skip(
-                        f"Surface {s} is flat, so its radius tolerance is not mapped."
-                    )
-                else:
-                    builder.add("radius", *_limits(spec.r_tolerance), surface_number=s)
-
-            wavelength_nm = (
-                DEFAULT_TEST_WAVELENGTH_NM
-                if spec.test_wavelength is None
-                else spec.test_wavelength
-            )
-            # fringes per form unit: 1 for fringes, 2 / lambda for nm of sag
-            per_unit = 1.0 if spec.form_unit == "fr" else 2.0 / wavelength_nm
-            form = {
-                "surface_number": s,
-                "test_wavelength": wavelength_nm * 1e-3,
-                "semi_aperture": None
-                if spec.ca_diameter is None
-                else spec.ca_diameter / 2.0,
-            }
-            for name, value, extra in (
-                ("fringes", spec.sag_tolerance, {}),
-                ("irregularity", spec.irregularity, {"kind": "B"}),
-                ("irregularity", spec.rotationally_symmetric, {"kind": "C"}),
-            ):
-                if value is not None:
-                    v = abs(value) * per_unit
-                    builder.add(name, -v, v, **form, **extra)
-
-            if spec.centration is not None:
-                v = spec.centration / _ARCMIN_PER_DEGREE * axis_factor
-                for axis in ("x", "y"):
-                    builder.add("surface_tilt", -v, v, surface_number=s, axis=axis)
-            if spec.centration_decentration is not None:
-                v = abs(spec.centration_decentration)
-                for axis in ("x", "y"):
-                    builder.add("surface_decenter", -v, v, surface_number=s, axis=axis)
-
+            _add_surface(builder, drawing.get_surface_spec(s), s, axis_factor)
         ct_tolerance = drawing.get_element_spec(e).ct_tolerance
         if ct_tolerance is not None:
-            if element.is_cemented:
-                builder.skip(
-                    f"Element {e} is cemented, so its ct_tolerance is not mapped."
-                )
-            else:
-                first, last = element.surface_indices[0], element.surface_indices[-1]
-                builder.add(
-                    "thickness",
-                    *_limits(ct_tolerance),
-                    surface_number=first,
-                    adjust=last if adjust_thickness else None,
-                )
+            _add_thickness(builder, element, e, ct_tolerance, adjust_thickness)
+
+
+def _add_surface(
+    builder: _Builder, spec: SurfaceSpec, s: int, axis_factor: float
+) -> None:
+    """Add the radius, form, tilt and decenter tolerances of one surface."""
+    if spec.r_tolerance is not None:
+        _add_radius(builder, spec.r_tolerance, s)
+    _add_form(builder, spec, s)
+    if spec.centration is not None:
+        v = spec.centration / _ARCMIN_PER_DEGREE * axis_factor
+        for axis in ("x", "y"):
+            builder.add("surface_tilt", -v, v, surface_number=s, axis=axis)
+    if spec.centration_decentration is not None:
+        v = abs(spec.centration_decentration)
+        for axis in ("x", "y"):
+            builder.add("surface_decenter", -v, v, surface_number=s, axis=axis)
+
+
+def _add_radius(builder: _Builder, r_tolerance: str | float, s: int) -> None:
+    """Add the radius tolerance of surface ``s``, or skip it if flat."""
+    radius = builder.tolerancing.optic.surfaces[s].geometry.radius
+    if math.isinf(_scalar(radius)):
+        builder.skip(f"Surface {s} is flat, so its radius tolerance is not mapped.")
+    else:
+        builder.add("radius", *_limits(r_tolerance), surface_number=s)
+
+
+def _add_form(builder: _Builder, spec: SurfaceSpec, s: int) -> None:
+    """Add the 3/ form tolerances (sag, irregularity, RSI) of surface ``s``."""
+    wavelength_nm = (
+        DEFAULT_TEST_WAVELENGTH_NM
+        if spec.test_wavelength is None
+        else spec.test_wavelength
+    )
+    # fringes per form unit: 1 for fringes, 2 / lambda for nm of sag
+    per_unit = 1.0 if spec.form_unit == "fr" else 2.0 / wavelength_nm
+    form = {
+        "surface_number": s,
+        "test_wavelength": wavelength_nm * 1e-3,
+        "semi_aperture": None if spec.ca_diameter is None else spec.ca_diameter / 2.0,
+    }
+    for name, value, extra in (
+        ("fringes", spec.sag_tolerance, {}),
+        ("irregularity", spec.irregularity, {"kind": "B"}),
+        ("irregularity", spec.rotationally_symmetric, {"kind": "C"}),
+    ):
+        if value is not None:
+            v = abs(value) * per_unit
+            builder.add(name, -v, v, **form, **extra)
+
+
+def _add_thickness(
+    builder: _Builder,
+    element: LensElement,
+    e: int,
+    ct_tolerance: str | float,
+    adjust_thickness: bool,
+) -> None:
+    """Add the centre thickness tolerance of element ``e``, or skip if cemented."""
+    if element.is_cemented:
+        builder.skip(f"Element {e} is cemented, so its ct_tolerance is not mapped.")
+        return
+    first, last = element.surface_indices[0], element.surface_indices[-1]
+    builder.add(
+        "thickness",
+        *_limits(ct_tolerance),
+        surface_number=first,
+        adjust=last if adjust_thickness else None,
+    )
 
 
 def _dimension(minus: float, plus: float) -> float | str:
@@ -230,6 +249,60 @@ def _dimension(minus: float, plus: float) -> float | str:
     if math.isclose(-minus, plus):
         return plus
     return f"{plus:+g}/{minus:+g}"
+
+
+def _widen(fields: dict, key: str, value: float) -> None:
+    """Set ``fields[key]`` to the larger of its current value and ``value``."""
+    fields[key] = max(fields.get(key, 0.0), value)
+
+
+def _report_radius(fields: dict, t: RadiusTolerance, minus: float, plus: float) -> None:
+    """Report a radius tolerance as ``r_tolerance``."""
+    fields["r_tolerance"] = _dimension(minus, plus)
+
+
+def _report_form(
+    fields: dict, t: FringesTolerance | IrregularityTolerance, minus: float, plus: float
+) -> None:
+    """Report a fringes or irregularity tolerance at the surface test wavelength."""
+    wavelength_nm = fields.setdefault("test_wavelength", t.test_wavelength * 1e3)
+    if isinstance(t, FringesTolerance):
+        key = "sag_tolerance"
+    else:
+        key = "irregularity" if t.kind == "B" else "rotationally_symmetric"
+    magnitude = max(-minus, plus)
+    _widen(fields, key, magnitude * t.test_wavelength * 1e3 / wavelength_nm)
+
+
+def _report_tilt(
+    fields: dict, t: SurfaceTiltTolerance, minus: float, plus: float
+) -> None:
+    """Report a surface tilt tolerance as ``centration`` in arc minutes."""
+    _widen(fields, "centration", max(-minus, plus) * _ARCMIN_PER_DEGREE)
+
+
+def _report_decenter(
+    fields: dict, t: SurfaceDecenterTolerance, minus: float, plus: float
+) -> None:
+    """Report a surface decenter tolerance as ``centration_decentration``."""
+    _widen(fields, "centration_decentration", max(-minus, plus))
+
+
+#: Surface field reporters, tried in order by tolerance type.
+_SURFACE_REPORTERS = (
+    (RadiusTolerance, _report_radius),
+    ((FringesTolerance, IrregularityTolerance), _report_form),
+    (SurfaceTiltTolerance, _report_tilt),
+    (SurfaceDecenterTolerance, _report_decenter),
+)
+
+
+def _report_surface(fields: dict, t: object, minus: float, plus: float) -> None:
+    """Report tolerance ``t`` into ``fields`` with the first matching reporter."""
+    for types, report in _SURFACE_REPORTERS:
+        if isinstance(t, types):
+            report(fields, t, minus, plus)
+            return
 
 
 def drawing_values_from_tolerancing(
@@ -266,15 +339,11 @@ def drawing_values_from_tolerancing(
     surfaces: dict[int, dict[str, float | str]] = {}
     elements: dict[int, dict[str, float | str]] = {}
 
-    def widen(fields: dict, key: str, value: float) -> None:
-        fields[key] = max(fields.get(key, 0.0), value)
-
     for tolerance in tolerancing.perturbations:
         t = getattr(tolerance, "type", None)
         if t is None:
             continue
         minus, plus = tolerance.limits
-        magnitude = max(-minus, plus)
         s = getattr(t, "surface_number", None)
         if isinstance(t, ThicknessTolerance):
             if s in singlets:
@@ -283,21 +352,7 @@ def drawing_values_from_tolerancing(
                 )
             continue
         fields = surfaces.setdefault(s, {})
-        if isinstance(t, RadiusTolerance):
-            fields["r_tolerance"] = _dimension(minus, plus)
-        elif isinstance(t, (FringesTolerance, IrregularityTolerance)):
-            wavelength_nm = fields.setdefault(
-                "test_wavelength", t.test_wavelength * 1e3
-            )
-            if isinstance(t, FringesTolerance):
-                key = "sag_tolerance"
-            else:
-                key = "irregularity" if t.kind == "B" else "rotationally_symmetric"
-            widen(fields, key, magnitude * t.test_wavelength * 1e3 / wavelength_nm)
-        elif isinstance(t, SurfaceTiltTolerance):
-            widen(fields, "centration", magnitude * _ARCMIN_PER_DEGREE)
-        elif isinstance(t, SurfaceDecenterTolerance):
-            widen(fields, "centration_decentration", magnitude)
+        _report_surface(fields, t, minus, plus)
         if not fields:
             del surfaces[s]
     return {"surfaces": surfaces, "elements": elements}

@@ -815,30 +815,7 @@ class PanelManager:
     def _equalize_dock_area(window: QMainWindow, docks: list[QDockWidget]) -> None:
         """Ask Qt to balance visible splits, using one member of each tab group."""
         window.layout().activate()
-        representatives = []
-        visited = set()
-        for dock in docks:
-            if dock in visited or dock.isFloating() or dock.isHidden():
-                continue
-            group = [dock, *window.tabifiedDockWidgets(dock)]
-            visited.update(group)
-            visible = [
-                member
-                for member in group
-                if not member.isHidden() and not member.isFloating()
-            ]
-            representative = next(
-                (
-                    member
-                    for member in visible
-                    if window.rect().intersects(
-                        QRect(member.mapTo(window, QPoint()), member.size())
-                    )
-                ),
-                None,
-            )
-            if representative:
-                representatives.append(representative)
+        representatives = PanelManager._tab_group_representatives(window, docks)
         if len(representatives) < 2:
             return
 
@@ -849,30 +826,74 @@ class PanelManager:
         for rectangle in rectangles:
             bounds = bounds.united(rectangle)
 
-        def simultaneous_splits(horizontal: bool) -> int:
-            # A horizontal request balances columns sharing a vertical band;
-            # a vertical request balances rows sharing a horizontal band.
-            events = []
-            for rectangle in rectangles:
-                start = rectangle.top() if horizontal else rectangle.left()
-                length = rectangle.height() if horizontal else rectangle.width()
-                events.extend(((start, 1), (start + length, -1)))
-            active = maximum = 0
-            for _, change in sorted(events):
-                active += change
-                maximum = max(maximum, active)
-            return max(1, maximum)
-
         for orientation, length, horizontal in (
             (Qt.Horizontal, bounds.width(), True),
             (Qt.Vertical, bounds.height(), False),
         ):
-            size = max(1, length // simultaneous_splits(horizontal))
+            size = max(
+                1, length // PanelManager._simultaneous_splits(rectangles, horizontal)
+            )
             window.resizeDocks(
                 representatives, [size] * len(representatives), orientation
             )
         # resizeDocks preserves intrinsic min/max and the existing split tree.
         window.layout().activate()
+
+    @staticmethod
+    def _tab_group_representatives(
+        window: QMainWindow, docks: list[QDockWidget]
+    ) -> list[QDockWidget]:
+        """Pick one on-screen visible member from each tab group of ``docks``."""
+        representatives = []
+        visited = set()
+        for dock in docks:
+            if dock in visited or dock.isFloating() or dock.isHidden():
+                continue
+            group = [dock, *window.tabifiedDockWidgets(dock)]
+            visited.update(group)
+            representative = PanelManager._visible_member_in_window(window, group)
+            if representative:
+                representatives.append(representative)
+        return representatives
+
+    @staticmethod
+    def _visible_member_in_window(
+        window: QMainWindow, group: list[QDockWidget]
+    ) -> QDockWidget | None:
+        """Return the first docked, shown member of ``group`` inside ``window``."""
+        visible = [
+            member
+            for member in group
+            if not member.isHidden() and not member.isFloating()
+        ]
+        return next(
+            (
+                member
+                for member in visible
+                if window.rect().intersects(
+                    QRect(member.mapTo(window, QPoint()), member.size())
+                )
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _simultaneous_splits(rectangles: list[QRect], horizontal: bool) -> int:
+        """Count the most rectangles sharing one band across the split axis.
+
+        A horizontal request balances columns sharing a vertical band;
+        a vertical request balances rows sharing a horizontal band.
+        """
+        events = []
+        for rectangle in rectangles:
+            start = rectangle.top() if horizontal else rectangle.left()
+            length = rectangle.height() if horizontal else rectangle.width()
+            events.extend(((start, 1), (start + length, -1)))
+        active = maximum = 0
+        for _, change in sorted(events):
+            active += change
+            maximum = max(maximum, active)
+        return max(1, maximum)
 
     def equalize_workspace(self) -> None:
         """Balance outer and Script Terminal splits without changing topology."""
