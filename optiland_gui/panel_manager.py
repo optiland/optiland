@@ -8,11 +8,20 @@ keeps each class focused on a single responsibility."""
 
 from __future__ import annotations
 
+import logging
+import pickle
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFrame,
+    QLabel,
+    QMainWindow,
+    QScrollArea,
+    QWidget,
+)
 
 from .analysis_panel import AnalysisPanel
 from .dash_panel import DashPanel
@@ -29,6 +38,8 @@ from .widgets.sidebar import SidebarDockWidget, SidebarWidget
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
 
+logger = logging.getLogger(__name__)
+
 # Default theme applied before the user's preference is loaded.
 _DEFAULT_THEME = "dark"
 
@@ -37,6 +48,10 @@ DEFAULT_WORKSPACE = "design"
 
 # Fraction of the screen's available area used for a freshly created window.
 _SCREEN_FILL = 0.88
+
+#: Object name of the scroll area that wraps tall or wide dock content, so a
+#: dock can shrink below its panel's minimum size on small screens.
+DOCK_SCROLL_NAME = "DockScrollArea"
 
 
 @dataclass(frozen=True)
@@ -129,6 +144,25 @@ DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
 }
 
 
+def _scroll_wrapped(widget: QWidget) -> QScrollArea:
+    """Return a frameless scroll area that resizes ``widget`` to fill it.
+
+    Args:
+        widget: The panel to embed.
+
+    Returns:
+        The scroll area, named :data:`DOCK_SCROLL_NAME`.
+    """
+    scroll = QScrollArea()
+    scroll.setObjectName(DOCK_SCROLL_NAME)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(widget)
+    # setWidget turns the fill on; the panel keeps the dock background.
+    widget.setAutoFillBackground(False)
+    return scroll
+
+
 def default_window_size(available_width: int, available_height: int) -> tuple[int, int]:
     """Return an initial window size that scales with the screen.
 
@@ -205,17 +239,20 @@ class PanelManager:
 
         self.system_properties = SystemPropertiesPanel(self.connector)
         self.system_properties_dock = self._create_dock(
-            self.system_properties, "SystemPropertiesDock", "System Properties"
+            self.system_properties,
+            "SystemPropertiesDock",
+            "System Properties",
+            scrollable=True,
         )
 
         self.analysis_panel = AnalysisPanel(self.connector)
         self.analysis_dock = self._create_dock(
-            self.analysis_panel, "AnalysisPanelDock", "Analysis"
+            self.analysis_panel, "AnalysisPanelDock", "Analysis", scrollable=True
         )
 
         self.optimization_panel = OptimizationPanel(self.connector)
         self.optimization_dock = self._create_dock(
-            self.optimization_panel, "OptimizationDock", "Optimization"
+            self.optimization_panel, "OptimizationDock", "Optimization", scrollable=True
         )
 
         # Scripting terminal — inject connector and iface into the kernel
@@ -247,6 +284,113 @@ class PanelManager:
         self.register_dock("dash", self.dash_dock)
         self.register_workspace("dash", WorkspaceSpec("Dash", "dash", focus="dash"))
         self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
+
+        self._create_tolerancing_panels()
+        self._create_materials_panels()
+
+    def _create_materials_panels(self) -> None:
+        """Create the materials service, its four docks and their workspace."""
+        self.materials_service = None
+        self.materials_panel = None
+        try:
+            from .materials_panel import MaterialsPanel
+            from .services.materials_service import MaterialsService
+
+            self.materials_service = MaterialsService(self.connector)
+            self.materials_service.attach_surface_interaction(self.surface_interaction)
+            self.materials_panel = MaterialsPanel(
+                self.connector, self.materials_service
+            )
+        except ImportError:
+            logger.warning("Materials is not available", exc_info=True)
+            return
+        self.materials_panel.optimizeRequested.connect(
+            lambda: self.activate_workspace("optimization")
+        )
+        widgets = self.materials_panel.dock_widgets()
+        for key, name, title in (
+            ("materials_design", "MaterialsDesignDock", "Glasses in Design"),
+            ("materials_map", "MaterialsMapDock", "Glass Map"),
+            ("materials_card", "MaterialsCardDock", "Glass Card"),
+            ("materials_strip", "MaterialsStripDock", "Dispersion"),
+        ):
+            dock = self._create_dock(widgets[key], name, title, scrollable=True)
+            setattr(self, f"{key}_dock", dock)
+            self.register_dock(key, dock)
+        self.register_workspace(
+            "materials",
+            WorkspaceSpec(
+                "Materials",
+                _row(
+                    (24, "materials_design"),
+                    (46, _column((78, "materials_map"), (22, "materials_strip"))),
+                    (30, "materials_card"),
+                ),
+                focus="materials_map",
+            ),
+        )
+
+    def _create_tolerancing_panels(self) -> None:
+        """Create the tolerancing service, its two docks and their workspace.
+
+        The engine is imported lazily; a missing part shows a placeholder.
+        """
+        self.tolerancing_service = None
+        self.tolerancing_panel = self.tolerancing_results_panel = None
+        try:
+            from .services.tolerancing_service import TolerancingService
+            from .tolerancing_panel import TolerancingPanel
+
+            self.tolerancing_service = TolerancingService(self.connector)
+            self.tolerancing_panel = TolerancingPanel(
+                self.connector, self.tolerancing_service
+            )
+        except ImportError:
+            logger.warning("Tolerancing is not available", exc_info=True)
+        if self.tolerancing_service is not None:
+            try:
+                from .tolerancing_results_panel import TolerancingResultsPanel
+
+                self.tolerancing_results_panel = TolerancingResultsPanel(
+                    self.tolerancing_service
+                )
+            except ImportError:
+                logger.warning("Tolerancing results are unavailable", exc_info=True)
+
+        for key, widget, name, title, missing in (
+            (
+                "tolerancing",
+                self.tolerancing_panel,
+                "TolerancingDock",
+                "Tolerancing",
+                "Tolerancing is not available.",
+            ),
+            (
+                "tolerancing_results",
+                self.tolerancing_results_panel,
+                "TolerancingResultsDock",
+                "Tolerancing Results",
+                "Tolerancing results are not available.",
+            ),
+        ):
+            if widget is None:
+                widget = QLabel(missing)
+                widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                widget.setWordWrap(True)
+            dock = self._create_dock(widget, name, title, scrollable=True)
+            setattr(self, f"{key}_dock", dock)
+            self.register_dock(key, dock)
+        self.register_workspace(
+            "tolerancing",
+            WorkspaceSpec(
+                "Tolerancing",
+                _row(
+                    (34, _CONTEXT_COLUMN),
+                    (66, _column((56, "tolerancing"), (44, "tolerancing_results"))),
+                ),
+                focus="tolerancing",
+            ),
+        )
 
     #: Dash card key -> (workspace, analysis display name or ``None``).
     DASH_TARGETS: dict[str, tuple[str, str | None]] = {
@@ -310,6 +454,7 @@ class PanelManager:
         features: QDockWidget.DockWidgetFeature | None = None,
         allowed_areas: Qt.DockWidgetArea = Qt.AllDockWidgetAreas,
         use_custom_title_bar: bool = True,
+        scrollable: bool = False,
     ) -> QDockWidget:
         """Factory method for creating and configuring a :class:`QDockWidget`.
 
@@ -321,10 +466,16 @@ class PanelManager:
             allowed_areas: Dock areas the widget may be placed in.
             use_custom_title_bar: If ``True``, use :class:`CustomDockWidget`;
                 otherwise use a plain :class:`QDockWidget`.
+            scrollable: If ``True``, embed ``widget`` in a frameless
+                :class:`QScrollArea`. The panel still fills the dock when there
+                is room; below the panel's minimum size the dock scrolls
+                instead of forcing the main window to grow.
 
         Returns:
             The configured dock widget.
         """
+        if scrollable:
+            widget = _scroll_wrapped(widget)
         if use_custom_title_bar:
             dock = CustomDockWidget(title, self.main_window)
             dock.setWidget(widget)
@@ -536,6 +687,11 @@ class PanelManager:
         if layout is None or spec.focus not in docks:
             raise ValueError(f"Workspace {name!r} has no available docks")
         window = self.main_window
+        if self.current_workspace == "materials" and hasattr(
+            self, "materials_strip_dock"
+        ):
+            # Keep a user's toggle of the dispersion strip across workspaces.
+            self._materials_strip_remembered = not self.materials_strip_dock.isHidden()
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
         try:
@@ -552,6 +708,15 @@ class PanelManager:
             self._reset_terminal_docks()
             self.current_workspace = name
             self.apply_workspace_sizes()
+            if name == "materials" and getattr(self, "materials_panel", None):
+                self.materials_panel.activate()
+                remembered = getattr(self, "_materials_strip_remembered", None)
+                if remembered is None:
+                    # Only the first activation applies the height default.
+                    remembered = self.materials_panel.strip_should_show(
+                        self.main_window.height()
+                    )
+                self.materials_strip_dock.setVisible(remembered)
             sidebar_widget = getattr(self, "sidebar_content_widget", None)
             if sidebar_widget is not None:
                 sidebar_widget.select(name)
@@ -650,30 +815,7 @@ class PanelManager:
     def _equalize_dock_area(window: QMainWindow, docks: list[QDockWidget]) -> None:
         """Ask Qt to balance visible splits, using one member of each tab group."""
         window.layout().activate()
-        representatives = []
-        visited = set()
-        for dock in docks:
-            if dock in visited or dock.isFloating() or dock.isHidden():
-                continue
-            group = [dock, *window.tabifiedDockWidgets(dock)]
-            visited.update(group)
-            visible = [
-                member
-                for member in group
-                if not member.isHidden() and not member.isFloating()
-            ]
-            representative = next(
-                (
-                    member
-                    for member in visible
-                    if window.rect().intersects(
-                        QRect(member.mapTo(window, QPoint()), member.size())
-                    )
-                ),
-                None,
-            )
-            if representative:
-                representatives.append(representative)
+        representatives = PanelManager._tab_group_representatives(window, docks)
         if len(representatives) < 2:
             return
 
@@ -684,30 +826,74 @@ class PanelManager:
         for rectangle in rectangles:
             bounds = bounds.united(rectangle)
 
-        def simultaneous_splits(horizontal: bool) -> int:
-            # A horizontal request balances columns sharing a vertical band;
-            # a vertical request balances rows sharing a horizontal band.
-            events = []
-            for rectangle in rectangles:
-                start = rectangle.top() if horizontal else rectangle.left()
-                length = rectangle.height() if horizontal else rectangle.width()
-                events.extend(((start, 1), (start + length, -1)))
-            active = maximum = 0
-            for _, change in sorted(events):
-                active += change
-                maximum = max(maximum, active)
-            return max(1, maximum)
-
         for orientation, length, horizontal in (
             (Qt.Horizontal, bounds.width(), True),
             (Qt.Vertical, bounds.height(), False),
         ):
-            size = max(1, length // simultaneous_splits(horizontal))
+            size = max(
+                1, length // PanelManager._simultaneous_splits(rectangles, horizontal)
+            )
             window.resizeDocks(
                 representatives, [size] * len(representatives), orientation
             )
         # resizeDocks preserves intrinsic min/max and the existing split tree.
         window.layout().activate()
+
+    @staticmethod
+    def _tab_group_representatives(
+        window: QMainWindow, docks: list[QDockWidget]
+    ) -> list[QDockWidget]:
+        """Pick one on-screen visible member from each tab group of ``docks``."""
+        representatives = []
+        visited = set()
+        for dock in docks:
+            if dock in visited or dock.isFloating() or dock.isHidden():
+                continue
+            group = [dock, *window.tabifiedDockWidgets(dock)]
+            visited.update(group)
+            representative = PanelManager._visible_member_in_window(window, group)
+            if representative:
+                representatives.append(representative)
+        return representatives
+
+    @staticmethod
+    def _visible_member_in_window(
+        window: QMainWindow, group: list[QDockWidget]
+    ) -> QDockWidget | None:
+        """Return the first docked, shown member of ``group`` inside ``window``."""
+        visible = [
+            member
+            for member in group
+            if not member.isHidden() and not member.isFloating()
+        ]
+        return next(
+            (
+                member
+                for member in visible
+                if window.rect().intersects(
+                    QRect(member.mapTo(window, QPoint()), member.size())
+                )
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _simultaneous_splits(rectangles: list[QRect], horizontal: bool) -> int:
+        """Count the most rectangles sharing one band across the split axis.
+
+        A horizontal request balances columns sharing a vertical band;
+        a vertical request balances rows sharing a horizontal band.
+        """
+        events = []
+        for rectangle in rectangles:
+            start = rectangle.top() if horizontal else rectangle.left()
+            length = rectangle.height() if horizontal else rectangle.width()
+            events.extend(((start, 1), (start + length, -1)))
+        active = maximum = 0
+        for _, change in sorted(events):
+            active += change
+            maximum = max(maximum, active)
+        return max(1, maximum)
 
     def equalize_workspace(self) -> None:
         """Balance outer and Script Terminal splits without changing topology."""
@@ -729,7 +915,27 @@ class PanelManager:
         """Connect signals for the managed panels."""
         self.sidebar_content_widget.menuSelected.connect(self.on_sidebar_menu_selected)
         self.sidebar_content_widget.showWipMessage.connect(self._on_sidebar_wip_message)
-        self.python_terminal.commandExecuted.connect(self.connector.opticChanged.emit)
+        started = getattr(self.python_terminal, "commandStarted", None)
+        if started is not None:
+            started.connect(self._remember_optic)
+        self.python_terminal.commandExecuted.connect(self._refresh_if_optic_changed)
+
+    def _optic_state(self) -> bytes | None:
+        """Serialize the lens to compare it around a terminal command."""
+        try:
+            return pickle.dumps(self.connector.get_optic().to_dict(), protocol=5)
+        except Exception:  # not serializable: assume it changed
+            return None
+
+    def _remember_optic(self) -> None:
+        self._optic_before_command = self._optic_state()
+
+    def _refresh_if_optic_changed(self) -> None:
+        """Announce a lens change only if the command changed the lens."""
+        before = getattr(self, "_optic_before_command", None)
+        self._optic_before_command = None
+        if before is None or before != self._optic_state():
+            self.connector.opticChanged.emit()
 
     def _on_sidebar_wip_message(self, message: str) -> None:
         """Forward a WIP message from the sidebar to the toast manager.
@@ -777,3 +983,10 @@ class PanelManager:
         self.python_terminal.set_theme(theme_name)
         self.optimization_panel.update_theme(theme_name)
         self.dash_panel.set_theme(theme_name)
+        materials = getattr(self, "materials_panel", None)
+        if materials is not None:
+            materials.set_theme(theme_name)
+        results = getattr(self, "tolerancing_results_panel", None)
+        set_theme = getattr(results, "set_theme", None)
+        if set_theme is not None:
+            set_theme(theme_name)

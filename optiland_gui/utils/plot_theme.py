@@ -1,49 +1,60 @@
 """Matplotlib theme utilities for the Optiland GUI.
 
-Provides :func:`apply_plot_theme` which updates ``matplotlib.rcParams`` to
-match the application's dark or light theme whenever the user switches themes.
+Provides :func:`apply_plot_theme`, which updates ``matplotlib.rcParams`` from
+the design tokens whenever the user switches themes, and
+:func:`style_figure`, which paints a figure's background from the same tokens
+so a canvas never flashes white before its first draw.
+
+Token values are read from :mod:`optiland_gui.theme.tokens` only (pure Python,
+no ``QObject``), so worker threads can call these functions safely.
 
 Author: Manuel Fragata Mendes, 2025
 """
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import matplotlib
 
-_DARK_RCPARAMS: dict[str, object] = {
-    "axes.facecolor": "#1E1E1E",
-    "figure.facecolor": "#202020",
-    "axes.edgecolor": "#555555",
-    "axes.labelcolor": "#E0E0E0",
-    "xtick.color": "#BBBBBB",
-    "ytick.color": "#BBBBBB",
-    "text.color": "#E0E0E0",
-    "grid.color": "#3A3A3A",
-    "grid.linestyle": "--",
-    "grid.alpha": 0.6,
-    # App accent palette for default colour cycle
-    "axes.prop_cycle": matplotlib.cycler(
-        color=["#007ACC", "#FF6B35", "#4CAF50", "#9C27B0", "#FF9800", "#00BCD4"]
-    ),
-    "image.cmap": "inferno",
-}
+from optiland_gui.theme import tokens as _tokens
 
-_LIGHT_RCPARAMS: dict[str, object] = {
-    "axes.facecolor": "#FFFFFF",
-    "figure.facecolor": "#F5F5F5",
-    "axes.edgecolor": "#CCCCCC",
-    "axes.labelcolor": "#333333",
-    "xtick.color": "#555555",
-    "ytick.color": "#555555",
-    "text.color": "#333333",
-    "grid.color": "#DDDDDD",
-    "grid.linestyle": "--",
-    "grid.alpha": 0.8,
-    "axes.prop_cycle": matplotlib.cycler(
-        color=["#007ACC", "#FF6B35", "#4CAF50", "#9C27B0", "#FF9800", "#00BCD4"]
-    ),
-    "image.cmap": "viridis",
-}
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+_active_mode: str = _tokens.DEFAULT_MODE
+_active_palette: str = _tokens.DEFAULT_PALETTE
+
+
+def set_active_palette(palette: str) -> None:
+    """Select the palette used by later calls to the helpers in this module.
+
+    Args:
+        palette: ``"A"`` (the only palette).
+    """
+    global _active_palette
+    _active_palette = palette
+
+
+def _params(is_dark: bool) -> dict[str, object]:
+    mode = "dark" if is_dark else "light"
+    return _tokens.plot_params(mode, _active_palette)
+
+
+def apply_token_colors(is_dark: bool) -> None:
+    """Apply only the colour rcParams (no colour cycle, colormap or grid style).
+
+    Safe to call after another theme set its own cycle, so figures drawn by
+    workers pick up the token backgrounds without changing ray colouring.
+
+    Args:
+        is_dark: ``True`` for dark theme, ``False`` for light theme.
+    """
+    global _active_mode
+    _active_mode = "dark" if is_dark else "light"
+    colors = {k: v for k, v in _params(is_dark).items() if k.endswith("color")}
+    valid = {k: v for k, v in colors.items() if k in matplotlib.rcParams}
+    matplotlib.rcParams.update(valid)
 
 
 def apply_plot_theme(is_dark: bool) -> None:
@@ -56,6 +67,50 @@ def apply_plot_theme(is_dark: bool) -> None:
     Args:
         is_dark: ``True`` for dark theme, ``False`` for light theme.
     """
-    params = _DARK_RCPARAMS if is_dark else _LIGHT_RCPARAMS
+    global _active_mode
+    _active_mode = "dark" if is_dark else "light"
+    params = _params(is_dark)
     valid = {k: v for k, v in params.items() if k in matplotlib.rcParams}
     matplotlib.rcParams.update(valid)
+
+
+def glass_map_theme(mode: str, palette: str | None = None) -> dict[str, str]:
+    """Return the colour set of the glass map for *mode*, from the design tokens.
+
+    Args:
+        mode: ``"dark"`` or ``"light"``.
+        palette: Palette name; defaults to the active palette.
+
+    Returns:
+        A dict with ``bg``, ``fg``, ``muted``, ``grid``, ``accent``, ``model``,
+        ``user``, ``marker`` and ``card`` colours as ``#rrggbb`` strings.
+    """
+    t = _tokens.resolve_tokens(mode, palette or _active_palette)
+    return {
+        "bg": t["plot-fig-bg"],
+        "fg": t["plot-text"],
+        "muted": t["text-muted"],
+        "grid": t["plot-grid"],
+        "accent": t["accent"],
+        "model": t["badge-teal"],
+        "user": t["badge-violet"],
+        "marker": t["text-primary"],
+        "card": t["surface-2"],
+    }
+
+
+def style_figure(fig: Figure) -> Figure:
+    """Set a figure's background colour from the active theme tokens.
+
+    Call this where a GUI canvas creates its ``Figure``. Do not use it for
+    figures that are exported or reported.
+
+    Args:
+        fig: The figure to style.
+
+    Returns:
+        The same figure, for chaining.
+    """
+    token = _tokens.resolve_tokens(_active_mode, _active_palette)["plot-fig-bg"]
+    fig.set_facecolor(token)
+    return fig

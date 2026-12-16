@@ -40,6 +40,9 @@ uv run pytest -v tests/<area_you_touched>/
 - Changes to `geometries/`, `materials/`, `psf/`, `rays/` or `backend/` must also pass
   `uv run pytest tests/regression/`. Regenerate fixtures (`--update-golden`) only for an
   intentional numerical change, and explain why in the PR.
+- If you have the [qlty CLI](https://qlty.sh), run `qlty smells` (it checks changed files
+  only). Add no new smells to the functions and files you touched; if one is unavoidable,
+  say why in the PR. Never raise a threshold in `.qlty/qlty.toml` or add a suppression.
 
 ## Hard rules
 

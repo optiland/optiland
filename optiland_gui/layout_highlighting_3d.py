@@ -83,6 +83,24 @@ class LayoutHighlightController3D(QObject):
             )
         self.apply(render=False)
 
+    @staticmethod
+    def _style_role(binding: ActorBinding, prop: Any, kind: str) -> None:
+        """Set line width and opacity of a highlighted actor from its role."""
+        if binding.role in ("body_edge", "surface_edge"):
+            exact = binding.role == "surface_edge"
+            width = (2.6 if kind == "selected" else 2.2) if exact else 1.3
+            prop.SetLineWidth(width)
+            prop.SetOpacity(1)
+            prop.SetAmbient(1)
+            prop.SetDiffuse(0)
+        elif binding.role == "face_highlight":
+            prop.SetOpacity(0.5 if kind == "selected" else 0.35)
+        elif binding.role == "surface":
+            # A selection must not turn an opaque mirror into an x-ray view.
+            prop.SetOpacity(binding.normal.GetOpacity())
+        else:
+            prop.SetOpacity(0.28 if kind == "selected" else 0.18)
+
     @Slot()
     def apply(self, *, render: bool = True) -> None:
         if not self.viewer.isVisible():
@@ -106,20 +124,7 @@ class LayoutHighlightController3D(QObject):
             prop.SetColor(color.redF(), color.greenF(), color.blueF())
             prop.SetAmbient(0.6)
             prop.SetDiffuse(0.4)
-            if binding.role in ("body_edge", "surface_edge"):
-                exact = binding.role == "surface_edge"
-                width = (2.6 if kind == "selected" else 2.2) if exact else 1.3
-                prop.SetLineWidth(width)
-                prop.SetOpacity(1)
-                prop.SetAmbient(1)
-                prop.SetDiffuse(0)
-            elif binding.role == "face_highlight":
-                prop.SetOpacity(0.5 if kind == "selected" else 0.35)
-            elif binding.role == "surface":
-                # A selection must not turn an opaque mirror into an x-ray view.
-                prop.SetOpacity(binding.normal.GetOpacity())
-            else:
-                prop.SetOpacity(0.28 if kind == "selected" else 0.18)
+            self._style_role(binding, prop, kind)
             binding.actor.SetVisibility(True)
         if render and self.bindings:
             self.viewer.vtkWidget.GetRenderWindow().Render()

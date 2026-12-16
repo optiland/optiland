@@ -104,12 +104,12 @@ class EditorHoverTracker(QObject):
         self.table.setMouseTracking(True)
         self.table.viewport().setMouseTracking(True)
         self.table.verticalHeader().setMouseTracking(True)
-        self._enable_tracking()
-        # Application filtering also sees active cell editors and newly inserted
-        # child controls; a viewport-only filter misses their mouse events.
+        # The filter watches the table and its descendants (active cell editors
+        # and newly inserted child controls) one widget at a time. An
+        # application-wide Python filter would also wrap every QObject Qt creates
+        # elsewhere, and PySide segfaults wrapping QtWebEngine's internals.
         self._suspended = bool(getattr(editor, "_table_loading", False))
-        if not self._suspended:
-            QApplication.instance().installEventFilter(self)
+        self._enable_tracking()
         self.table.verticalScrollBar().valueChanged.connect(self.refresh)
         self.table.horizontalScrollBar().valueChanged.connect(self.refresh)
 
@@ -118,15 +118,15 @@ class EditorHoverTracker(QObject):
             return
         self._suspended = suspended
         if suspended:
-            QApplication.instance().removeEventFilter(self)
             self._refresh_timer.stop()
             self._tracking_timer.stop()
             self.editor.interaction_state.set_hover()
         else:
             self._enable_tracking()
-            QApplication.instance().installEventFilter(self)
 
     def eventFilter(self, source, event):
+        if self._suspended:
+            return False
         kind = event.type()
         if kind in (QEvent.MouseMove, QEvent.Enter):
             if hasattr(event, "globalPosition"):
@@ -137,14 +137,17 @@ class EditorHoverTracker(QObject):
         elif (
             kind == QEvent.ChildAdded
             and isinstance(source, QWidget)
-            and self.table.isAncestorOf(source)
+            and (source is self.table or self.table.isAncestorOf(source))
         ):
             self._tracking_timer.start(0)
         return False
 
     def _enable_tracking(self):
+        """Track the mouse on, and filter events of, every widget in the table."""
+        self.table.installEventFilter(self)
         for widget in self.table.findChildren(QWidget):
             widget.setMouseTracking(True)
+            widget.installEventFilter(self)
 
     def refresh(self, *args):
         self.update_at(QCursor.pos())

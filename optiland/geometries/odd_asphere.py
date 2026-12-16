@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland.geometries.even_asphere import EvenAsphere
+from optiland.geometries.standard import _is_radius_infinite
 
 
 class OddAsphere(EvenAsphere):
@@ -110,19 +111,13 @@ class OddAsphere(EvenAsphere):
 
         """
         dfdx, dfdy = self._slopes_from_terms(x, y, self._odd_terms(x, y))
-
-        mag = be.sqrt(dfdx**2 + dfdy**2 + 1)
-
-        nx = dfdx / mag
-        ny = dfdy / mag
-        nz = -1 / mag
-
-        return nx, ny, nz
+        return self._normal_from_slopes(dfdx, dfdy)
 
     def _odd_terms(self, x, y):
         """Return r**2, r, the mask r > 0 and the root of the conic.
 
-        The root of the conic is sqrt(1 - (1 + k) r**2 / R**2). At the vertex,
+        The root of the conic is sqrt(1 - (1 + k) r**2 / R**2). A flat base
+        (R = inf) has no conic part: the root is None. At the vertex,
         r is 0 with a finite derivative: sqrt has an infinite derivative at
         0, so the code takes the root of 1 there and multiplies it by 0.
         Elsewhere, r has the bits of sqrt(r**2). A NaN stays NaN.
@@ -130,6 +125,8 @@ class OddAsphere(EvenAsphere):
         r2 = be.array(x**2 + y**2)
         positive = r2 > 0
         r = be.sqrt(r2 + ~positive) * positive
+        if _is_radius_infinite(self.radius):
+            return r2, r, positive, None
         root = be.sqrt(1 - (1 + self.k) * r2 / self.radius**2)
         return r2, r, positive, root
 
@@ -141,7 +138,14 @@ class OddAsphere(EvenAsphere):
         """
         terms = self._odd_terms(x, y)
         r2, r, _, root = terms
-        z = r2 / (self.radius * (1 + root))
+        if root is None:
+            # Flat base: only the polynomial. An expression with R = inf (a
+            # division by R, or a product with R) puts inf in the autograd graph,
+            # and its backward pass gives NaN (inf * 0). The zero keeps the type
+            # and the shape of the conic expression, and r2 in the graph.
+            z = be.zeros_like(self.radius) * r2
+        else:
+            z = r2 / (self.radius * (1 + root))
         # Use the length: the coefficients can also be an array or a tensor.
         n = len(self.coefficients)
         if n > 0:
@@ -160,9 +164,15 @@ class OddAsphere(EvenAsphere):
         g = (dz/dr) / r = C1 / r + 2 C2 + 3 C3 r + ... + n Cn r^(n-2).
         """
         r2, r, positive, root = terms
-        denom = self.radius * root
-        dfdx = x / denom
-        dfdy = y / denom
+        if root is None:
+            # Flat base: only the slopes of the polynomial (see _sag_and_terms).
+            zero = be.zeros_like(self.radius)
+            dfdx = zero * x
+            dfdy = zero * y
+        else:
+            denom = self.radius * root
+            dfdx = x / denom
+            dfdy = y / denom
         n = len(self.coefficients)
         if n > 0:
             # 1 / r, and 0 at the vertex: there the slope of the C1 term is 0,

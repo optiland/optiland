@@ -365,151 +365,441 @@ def _scalar_attribute(row: int, attribute: str) -> Callable:
     return lambda optic: _to_float(getattr(_geometry(optic, row), attribute))
 
 
+def _asphere_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of an even or odd asphere's power-series coefficients."""
+    step = 2 if type(geometry).__name__ == "EvenAsphere" else 1
+    out: list[ParameterDescriptor] = []
+    for k in range(len(geometry.coefficients)):
+        power = step * (k + 1)
+        out.append(
+            ParameterDescriptor(
+                key=f"coeff:{k}",
+                label=f"A{power}  r{_superscript(power)}" if power > 1 else "A1  r",
+                section=SECTION_SHAPE,
+                kind=KIND_COEFFICIENT,
+                surface_index=row,
+                getter=_get_1d(row, k),
+                setter=_bind(_set_list_coefficient(k), row),
+                variable_type="asphere_coeff",
+                variable_kwargs={"surface_number": row, "coeff_number": k},
+            )
+        )
+    return out
+
+
+def _polynomial_term_label(i: int, j: int) -> str:
+    """Label of the ``x^i y^j`` coefficient of a 2D polynomial."""
+    x = "" if i == 0 else ("x" if i == 1 else f"x{_superscript(i)}")
+    y = "" if j == 0 else ("y" if j == 1 else f"y{_superscript(j)}")
+    return f"C[{i},{j}]  {x}{y}" if (x or y) else f"C[{i},{j}]  1"
+
+
+def _polynomial_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a polynomial or Chebyshev surface's 2D coefficient grid."""
+    array = be.to_numpy(be.atleast_2d(geometry.coefficients))
+    variable = (
+        "polynomial_coeff"
+        if type(geometry).__name__ == "PolynomialGeometry"
+        else "chebyshev_coeff"
+    )
+    return [
+        ParameterDescriptor(
+            key=f"coeff:{i},{j}",
+            label=_polynomial_term_label(i, j),
+            section=SECTION_SHAPE,
+            kind=KIND_COEFFICIENT,
+            surface_index=row,
+            getter=_get_2d(row, i, j),
+            setter=_set_2d(row, i, j),
+            variable_type=variable,
+            variable_kwargs={"surface_number": row, "coeff_index": (i, j)},
+        )
+        for i in range(array.shape[0])
+        for j in range(array.shape[1])
+    ]
+
+
+def _zernike_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a Zernike surface's coefficients."""
+    count = len(be.to_numpy(be.atleast_1d(geometry.coefficients)))
+    return [
+        ParameterDescriptor(
+            key=f"coeff:{k}",
+            label=f"Z{k + 1}",
+            section=SECTION_SHAPE,
+            kind=KIND_COEFFICIENT,
+            surface_index=row,
+            getter=_get_1d(row, k),
+            setter=_set_1d_array(row, k, "coefficients"),
+            variable_type="zernike_coeff",
+            variable_kwargs={"surface_number": row, "coeff_index": k},
+        )
+        for k in range(count)
+    ]
+
+
+def _forbes_qbfs_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a Forbes Q-bfs surface's radial orders."""
+    orders = range(max(geometry.radial_terms, default=-1) + 1)
+    return [
+        ParameterDescriptor(
+            key=f"coeff:{n}",
+            label=f"Q{n}  Forbes order {n}",
+            section=SECTION_SHAPE,
+            kind=KIND_COEFFICIENT,
+            surface_index=row,
+            getter=_get_dict_term(row, "radial_terms", n),
+            setter=_set_dict_term(row, "radial_terms", n),
+            variable_type="forbes_qbfs_coeff",
+            variable_kwargs={"surface_number": row, "coeff_number": n},
+        )
+        for n in orders
+    ]
+
+
+def _forbes_q2d_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a Forbes Q-2D surface's freeform terms."""
+    out: list[ParameterDescriptor] = []
+    for key in sorted(geometry.freeform_coeffs, key=q2d_order):
+        kind, m, n = key
+        out.append(
+            ParameterDescriptor(
+                key=f"coeff:{kind},{m},{n}",
+                label=f"{'cos' if kind == 'a' else 'sin'}  m={m}  n={n}",
+                section=SECTION_SHAPE,
+                kind=KIND_COEFFICIENT,
+                surface_index=row,
+                getter=_get_dict_term(row, "freeform_coeffs", key),
+                setter=_set_dict_term(row, "freeform_coeffs", key),
+                variable_type="forbes_q2d_coeff",
+                variable_kwargs={"surface_number": row, "coeff_tuple": key},
+            )
+        )
+    return out
+
+
+def _grid_sag_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a grid-sag surface's sag nodes."""
+    grid = be.to_numpy(be.atleast_2d(geometry.sag_grid))
+    return [
+        ParameterDescriptor(
+            key=f"coeff:{j},{i}",
+            label=f"Sag[{j},{i}]",
+            section=SECTION_SHAPE,
+            kind=KIND_COEFFICIENT,
+            surface_index=row,
+            getter=_get_grid(row, "sag_grid", (j, i)),
+            setter=_set_grid(row, "sag_grid", (j, i)),
+            unit="mm",
+            tooltip="Sag at one grid node (the optimizer cannot vary it)",
+        )
+        for j in range(grid.shape[0])
+        for i in range(grid.shape[1])
+    ]
+
+
+def _nurbs_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a NURBS surface's control-point heights."""
+    if getattr(geometry, "P", None) is None:
+        return []
+    points = be.to_numpy(geometry.P)
+    return [
+        ParameterDescriptor(
+            key=f"coeff:{j},{i}",
+            label=f"Control point z[{j},{i}]",
+            section=SECTION_SHAPE,
+            kind=KIND_COEFFICIENT,
+            surface_index=row,
+            getter=_get_grid(row, "P", (2, j, i)),
+            setter=_set_grid(row, "P", (2, j, i)),
+            variable_type="nurbs_control_point",
+            variable_kwargs={"surface_number": row, "coeff_index": (2, j, i)},
+            unit="mm",
+        )
+        for j in range(points.shape[1])
+        for i in range(points.shape[2])
+    ]
+
+
+def _toroidal_coefficients(row: int, geometry: Any) -> list[ParameterDescriptor]:
+    """Descriptors of a toroidal surface's YZ polynomial coefficients."""
+    count = len(be.to_numpy(be.atleast_1d(geometry.coeffs_poly_y)))
+    return [
+        ParameterDescriptor(
+            key=f"coeff:{k}",
+            label=f"Y{k + 1}",
+            section=SECTION_SHAPE,
+            kind=KIND_COEFFICIENT,
+            surface_index=row,
+            getter=_get_1d(row, k, "coeffs_poly_y"),
+            setter=_set_1d_array(row, k, "coeffs_poly_y"),
+        )
+        for k in range(count)
+    ]
+
+
+_COEFFICIENT_BUILDERS: dict[str, Callable[[int, Any], list[ParameterDescriptor]]] = {
+    "EvenAsphere": _asphere_coefficients,
+    "OddAsphere": _asphere_coefficients,
+    "PolynomialGeometry": _polynomial_coefficients,
+    "ChebyshevPolynomialGeometry": _polynomial_coefficients,
+    "ZernikePolynomialGeometry": _zernike_coefficients,
+    "ForbesQNormalSlopeGeometry": _forbes_qbfs_coefficients,
+    "ForbesQ2dGeometry": _forbes_q2d_coefficients,
+    "GridSagGeometry": _grid_sag_coefficients,
+    "NurbsGeometry": _nurbs_coefficients,
+    "ToroidalGeometry": _toroidal_coefficients,
+}
+
+
 def _coefficient_descriptors(
     optic: Any, row: int, geometry: Any
 ) -> list[ParameterDescriptor]:
     """Coefficient descriptors for every polynomial-like geometry."""
-    name = type(geometry).__name__
-    out: list[ParameterDescriptor] = []
-    if name in ("EvenAsphere", "OddAsphere"):
-        step = 2 if name == "EvenAsphere" else 1
-        count = len(geometry.coefficients)
-        for k in range(count):
-            power = step * (k + 1)
-            out.append(
-                ParameterDescriptor(
-                    key=f"coeff:{k}",
-                    label=f"A{power}  r{_superscript(power)}" if power > 1 else "A1  r",
-                    section=SECTION_SHAPE,
-                    kind=KIND_COEFFICIENT,
-                    surface_index=row,
-                    getter=_get_1d(row, k),
-                    setter=_bind(_set_list_coefficient(k), row),
-                    variable_type="asphere_coeff",
-                    variable_kwargs={"surface_number": row, "coeff_number": k},
-                )
-            )
-    elif name in ("PolynomialGeometry", "ChebyshevPolynomialGeometry"):
-        array = be.to_numpy(be.atleast_2d(geometry.coefficients))
-        variable = (
-            "polynomial_coeff" if name == "PolynomialGeometry" else "chebyshev_coeff"
+    builder = _COEFFICIENT_BUILDERS.get(type(geometry).__name__)
+    return [] if builder is None else builder(row, geometry)
+
+
+def _toroidal_radii(row: int) -> list[ParameterDescriptor]:
+    """Radius, rotation radius and conic of a toroidal surface."""
+    return [
+        ParameterDescriptor(
+            "radius",
+            "Radius YZ",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "R_yz"),
+            lde_column="radius",
+            variable_type="radius",
+            variable_kwargs={"surface_number": row, "axis": "y"},
+            unit="mm",
+        ),
+        ParameterDescriptor(
+            "radius_rot",
+            "Radius of rotation XZ",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "R_rot"),
+            setter=lambda o, v, r=row: _geometry(o, r).set_radius_x(v),
+            variable_type="radius",
+            variable_kwargs={"surface_number": row, "axis": "x"},
+            unit="mm",
+        ),
+        ParameterDescriptor(
+            "conic",
+            "Conic YZ",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "k_yz"),
+            lde_column="conic",
+        ),
+    ]
+
+
+def _set_biconic_radius_x(optic: Any, value: float, row: int) -> None:
+    """Write the X radius of a biconic surface and keep ``radius``/``cx`` in step."""
+    geo = _geometry(optic, row)
+    geo.Rx = be.array(float(value))
+    geo.radius = geo.Rx
+    geo.cx = be.array(
+        0.0 if (value == 0 or value == float("inf")) else 1.0 / float(value)
+    )
+
+
+def _biconic_radii(row: int) -> list[ParameterDescriptor]:
+    """Radii and conics of a biconic surface."""
+    return [
+        ParameterDescriptor(
+            "radius",
+            "Radius Y",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "Ry"),
+            lde_column="radius",
+            unit="mm",
+        ),
+        ParameterDescriptor(
+            "conic",
+            "Conic Y",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "ky"),
+            lde_column="conic",
+        ),
+        ParameterDescriptor(
+            "radius_x",
+            "Radius X",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "Rx"),
+            setter=lambda o, v, r=row: _set_biconic_radius_x(o, v, r),
+            unit="mm",
+        ),
+        ParameterDescriptor(
+            "conic_x",
+            "Conic X",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, "kx"),
+            setter=lambda o, v, r=row: setattr(
+                _geometry(o, r), "kx", be.array(float(v))
+            ),
+        ),
+    ]
+
+
+def _standard_radii(row: int) -> list[ParameterDescriptor]:
+    """Radius and conic of an ordinary rotationally symmetric surface."""
+    return [
+        ParameterDescriptor(
+            "radius",
+            "Radius",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            lambda o, r=row: _to_float(o.surfaces.radii[r]),
+            lde_column="radius",
+            variable_type="radius",
+            variable_kwargs={"surface_number": row},
+            unit="mm",
+        ),
+        ParameterDescriptor(
+            "conic",
+            "Conic",
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            lambda o, r=row: _to_float(o.surfaces.conic[r]),
+            lde_column="conic",
+            variable_type="conic",
+            variable_kwargs={"surface_number": row},
+        ),
+    ]
+
+
+def _radius_descriptors(row: int, name: str) -> list[ParameterDescriptor]:
+    """Radius and conic descriptors for the geometry class called *name*."""
+    if name == "ToroidalGeometry":
+        return _toroidal_radii(row)
+    if name == "BiconicGeometry":
+        return _biconic_radii(row)
+    return [] if name == "GridSagGeometry" else _standard_radii(row)
+
+
+def _chebyshev_norms(row: int) -> list[ParameterDescriptor]:
+    """Normalization extents of a Chebyshev polynomial surface."""
+    return [
+        ParameterDescriptor(
+            attribute,
+            label,
+            SECTION_SHAPE,
+            KIND_SCALAR,
+            row,
+            _scalar_attribute(row, attribute),
+            setter=lambda o, v, r=row, a=attribute: setattr(
+                _geometry(o, r), a, be.array(float(v))
+            ),
+            unit="mm",
         )
-        for i in range(array.shape[0]):
-            for j in range(array.shape[1]):
-                x = "" if i == 0 else ("x" if i == 1 else f"x{_superscript(i)}")
-                y = "" if j == 0 else ("y" if j == 1 else f"y{_superscript(j)}")
-                out.append(
-                    ParameterDescriptor(
-                        key=f"coeff:{i},{j}",
-                        label=f"C[{i},{j}]  {x}{y}" if (x or y) else f"C[{i},{j}]  1",
-                        section=SECTION_SHAPE,
-                        kind=KIND_COEFFICIENT,
-                        surface_index=row,
-                        getter=_get_2d(row, i, j),
-                        setter=_set_2d(row, i, j),
-                        variable_type=variable,
-                        variable_kwargs={"surface_number": row, "coeff_index": (i, j)},
-                    )
-                )
-    elif name == "ZernikePolynomialGeometry":
-        for k in range(len(be.to_numpy(be.atleast_1d(geometry.coefficients)))):
-            out.append(
-                ParameterDescriptor(
-                    key=f"coeff:{k}",
-                    label=f"Z{k + 1}",
-                    section=SECTION_SHAPE,
-                    kind=KIND_COEFFICIENT,
-                    surface_index=row,
-                    getter=_get_1d(row, k),
-                    setter=_set_1d_array(row, k, "coefficients"),
-                    variable_type="zernike_coeff",
-                    variable_kwargs={"surface_number": row, "coeff_index": k},
-                )
-            )
-    elif name == "ForbesQNormalSlopeGeometry":
-        orders = range(max(geometry.radial_terms, default=-1) + 1)
-        for n in orders:
-            out.append(
-                ParameterDescriptor(
-                    key=f"coeff:{n}",
-                    label=f"Q{n}  Forbes order {n}",
-                    section=SECTION_SHAPE,
-                    kind=KIND_COEFFICIENT,
-                    surface_index=row,
-                    getter=_get_dict_term(row, "radial_terms", n),
-                    setter=_set_dict_term(row, "radial_terms", n),
-                    variable_type="forbes_qbfs_coeff",
-                    variable_kwargs={"surface_number": row, "coeff_number": n},
-                )
-            )
-    elif name == "ForbesQ2dGeometry":
-        for key in sorted(geometry.freeform_coeffs, key=q2d_order):
-            kind, m, n = key
-            out.append(
-                ParameterDescriptor(
-                    key=f"coeff:{kind},{m},{n}",
-                    label=f"{'cos' if kind == 'a' else 'sin'}  m={m}  n={n}",
-                    section=SECTION_SHAPE,
-                    kind=KIND_COEFFICIENT,
-                    surface_index=row,
-                    getter=_get_dict_term(row, "freeform_coeffs", key),
-                    setter=_set_dict_term(row, "freeform_coeffs", key),
-                    variable_type="forbes_q2d_coeff",
-                    variable_kwargs={"surface_number": row, "coeff_tuple": key},
-                )
-            )
-    elif name == "GridSagGeometry":
-        grid = be.to_numpy(be.atleast_2d(geometry.sag_grid))
-        for j in range(grid.shape[0]):
-            for i in range(grid.shape[1]):
-                out.append(
-                    ParameterDescriptor(
-                        key=f"coeff:{j},{i}",
-                        label=f"Sag[{j},{i}]",
-                        section=SECTION_SHAPE,
-                        kind=KIND_COEFFICIENT,
-                        surface_index=row,
-                        getter=_get_grid(row, "sag_grid", (j, i)),
-                        setter=_set_grid(row, "sag_grid", (j, i)),
-                        unit="mm",
-                        tooltip="Sag at one grid node (the optimizer cannot vary it)",
-                    )
-                )
-    elif name == "NurbsGeometry" and getattr(geometry, "P", None) is not None:
-        points = be.to_numpy(geometry.P)
-        for j in range(points.shape[1]):
-            for i in range(points.shape[2]):
-                out.append(
-                    ParameterDescriptor(
-                        key=f"coeff:{j},{i}",
-                        label=f"Control point z[{j},{i}]",
-                        section=SECTION_SHAPE,
-                        kind=KIND_COEFFICIENT,
-                        surface_index=row,
-                        getter=_get_grid(row, "P", (2, j, i)),
-                        setter=_set_grid(row, "P", (2, j, i)),
-                        variable_type="nurbs_control_point",
-                        variable_kwargs={
-                            "surface_number": row,
-                            "coeff_index": (2, j, i),
-                        },
-                        unit="mm",
-                    )
-                )
-    elif name == "ToroidalGeometry":
-        for k in range(len(be.to_numpy(be.atleast_1d(geometry.coeffs_poly_y)))):
-            out.append(
-                ParameterDescriptor(
-                    key=f"coeff:{k}",
-                    label=f"Y{k + 1}",
-                    section=SECTION_SHAPE,
-                    kind=KIND_COEFFICIENT,
-                    surface_index=row,
-                    getter=_get_1d(row, k, "coeffs_poly_y"),
-                    setter=_set_1d_array(row, k, "coeffs_poly_y"),
-                )
-            )
+        for attribute, label in (("norm_x", "Norm X"), ("norm_y", "Norm Y"))
+    ]
+
+
+def _norm_radius_descriptor(row: int) -> ParameterDescriptor:
+    """Normalization radius of a geometry that has one."""
+    return ParameterDescriptor(
+        "norm_radius",
+        "Normalization radius",
+        SECTION_SHAPE,
+        KIND_SCALAR,
+        row,
+        _scalar_attribute(row, "norm_radius"),
+        setter=lambda o, v, r=row: o.updater.set_norm_radius(float(v), r),
+        variable_type="norm_radius",
+        variable_kwargs={"surface_number": row},
+        unit="mm",
+    )
+
+
+def _refractive_shape_descriptors(
+    optic: Any, row: int, geometry: Any
+) -> list[ParameterDescriptor]:
+    """Shape descriptors of an interior, non-paraxial surface."""
+    name = type(geometry).__name__
+    out = _radius_descriptors(row, name)
+    out.extend(_grating_descriptors(row, geometry))
+    out.extend(_coefficient_descriptors(optic, row, geometry))
+    if name == "ChebyshevPolynomialGeometry":
+        out.extend(_chebyshev_norms(row))
+    if hasattr(geometry, "norm_radius"):
+        out.append(_norm_radius_descriptor(row))
     return out
+
+
+def _focal_length_descriptor(row: int) -> ParameterDescriptor:
+    """Focal length of a paraxial (thin-lens) surface."""
+    return ParameterDescriptor(
+        "focal_length",
+        "Focal length",
+        SECTION_SHAPE,
+        KIND_SCALAR,
+        row,
+        lambda o, r=row: _focal_length(o, r),
+        lde_column="radius",
+        unit="mm",
+        tooltip="Thin-lens focal length; inf adds no power",
+    )
+
+
+def _thickness_descriptor(row: int) -> ParameterDescriptor:
+    """Thickness to the next surface; the object thickness cannot be freed."""
+    return ParameterDescriptor(
+        "thickness",
+        "Thickness",
+        SECTION_POSITION,
+        KIND_SCALAR,
+        row,
+        lambda o, r=row: _to_float(o.surfaces.get_thickness(r)[0]),
+        lde_column="thickness",
+        variable_type="thickness" if row > 0 else None,
+        variable_kwargs={"surface_number": row},
+        unit="mm",
+    )
+
+
+def _material_descriptors(surface: Any, row: int) -> list[ParameterDescriptor]:
+    """Refractive index and semi-diameter of an interior surface."""
+    reflective = bool(surface.interaction_model.is_reflective)
+    return [
+        ParameterDescriptor(
+            "index",
+            "Index",
+            SECTION_MATERIAL,
+            KIND_SCALAR,
+            row,
+            lambda o, r=row: _index_value(o, r),
+            variable_type=None if reflective else "index",
+            variable_kwargs={"surface_number": row, "wavelength": "primary"},
+            tooltip="Refractive index at the primary wavelength",
+        ),
+        ParameterDescriptor(
+            "semi_diameter",
+            "Semi-diameter",
+            SECTION_APERTURE,
+            KIND_SCALAR,
+            row,
+            lambda o, r=row: _semi_diameter(o, r),
+            lde_column="semi_diameter",
+            unit="mm",
+        ),
+    ]
 
 
 def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
@@ -528,231 +818,17 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
         return []
     surface = surfaces[row]
     ensure_surface_type(surface)
-    geometry = surface.geometry
-    name = type(geometry).__name__
-    last = row == len(surfaces) - 1
     interior = 0 < row < len(surfaces) - 1
+    paraxial = getattr(surface, "surface_type", None) == "paraxial"
     out: list[ParameterDescriptor] = []
-    stype = getattr(surface, "surface_type", None)
-
-    if interior and stype == "paraxial":
-        out.append(
-            ParameterDescriptor(
-                "focal_length",
-                "Focal length",
-                SECTION_SHAPE,
-                KIND_SCALAR,
-                row,
-                lambda o, r=row: _focal_length(o, r),
-                lde_column="radius",
-                unit="mm",
-                tooltip="Thin-lens focal length; inf adds no power",
-            )
-        )
-    if interior and stype != "paraxial":
-        if name == "ToroidalGeometry":
-            out.append(
-                ParameterDescriptor(
-                    "radius",
-                    "Radius YZ",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "R_yz"),
-                    lde_column="radius",
-                    variable_type="radius",
-                    variable_kwargs={"surface_number": row, "axis": "y"},
-                    unit="mm",
-                )
-            )
-            out.append(
-                ParameterDescriptor(
-                    "radius_rot",
-                    "Radius of rotation XZ",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "R_rot"),
-                    setter=lambda o, v, r=row: _geometry(o, r).set_radius_x(v),
-                    variable_type="radius",
-                    variable_kwargs={"surface_number": row, "axis": "x"},
-                    unit="mm",
-                )
-            )
-            out.append(
-                ParameterDescriptor(
-                    "conic",
-                    "Conic YZ",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "k_yz"),
-                    lde_column="conic",
-                )
-            )
-        elif name == "BiconicGeometry":
-            out.append(
-                ParameterDescriptor(
-                    "radius",
-                    "Radius Y",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "Ry"),
-                    lde_column="radius",
-                    unit="mm",
-                )
-            )
-            out.append(
-                ParameterDescriptor(
-                    "conic",
-                    "Conic Y",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "ky"),
-                    lde_column="conic",
-                )
-            )
-
-            def set_rx(o: Any, v: float, r: int = row) -> None:
-                geo = _geometry(o, r)
-                geo.Rx = be.array(float(v))
-                geo.radius = geo.Rx
-                geo.cx = be.array(
-                    0.0 if (v == 0 or v == float("inf")) else 1.0 / float(v)
-                )
-
-            out.append(
-                ParameterDescriptor(
-                    "radius_x",
-                    "Radius X",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "Rx"),
-                    setter=set_rx,
-                    unit="mm",
-                )
-            )
-            out.append(
-                ParameterDescriptor(
-                    "conic_x",
-                    "Conic X",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "kx"),
-                    setter=lambda o, v, r=row: setattr(
-                        _geometry(o, r), "kx", be.array(float(v))
-                    ),
-                )
-            )
-        elif name != "GridSagGeometry":
-            out.append(
-                ParameterDescriptor(
-                    "radius",
-                    "Radius",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    lambda o, r=row: _to_float(o.surfaces.radii[r]),
-                    lde_column="radius",
-                    variable_type="radius",
-                    variable_kwargs={"surface_number": row},
-                    unit="mm",
-                )
-            )
-            out.append(
-                ParameterDescriptor(
-                    "conic",
-                    "Conic",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    lambda o, r=row: _to_float(o.surfaces.conic[r]),
-                    lde_column="conic",
-                    variable_type="conic",
-                    variable_kwargs={"surface_number": row},
-                )
-            )
-        out.extend(_grating_descriptors(row, geometry))
-        out.extend(_coefficient_descriptors(optic, row, geometry))
-        if name == "ChebyshevPolynomialGeometry":
-            for attribute, label in (("norm_x", "Norm X"), ("norm_y", "Norm Y")):
-                out.append(
-                    ParameterDescriptor(
-                        attribute,
-                        label,
-                        SECTION_SHAPE,
-                        KIND_SCALAR,
-                        row,
-                        _scalar_attribute(row, attribute),
-                        setter=lambda o, v, r=row, a=attribute: setattr(
-                            _geometry(o, r), a, be.array(float(v))
-                        ),
-                        unit="mm",
-                    )
-                )
-        if hasattr(geometry, "norm_radius"):
-            out.append(
-                ParameterDescriptor(
-                    "norm_radius",
-                    "Normalization radius",
-                    SECTION_SHAPE,
-                    KIND_SCALAR,
-                    row,
-                    _scalar_attribute(row, "norm_radius"),
-                    setter=lambda o, v, r=row: o.updater.set_norm_radius(float(v), r),
-                    variable_type="norm_radius",
-                    variable_kwargs={"surface_number": row},
-                    unit="mm",
-                )
-            )
-
-    if not last:
-        out.append(
-            ParameterDescriptor(
-                "thickness",
-                "Thickness",
-                SECTION_POSITION,
-                KIND_SCALAR,
-                row,
-                lambda o, r=row: _to_float(o.surfaces.get_thickness(r)[0]),
-                lde_column="thickness",
-                variable_type="thickness" if row > 0 else None,
-                variable_kwargs={"surface_number": row},
-                unit="mm",
-            )
-        )
-
+    if interior and paraxial:
+        out.append(_focal_length_descriptor(row))
+    if interior and not paraxial:
+        out.extend(_refractive_shape_descriptors(optic, row, surface.geometry))
+    if row != len(surfaces) - 1:
+        out.append(_thickness_descriptor(row))
     if interior:
-        reflective = bool(surface.interaction_model.is_reflective)
-        out.append(
-            ParameterDescriptor(
-                "index",
-                "Index",
-                SECTION_MATERIAL,
-                KIND_SCALAR,
-                row,
-                lambda o, r=row: _index_value(o, r),
-                variable_type=None if reflective else "index",
-                variable_kwargs={"surface_number": row, "wavelength": "primary"},
-                tooltip="Refractive index at the primary wavelength",
-            )
-        )
-        out.append(
-            ParameterDescriptor(
-                "semi_diameter",
-                "Semi-diameter",
-                SECTION_APERTURE,
-                KIND_SCALAR,
-                row,
-                lambda o, r=row: _semi_diameter(o, r),
-                lde_column="semi_diameter",
-                unit="mm",
-            )
-        )
+        out.extend(_material_descriptors(surface, row))
     return out
 
 

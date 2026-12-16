@@ -41,6 +41,8 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.services.job_records import OpticSnapshot
+from optiland_gui.theme.tokens import MODES, resolve_tokens
+from optiland_gui.utils.variants import set_variant
 from optiland_gui.widgets.merit_table import operand_display_name
 from optiland_gui.widgets.metric_tile import (
     HealthChip,
@@ -59,25 +61,23 @@ TARGET = "dash"
 HANDLER = "optiland_gui.services.dash_tasks:prepare_dash"
 DEBOUNCE_MS = 350
 
-# Plot colours per theme (QPainter does not read the Qt style sheet).
-THEMES: dict[str, dict[str, Any]] = {
-    "dark": {
-        "fg": "#D6DAE0",
-        "muted": "#8B929B",
-        "grid": "#3A3F46",
-        "accent": "#007ACC",
-        "lens": "#5B7C99",
-        "series": ["#4FC3F7", "#FFB74D", "#81C784", "#E57373", "#BA68C8"],
-    },
-    "light": {
-        "fg": "#212529",
-        "muted": "#6C757D",
-        "grid": "#DEE2E6",
-        "accent": "#007ACC",
-        "lens": "#9DB4C8",
-        "series": ["#0277BD", "#EF6C00", "#2E7D32", "#C62828", "#6A1B9A"],
-    },
-}
+
+def _plot_colors(mode: str) -> dict[str, Any]:
+    """Return the mini-plot colours for *mode*, resolved from the design tokens.
+
+    QPainter does not read the Qt style sheet, so the plots take their colours
+    from the token table directly.
+    """
+    t = resolve_tokens(mode if mode in MODES else "dark")
+    return {
+        "fg": t["text-primary"],
+        "muted": t["text-muted"],
+        "grid": t["border"],
+        "accent": t["accent"],
+        "lens": t["border-strong"],
+        "series": [t[f"plot-cycle-{i}"] for i in range(1, 6)],
+    }
+
 
 #: The hero strip: what a lens designer checks first. ``better`` decides the
 #: colour of the change chip; specifications (EFL, F/#, field, BFL) have none.
@@ -156,7 +156,7 @@ class _MiniPlot(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.colors = THEMES["dark"]
+        self.colors = _plot_colors("dark")
         self.data: Any = None
         self.setMinimumHeight(150)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -166,7 +166,7 @@ class _MiniPlot(QWidget):
 
     def set_theme(self, theme: str) -> None:
         """Switch to the colours of ``"dark"`` or ``"light"``."""
-        self.colors = THEMES.get(theme, THEMES["dark"])
+        self.colors = _plot_colors(theme)
         self.update()
 
     def set_data(self, data: Any) -> None:
@@ -407,6 +407,7 @@ class DashCard(QFrame):
         self.action.setToolTip(f"Open the full {title.lower()} analysis")
         self.action.setCursor(Qt.CursorShape.PointingHandCursor)
         self.action.setAutoRaise(True)
+        set_variant(self.action, "ghost")
         self.action.clicked.connect(lambda: self.openRequested.emit(self.key))
         self.action.setVisible(bool(key))
         header.addWidget(self.action)
@@ -611,6 +612,7 @@ class DashPanel(QWidget):
         self.status.setObjectName("DashStatus")
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.setObjectName("DashRefresh")
+        set_variant(self.refresh_button, "secondary")
         self.refresh_button.clicked.connect(lambda: self.refresh(immediate=True))
         header.addWidget(self.title)
         header.addStretch(1)
@@ -643,6 +645,7 @@ class DashPanel(QWidget):
         )
         self.baseline_button = QPushButton("Reset baseline")
         self.baseline_button.setObjectName("DashLinkButton")
+        set_variant(self.baseline_button, "ghost")
         self.baseline_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.baseline_button.setToolTip(
             "Use the current values as the reference for the change chips"

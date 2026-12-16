@@ -62,7 +62,9 @@ def _x(problem):
     return np.array([float(be.to_numpy(v.value)) for v in problem.variables])
 
 
-def test_finds_a_lower_merit_than_a_single_local_solve(set_test_backend):
+def test_finds_a_lower_merit_than_a_single_local_solve():
+    # A search-quality check: it needs full local solves, so it runs on NumPy
+    # only. The backend-dependent paths are covered by the tests below.
     _, problem = _achromat_from_poor_start()
     single = minimize(problem, "dls")
 
@@ -78,7 +80,10 @@ def test_finds_a_lower_merit_than_a_single_local_solve(set_test_backend):
 
 def test_optic_ends_in_the_best_design(set_test_backend):
     _, problem = _achromat_from_poor_start()
-    result = IteratedLocalSearch(problem).optimize(n_kicks=4, kick_strength=0.2, seed=0)
+    # Short local solves keep this fast; it checks the bookkeeping, not quality.
+    result = IteratedLocalSearch(problem).optimize(
+        n_kicks=4, kick_strength=0.2, seed=0, maxiter=20
+    )
 
     np.testing.assert_allclose(_x(problem), result.x)
     assert _merit(problem) == pytest.approx(result.fun)
@@ -90,7 +95,7 @@ def test_same_seed_same_result_other_seed_differs():
         _, problem = _achromat_from_poor_start()
         runs.append(
             IteratedLocalSearch(problem).optimize(
-                n_kicks=4, kick_strength=0.2, seed=seed
+                n_kicks=4, kick_strength=0.2, seed=seed, maxiter=20
             )
         )
 
@@ -183,7 +188,11 @@ def test_cancel_during_the_last_local_solve_is_reported():
 
     # The first solve plus two kicks: the token is set as the last solve ends.
     result = IteratedLocalSearch(problem).optimize(
-        n_kicks=2, seed=0, observers=[CancelAfterSolves(3)], cancel_token=token
+        n_kicks=2,
+        seed=0,
+        maxiter=10,
+        observers=[CancelAfterSolves(3)],
+        cancel_token=token,
     )
 
     assert result.nit == 2
@@ -193,7 +202,7 @@ def test_cancel_during_the_last_local_solve_is_reported():
 def test_local_method_and_options_are_passed_through():
     _, problem = _achromat_from_poor_start()
     result = IteratedLocalSearch(problem).optimize(
-        n_kicks=2, seed=0, method="dls", options={"scheme": "central"}
+        n_kicks=2, seed=0, method="dls", maxiter=5, options={"scheme": "central"}
     )
     assert result.local_method == "dls"
     assert result.method == "ils"

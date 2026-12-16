@@ -17,6 +17,7 @@ import inspect
 import json
 import uuid
 from enum import Enum
+from functools import partial
 from typing import TYPE_CHECKING, Literal, get_args, get_origin, get_type_hints
 
 import matplotlib.pyplot as plt
@@ -29,7 +30,14 @@ from PySide6.QtCore import (
     Qt,
     Slot,
 )
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QRegularExpressionValidator
+from PySide6.QtGui import (
+    QColor,
+    QIcon,
+    QPainter,
+    QPalette,
+    QPixmap,
+    QRegularExpressionValidator,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -53,6 +61,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from optiland.analysis import (
     Distortion,
@@ -70,17 +79,33 @@ from optiland.analysis import (
     YYbar,
 )
 from optiland.mtf import FFTMTF, GeometricMTF
+from optiland_gui.theme import tokens as _tokens
+from optiland_gui.theme.engine import parse_color
+from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 
 from . import gui_plot_utils
+from ._analysis_params import apply_param_overrides, resolve_annotation
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
+from .utils.plot_theme import style_figure
+from .utils.variants import set_variant
 from .widgets.analysis_canvas_viewport import AnalysisCanvasViewport
 from .widgets.retained_analysis_canvas import RetainedAnalysisCanvas
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+
+#: Navigation actions that use a themed glyph; pan and zoom keep their masks.
+_NAV_GLYPHS = {
+    "home": "home",
+    "back": "undo-2",
+    "forward": "redo-2",
+    "subplots": "settings",
+    "save": "save",
+}
 
 
 class CustomMatplotlibToolbar(PlotNavigationToolbar):
@@ -97,6 +122,7 @@ class CustomMatplotlibToolbar(PlotNavigationToolbar):
 
     def __init__(self, canvas, parent=None):
         super().__init__(canvas, parent, coordinates=False)
+        self.setObjectName("MPLNavToolbar")
 
         # Keep the original alpha masks; repeated theme changes must never
         # recolor an already dimmed disabled icon or replace navigation actions.
@@ -118,53 +144,73 @@ class CustomMatplotlibToolbar(PlotNavigationToolbar):
         self.update_theme("dark")
 
     def update_theme(self, theme="dark"):
-        """Theme navigation affordances without changing actions or view mode."""
-        dark = "dark" in theme.lower()
-        foreground, disabled, background, hover, checked = (
-            ("#E0E0E0", "#8D969F", "#2E2E2E", "#3C3C3C", "#4A4A4A")
-            if dark
-            else ("#212529", "#6C757D", "#F8F9FA", "#E9ECEF", "#DEE2E6")
-        )
+        """Theme navigation affordances without changing actions or view mode.
+
+        Colours come from the design tokens; the button chrome itself is styled
+        by the ``QToolBar#MPLNavToolbar`` rules of the application stylesheet.
+        """
+        mode = "dark" if "dark" in theme.lower() else "light"
+        toks = _tokens.resolve_tokens(mode, _tokens.DEFAULT_PALETTE)
+        foreground = parse_color(toks["text-primary"])
+        disabled = parse_color(toks["text-disabled"])
+        accent = parse_color(toks["accent"])
         palette = self.palette()
         for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Button):
-            palette.setColor(role, QColor(background))
+            palette.setColor(role, parse_color(toks["surface-1"]))
         for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
-            palette.setColor(role, QColor(foreground))
-            palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(disabled))
+            palette.setColor(role, foreground)
+            palette.setColor(QPalette.ColorGroup.Disabled, role, disabled)
         self.setPalette(palette)
-        self.setStyleSheet(
-            "QToolBar { background: transparent; border: none; }"
-            "QToolButton {"
-            f"background: {background}; color: {foreground};"
-            "border: 1px solid transparent; border-radius: 3px; padding: 2px; }"
-            f"QToolButton:hover {{ background: {hover}; }}"
-            "QToolButton:checked, QToolButton:pressed {"
-            f"background: {checked}; border-color: {foreground}; }}"
-            "QToolButton:focus {"
-            f"border: 1px dashed {foreground}; }}"
-            f"QToolButton:disabled {{ color: {disabled}; background: {background}; }}"
-        )
-        for action, source in self._navigation_icons.items():
-            icon = QIcon()
-            for mode in (
-                QIcon.Mode.Normal,
-                QIcon.Mode.Active,
-                QIcon.Mode.Selected,
-                QIcon.Mode.Disabled,
-            ):
-                pixmap = source.copy()
-                painter = QPainter(pixmap)
-                painter.setCompositionMode(
-                    QPainter.CompositionMode.CompositionMode_SourceIn
+        for key, action in self._actions.items():
+            glyph = _NAV_GLYPHS.get(key)
+            if glyph is not None:
+                action.setIcon(icon(glyph, "text-primary", mode=mode))
+            elif action in self._navigation_icons:
+                action.setIcon(
+                    _tinted_icon(
+                        self._navigation_icons[action], foreground, accent, disabled
+                    )
                 )
-                painter.fillRect(
-                    pixmap.rect(),
-                    QColor(disabled if mode == QIcon.Mode.Disabled else foreground),
-                )
-                painter.end()
-                for state in (QIcon.State.Off, QIcon.State.On):
-                    icon.addPixmap(pixmap, mode, state)
-            action.setIcon(icon)
+
+
+def _tinted_icon(source: QPixmap, normal: QColor, active: QColor, off: QColor):
+    """Recolour the alpha mask *source* for every icon mode."""
+    result = QIcon()
+    for mode in (
+        QIcon.Mode.Normal,
+        QIcon.Mode.Active,
+        QIcon.Mode.Selected,
+        QIcon.Mode.Disabled,
+    ):
+        color = {
+            QIcon.Mode.Normal: normal,
+            QIcon.Mode.Disabled: off,
+        }.get(mode, active)
+        pixmap = source.copy()
+        painter = QPainter(pixmap)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(pixmap.rect(), color)
+        painter.end()
+        for state in (QIcon.State.Off, QIcon.State.On):
+            result.addPixmap(pixmap, mode, state)
+    return result
+
+
+#: Widget types and the signal that reports a user edit of each.
+_EDIT_SIGNALS = (
+    ((QSpinBox, QDoubleSpinBox), "valueChanged"),
+    ((QCheckBox,), "toggled"),
+    ((QComboBox,), "currentIndexChanged"),
+    ((QLineEdit,), "textEdited"),
+)
+
+
+def _edit_signal(widget):
+    """Return the signal reporting edits of a settings widget, if it has one."""
+    for types, name in _EDIT_SIGNALS:
+        if isinstance(widget, types):
+            return getattr(widget, name)
+    return None
 
 
 class AnalysisPanel(QWidget):
@@ -276,6 +322,9 @@ class AnalysisPanel(QWidget):
         self.btnStop.setToolTip("Stop Analysis")
         self.btnStop.setFixedSize(25, 25)
 
+        # The workspace's one primary is the context bar's Run; these stay ghost.
+        for button in (self.btnRun, self.btnRunAll, self.btnStop):
+            set_variant(button, "ghost")
         top_bar_layout.addWidget(self.btnRun)
         top_bar_layout.addWidget(self.btnRunAll)
         top_bar_layout.addWidget(self.btnStop)
@@ -369,7 +418,7 @@ class AnalysisPanel(QWidget):
     def _setup_plot_title_bar(self, parent_layout):
         """Creates the title bar for the plot area."""
         self.plot_area_title_bar_layout = QHBoxLayout()
-        self.plotTitleLabel = QLabel("No Analysis Run")
+        self.plotTitleLabel = QLabel("Analysis")
         self.plotTitleLabel.setObjectName("PlotTitleLabel")
         self.plot_area_title_bar_layout.addWidget(self.plotTitleLabel)
 
@@ -401,6 +450,8 @@ class AnalysisPanel(QWidget):
         self.toggleSettingsButton = QPushButton()
         self.toggleSettingsButton.setObjectName("ToggleSettingsButton")
         self.toggleSettingsButton.setFixedSize(25, 25)
+        set_variant(self.btnRefreshPlot, "ghost")
+        set_variant(self.toggleSettingsButton, "ghost")
         self.plot_area_title_bar_layout.addWidget(self.toggleSettingsButton)
 
         parent_layout.addLayout(self.plot_area_title_bar_layout)
@@ -423,10 +474,6 @@ class AnalysisPanel(QWidget):
 
         self.cursor_coord_label = QLabel("", self.plot_container_widget)
         self.cursor_coord_label.setObjectName("CursorCoordLabel")
-        self.cursor_coord_label.setStyleSheet(
-            "background-color:rgba(0,0,0,0.65);"
-            "color:white;padding:2px 4px;border-radius:3px;"
-        )
         self.cursor_coord_label.setVisible(False)
         self.cursor_coord_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -672,70 +719,10 @@ class AnalysisPanel(QWidget):
             else param_info.get("default")
         )
 
-        annotation = param_info.get("annotation")
-        if isinstance(annotation, str):
-            # Forward-reference string — map common patterns to actual types.
-            ann_lower = annotation.lower()
-            if "tuple" in ann_lower:
-                annotation = tuple
-            elif annotation in ("int",):
-                annotation = int
-            elif annotation in ("float",):
-                annotation = float
-            elif annotation in ("bool",):
-                annotation = bool
-            elif annotation in ("str",):
-                annotation = str
-            else:
-                # Unknown string annotation — infer from the default value.
-                annotation = None
-
-        if annotation in (inspect.Parameter.empty, None):
-            if isinstance(default_value, bool):
-                annotation = bool
-            elif isinstance(default_value, int):
-                annotation = int
-            elif isinstance(default_value, float):
-                annotation = float
-            elif isinstance(default_value, str):
-                annotation = str
-
-        if param_name == "max_freq":
-            annotation = str
-        if param_name == "grid_size":
-            annotation = int
-            if default_value in [None, inspect.Parameter.empty]:
-                default_value = 128
-        if param_name in ["field", "pupil"] and default_value in [
-            None,
-            inspect.Parameter.empty,
-            "",
-        ]:
-            annotation = tuple
-            default_value = (0.0, 0.0)
-
-        # wavelength (singular) is required — default to primary
-        if param_name == "wavelength" and default_value in [
-            None,
-            inspect.Parameter.empty,
-            "",
-        ]:
-            annotation = str
-            default_value = "primary"
-        # MMDFTPSF requires explicit image_size/pixel_pitch when they are None
-        if param_name == "image_size" and default_value in [
-            None,
-            inspect.Parameter.empty,
-        ]:
-            annotation = int
-            default_value = 128
-        if param_name == "pixel_pitch" and default_value in [
-            None,
-            inspect.Parameter.empty,
-        ]:
-            annotation = float
-            default_value = 5e-6
-
+        annotation = resolve_annotation(param_info.get("annotation"), default_value)
+        annotation, default_value = apply_param_overrides(
+            param_name, annotation, default_value
+        )
         return label_text, default_value, annotation
 
     def _create_widget_for_param(self, param_name, annotation, default_value):
@@ -795,48 +782,42 @@ class AnalysisPanel(QWidget):
         )
         widget = self._create_widget_for_param(param_name, annotation, default_value)
 
-        if widget:
-            if param_name == "num_rays":
-                family = self.analysisTypeCombo.currentText()
-                per_axis = "PSF" in family or family == "FFT MTF"
-                widget.setToolTip(
-                    "Pupil samples per axis; work grows with the square of this value."
-                    if per_axis
-                    else "Sampling count; available memory is checked before Run."
-                )
-            if (
-                isinstance(widget, (QSpinBox, QDoubleSpinBox))
-                and param_info.get("default") is None
-            ):
-                widget.setProperty("allowNone", True)
-                widget.setMinimum(0)
-                widget.setSpecialValueText("Auto")
-                widget.setValue(0)
-            if isinstance(widget, QDoubleSpinBox) and param_name == "pixel_pitch":
-                widget.setDecimals(9)
-            if isinstance(widget, QCheckBox):
-                self.settings_form_layout.addRow(widget)
-            else:
-                self.settings_form_layout.addRow(QLabel(label_text), widget)
-            self.current_settings_widgets[param_name] = widget
-            signal = (
-                widget.valueChanged
-                if isinstance(widget, (QSpinBox, QDoubleSpinBox))
-                else widget.toggled
-                if isinstance(widget, QCheckBox)
-                else widget.currentIndexChanged
-                if isinstance(widget, QComboBox)
-                else widget.textEdited
-                if isinstance(widget, QLineEdit)
-                else None
-            )
-            if signal is not None:
-                signal.connect(self._settings_edited)
-        else:
+        if not widget:
             print(
                 f"Warning: No widget created for '{param_name}' "
                 f"(annotation: {annotation})"
             )
+            return
+        self._configure_setting_widget(widget, param_name, param_info)
+        if isinstance(widget, QCheckBox):
+            self.settings_form_layout.addRow(widget)
+        else:
+            self.settings_form_layout.addRow(QLabel(label_text), widget)
+        self.current_settings_widgets[param_name] = widget
+        signal = _edit_signal(widget)
+        if signal is not None:
+            signal.connect(self._settings_edited)
+
+    def _configure_setting_widget(self, widget, param_name, param_info):
+        """Apply tooltip, optional-value and precision tweaks to a new widget."""
+        if param_name == "num_rays":
+            family = self.analysisTypeCombo.currentText()
+            per_axis = "PSF" in family or family == "FFT MTF"
+            widget.setToolTip(
+                "Pupil samples per axis; work grows with the square of this value."
+                if per_axis
+                else "Sampling count; available memory is checked before Run."
+            )
+        if (
+            isinstance(widget, (QSpinBox, QDoubleSpinBox))
+            and param_info.get("default") is None
+        ):
+            widget.setProperty("allowNone", True)
+            widget.setMinimum(0)
+            widget.setSpecialValueText("Auto")
+            widget.setValue(0)
+        if isinstance(widget, QDoubleSpinBox) and param_name == "pixel_pitch":
+            widget.setDecimals(9)
 
     def _get_analysis_params(self, analysis_class):
         """Gets constructor and view parameters for a given analysis class."""
@@ -1001,7 +982,7 @@ class AnalysisPanel(QWidget):
             if page["name"] == analysis_name:
                 self._populate_settings_from_page_data(page)
         if self.current_plot_page_index == -1 or not self.analysis_results_pages:
-            self.plotTitleLabel.setText(analysis_name)
+            self._set_empty_state_text(analysis_name)
 
     def update_theme(self, theme="dark"):
         """Updates themes for icons AND all plots in the analysis panel."""
@@ -1009,16 +990,14 @@ class AnalysisPanel(QWidget):
         theme_name = "dark" if "dark" in theme.lower() else "light"
 
         self.current_theme = theme_name
-        refresh_icon_path = f":/icons/{self.current_theme}/refresh.svg"
-        self.btnRefreshPlot.setIcon(QIcon(refresh_icon_path))
-        settings_icon_path = f":/icons/{self.current_theme}/settings.svg"
-        self.toggleSettingsButton.setIcon(QIcon(settings_icon_path))
-        self.btnRun.setIcon(QIcon(f":/icons/{theme_name}/run.svg"))
-        self.btnStop.setIcon(QIcon(f":/icons/{theme_name}/stop.svg"))
-        self.btnRunAll.setIcon(QIcon(f":/icons/{theme_name}/run_all.svg"))
-        self.btnApplySettings.setIcon(QIcon(f":/icons/{theme_name}/check_apply.svg"))
-        self.btnSaveSettings.setIcon(QIcon(f":/icons/{theme_name}/save_settings.svg"))
-        self.btnLoadSettings.setIcon(QIcon(f":/icons/{theme_name}/load_settings.svg"))
+        self.btnRefreshPlot.setIcon(icon("refresh", mode=self.current_theme))
+        self.toggleSettingsButton.setIcon(icon("settings", mode=self.current_theme))
+        self.btnRun.setIcon(icon("run", mode=theme_name))
+        self.btnStop.setIcon(icon("stop", mode=theme_name))
+        self.btnRunAll.setIcon(icon("run_all", mode=theme_name))
+        self.btnApplySettings.setIcon(icon("check_apply", mode=theme_name))
+        self.btnSaveSettings.setIcon(icon("save_settings", mode=theme_name))
+        self.btnLoadSettings.setIcon(icon("load_settings", mode=theme_name))
 
         # Reinstall detached results only; changing theme never runs optics.
         self.display_plot_page(self.current_plot_page_index, update_settings=False)
@@ -1264,7 +1243,7 @@ class AnalysisPanel(QWidget):
 
     def _create_new_plot_canvas(self, page_data):
         """Creates a new FigureCanvas and connects mouse interaction events."""
-        fig = Figure(figsize=self._initial_figsize(page_data), dpi=100)
+        fig = style_figure(Figure(figsize=self._initial_figsize(page_data), dpi=100))
         canvas = RetainedAnalysisCanvas(fig)
         canvas.setFocusPolicy(Qt.FocusPolicy.ClickFocus | Qt.FocusPolicy.StrongFocus)
 
@@ -1291,11 +1270,36 @@ class AnalysisPanel(QWidget):
         self.mpl_toolbar_in_titlebar_container.setVisible(True)
 
     def _display_placeholder(self, layout):
-        """Displays a placeholder message when no analysis is selected."""
-        self.plotTitleLabel.setText("No Analysis Selected")
-        self.dataInfoLabel.setText("Run an analysis to see results.")
-        layout.addWidget(QLabel("Select or Run an Analysis"))
-        self._update_settings_ui(self.analysisTypeCombo.currentText())
+        """Show the empty state of the selected analysis, with its Run action."""
+        name = self.analysisTypeCombo.currentText()
+        empty = QWidget()
+        empty.setObjectName("AnalysisEmptyState")
+        box = QVBoxLayout(empty)
+        box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.emptyStateLabel = QLabel()
+        self.emptyStateLabel.setObjectName("AnalysisEmptyLabel")
+        self.emptyStateLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.emptyRunButton = QPushButton()
+        self.emptyRunButton.setObjectName("AnalysisEmptyRunButton")
+        self.emptyRunButton.setIcon(icon("run", mode=self.current_theme))
+        self.emptyRunButton.clicked.connect(self.btnRun.click)
+        box.addWidget(self.emptyStateLabel)
+        box.addWidget(self.emptyRunButton, 0, Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(empty)
+        self._set_empty_state_text(name)
+        self._update_settings_ui(name)
+
+    def _set_empty_state_text(self, name: str) -> None:
+        """Title the panel with *name* and point the empty state at its Run."""
+        text = f"Run {name} to see results" if name else "Select an analysis to run"
+        self.plotTitleLabel.setText(name or "Analysis")
+        # The empty state already shows this text; do not repeat it below.
+        self.dataInfoLabel.setText("")
+        label = getattr(self, "emptyStateLabel", None)
+        if label is not None and isValid(label):
+            label.setText(text)
+            self.emptyRunButton.setText(f"Run {name}" if name else "Run")
+            self.emptyRunButton.setEnabled(bool(name))
 
     def display_plot_page(self, page_index, *, update_settings=True):
         """Display a pending or completed stable page without rerunning analysis."""
@@ -1369,6 +1373,7 @@ class AnalysisPanel(QWidget):
     def _update_analysis_controls(self, *args):
         busy = self.runner.busy
         self.btnStop.setEnabled(busy)
+        set_variant(self.btnStop, "danger" if busy else "ghost")
         self.btnRunAll.setEnabled(bool(self.analysis_results_pages) and not busy)
         self.btnRunAll.setToolTip(
             "Run all configured pages against one design revision"
@@ -1515,45 +1520,53 @@ class AnalysisPanel(QWidget):
     def _get_value_from_combobox(self, widget, param_name):
         """Extracts the value from a QComboBox, handling special cases."""
         if param_name in ["fields", "wavelengths", "wavelength"]:
-            value_str = widget.currentData()
-            if not value_str:
-                return None
-            try:
-                value = ast.literal_eval(value_str)
-                if (
-                    param_name == "wavelength"
-                    and isinstance(value, list)
-                    and len(value) == 1
-                ):
-                    return value[0]
-                return value
-            except (ValueError, SyntaxError):
-                return value_str
-        elif param_name == "axis":
+            return self._get_data_value_from_combobox(widget, param_name)
+        if param_name == "axis":
             return 1 if "Y-Axis" in widget.currentText() else 0
-
         return widget.currentText()
+
+    @staticmethod
+    def _get_data_value_from_combobox(widget, param_name):
+        """Parses the stored data string of a field/wavelength combo box."""
+        value_str = widget.currentData()
+        if not value_str:
+            return None
+        try:
+            value = ast.literal_eval(value_str)
+        except (ValueError, SyntaxError):
+            return value_str
+        is_single = isinstance(value, list) and len(value) == 1
+        return value[0] if param_name == "wavelength" and is_single else value
 
     def _get_value_from_lineedit(self, widget, param_name):
         """Extracts and parses the value from a QLineEdit."""
         text = widget.text().strip()
         if not text:
             return None
+        parsers = {
+            "max_freq": self._parse_max_freq,
+            "field": partial(
+                self._parse_tuple_str, expected_type=float, expected_len=2
+            ),
+            "pupil": partial(
+                self._parse_tuple_str, expected_type=float, expected_len=2
+            ),
+            "res": partial(self._parse_tuple_str, expected_type=int, expected_len=2),
+            "px_size": partial(
+                self._parse_tuple_str, expected_type=int, expected_len=2
+            ),
+            "cross_section": self._parse_cross_section,
+        }
+        parser = parsers.get(param_name)
+        return text if parser is None else parser(text)
 
-        if param_name == "max_freq":
-            try:
-                return int(text)
-            except (ValueError, TypeError):
-                return text  # Return text on failure
-
-        if param_name in ["field", "pupil"]:
-            return self._parse_tuple_str(text, float, 2)
-        if param_name in ["res", "px_size"]:
-            return self._parse_tuple_str(text, int, 2)
-        if param_name == "cross_section":
-            return self._parse_cross_section(text)
-
-        return text
+    @staticmethod
+    def _parse_max_freq(text):
+        """Parses an integer frequency, keeping the text when it is not one."""
+        try:
+            return int(text)
+        except (ValueError, TypeError):
+            return text  # Return text on failure
 
     def _validate_all_inputs(self):
         """Validates all input widgets in the current settings panel.
@@ -1562,29 +1575,29 @@ class AnalysisPanel(QWidget):
             Tuple[bool, str]: (Is valid, Error message)
         """
         for param_name, widget in self.current_settings_widgets.items():
-            if isinstance(widget, QLineEdit) and param_name in [
-                "field",
-                "pupil",
-                "res",
-                "px_size",
-            ]:
-                # Check tuple logic (field, pupil, res, etc.)
-                val = self._get_value_from_lineedit(widget, param_name)
-                if val is None:
-                    return (
-                        False,
-                        f"Invalid '{param_name}'. Expected 'x, y' format.",
-                    )
-
-                # Range check for normalized coords
-                if param_name in ["field", "pupil"]:
-                    for v in val:
-                        if not (-1.0001 <= v <= 1.0001):
-                            return (
-                                False,
-                                f"'{param_name}' coord {v} outside [-1, 1].",
-                            )
+            if not (
+                isinstance(widget, QLineEdit)
+                and param_name in ["field", "pupil", "res", "px_size"]
+            ):
+                continue
+            error = self._tuple_input_error(param_name, widget)
+            if error:
+                return False, error
         return True, ""
+
+    def _tuple_input_error(self, param_name, widget):
+        """Returns the error message for a tuple input, or None when valid."""
+        # Check tuple logic (field, pupil, res, etc.)
+        val = self._get_value_from_lineedit(widget, param_name)
+        if val is None:
+            return f"Invalid '{param_name}'. Expected 'x, y' format."
+
+        # Range check for normalized coords
+        if param_name in ["field", "pupil"]:
+            for v in val:
+                if not (-1.0001 <= v <= 1.0001):
+                    return f"'{param_name}' coord {v} outside [-1, 1]."
+        return None
 
     def _parse_cross_section(self, text):
         """Parses a cross-section string (e.g., 'cross-x, 128')."""

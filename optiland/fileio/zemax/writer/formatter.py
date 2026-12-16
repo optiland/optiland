@@ -20,6 +20,7 @@ from optiland.fileio.common import (
     is_air,
     reject_unsupported_ideal_absorption,
     validate_material_propagation,
+    warn_pickups_solves,
 )
 from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.surfaces import (
@@ -169,22 +170,7 @@ class OpticToZemaxConverter:
     # ------------------------------------------------------------------
 
     def _warn_pickups_solves(self) -> None:
-        pickups = list(self._optic.pickups.pickups)
-        solves = list(self._optic.solves.solves)
-        if pickups:
-            warnings.warn(
-                f"Optic has {len(pickups)} pickup(s) that cannot be represented "
-                "in a .zmx file; resolved values will be exported instead.",
-                UserWarning,
-                stacklevel=3,
-            )
-        if solves:
-            warnings.warn(
-                f"Optic has {len(solves)} solve(s) that cannot be represented "
-                "in a .zmx file; resolved values will be exported instead.",
-                UserWarning,
-                stacklevel=3,
-            )
+        warn_pickups_solves(self._optic, ".zmx")
 
     # ------------------------------------------------------------------
     # Surfaces

@@ -215,6 +215,38 @@ def test_paraxial_flat_grating_transmission(
     assert_allclose([u, y], [0.25794083, 13.73822504])
 
 
+@pytest.mark.parametrize("order", [0, 1, -1])
+def test_flat_reflective_grating_conical_direction(set_test_backend, order):
+    lam, period = 0.55, 4.0
+    l_in, m_in = 0.1, 0.05
+    n_in = (1.0 - l_in**2 - m_in**2) ** 0.5
+
+    def trace_direction(surface_kwargs):
+        optic = Optic()
+        optic.surfaces.add(index=0, z=-1000.0)
+        optic.surfaces.add(
+            index=1, z=0.0, material="mirror", is_stop=True, **surface_kwargs
+        )
+        optic.surfaces.add(index=2, z=-50.0)
+        rays = RealRays([0.0], [0.0], [-10.0], [l_in], [m_in], [n_in], [1.0], [lam])
+        optic.surfaces.trace(rays)
+        s = optic.surfaces
+        return [s.L[1][0], s.M[1][0], s.N[1][0]]
+
+    grating_dir = trace_direction(
+        {
+            "surface_type": "grating",
+            "grating_order": order,
+            "grating_period": period,
+            "groove_orientation_angle": 0.0,
+        }
+    )
+    if order == 0:
+        assert_allclose(grating_dir, trace_direction({}))
+    else:
+        assert float(grating_dir[0]) * l_in > 0
+
+
 def test_flat_reflective_grating_direction(set_test_backend):
     lam, period = 0.55, 4.0
     m_in = 0.05

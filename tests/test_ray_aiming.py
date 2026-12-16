@@ -536,7 +536,7 @@ def test_pupil_map_seed_affine_arithmetic(set_test_backend):
     assert_allclose(N, [1.0, 1.0])
 
 
-def test_robust_aimer_chief_ray_matches_field_angle_per_field(set_test_backend):
+def test_robust_aimer_chief_ray_matches_field_angle_per_field():
     """Regression test: for an infinite-conjugate (angle field) system, the
     chief-ray direction cosines are fixed purely by the field angle (no
     refraction occurs before the first surface), so they must equal
@@ -545,6 +545,9 @@ def test_robust_aimer_chief_ray_matches_field_angle_per_field(set_test_backend):
     a field-marching warm start reused another field's fixed launch
     components (direction, for infinite conjugates) instead of recomputing
     them for the actual target field."""
+    # NumPy only: the robust aimer's torch path on this lens is covered by
+    # test_robust_aimer_converges_cold_all_fields[backend=torch-WideAngle170FOV],
+    # and this check is backend-independent logic that costs ~10 s on torch.
     optic = WideAngle170FOV()
     aimer = RobustRayAimer(optic)
     stop_idx = optic.surfaces.stop_index
@@ -630,10 +633,13 @@ def test_robust_aimer_converges_cold_all_fields(set_test_backend, build):
         assert valid.any(), f"all rays vignetted for field ({Hx}, {Hy})"
 
 
-def test_robust_aimer_isolated_extreme_field_converges_cold(set_test_backend):
+def test_robust_aimer_isolated_extreme_field_converges_cold():
     """G1: the same cold-convergence guarantee holds even when the extreme
     field is aimed in complete isolation -- i.e. with no smaller field ever
     solved first to warm-start the cache via field marching."""
+    # NumPy only: the robust aimer's torch path on this lens is covered by
+    # test_robust_aimer_converges_cold_all_fields[backend=torch-WideAngle170FOV],
+    # and this check is backend-independent logic that costs ~10 s on torch.
     optic = WideAngle170FOV()
     aimer = RobustRayAimer(optic)
     dist = create_distribution("hexapolar")
@@ -647,8 +653,11 @@ def test_robust_aimer_isolated_extreme_field_converges_cold(set_test_backend):
     assert valid.any()
 
 
-def test_robust_aimer_direction_cosines_unit_norm(set_test_backend):
+def test_robust_aimer_direction_cosines_unit_norm():
     """G3: L^2 + M^2 + N^2 == 1 for every non-vignetted aimed ray."""
+    # NumPy only: the robust aimer's torch path on this lens is covered by
+    # test_robust_aimer_converges_cold_all_fields[backend=torch-WideAngle170FOV],
+    # and this check is backend-independent logic that costs ~10 s on torch.
     optic = WideAngle170FOV()
     aimer = RobustRayAimer(optic)
     dist = create_distribution("hexapolar")

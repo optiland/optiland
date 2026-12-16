@@ -141,6 +141,44 @@ def _targets(
     raise ValueError(f"Unknown scope {scope!r}.")
 
 
+def _add_type(
+    tolerancing: Tolerancing,
+    name: str,
+    entry: Any,
+    keep: set[int] | None,
+    wavelength: float,
+) -> list[Tolerance]:
+    """Add one table entry to every matching part of the design.
+
+    Args:
+        tolerancing: The tolerancing problem to add to.
+        name: The tolerance type.
+        entry: Its size: a number or a dict of ``add_tolerance`` arguments.
+        keep: Surface numbers to restrict to, or None for all.
+        wavelength: The primary wavelength, in µm.
+
+    Returns:
+        The added tolerances, in the order they were added.
+    """
+    if name not in SCOPES:
+        raise ValueError(
+            f"No default placement for tolerance type {name!r}; known "
+            f"types: {', '.join(sorted(SCOPES))}. Add it with "
+            "add_tolerance instead."
+        )
+    limits = _limits(entry, name)
+    axes = ("x", "y") if name in _PER_AXIS else (None,)
+    added = []
+    for target in _targets(tolerancing, SCOPES[name], name, wavelength):
+        anchor = target.get("surface_number", target.get("first"))
+        if keep is not None and anchor not in keep:
+            continue
+        for axis in axes:
+            kwargs = dict(target) if axis is None else {**target, "axis": axis}
+            added.append(tolerancing.add_tolerance(name, **limits, **kwargs))
+    return added
+
+
 def add_default_tolerances(
     tolerancing: Tolerancing,
     table: Mapping[str, Any],
@@ -180,21 +218,7 @@ def add_default_tolerances(
     """
     wavelength = _scalar(tolerancing.optic.wavelengths.primary_wavelength.value)
     keep = None if surfaces is None else set(surfaces)
-    added = []
+    added: list[Tolerance] = []
     for name, entry in table.items():
-        if name not in SCOPES:
-            raise ValueError(
-                f"No default placement for tolerance type {name!r}; known "
-                f"types: {', '.join(sorted(SCOPES))}. Add it with "
-                "add_tolerance instead."
-            )
-        limits = _limits(entry, name)
-        axes = ("x", "y") if name in _PER_AXIS else (None,)
-        for target in _targets(tolerancing, SCOPES[name], name, wavelength):
-            anchor = target.get("surface_number", target.get("first"))
-            if keep is not None and anchor not in keep:
-                continue
-            for axis in axes:
-                kwargs = dict(target) if axis is None else {**target, "axis": axis}
-                added.append(tolerancing.add_tolerance(name, **limits, **kwargs))
+        added.extend(_add_type(tolerancing, name, entry, keep, wavelength))
     return added

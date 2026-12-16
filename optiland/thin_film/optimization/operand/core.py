@@ -26,6 +26,59 @@ def _to_float(value: Any) -> float:
     return float(value)
 
 
+def _linear_interp(
+    axis: np.ndarray, values: np.ndarray, x_new: float | np.ndarray
+) -> Any:
+    """Linearly interpolate (with extrapolation) ``values`` defined on ``axis``.
+
+    Args:
+        axis: Sample positions.
+        values: Values at the sample positions.
+        x_new: Position(s) at which to evaluate.
+
+    Returns:
+        The interpolated value(s) at ``x_new``.
+    """
+    interp_func = interp1d(
+        axis,
+        values,
+        kind="linear",
+        bounds_error=False,
+        fill_value="extrapolate",
+    )
+    return interp_func(x_new)
+
+
+def _interpolate_on_axis(
+    axis_values: list[float] | np.ndarray,
+    value_array: np.ndarray,
+    current: float | None,
+    names: tuple[str, str],
+) -> float:
+    """Interpolate target values along a wavelength or AOI axis.
+
+    Args:
+        axis_values: Sample positions of the target values.
+        value_array: Target values at the sample positions.
+        current: Position at which to evaluate; required.
+        names: Argument name and axis label used in error messages, e.g.
+            ``("current_wl", "wavelength")``.
+
+    Returns:
+        float: The interpolated target value.
+
+    Raises:
+        ValueError: If ``current`` is None or the array lengths differ.
+    """
+    arg_name, axis_label = names
+    if current is None:
+        raise ValueError(f"{arg_name} must be provided for {axis_label} interpolation")
+    axis_array = np.array(axis_values)
+    if len(value_array) != len(axis_array):
+        raise ValueError(f"Value and {axis_label} arrays must have same length")
+    return float(_linear_interp(axis_array, value_array, current))
+
+
 class ThinFilmOperandRegistry:
     """Registry for thin-film operand metric functions."""
 
@@ -89,38 +142,20 @@ class OptimizationTarget:
         value_array = np.array(self.value)
 
         if isinstance(self.wavelength_nm, list | np.ndarray):
-            if current_wl is None:
-                raise ValueError(
-                    "current_wl must be provided for wavelength interpolation"
-                )
-            wl_array = np.array(self.wavelength_nm)
-            if len(value_array) != len(wl_array):
-                raise ValueError("Value and wavelength arrays must have same length")
-
-            interp_func = interp1d(
-                wl_array,
+            return _interpolate_on_axis(
+                self.wavelength_nm,
                 value_array,
-                kind="linear",
-                bounds_error=False,
-                fill_value="extrapolate",
+                current_wl,
+                ("current_wl", "wavelength"),
             )
-            return float(interp_func(current_wl))
 
         if isinstance(self.aoi_deg, list | np.ndarray):
-            if current_aoi is None:
-                raise ValueError("current_aoi must be provided for AOI interpolation")
-            aoi_array = np.array(self.aoi_deg)
-            if len(value_array) != len(aoi_array):
-                raise ValueError("Value and AOI arrays must have same length")
-
-            interp_func = interp1d(
-                aoi_array,
+            return _interpolate_on_axis(
+                self.aoi_deg,
                 value_array,
-                kind="linear",
-                bounds_error=False,
-                fill_value="extrapolate",
+                current_aoi,
+                ("current_aoi", "AOI"),
             )
-            return float(interp_func(current_aoi))
 
         return float(value_array[0])
 
@@ -283,89 +318,78 @@ class SpectralOptimizationOperand(OptimizationTarget, ThinFilmBaseOperand):
         }
 
     def plot(self, ax, plot_type: str, x_values: np.ndarray, **kwargs) -> None:
+        if plot_type == "wavelength":
+            self._plot_along_axis(
+                ax,
+                x_values,
+                (
+                    self.wavelength_nm,
+                    self.aoi_deg,
+                    kwargs.get("wavelength_range_nm"),
+                    "nm",
+                ),
+            )
+        elif plot_type == "angle":
+            self._plot_along_axis(
+                ax,
+                x_values,
+                (
+                    self.aoi_deg,
+                    self.wavelength_nm,
+                    kwargs.get("angle_range_deg"),
+                    "°",
+                ),
+            )
+
+    def _plot_along_axis(
+        self,
+        ax: Any,
+        x_values: np.ndarray,
+        axis: tuple[Any, Any, tuple[float, float] | None, str],
+    ) -> None:
+        """Draw this operand's target against one swept axis.
+
+        Args:
+            ax: Matplotlib axes to draw on.
+            x_values: Positions of the swept axis.
+            axis: Tuple ``(swept, other, axis_range, unit)`` with the operand's
+                value on the swept axis, its value on the other axis, the plotted
+                range of the swept axis, and the unit label suffix.
+        """
+        swept, other, axis_range, unit = axis
         color_map = {"R": "red", "T": "blue", "A": "green"}
         target_styles = {"equal": "-", "below": "--", "over": ":"}
         color = color_map.get(self.property, "black")
         style = target_styles.get(self.target_type, "-")
 
-        if plot_type == "wavelength":
-            wavelength_range_nm = kwargs.get("wavelength_range_nm")
-            if isinstance(self.wavelength_nm, list | np.ndarray):
-                wl_array = np.array(self.wavelength_nm)
-                if isinstance(self.value, list | np.ndarray):
-                    value_array = np.array(self.value)
-                    interp_func = interp1d(
-                        wl_array,
-                        value_array,
-                        kind="linear",
-                        bounds_error=False,
-                        fill_value="extrapolate",
-                    )
-                    y_target = interp_func(x_values)
-                else:
-                    y_target = np.full_like(x_values, self.value)
-
-                ax.plot(
-                    x_values,
-                    y_target,
-                    linestyle=style,
-                    color=color,
-                    label=f"{self.property} {self.target_type}",
+        if isinstance(swept, list | np.ndarray):
+            if isinstance(self.value, list | np.ndarray):
+                y_target = _linear_interp(
+                    np.array(swept), np.array(self.value), x_values
                 )
-                return
+            else:
+                y_target = np.full_like(x_values, self.value)
 
-            if (
-                wavelength_range_nm is not None
-                and wavelength_range_nm[0]
-                <= self.wavelength_nm
-                <= wavelength_range_nm[1]
-                and not isinstance(self.aoi_deg, list | np.ndarray)
-            ):
-                ax.axvline(
-                    self.wavelength_nm,
-                    color=color,
-                    linestyle=style,
-                    label=f"{self.property} @ {self.wavelength_nm}nm",
-                )
+            ax.plot(
+                x_values,
+                y_target,
+                linestyle=style,
+                color=color,
+                label=f"{self.property} {self.target_type}",
+            )
             return
 
-        if plot_type == "angle":
-            angle_range_deg = kwargs.get("angle_range_deg")
-            if isinstance(self.aoi_deg, list | np.ndarray):
-                angle_array = np.array(self.aoi_deg)
-                if isinstance(self.value, list | np.ndarray):
-                    value_array = np.array(self.value)
-                    interp_func = interp1d(
-                        angle_array,
-                        value_array,
-                        kind="linear",
-                        bounds_error=False,
-                        fill_value="extrapolate",
-                    )
-                    y_target = interp_func(x_values)
-                else:
-                    y_target = np.full_like(x_values, self.value)
-
-                ax.plot(
-                    x_values,
-                    y_target,
-                    linestyle=style,
-                    color=color,
-                    label=f"{self.property} {self.target_type}",
-                )
-                return
-
-            if (
-                angle_range_deg is not None
-                and angle_range_deg[0] <= self.aoi_deg <= angle_range_deg[1]
-                and not isinstance(self.wavelength_nm, list | np.ndarray)
-            ):
-                ax.axvline(
-                    self.aoi_deg,
-                    color=color,
-                    linestyle=style,
-                    label=f"{self.property} @ {self.aoi_deg}°",
-                )
+        if (
+            axis_range is not None
+            and axis_range[0] <= swept <= axis_range[1]
+            and not isinstance(other, list | np.ndarray)
+        ):
+            ax.axvline(
+                swept,
+                color=color,
+                linestyle=style,
+                label=f"{self.property} @ {swept}{unit}",
+            )
 
 
 @dataclass

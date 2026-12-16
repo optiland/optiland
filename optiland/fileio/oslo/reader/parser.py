@@ -15,10 +15,13 @@ from typing import Any
 
 from optiland.fileio.oslo.constants import DEFAULT_WAVELENGTHS_UM
 from optiland.fileio.oslo.model import OsloDataModel, OsloDiagnostic
-from optiland.fileio.oslo.reader.configurations import (
-    configuration_spectrum,
-    read_configuration_record,
+from optiland.fileio.oslo.reader._footer import _FooterReaderMixin
+from optiland.fileio.oslo.reader._validation import (
+    split_statements,
+    validate_command,
+    validate_numbers,
 )
+from optiland.fileio.oslo.reader.configurations import configuration_spectrum
 from optiland.fileio.oslo.syntax import decode_text, tokenize
 
 # Pickup variants constrain the same underlying surface property. Use one
@@ -36,8 +39,33 @@ _PICKUP_FAMILIES = {
     "TDM": "TD",
 }
 
+# Numbered command families: (pattern, handler name, validate numeric args).
+_PATTERN_COMMANDS = (
+    (re.compile(r"SNO\d+"), "_read_sno", False),
+    (re.compile(r"W[VW][1-9]\d*"), "_read_spectrum", True),
+    (re.compile(r"AS\d+"), "_read_coeff", True),
+    (re.compile(r"AV[XY][1-4]"), "_read_special_aperture", True),
+)
 
-class OsloDataParser:
+# Drawing-only data, without optical effects.
+_DRAWING_COMMANDS = frozenset(
+    {
+        "DRW",
+        "LDP",
+        "CBK",
+        "ELMDF1",
+        "ELMDF2",
+        "BDI",
+        "BDD",
+        "VX",
+        "PF",
+        "LMN",
+        "LME",
+    }
+)
+
+
+class OsloDataParser(_FooterReaderMixin):
     """Parses an OSLO .len file into an OsloDataModel.
 
     Args:
@@ -162,54 +190,49 @@ class OsloDataParser:
             A populated OsloDataModel.
         """
         self.__init__(self.filename, strict=self.strict)
-        raw = Path(self.filename).read_bytes()
-        try:
-            source = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            source = raw.decode("cp1252")
+        source = self._read_source()
         for self._line, line in enumerate(source.splitlines(), 1):
             try:
-                for statement in self._statements(line):
-                    tokens = tokenize(statement)
-                    if not tokens:
-                        continue
-                    cmd = tokens[0].upper()
-                    tokens[0] = cmd
-                    if self._ended:
-                        self._read_footer(tokens)
-                    elif re.fullmatch(r"SNO\d+", cmd):
-                        self._read_sno(tokens)
-                    elif re.fullmatch(r"W[VW][1-9]\d*", cmd):
-                        self._validate_numbers(tokens)
-                        self._read_spectrum(tokens)
-                    elif re.fullmatch(r"AS\d+", cmd):
-                        self._validate_numbers(tokens)
-                        self._read_coeff(tokens)
-                    elif re.fullmatch(r"AV[XY][1-4]", cmd):
-                        self._validate_numbers(tokens)
-                        self._read_special_aperture(tokens)
-                    elif cmd in self._dispatch_table:
-                        self._validate_numbers(tokens)
-                        self._validate_command(tokens)
-                        self._dispatch_table[cmd](tokens)
-                    elif cmd in {
-                        "DRW",
-                        "LDP",
-                        "CBK",
-                        "ELMDF1",
-                        "ELMDF2",
-                        "BDI",
-                        "BDD",
-                        "VX",
-                        "PF",
-                        "LMN",
-                        "LME",
-                    }:
-                        continue  # Drawing-only data, without optical effects.
-                    else:
-                        self._unsupported(cmd)
+                for statement in split_statements(line):
+                    self._read_statement(statement)
             except (ValueError, IndexError) as exc:
                 raise ValueError(f"{self.filename}:{self._line}: {exc}") from exc
+        self._finish()
+        return self.data_model
+
+    def _read_source(self) -> str:
+        """Decode the file as UTF-8 (with BOM) or fall back to cp1252."""
+        raw = Path(self.filename).read_bytes()
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return raw.decode("cp1252")
+
+    def _read_statement(self, statement: str) -> None:
+        """Tokenize and dispatch one statement."""
+        tokens = tokenize(statement)
+        if not tokens:
+            return
+        cmd = tokens[0].upper()
+        tokens[0] = cmd
+        if self._ended:
+            self._read_footer(tokens)
+            return
+        for pattern, handler_name, numeric in _PATTERN_COMMANDS:
+            if pattern.fullmatch(cmd):
+                if numeric:
+                    validate_numbers(tokens)
+                getattr(self, handler_name)(tokens)
+                return
+        if cmd in self._dispatch_table:
+            validate_numbers(tokens)
+            validate_command(tokens)
+            self._dispatch_table[cmd](tokens)
+        elif cmd not in _DRAWING_COMMANDS:
+            self._unsupported(cmd)
+
+    def _finish(self) -> None:
+        """Check the completed file and finalize wavelengths and configurations."""
         if self._configuration_table:
             raise ValueError(f"{self.filename}: unterminated CFG table")
         if not self._ended:
@@ -220,6 +243,13 @@ class OsloDataParser:
             range(self.data_model.num_surfaces + 1)
         ):
             raise ValueError(f"{self.filename}: surface records do not match LEN count")
+        self._check_general_coefficients()
+        self._finalize_wavelengths()
+        for configuration in self.data_model.configurations.values():
+            configuration_spectrum(self.data_model, configuration)
+
+    def _check_general_coefficients(self) -> None:
+        """Report general ASn coefficients on surfaces that cannot use them."""
         for index, data in self.data_model.surfaces.items():
             coefficient = next((k for k in data if re.fullmatch(r"AS\d+", k)), None)
             if data.get("ASP", "ADO") == "ADO" and coefficient is not None:
@@ -228,8 +258,11 @@ class OsloDataParser:
                     "ASn",
                     "general coefficients require ASP ASR/ARA/ASX",
                     line=self._coefficient_lines[index, coefficient],
+                    stacklevel=5,
                 )
 
+    def _finalize_wavelengths(self) -> None:
+        """Store wavelengths and weights in the model and validate the weights."""
         values = self._wavelength_values
         weights = self._wavelength_weights + [1.0] * len(values)
         self.data_model.wavelengths["values"] = values
@@ -241,16 +274,13 @@ class OsloDataParser:
                 f"{self.filename}: OSLO primary wavelength weight must be positive"
             )
 
-        for configuration in self.data_model.configurations.values():
-            configuration_spectrum(self.data_model, configuration)
-        return self.data_model
-
     def _unsupported(
         self,
         command: str,
         message: str = "unsupported command",
         *,
         line: int | None = None,
+        stacklevel: int = 4,
     ) -> None:
         line = self._line if line is None else line
         diagnostic = OsloDiagnostic(command, line, self._current_surf_idx, message)
@@ -261,138 +291,7 @@ class OsloDataParser:
         )
         if self.strict:
             raise ValueError(detail)
-        warnings.warn(detail, UserWarning, stacklevel=3)
-
-    @staticmethod
-    def _validate_numbers(tokens: list[str]) -> None:
-        for token in tokens[1:]:
-            try:
-                value = float(token)
-            except ValueError:
-                continue
-            if not math.isfinite(value):
-                raise ValueError(f"{tokens[0]} requires finite numeric input")
-
-    def _validate_command(self, tokens: list[str]) -> None:
-        cmd = tokens[0]
-        scalar = {
-            "EBR",
-            "FNO",
-            "NAO",
-            "NAP",
-            "PUK",
-            "UNI",
-            "ANG",
-            "OBH",
-            "GIH",
-            "RD",
-            "RDF",
-            "CV",
-            "CVF",
-            "TH",
-            "THF",
-            "CC",
-            "CVX",
-            "RDX",
-            "AD",
-            "AE",
-            "AF",
-            "AG",
-            "DCX",
-            "DCY",
-            "DCZ",
-            "TLA",
-            "TLB",
-            "TLC",
-            "DT",
-            "GC",
-            "TOX",
-            "TOY",
-            "TOZ",
-            "APN",
-            "PFL",
-            "PFM",
-            "GSP",
-            "GOR",
-            "TCE",
-            "PY",
-            "PYC",
-            "PU",
-            "PUC",
-            "EC",
-            "GTO",
-            "TELE",
-            "APCK",
-        }
-        if cmd in scalar and len(tokens) != 2:
-            raise ValueError(f"{cmd} requires exactly one argument")
-        if (
-            cmd
-            in {
-                "AIR",
-                "AIF",
-                "RFL",
-                "RFH",
-                "AST",
-                "BEN",
-                "NXT",
-                "ATD",
-                "CXD",
-                "APD",
-                "GCD",
-                "RCD",
-                "BED",
-                "PFD",
-                "TDD",
-                "CSD",
-                "TSD",
-            }
-            and len(tokens) != 1
-        ):
-            raise ValueError(f"{cmd} does not take arguments")
-        if cmd == "RCO" and len(tokens) not in {1, 2}:
-            raise ValueError("RCO takes at most one surface reference")
-        if cmd == "ASP":
-            if len(tokens) not in {2, 3}:
-                raise ValueError("ASP expects a type and optional coefficient count")
-            if len(tokens) == 3 and not 0 <= int(tokens[2]) <= 256:
-                raise ValueError("ASP coefficient count must be between 0 and 256")
-        if cmd in {"EBR", "FNO", "NAO", "NAP"} and float(tokens[1]) <= 0:
-            raise ValueError(f"{cmd} must be positive")
-        if cmd == "DT" and float(tokens[1]) not in {-1, 1}:
-            raise ValueError("DT must be -1 or 1")
-        if cmd in {"GC", "GOR"} and not float(tokens[1]).is_integer():
-            raise ValueError(f"{cmd} requires an integer")
-        if cmd in {"GLA", "GLF"} and (
-            len(tokens) < 2 or (tokens[1].upper() == "MOD" and len(tokens) < 3)
-        ):
-            raise ValueError("GLA requires a glass name or index data")
-
-    @staticmethod
-    def _statements(line: str) -> list[str]:
-        """Split commands and comments outside quoted, backslash-escaped text."""
-        statements = []
-        start = 0
-        quoted = escaped = False
-        for i, char in enumerate(line):
-            if escaped:
-                escaped = False
-                continue
-            if char == "\\" and quoted:
-                escaped = True
-            elif char == '"':
-                quoted = not quoted
-            elif not quoted:
-                if line[i : i + 2] == "//":
-                    line = line[:i]
-                    break
-                if char == ";":
-                    statements.append(line[start:i])
-                    start = i + 1
-        if quoted:
-            raise ValueError("unterminated quoted string")
-        statements.append(line[start:])
-        return statements
+        warnings.warn(detail, UserWarning, stacklevel=stacklevel)
 
     def _read_len(self, tokens: list[str]) -> None:
         # LEN NEW "lens_name" <scaling> <total_surfaces>
@@ -425,69 +324,6 @@ class OsloDataParser:
             }[tokens[0]],
             "y": [float(tokens[1])],
         }
-
-    def _read_footer(self, tokens: list[str]) -> None:
-        """Read declarative field data without executing analysis or CCL blocks."""
-        cmd = tokens[0]
-        if self._ignore_footer:
-            return
-        if self._configuration_table:
-            if cmd == "CFG":
-                raise ValueError("nested CFG table")
-            if cmd == "END":
-                if len(tokens) != 1:
-                    raise ValueError("configuration END takes no arguments")
-                self._configuration_table = False
-            elif not read_configuration_record(self.data_model, tokens):
-                self._unsupported(cmd, "configuration override is not mapped")
-            return
-        if cmd == "CFG":
-            if [t.upper() for t in tokens] != ["CFG", "NEW"]:
-                self._ignore_footer = True
-                self._unsupported(cmd, "only declarative CFG NEW is imported")
-                return
-            if self._seen_cfg:
-                raise ValueError("multiple CFG tables are not supported")
-            self._seen_cfg = self._configuration_table = True
-            self._field_table = False
-        elif cmd in {"CFWT", "CFAC"}:
-            read_configuration_record(self.data_model, tokens)
-        elif cmd == "LEN":
-            self._ignore_footer = True
-            self._unsupported(cmd, "additional configurations are not imported")
-        elif cmd == "RST":
-            self._field_table = len(tokens) == 2 and tokens[1].upper() == "NEW"
-            if self._field_table:
-                self.data_model.fields["points"] = {}
-        elif cmd == "END":
-            self._field_table = False
-        elif cmd == "F" and self._field_table:
-            self._validate_numbers(tokens)
-            if len(tokens) not in {12, 14}:
-                raise ValueError("F requires an index and ten field-table values")
-            index = int(tokens[1])
-            values = [float(v) for v in tokens[2:]]
-            if index < 1 or values[9] < 0:
-                raise ValueError("F requires a positive index and nonnegative weight")
-            if any(values[2:5]) or any(values[10:]):
-                self._unsupported(
-                    "F",
-                    "field depth, reference-ray aiming or extended flags "
-                    "are not mapped",
-                )
-            ymin, ymax, xmin, xmax = values[5:9]
-            if not (ymin < ymax and xmin < xmax):
-                raise ValueError("F pupil bounds must be increasing")
-            if ymin != -ymax or xmin != -xmax:
-                self._unsupported("F", "asymmetric field pupil bounds are not mapped")
-                ymin, ymax, xmin, xmax = -1, 1, -1, 1
-            self.data_model.fields["points"][index] = {
-                "y": values[0],
-                "x": values[1],
-                "weight": values[9],
-                "vy": 1 - ymax,
-                "vx": 1 - xmax,
-            }
 
     def _read_tele(self, tokens: list[str]) -> None:
         if tokens[1].upper() not in {"ON", "OFF", "0", "1"}:

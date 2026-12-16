@@ -12,6 +12,7 @@ import numpy as np
 import optiland.backend as be
 from optiland_gui.services.job_records import check_cancelled
 from optiland_gui.services.layout_rays import trace_layout_rays
+from optiland_gui.utils.plot_theme import style_figure
 
 
 def _surface_indices(component, indices):
@@ -22,32 +23,9 @@ def _surface_indices(component, indices):
     return () if index is None else (index,)
 
 
-def prepare_2d(snapshot, parameters, progress, cancelled):
-    """Return themed-independent 2D primitives and surface/body ownership."""
-    from matplotlib.figure import Figure
-    from matplotlib.text import Annotation
-
-    from optiland.visualization.system.lens import Lens2D
-    from optiland.visualization.system.rays import Rays2D
-    from optiland.visualization.system.surface import Surface2D
-    from optiland.visualization.system.system import OpticalSystem
-    from optiland.visualization.system.utils import transform
-
-    progress("Restoring optical snapshot")
-    optic = snapshot.restore()
-    indices = {id(surface): i for i, surface in enumerate(optic.surfaces)}
-    figure = Figure()
-    axes = figure.add_subplot()
-    rays = Rays2D(optic)
-    progress("Tracing layout rays")
-    paths = trace_layout_rays(
-        rays, parameters["num_rays"], parameters["distribution"], progress, cancelled
-    )
-    check_cancelled(cancelled)
-    progress("Preparing optical outlines")
-    system = OpticalSystem(optic, rays, projection="2d")
-    artists = system.plot(axes)
-    primitives = [
+def _ray_primitives(paths: list[dict]) -> list[dict]:
+    """Return one line primitive per traced ray path."""
+    return [
         {
             "kind": "line",
             "xy": path["xyz"][:, [2, 1]],
@@ -61,19 +39,28 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
         }
         for path in paths
     ]
-    boundaries = {}
-    references = {}
-    surface_views = {}
+
+
+def _surface_views_2d(system) -> dict:
+    """Map surface identity to the 2D view that draws it."""
+    from optiland.visualization.system.lens import Lens2D
+    from optiland.visualization.system.surface import Surface2D
+
+    views = {}
     for component in system.components:
         if isinstance(component, Lens2D):
-            surface_views.update((id(item.surf), item) for item in component.surfaces)
+            views.update((id(item.surf), item) for item in component.surfaces)
         elif isinstance(component, Surface2D):
-            surface_views[id(component.surf)] = component
+            views[id(component.surf)] = component
+    return views
+
+
+def _line_primitives(axes, artists: dict, indices: dict) -> list[dict]:
+    """Copy the plotted outline lines with their surface ownership."""
+    primitives = []
     for line in axes.lines:
         component = artists.get(line)
-        role = "surface"
-        if id(component) in indices:
-            role = "aperture"
+        role = "aperture" if id(component) in indices else "surface"
         primitives.append(
             {
                 "kind": "line",
@@ -85,6 +72,12 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
                 "label": line.get_label(),
             }
         )
+    return primitives
+
+
+def _polygon_primitives(axes, artists: dict, indices: dict) -> list[dict]:
+    """Copy the plotted lens polygons with their surface ownership."""
+    primitives = []
     for patch in axes.patches:
         component = artists.get(patch)
         if not hasattr(patch, "get_xy"):
@@ -102,6 +95,14 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
                 "linewidth": patch.get_linewidth(),
             }
         )
+    return primitives
+
+
+def _lens_boundaries(system, indices: dict) -> dict:
+    """Return the sag boundary (z, y) of every lens surface by surface index."""
+    from optiland.visualization.system.lens import Lens2D
+
+    boundaries = {}
     for component in system.components:
         if isinstance(component, Lens2D):
             sags = component._compute_sag()
@@ -110,19 +111,37 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
                     be.to_numpy(z).copy(),
                     be.to_numpy(y).copy(),
                 )
-    # Reference markers are available only on demand for editor highlighting.
-    # They are never added to the ordinary physical layout or ray path.
+    return boundaries
+
+
+def _reference_markers(optic, rays, boundaries: dict, views: dict) -> dict:
+    """Return reference outlines of surfaces without a lens boundary.
+
+    Reference markers are available only on demand for editor highlighting.
+    They are never added to the ordinary physical layout or ray path.
+    """
+    from optiland.visualization.system.surface import Surface2D
+    from optiland.visualization.system.utils import transform
+
+    references = {}
     for index, surface in enumerate(optic.surfaces):
         if index in boundaries or getattr(surface, "is_infinite", False):
             continue
-        item = surface_views.get(id(surface))
+        item = views.get(id(surface))
         if item is None:
             item = Surface2D(surface, rays.r_extent[index])
         projection = "XY" if item._is_face_on("YZ") else "YZ"
         x, y, z = item._compute_sag(projection)
         _, y, z = transform(x, y, z, surface, is_global=False)
         references[index] = (be.to_numpy(z).copy(), be.to_numpy(y).copy())
-    annotations = [
+    return references
+
+
+def _annotation_payload(axes) -> list[dict]:
+    """Copy the arrow annotations of the layout axes."""
+    from matplotlib.text import Annotation
+
+    return [
         {
             "xy": tuple(text.xy),
             "xytext": tuple(text.get_position()),
@@ -131,6 +150,36 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
         for text in axes.texts
         if isinstance(text, Annotation) and text.arrowprops
     ]
+
+
+def prepare_2d(snapshot, parameters, progress, cancelled):
+    """Return themed-independent 2D primitives and surface/body ownership."""
+    from matplotlib.figure import Figure
+
+    from optiland.visualization.system.rays import Rays2D
+    from optiland.visualization.system.system import OpticalSystem
+
+    progress("Restoring optical snapshot")
+    optic = snapshot.restore()
+    indices = {id(surface): i for i, surface in enumerate(optic.surfaces)}
+    figure = style_figure(Figure())
+    axes = figure.add_subplot()
+    rays = Rays2D(optic)
+    progress("Tracing layout rays")
+    paths = trace_layout_rays(
+        rays, parameters["num_rays"], parameters["distribution"], progress, cancelled
+    )
+    check_cancelled(cancelled)
+    progress("Preparing optical outlines")
+    system = OpticalSystem(optic, rays, projection="2d")
+    artists = system.plot(axes)
+    primitives = _ray_primitives(paths)
+    surface_views = _surface_views_2d(system)
+    primitives += _line_primitives(axes, artists, indices)
+    primitives += _polygon_primitives(axes, artists, indices)
+    boundaries = _lens_boundaries(system, indices)
+    references = _reference_markers(optic, rays, boundaries, surface_views)
+    annotations = _annotation_payload(axes)
     check_cancelled(cancelled)
     return {
         "name": optic.name,
@@ -157,135 +206,175 @@ class _ActorCollector:
         self.actors.append(actor)
 
 
-def prepare_3d(snapshot, parameters, progress, cancelled):
-    """Return VTK polydata arrays without any native rendering context."""
-    from vtk.util.numpy_support import vtk_to_numpy
+class _Scene3D:
+    """Accumulate owned ``(actor, role, surfaces)`` groups for the 3D layout."""
 
-    from optiland.visualization.system.lens import Lens3D
-    from optiland.visualization.system.rays import Rays3D
-    from optiland.visualization.system.surface import Surface3D
-    from optiland.visualization.system.system import OpticalSystem
-    from optiland_gui.services.planar_layout_mesh import compact_planar_face
+    def __init__(self, optic, rays, progress):
+        self.optic = optic
+        self.rays = rays
+        self.progress = progress
+        self.indices = {id(surface): i for i, surface in enumerate(optic.surfaces)}
+        self.collector = _ActorCollector()
+        self.groups = []
+        self.surface_views = {}
+        self.surface_faces = {}
 
-    progress("Restoring optical snapshot")
-    optic = snapshot.restore()
-    indices = {id(surface): i for i, surface in enumerate(optic.surfaces)}
-    rays = Rays3D(optic)
-    collector = _ActorCollector()
-    progress("Tracing 3D rays")
-    # Keep the existing 24 rim rays and include the chief with ordinary VTK
-    # ray styling and depth. There is no foreground/overlay actor.
-    paths = trace_layout_rays(rays, 25, "ring", progress, cancelled)
-    for path in paths:
-        rays._plot_single_line(
-            collector, *path["xyz"].T, path["color_index"], path["field"]
-        )
-    groups = [(actor, "ray", ()) for actor in collector.actors]
-    system = OpticalSystem(optic, rays, projection="3d")
-    system._identify_components()
-    surface_views = {}
-    surface_faces = {}
-    for index, component in enumerate(system.components):
-        progress("Preparing 3D components", index, len(system.components))
-        collector.actors = []
-        if isinstance(component, Surface3D):
-            face = compact_planar_face(component) or component.get_surface()
-            collector.AddActor(face)
-            surface_faces[indices[id(component.surf)]] = face
-        else:
-            component.plot(collector)
-        component_surfaces = _surface_indices(component, indices)
-        body = isinstance(component, Lens3D)
-        for actor in collector.actors:
+    def add_rays(self, paths) -> None:
+        """Add each traced path as ordinary VTK ray actors."""
+        for path in paths:
+            self.rays._plot_single_line(
+                self.collector, *path["xyz"].T, path["color_index"], path["field"]
+            )
+        self.groups.extend((actor, "ray", ()) for actor in self.collector.actors)
+
+    def add_components(self, system) -> None:
+        """Add the actors of every optical component with their ownership."""
+        from optiland.visualization.system.lens import Lens3D
+        from optiland.visualization.system.surface import Surface3D
+        from optiland_gui.services.planar_layout_mesh import compact_planar_face
+
+        for index, component in enumerate(system.components):
+            self.progress("Preparing 3D components", index, len(system.components))
+            self.collector.actors = []
+            if isinstance(component, Surface3D):
+                face = compact_planar_face(component) or component.get_surface()
+                self.collector.AddActor(face)
+                self.surface_faces[self.indices[id(component.surf)]] = face
+            else:
+                component.plot(self.collector)
+            body = isinstance(component, Lens3D)
+            self._add_component_actors(component, body)
+            if body:
+                for surface in component.surfaces:
+                    self.surface_views[self.indices[id(surface.surf)]] = surface
+            elif isinstance(component, Surface3D):
+                self.surface_views[self.indices[id(component.surf)]] = component
+
+    def _add_component_actors(self, component, body: bool) -> None:
+        """Group the collected actors of one component by owned surfaces."""
+        component_surfaces = _surface_indices(component, self.indices)
+        for actor in self.collector.actors:
             owned = getattr(component, "artist_surfaces", {}).get(actor)
             surfaces = (
-                tuple(indices[id(surface)] for surface in owned)
+                tuple(self.indices[id(surface)] for surface in owned)
                 if owned
                 else component_surfaces
             )
-            groups.append((actor, "lens" if body else "surface", surfaces))
+            self.groups.append((actor, "lens" if body else "surface", surfaces))
             if body:
-                groups.append((_highlight_edges(actor), "body_edge", surfaces))
-        if body:
-            for surface in component.surfaces:
-                surface_views[indices[id(surface.surf)]] = surface
-        elif isinstance(component, Surface3D):
-            surface_views[indices[id(component.surf)]] = component
+                self.groups.append((_highlight_edges(actor), "body_edge", surfaces))
 
-    # Face and boundary overlays are prepared once beside the scene. Selection
-    # changes only visibility/material properties; no GUI-side sag or mesh work.
-    for index, surface in enumerate(optic.surfaces):
-        if getattr(surface, "is_infinite", False):
-            continue
-        progress("Preparing surface outlines", index, len(optic.surfaces))
-        view = surface_views.get(index)
-        if view is None:
-            extent = float(rays.r_extent[index])
-            if not np.isfinite(extent) or extent <= 0:
-                extent = 0.1
-            view = Surface3D(surface, extent)
-        face = surface_faces.get(index)
-        if face is None:
-            face = compact_planar_face(view) or view.get_surface()
-        groups.append((face, "face_highlight", (index,)))
-        groups.append(
-            (_highlight_edges(face, boundary_only=True), "surface_edge", (index,))
-        )
+    def add_overlays(self) -> None:
+        """Add face and boundary overlays prepared once beside the scene.
+
+        Selection changes only visibility/material properties; no GUI-side sag
+        or mesh work.
+        """
+        from optiland.visualization.system.surface import Surface3D
+        from optiland_gui.services.planar_layout_mesh import compact_planar_face
+
+        surfaces = self.optic.surfaces
+        for index, surface in enumerate(surfaces):
+            if getattr(surface, "is_infinite", False):
+                continue
+            self.progress("Preparing surface outlines", index, len(surfaces))
+            view = self.surface_views.get(index)
+            if view is None:
+                extent = float(self.rays.r_extent[index])
+                if not np.isfinite(extent) or extent <= 0:
+                    extent = 0.1
+                view = Surface3D(surface, extent)
+            face = self.surface_faces.get(index)
+            if face is None:
+                face = compact_planar_face(view) or view.get_surface()
+            self.groups.append((face, "face_highlight", (index,)))
+            edges = _highlight_edges(face, boundary_only=True)
+            self.groups.append((edges, "surface_edge", (index,)))
+
+
+def _polydata_arrays(data) -> dict:
+    """Copy the points, cells and normals of VTK polydata into NumPy arrays."""
+    from vtk.util.numpy_support import vtk_to_numpy
+
+    cells = {}
+    for name, source in (
+        ("polys", data.GetPolys()),
+        ("lines", data.GetLines()),
+        ("verts", data.GetVerts()),
+        ("strips", data.GetStrips()),
+    ):
+        if source.GetNumberOfCells():
+            cells[name] = (
+                vtk_to_numpy(source.GetOffsetsArray()).copy(),
+                vtk_to_numpy(source.GetConnectivityArray()).copy(),
+            )
+    normals = data.GetPointData().GetNormals()
+    return {
+        "points": vtk_to_numpy(data.GetPoints().GetData()).copy(),
+        "cells": cells,
+        "normals": None if normals is None else vtk_to_numpy(normals).copy(),
+    }
+
+
+def _mesh_record(actor, role: str, surfaces: tuple, rays, geometry_cache: dict):
+    """Return the plain mesh payload of one actor, or ``None`` if it is empty."""
+    mapper = actor.GetMapper()
+    mapper.Update()
+    data = mapper.GetInput()
+    if data is None or data.GetPoints() is None:
+        return None
+    geometry_key = data.GetAddressAsString("")
+    if geometry_key not in geometry_cache:
+        geometry_cache[geometry_key] = _polydata_arrays(data)
+    matrix = actor.GetMatrix()
+    prop = actor.GetProperty()
+    color = tuple(prop.GetColor())
+    color_index = min(
+        range(len(rays._rgb_colors)),
+        key=lambda i: np.linalg.norm(np.asarray(rays._rgb_colors[i]) - color),
+    )
+    return {
+        **geometry_cache[geometry_key],
+        "matrix": np.array(
+            [[matrix.GetElement(i, j) for j in range(4)] for i in range(4)]
+        ),
+        "color": color,
+        "color_index": color_index,
+        "opacity": prop.GetOpacity(),
+        "ambient": prop.GetAmbient(),
+        "diffuse": prop.GetDiffuse(),
+        "specular": prop.GetSpecular(),
+        "power": prop.GetSpecularPower(),
+        "linewidth": prop.GetLineWidth(),
+        "role": role,
+        "surfaces": surfaces,
+    }
+
+
+def prepare_3d(snapshot, parameters, progress, cancelled):
+    """Return VTK polydata arrays without any native rendering context."""
+    from optiland.visualization.system.rays import Rays3D
+    from optiland.visualization.system.system import OpticalSystem
+
+    progress("Restoring optical snapshot")
+    optic = snapshot.restore()
+    rays = Rays3D(optic)
+    scene = _Scene3D(optic, rays, progress)
+    progress("Tracing 3D rays")
+    # Keep the existing 24 rim rays and include the chief with ordinary VTK
+    # ray styling and depth. There is no foreground/overlay actor.
+    scene.add_rays(trace_layout_rays(rays, 25, "ring", progress, cancelled))
+    system = OpticalSystem(optic, rays, projection="3d")
+    system._identify_components()
+    scene.add_components(system)
+    scene.add_overlays()
     meshes = []
     geometry_cache = {}
-    for index, (actor, role, surfaces) in enumerate(groups):
-        progress("Preparing display arrays", index, len(groups))
-        mapper = actor.GetMapper()
-        mapper.Update()
-        data = mapper.GetInput()
-        if data is None or data.GetPoints() is None:
-            continue
-        geometry_key = data.GetAddressAsString("")
-        if geometry_key not in geometry_cache:
-            cells = {}
-            for name, source in (
-                ("polys", data.GetPolys()),
-                ("lines", data.GetLines()),
-                ("verts", data.GetVerts()),
-                ("strips", data.GetStrips()),
-            ):
-                if source.GetNumberOfCells():
-                    cells[name] = (
-                        vtk_to_numpy(source.GetOffsetsArray()).copy(),
-                        vtk_to_numpy(source.GetConnectivityArray()).copy(),
-                    )
-            geometry_cache[geometry_key] = {
-                "points": vtk_to_numpy(data.GetPoints().GetData()).copy(),
-                "cells": cells,
-                "normals": vtk_to_numpy(data.GetPointData().GetNormals()).copy()
-                if data.GetPointData().GetNormals() is not None
-                else None,
-            }
-        matrix = actor.GetMatrix()
-        prop = actor.GetProperty()
-        color = tuple(prop.GetColor())
-        color_index = min(
-            range(len(rays._rgb_colors)),
-            key=lambda i: np.linalg.norm(np.asarray(rays._rgb_colors[i]) - color),
-        )
-        meshes.append(
-            {
-                **geometry_cache[geometry_key],
-                "matrix": np.array(
-                    [[matrix.GetElement(i, j) for j in range(4)] for i in range(4)]
-                ),
-                "color": color,
-                "color_index": color_index,
-                "opacity": prop.GetOpacity(),
-                "ambient": prop.GetAmbient(),
-                "diffuse": prop.GetDiffuse(),
-                "specular": prop.GetSpecular(),
-                "power": prop.GetSpecularPower(),
-                "linewidth": prop.GetLineWidth(),
-                "role": role,
-                "surfaces": surfaces,
-            }
-        )
+    for index, (actor, role, surfaces) in enumerate(scene.groups):
+        progress("Preparing display arrays", index, len(scene.groups))
+        mesh = _mesh_record(actor, role, surfaces, rays, geometry_cache)
+        if mesh is not None:
+            meshes.append(mesh)
     check_cancelled(cancelled)
     return {"name": optic.name, "meshes": _batch_ray_meshes(meshes)}
 

@@ -20,6 +20,53 @@ if TYPE_CHECKING:
     from optiland.nonsequential.components.compound import CompoundComponent
 
 
+def _rim_array(yz_points: list[tuple[float, float]]) -> np.ndarray:
+    """Convert (y, z) pairs to an (N, 3) local-frame array with x = 0.
+
+    Args:
+        yz_points: Sequence of (y, z) coordinates.
+
+    Returns:
+        Array of shape (N, 3).
+    """
+    return np.array([[0.0, y, z] for y, z in yz_points])
+
+
+def _rim_paths(
+    front_r: float,
+    back_r: float,
+    front_z: np.ndarray,
+    back_z: np.ndarray,
+) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """Rim/annulus (y, z) paths joining the front and back faces of a lens.
+
+    Args:
+        front_r: Front aperture radius.
+        back_r: Back aperture radius.
+        front_z: Local-frame front-face sag profile (bottom to top).
+        back_z: Local-frame back-face sag profile (bottom to top).
+
+    Returns:
+        Tuple of (top rim path, bottom rim path), each a list of (y, z) pairs.
+    """
+    wider_r = max(front_r, back_r)
+    front_top, back_top = (front_r, front_z[-1]), (back_r, back_z[-1])
+    front_bot, back_bot = (-front_r, front_z[0]), (-back_r, back_z[0])
+    wide_front_top, wide_back_top = (wider_r, front_z[-1]), (wider_r, back_z[-1])
+    wide_front_bot, wide_back_bot = (-wider_r, front_z[0]), (-wider_r, back_z[0])
+    if front_r > back_r:
+        return (
+            [wide_front_top, wide_back_top, back_top],
+            [back_bot, wide_back_bot, wide_front_bot],
+        )
+    if back_r > front_r:
+        return (
+            [front_top, wide_front_top, wide_back_top],
+            [wide_back_bot, wide_front_bot, front_bot],
+        )
+    return [front_top, back_top], [back_bot, front_bot]
+
+
 class LensRenderer2D(ComponentRenderer2D):
     """Renders a Lens as a filled cross-section polygon in 2D.
 
@@ -90,58 +137,10 @@ class LensRenderer2D(ComponentRenderer2D):
             g = local_pts @ rot.T + translation
             return g[:, h_idx], g[:, v_idx]
 
-        wider_r = max(front_r, back_r)
-
         # Determine edge and annulus paths based on which face is wider
-        if front_r > back_r:
-            rts_h, rts_v = pts2d(
-                np.array(
-                    [
-                        [0.0, wider_r, front_z_local[-1]],
-                        [0.0, wider_r, back_z_local[-1]],
-                        [0.0, back_r, back_z_local[-1]],
-                    ]
-                )
-            )
-            rbs_h, rbs_v = pts2d(
-                np.array(
-                    [
-                        [0.0, -back_r, back_z_local[0]],
-                        [0.0, -wider_r, back_z_local[0]],
-                        [0.0, -wider_r, front_z_local[0]],
-                    ]
-                )
-            )
-        elif back_r > front_r:
-            rts_h, rts_v = pts2d(
-                np.array(
-                    [
-                        [0.0, front_r, front_z_local[-1]],
-                        [0.0, wider_r, front_z_local[-1]],
-                        [0.0, wider_r, back_z_local[-1]],
-                    ]
-                )
-            )
-            rbs_h, rbs_v = pts2d(
-                np.array(
-                    [
-                        [0.0, -wider_r, back_z_local[0]],
-                        [0.0, -wider_r, front_z_local[0]],
-                        [0.0, -front_r, front_z_local[0]],
-                    ]
-                )
-            )
-        else:
-            rts_h, rts_v = pts2d(
-                np.array(
-                    [[0.0, front_r, front_z_local[-1]], [0.0, back_r, back_z_local[-1]]]
-                )
-            )
-            rbs_h, rbs_v = pts2d(
-                np.array(
-                    [[0.0, -back_r, back_z_local[0]], [0.0, -front_r, front_z_local[0]]]
-                )
-            )
+        top_yz, bottom_yz = _rim_paths(front_r, back_r, front_z_local, back_z_local)
+        rts_h, rts_v = pts2d(_rim_array(top_yz))
+        rbs_h, rbs_v = pts2d(_rim_array(bottom_yz))
 
         # Contour: front (bottom->top) -> rim top -> back (top->bottom) -> rim bottom
         contour_h = np.concatenate([fh, rts_h, bh[::-1], rbs_h])

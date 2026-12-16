@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor
 import optiland.backend as be
 from optiland.visualization.system.surface import Surface2D
 from optiland.visualization.system.utils import transform
+from optiland_gui.theme.tokens import MODES, resolve_tokens
 
 
 @dataclass
@@ -58,6 +59,13 @@ class LayoutHighlightController(QObject):
             id(scene): live
             for scene, live in zip(scene_surfaces, identities, strict=True)
         }
+        bodies, surfaces, boundaries, represented = self._scan_artists(artists, lookup)
+        references = self._reference_markers(scene_surfaces, identities, represented)
+        self.install_bindings(bodies, surfaces, boundaries, references)
+
+    @staticmethod
+    def _scan_artists(artists, lookup):
+        """Map scene artists to live surfaces, boundaries and represented ids."""
         represented = set()
         boundaries = {}
         bodies, surfaces = {}, {}
@@ -84,10 +92,15 @@ class LayoutHighlightController(QObject):
                     live = lookup[id(surface)]
                     surfaces[artist] = live
                     represented.add(id(live))
+        return bodies, surfaces, boundaries, represented
 
-        # Reference planes omitted by the ordinary renderer receive a short,
-        # dashed schematic surface marker only while selected/hovered. Adding
-        # an artist (rather than plotting it) leaves data limits unchanged.
+    def _reference_markers(self, scene_surfaces, identities, represented):
+        """Compute schematic markers for reference planes without a drawn artist.
+
+        Reference planes omitted by the ordinary renderer receive a short,
+        dashed schematic surface marker only while selected/hovered. Adding
+        an artist (rather than plotting it) leaves data limits unchanged.
+        """
         span = abs(self.axes.get_ylim()[1] - self.axes.get_ylim()[0])
         radius = max(span * 0.025, 0.1)
         references = {}
@@ -101,7 +114,7 @@ class LayoutHighlightController(QObject):
             if not (np.isfinite(z) & np.isfinite(y)).any():
                 continue
             references[live] = (z, y)
-        self.install_bindings(bodies, surfaces, boundaries, references)
+        return references
 
     def install_bindings(
         self, body_artists, surface_artists, boundary_coordinates, reference_coordinates
@@ -140,11 +153,25 @@ class LayoutHighlightController(QObject):
             normal["color"] = artist.get_color()
         self.bindings.append(ArtistBinding(artist, surfaces, body, normal, overlay))
 
+    @staticmethod
+    def _style_artist(binding, kind, color):
+        """Apply the selected or hovered look of ``color`` to one artist."""
+        artist = binding.artist
+        rgb = (color.redF(), color.greenF(), color.blueF())
+        if binding.body:
+            artist.set_facecolor((*rgb, 0.28 if kind == "selected" else 0.18))
+            artist.set_edgecolor(rgb)
+            artist.set_linewidth(1.5)
+        else:
+            artist.set_color(rgb)
+            artist.set_linewidth(2.4 if kind == "selected" else 2.1)
+
     @Slot()
     def apply(self):
         # Match the desktop theme's selection accent (dark) / focused
         # selection accent (light), rather than an unrelated native palette.
-        selected = QColor("#007ACC" if self.theme() == "dark" else "#6C757D")
+        mode = self.theme()
+        selected = QColor(resolve_tokens(mode if mode in MODES else "dark")["accent"])
         hover = selected.lighter(140)
         for binding in self.bindings:
             kind = (
@@ -157,14 +184,7 @@ class LayoutHighlightController(QObject):
                 artist.set(**binding.normal)
                 continue
             color = selected if kind == "selected" else hover
-            rgb = (color.redF(), color.greenF(), color.blueF())
-            if binding.body:
-                artist.set_facecolor((*rgb, 0.28 if kind == "selected" else 0.18))
-                artist.set_edgecolor(rgb)
-                artist.set_linewidth(1.5)
-            else:
-                artist.set_color(rgb)
-                artist.set_linewidth(2.4 if kind == "selected" else 2.1)
+            self._style_artist(binding, kind, color)
             artist.set_visible(True)
         if self.bindings:
             self.canvas.draw_idle()

@@ -60,6 +60,8 @@ from .property_summaries import (
     polarization_summary,
     wavelengths_summary,
 )
+from .theme.engine import current_theme
+from .utils.variants import set_variant
 from .widgets.field_map import FieldMap
 from .widgets.spectrum_strip import SpectrumStrip, wavelength_swatch
 from .widgets.spinbox_hit_areas import DoubleSpinBox
@@ -201,7 +203,9 @@ class _NavDelegate(QStyledItemDelegate):
             text = nav.selected_text_color
             muted = QColor(text)
             muted.setAlphaF(0.78)
-        accent = nav.accent_color if nav is not None else QColor("#007ACC")
+        accent = (
+            nav.accent_color if nav is not None else current_theme().color("accent")
+        )
 
         rect = QRectF(option.rect)
         painter.save()
@@ -250,7 +254,13 @@ class _NavTree(QTreeWidget):
         self._item = QColor()
         self._muted = QColor()
         self._selected_text = QColor()
-        self._accent = QColor("#007ACC")
+        self._accent = current_theme().color("accent")
+        current_theme().themeChanged.connect(self._refresh_accent)
+
+    def _refresh_accent(self) -> None:
+        """Re-read the accent token after a theme change and repaint."""
+        self._accent = current_theme().color("accent")
+        self.viewport().update()
 
     def _get_item(self) -> QColor:
         return self._item
@@ -591,6 +601,7 @@ class ApertureEditor(PropertyEditorBase):
         layout.addRow("Value:", self.spnApertureValue)
 
         self.btnApplyAperture = QPushButton("Apply Aperture Changes")
+        set_variant(self.btnApplyAperture, "primary")
         self.btnApplyAperture.setMaximumWidth(FIELD_MAX_WIDTH)
         layout.addRow("", self.btnApplyAperture)
 
@@ -807,6 +818,7 @@ class FieldsEditor(PropertyEditorBase):
         self.btnAddField = QPushButton("Add Field")
         self.btnRemoveField = QPushButton("Remove Field")
         self.btnApplyFields = QPushButton("Apply Field Changes")
+        set_variant(self.btnApplyFields, "primary")
         for button in (self.btnAddField, self.btnRemoveField, self.btnApplyFields):
             column.addWidget(button)
         row.addLayout(column, 1)
@@ -864,33 +876,43 @@ class FieldsEditor(PropertyEditorBase):
         """Loads field data from the current optical system into the table."""
         self.is_loading = True
         optic = self.connector.get_optic()
-        if optic and optic.fields and optic.fields.field_definition:
-            key = _FIELD_TYPE_MAP.get(type(optic.fields.field_definition))
-            if key is not None:
-                for i in range(self.cmbFieldType.count()):
-                    if self.cmbFieldType.itemData(i) == key:
-                        self.cmbFieldType.setCurrentIndex(i)
-                        break
+        self._select_field_type(optic)
         self._set_headers(field_unit(optic))
 
         self.tableFields.setRowCount(0)
         if optic and optic.fields:
-            num_fields = optic.fields.num_fields
-            self.tableFields.setRowCount(num_fields)
-            for i, field_obj in enumerate(optic.fields.fields):
-                self.tableFields.setVerticalHeaderItem(i, QTableWidgetItem(str(i)))
-                for column, value in enumerate(
-                    (
-                        field_obj.x,
-                        field_obj.y,
-                        field_obj.vx,
-                        field_obj.vy,
-                        field_obj.weight,
-                    )
-                ):
-                    self._set_cell(i, column, self._cell_text(value))
+            self._fill_field_rows(optic)
         self.is_loading = False
         self._update_map()
+
+    def _select_field_type(self, optic) -> None:
+        """Select the combo entry that matches the optic's field definition."""
+        if not (optic and optic.fields and optic.fields.field_definition):
+            return
+        key = _FIELD_TYPE_MAP.get(type(optic.fields.field_definition))
+        if key is None:
+            return
+        for i in range(self.cmbFieldType.count()):
+            if self.cmbFieldType.itemData(i) == key:
+                self.cmbFieldType.setCurrentIndex(i)
+                break
+
+    def _fill_field_rows(self, optic) -> None:
+        """Write one table row per field of ``optic``."""
+        num_fields = optic.fields.num_fields
+        self.tableFields.setRowCount(num_fields)
+        for i, field_obj in enumerate(optic.fields.fields):
+            self.tableFields.setVerticalHeaderItem(i, QTableWidgetItem(str(i)))
+            for column, value in enumerate(
+                (
+                    field_obj.x,
+                    field_obj.y,
+                    field_obj.vx,
+                    field_obj.vy,
+                    field_obj.weight,
+                )
+            ):
+                self._set_cell(i, column, self._cell_text(value))
 
     @Slot()
     def apply_field_type_change(self):
@@ -1037,8 +1059,6 @@ class WavelengthsEditor(PropertyEditorBase):
     wavelengths on the spectrum.
     """
 
-    _PRIMARY_STAR = QColor("#E8A317")
-
     def init_ui(self):
         """Initializes the UI for the wavelengths editor."""
         main_layout = QVBoxLayout(self)
@@ -1107,6 +1127,7 @@ class WavelengthsEditor(PropertyEditorBase):
         self.btnSetPrimary.setToolTip("Set the selected wavelength as primary")
         self.btnApplyWavelengths = QPushButton("Apply Changes")
         self.btnApplyWavelengths.setToolTip("Apply edits made in the table")
+        set_variant(self.btnApplyWavelengths, "primary")
         button_layout.addWidget(self.btnAddWavelength, 0, 0)
         button_layout.addWidget(self.btnRemoveWavelength, 0, 1)
         button_layout.addWidget(self.btnSetPrimary, 1, 0)
@@ -1119,8 +1140,9 @@ class WavelengthsEditor(PropertyEditorBase):
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(self._PRIMARY_STAR, 1.2))
-        painter.setBrush(self._PRIMARY_STAR if filled else Qt.BrushStyle.NoBrush)
+        star = current_theme().color("warning")
+        painter.setPen(QPen(star, 1.2))
+        painter.setBrush(star if filled else Qt.BrushStyle.NoBrush)
         points = []
         for k in range(10):
             radius = 6.0 if k % 2 == 0 else 2.6
@@ -1292,25 +1314,7 @@ class WavelengthsEditor(PropertyEditorBase):
             return
         wavelengths = optic.wavelengths.wavelengths
         try:
-            drafts: list[tuple[float, float]] = []
-            for row, wavelength in enumerate(wavelengths):
-                value_item = self.tableWavelengths.item(row, 0)
-                weight_item = self.tableWavelengths.item(row, 3)
-                value = (
-                    wavelength.value
-                    if value_item.text() == value_item.data(BASELINE_ROLE)
-                    else float(value_item.text())
-                )
-                weight = (
-                    wavelength.weight
-                    if weight_item.text() == weight_item.data(BASELINE_ROLE)
-                    else float(weight_item.text())
-                )
-                if not (math.isfinite(value) and value > 0):
-                    raise ValueError("Wavelengths must be finite and positive")
-                if not (math.isfinite(weight) and weight >= 0):
-                    raise ValueError("Weights must be finite and non-negative")
-                drafts.append((value, weight))
+            drafts = self._read_wavelength_drafts(wavelengths)
         except (ValueError, AttributeError):
             self.load_data()
             return
@@ -1326,6 +1330,33 @@ class WavelengthsEditor(PropertyEditorBase):
                 wavelength._value_in_um = value
             wavelength.weight = weight
         self._notify_optical_edit()
+
+    def _read_wavelength_drafts(self, wavelengths) -> list[tuple[float, float]]:
+        """Read and validate the (value, weight) pair of every table row.
+
+        Raises:
+            ValueError: If a cell is not a valid number or is out of range.
+            AttributeError: If a table cell is missing.
+        """
+        drafts: list[tuple[float, float]] = []
+        for row, wavelength in enumerate(wavelengths):
+            value_item = self.tableWavelengths.item(row, 0)
+            weight_item = self.tableWavelengths.item(row, 3)
+            value = self._draft_cell(value_item, wavelength.value)
+            weight = self._draft_cell(weight_item, wavelength.weight)
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError("Wavelengths must be finite and positive")
+            if not (math.isfinite(weight) and weight >= 0):
+                raise ValueError("Weights must be finite and non-negative")
+            drafts.append((value, weight))
+        return drafts
+
+    @staticmethod
+    def _draft_cell(item: QTableWidgetItem, current: float) -> float:
+        """Return ``current`` for an untouched cell, else the parsed cell text."""
+        if item.text() == item.data(BASELINE_ROLE):
+            return current
+        return float(item.text())
 
 
 class PolarizationEditor(PropertyEditorBase):
@@ -1374,11 +1405,12 @@ class PolarizationEditor(PropertyEditorBase):
 
         self.lblError = QLabel()
         self.lblError.setWordWrap(True)
-        self.lblError.setStyleSheet("color: red;")
+        self.lblError.setObjectName("SysPropError")
         self.lblError.hide()
         main_layout.addWidget(self.lblError)
 
         self.btnApply = QPushButton("Apply Polarization")
+        set_variant(self.btnApply, "primary")
         main_layout.addWidget(self.btnApply)
         self.lblApplied = QLabel()
         self.lblApplied.setWordWrap(True)

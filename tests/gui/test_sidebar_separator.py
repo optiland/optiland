@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import QDockWidget, QMainWindow, QStyle, QTextEdit, QWidg
 
 from optiland_gui.main_window import MainWindow
 from optiland_gui.panel_manager import PanelManager
+from optiland_gui.theme import render_mode_qss
 
 
 class SeparatorWindow(MainWindow):
@@ -66,8 +66,7 @@ class SeparatorWindow(MainWindow):
 @pytest.fixture(params=["light", "dark"])
 def separator_window(qapp, request):
     window = SeparatorWindow()
-    styles = Path(__file__).parents[2] / "optiland_gui/resources/styles"
-    window.setStyleSheet((styles / f"{request.param}_theme.qss").read_text())
+    window.setStyleSheet(render_mode_qss(request.param))
     window._setup_layout()
     window.show()
     window.resizeDocks([window.panel_manager.sidebar], [100], Qt.Horizontal)

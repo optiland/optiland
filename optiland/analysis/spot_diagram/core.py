@@ -23,7 +23,7 @@ from .plotting import (
     plot_field,
     setup_plot_layout,
 )
-from .reference import SpotReferenceType, create_reference_strategy
+from .reference import SpotReferenceType, create_reference_strategy, weighted_mean
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -40,11 +40,14 @@ class SpotData:
         x: Array of x-coordinates.
         y: Array of y-coordinates.
         intensity: Array of intensity values.
+        weight: Pupil apodization of each ray, its share in the centroid and
+            RMS radius. None if the pupil is not apodized (equal weights).
     """
 
     x: be.array
     y: be.array
     intensity: be.array
+    weight: be.array | None = None
 
 
 class SpotDiagram(BaseAnalysis):
@@ -340,12 +343,17 @@ class SpotDiagram(BaseAnalysis):
         """Calculates the geometric centroid of each spot for the reference
         wavelength.
 
+        With a pupil apodization, each ray is weighted by it.
+
         Returns:
             A list of (x, y) centroid coordinates for each field.
         """
         ref_idx = self._analysis_ref_wavelength_index
         return [
-            (be.mean(field_data[ref_idx].x), be.mean(field_data[ref_idx].y))
+            (
+                weighted_mean(field_data[ref_idx].x, field_data[ref_idx].weight),
+                weighted_mean(field_data[ref_idx].y, field_data[ref_idx].weight),
+            )
             for field_data in self.data
         ]
 
@@ -367,13 +375,18 @@ class SpotDiagram(BaseAnalysis):
     def rms_spot_radius(self) -> list[list[BEArray]]:
         """Calculates the root-mean-square (RMS) spot radius for each spot.
 
+        With a pupil apodization, each ray is weighted by it. Losses along the
+        system (coatings, absorption) do not change the weights.
+
         Returns:
             A nested list of RMS radii for each field and wavelength.
         """
         centered_data = self._center_spots(self.data)
         return [
             [
-                be.sqrt(be.mean(wave_data.x**2 + wave_data.y**2))
+                be.sqrt(
+                    weighted_mean(wave_data.x**2 + wave_data.y**2, wave_data.weight)
+                )
                 for wave_data in field_data
             ]
             for field_data in centered_data
@@ -458,6 +471,7 @@ class SpotDiagram(BaseAnalysis):
                     x=sd.x - cx,
                     y=sd.y - cy,
                     intensity=be.copy(sd.intensity),
+                    weight=sd.weight,
                 )
                 for sd in field_list
             ]
@@ -516,6 +530,11 @@ class SpotDiagram(BaseAnalysis):
 
         # Ignore rays with zero intensity
         mask = i_g > 0
+        # The intensity at the first surface is the launch intensity, i.e. the
+        # apodization alone, before any coating or absorption loss
+        weight = None
+        if self.optic.apodization is not None:
+            weight = surf_group.intensity[0, :][mask]
         x_g, y_g, z_g, i_g = x_g[mask], y_g[mask], z_g[mask], i_g[mask]
 
         if coordinates == "local":
@@ -525,7 +544,7 @@ class SpotDiagram(BaseAnalysis):
         else:
             x_plot, y_plot = x_g, y_g
 
-        return SpotData(x=x_plot, y=y_plot, intensity=i_g)
+        return SpotData(x=x_plot, y=y_plot, intensity=i_g, weight=weight)
 
     def _prepare_airy_disk_data(self) -> dict:
         """Prepares all necessary data for plotting the Airy disk.

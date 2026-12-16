@@ -10,6 +10,8 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from optiland_gui.theme.engine import current_theme
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -51,9 +53,10 @@ class FieldMap(QWidget):
         self._points: list[tuple[float, float]] = []
         self._weights: list[float] = []
         self._unit = ""
-        self._line = QColor("#4A4A4A")
-        self._text = QColor("#8B929B")
-        self._dot = QColor("#007ACC")
+        theme = current_theme()
+        self._line = theme.color("q-line")
+        self._text = theme.color("q-text")
+        self._dot = theme.color("q-dot")
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setFixedSize(132, 132)
 

@@ -59,46 +59,56 @@ def normalized_parameters(name: str, supplied: dict) -> dict:
     return result
 
 
-def validate_workload(
-    name: str, params: dict, view: dict, surfaces: int, fields: int, wavelengths: int
-) -> int:
-    """Reject unsafe GUI allocations using the parameters' actual dimensions.
+_SAMPLING_KEYS = (
+    "num_rays",
+    "num_points",
+    "num_rays_for_fit",
+    "num_rings",
+    "num_fields",
+    "num_steps",
+    "num_terms",
+    "grid_size",
+    "image_size",
+)
+_FAN_ANALYSES = ("OPD Fan", "Ray Fan", "Best-Fit Ray Fan")
 
-    This is a conservative working-set estimate, not a promise of peak memory.
-    No sampling settings are silently reduced; larger jobs can be run explicitly
-    through the scripting API. The isolated worker remains cancellable.
-    """
-    for key in (
-        "num_rays",
-        "num_points",
-        "num_rays_for_fit",
-        "num_rings",
-        "num_fields",
-        "num_steps",
-        "num_terms",
-        "grid_size",
-        "image_size",
-    ):
+
+def _is_positive_int(value: object) -> bool:
+    """Return whether ``value`` is an int (not a bool) of at least 1."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _check_settings(params: dict, view: dict) -> None:
+    """Reject non-positive sampling settings and non-2D projections."""
+    for key in _SAMPLING_KEYS:
         value = params.get(key)
-        if value is not None and (
-            isinstance(value, bool) or not isinstance(value, int) or value < 1
-        ):
+        if value is not None and not _is_positive_int(value):
             raise ValueError(f"{key} must be a positive integer.")
     if view.get("projection", "2d") != "2d":
         raise ValueError("Analysis pages currently support 2D projections only.")
-    n = params.get("num_rays", params.get("num_points", 1))
+
+
+def _ray_count(name: str, params: dict, n: int) -> int:
+    """Return the number of rays one field traces.
+
+    Args:
+        name: Analysis name.
+        params: Constructor arguments.
+        n: The ``num_rays`` (or ``num_points``) setting.
+    """
     rings = params.get("num_rings")
     distribution = params.get("distribution", "grid")
     if rings is not None:
-        rays = 1 + 3 * rings * (rings + 1)
-    elif name in ("OPD Fan", "Ray Fan", "Best-Fit Ray Fan"):
-        rays = n
-    elif "PSF" in name or name == "FFT MTF" or distribution in ("grid", "hexapolar"):
-        rays = 4 * n * n
-    else:
-        rays = n
-    num_fields = params.get("num_fields", fields)
-    steps = params.get("num_steps", 1)
+        return 1 + 3 * rings * (rings + 1)
+    if name in _FAN_ANALYSES:
+        return n
+    if "PSF" in name or name == "FFT MTF" or distribution in ("grid", "hexapolar"):
+        return 4 * n * n
+    return n
+
+
+def _check_display_limits(name: str, num_fields: int, steps: int) -> None:
+    """Reject analyses with more plots than one page can show."""
     if (
         name in ("Spot Diagram", "Ray Fan", "Best-Fit Ray Fan", "OPD Fan")
         and num_fields > 32
@@ -109,20 +119,18 @@ def validate_workload(
             "Through-focus display is limited to 64 field/focus plots; "
             "reduce num_steps or fields."
         )
-    grid = params.get("grid_size") or 2 * n
-    image = params.get("image_size") or grid
-    ray_bytes = rays * max(2, surfaces) * 12 * 8
-    retained_bytes = rays * max(1, num_fields) * max(1, wavelengths) * steps * 6 * 8
-    fit_rays = params.get("num_rays_for_fit", 0)
-    ray_bytes += 4 * fit_rays * fit_rays * max(2, surfaces) * 12 * 8
-    retained_bytes += rays * params.get("num_terms", 0) * 8
+
+
+def _plot_points(view: dict) -> int:
+    """Return the plot sampling of a view, which must be a positive integer."""
     plot_points = view.get("num_points", 256)
-    if (
-        isinstance(plot_points, bool)
-        or not isinstance(plot_points, int)
-        or plot_points < 1
-    ):
+    if not _is_positive_int(plot_points):
         raise ValueError("Plot num_points must be a positive integer.")
+    return plot_points
+
+
+def _check_mmdft_sizing(name: str, params: dict) -> None:
+    """Reject an MMDFT pixel pitch without an explicit, bounded image size."""
     if (
         name == "MMDFT PSF"
         and params.get("pixel_pitch") is not None
@@ -132,12 +140,43 @@ def validate_workload(
             "Set an explicit image_size when specifying MMDFT pixel_pitch; "
             "automatic sizing is unbounded."
         )
+
+
+def _image_bytes(name: str, grid: int, image: int, plot_points: int) -> int:
+    """Estimate the bytes of the PSF/MTF grids and the plotted images."""
     image_bytes = 0
     if "PSF" in name or name == "FFT MTF":
         image_bytes = (grid * grid + image * image) * 16 * 12
     if "PSF" in name or name in ("OPD", "Zernike OPD"):
         image_bytes += plot_points * plot_points * 8 * 8
-    estimate = ray_bytes + retained_bytes + image_bytes
+    return image_bytes
+
+
+def validate_workload(
+    name: str, params: dict, view: dict, surfaces: int, fields: int, wavelengths: int
+) -> int:
+    """Reject unsafe GUI allocations using the parameters' actual dimensions.
+
+    This is a conservative working-set estimate, not a promise of peak memory.
+    No sampling settings are silently reduced; larger jobs can be run explicitly
+    through the scripting API. The isolated worker remains cancellable.
+    """
+    _check_settings(params, view)
+    n = params.get("num_rays", params.get("num_points", 1))
+    rays = _ray_count(name, params, n)
+    num_fields = params.get("num_fields", fields)
+    steps = params.get("num_steps", 1)
+    _check_display_limits(name, num_fields, steps)
+    grid = params.get("grid_size") or 2 * n
+    image = params.get("image_size") or grid
+    ray_bytes = rays * max(2, surfaces) * 12 * 8
+    retained_bytes = rays * max(1, num_fields) * max(1, wavelengths) * steps * 6 * 8
+    fit_rays = params.get("num_rays_for_fit", 0)
+    ray_bytes += 4 * fit_rays * fit_rays * max(2, surfaces) * 12 * 8
+    retained_bytes += rays * params.get("num_terms", 0) * 8
+    plot_points = _plot_points(view)
+    _check_mmdft_sizing(name, params)
+    estimate = ray_bytes + retained_bytes + _image_bytes(name, grid, image, plot_points)
     if estimate > MAX_WORKING_BYTES:
         raise ValueError(
             f"{name} settings require an estimated {estimate / 2**20:.0f} MiB "

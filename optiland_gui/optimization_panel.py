@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -43,14 +43,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.theme.icons import icon
+from optiland_gui.utils.variants import set_variant
+
 from .config import DEFAULT_TAB_POSITION
 from .widgets.merit_table import (
-    CATEGORY_COLORS,
     MeritSummary,
     NumberEditDelegate,
     OperandTypeDelegate,
     RangeBarDelegate,
     ShareBarDelegate,
+    category_color,
     draw_icon,
     filter_operand_types,
     fraction_in_range,
@@ -359,7 +363,7 @@ class AddOperandDialog(QDialog):
             self._apply_initial_od(initial_od)
 
         self._error_label = QLabel("")
-        self._error_label.setStyleSheet("color: #e57373;")
+        self._error_label.setObjectName("OptDialogError")
         self._error_label.setVisible(False)
         layout.addWidget(self._error_label)
 
@@ -469,76 +473,91 @@ class AddOperandDialog(QDialog):
 
     def _create_widget(self, name: str, info: dict) -> QWidget:
         """Create a widget based on metadata."""
-        w_type = info.get("type", "int")
+        factories = {
+            "int": self._create_int_widget,
+            "float": self._create_float_widget,
+            "choice": self._create_choice_widget,
+            "wavelength": self._create_wavelength_widget,
+            "tuple": self._create_tuple_widget,
+        }
+        factory = factories.get(info.get("type", "int"), self._create_text_widget)
+        return factory(name, info)
 
-        if w_type == "int":
-            w = SpinBox()
-            w.setRange(info.get("min", 0), info.get("max", 9999))
+    def _create_int_widget(self, name: str, info: dict) -> QWidget:
+        """Create the spin box of an integer parameter."""
+        w = SpinBox()
+        w.setRange(info.get("min", 0), info.get("max", 9999))
 
-            default = info.get("default", 1)
-            if "surface" in name.lower():
-                optic = self._connector.get_optic()
-                if optic:
-                    # Default to image surface (last surface)
-                    default = max(0, optic.surface_group.num_surfaces - 1)
+        default = info.get("default", 1)
+        if "surface" in name.lower():
+            optic = self._connector.get_optic()
+            if optic:
+                # Default to image surface (last surface)
+                default = max(0, optic.surface_group.num_surfaces - 1)
 
-            w.setValue(default)
-            return w
+        w.setValue(default)
+        return w
 
-        if w_type == "float":
-            w = DoubleSpinBox()
-            if name in ["Hx", "Hy", "Px", "Py"]:
-                w.setRange(-1.0, 1.0)
-            else:
-                w.setRange(info.get("min", -1e9), info.get("max", 1e9))
-            w.setDecimals(info.get("decimals", 4))
-            w.setValue(info.get("default", 0.0))
-            return w
+    def _create_float_widget(self, name: str, info: dict) -> QWidget:
+        """Create the double spin box of a float parameter."""
+        w = DoubleSpinBox()
+        if name in ["Hx", "Hy", "Px", "Py"]:
+            w.setRange(-1.0, 1.0)
+        else:
+            w.setRange(info.get("min", -1e9), info.get("max", 1e9))
+        w.setDecimals(info.get("decimals", 4))
+        w.setValue(info.get("default", 0.0))
+        return w
 
-        if w_type == "choice":
-            w = QComboBox()
-            w.addItems(info.get("options", []))
-            idx = w.findText(info.get("default", ""))
-            if idx >= 0:
-                w.setCurrentIndex(idx)
-            return w
+    def _create_choice_widget(self, name: str, info: dict) -> QWidget:
+        """Create the combo box of a parameter with fixed options."""
+        w = QComboBox()
+        w.addItems(info.get("options", []))
+        idx = w.findText(info.get("default", ""))
+        if idx >= 0:
+            w.setCurrentIndex(idx)
+        return w
 
-        if w_type == "wavelength":
-            w = QComboBox()
-            w.addItem("Primary", userData="primary")
-            for display, val in self._connector.get_wavelength_options():
-                w.addItem(display, userData=val)
-            return w
+    def _create_wavelength_widget(self, name: str, info: dict) -> QWidget:
+        """Create the combo box listing the primary and system wavelengths."""
+        w = QComboBox()
+        w.addItem("Primary", userData="primary")
+        for display, val in self._connector.get_wavelength_options():
+            w.addItem(display, userData=val)
+        return w
 
-        if w_type == "tuple":
-            # For tuples like (Hx, Hy), use two spin boxes in HBox
-            container = QWidget()
-            h_layout = QHBoxLayout(container)
-            h_layout.setContentsMargins(0, 0, 0, 0)
+    def _create_tuple_widget(self, name: str, info: dict) -> QWidget:
+        """Create a pair of spin boxes for a tuple parameter such as (Hx, Hy)."""
+        container = QWidget()
+        h_layout = QHBoxLayout(container)
+        h_layout.setContentsMargins(0, 0, 0, 0)
 
-            w1 = DoubleSpinBox()
-            w2 = DoubleSpinBox()
+        w1 = DoubleSpinBox()
+        w2 = DoubleSpinBox()
 
-            if "coords" in name.lower():
-                w1.setRange(-1.0, 1.0)
-                w2.setRange(-1.0, 1.0)
-            else:
-                w1.setRange(-1e9, 1e9)
-                w2.setRange(-1e9, 1e9)
+        if "coords" in name.lower():
+            w1.setRange(-1.0, 1.0)
+            w2.setRange(-1.0, 1.0)
+        else:
+            w1.setRange(-1e9, 1e9)
+            w2.setRange(-1e9, 1e9)
 
-            w1.setDecimals(4)
-            w1.setValue(info.get("default", [0.0, 0.0])[0])
+        w1.setDecimals(4)
+        w1.setValue(info.get("default", [0.0, 0.0])[0])
 
-            w2.setDecimals(4)
-            w2.setValue(info.get("default", [0.0, 0.0])[1])
+        w2.setDecimals(4)
+        w2.setValue(info.get("default", [0.0, 0.0])[1])
 
-            h_layout.addWidget(w1)
-            h_layout.addWidget(w2)
+        h_layout.addWidget(w1)
+        h_layout.addWidget(w2)
 
-            # Monkey-patch a way to get the value
-            container.get_value = lambda: [w1.value(), w2.value()]
-            return container
+        # Monkey-patch a way to get the value
+        container.get_value = lambda: [w1.value(), w2.value()]
+        return container
 
+    @staticmethod
+    def _create_text_widget(name: str, info: dict) -> QWidget:
+        """Create the line edit used for any other parameter type."""
         return QLineEdit(str(info.get("default", "")))
 
     def _apply_initial_od(self, od: dict) -> None:
@@ -546,26 +565,26 @@ class AddOperandDialog(QDialog):
         input_data = od.get("input_data", {})
         for name, widget in self._param_widgets.items():
             if name in input_data:
-                val = input_data[name]
-                if hasattr(widget, "get_value"):  # Tuple container
-                    spinboxes = widget.findChildren(QDoubleSpinBox)
-                    if (
-                        len(spinboxes) >= 2
-                        and isinstance(val, list | tuple)
-                        and len(val) >= 2
-                    ):
-                        spinboxes[0].setValue(val[0])
-                        spinboxes[1].setValue(val[1])
-                elif isinstance(widget, QSpinBox | QDoubleSpinBox):
-                    widget.setValue(val)
-                elif isinstance(widget, QComboBox):
-                    idx = widget.findData(val)
-                    if idx < 0:
-                        idx = widget.findText(str(val))
-                    if idx >= 0:
-                        widget.setCurrentIndex(idx)
-                elif isinstance(widget, QLineEdit):
-                    widget.setText(str(val))
+                self._set_param_widget_value(widget, input_data[name])
+
+    @staticmethod
+    def _set_param_widget_value(widget: QWidget, val: object) -> None:
+        """Show ``val`` in a dynamic parameter widget of any supported kind."""
+        if hasattr(widget, "get_value"):  # Tuple container
+            spinboxes = widget.findChildren(QDoubleSpinBox)
+            if len(spinboxes) >= 2 and isinstance(val, list | tuple) and len(val) >= 2:
+                spinboxes[0].setValue(val[0])
+                spinboxes[1].setValue(val[1])
+        elif isinstance(widget, QSpinBox | QDoubleSpinBox):
+            widget.setValue(val)
+        elif isinstance(widget, QComboBox):
+            idx = widget.findData(val)
+            if idx < 0:
+                idx = widget.findText(str(val))
+            if idx >= 0:
+                widget.setCurrentIndex(idx)
+        elif isinstance(widget, QLineEdit):
+            widget.setText(str(val))
 
     def accept(self) -> None:
         """Validate before accepting."""
@@ -799,15 +818,16 @@ class OptimizationPanel(QWidget):
         outer.setContentsMargins(4, 4, 4, 4)
         outer.setSpacing(6)
 
-        # Run / Stop and the run outcome stay above the splitter so they are
-        # reachable at any dock height.
-        run_layout = QHBoxLayout()
-        self.btnRun = QPushButton("▶  Run")
-        self.btnStop = QPushButton("■  Stop")
-        self.btnStop.setEnabled(False)
-        run_layout.addWidget(self.btnRun)
-        run_layout.addWidget(self.btnStop)
-        outer.addLayout(run_layout)
+        # Run / Stop / Reset live in the workspace context bar; the panel owns
+        # the actions and keeps their enabled state current.
+        self.run_action = QAction(icon("run"), "Run", self)
+        self.run_action.setToolTip("Run the optimizer")
+        self.stop_action = QAction(icon("stop"), "Stop", self)
+        self.stop_action.setToolTip("Stop the running optimization")
+        self.stop_action.setEnabled(False)
+        self.reset_action = QAction(icon("undo-2"), "Reset to start", self)
+        self.reset_action.setToolTip("Undo the applied optimization result")
+        self.reset_action.setEnabled(False)
 
         self.resultBar = OptimizationResultBar()
         outer.addWidget(self.resultBar)
@@ -866,7 +886,9 @@ class OptimizationPanel(QWidget):
         button = QPushButton(text)
         button.setObjectName(object_name)
         button.setProperty("flat", True)
-        button.setIcon(draw_icon(icon, "#9AA7B5"))
+        button.setIcon(draw_icon(icon, current_theme().token("text-secondary")))
+        # The workspace's one primary is the context bar's Run.
+        set_variant(button, "secondary")
         button.setToolTip(tooltip)
         return button
 
@@ -924,7 +946,8 @@ class OptimizationPanel(QWidget):
         self.btnRefreshVariables = QPushButton()
         self.btnRefreshVariables.setToolTip("Refresh current values")
         self.btnRefreshVariables.setFixedSize(25, 25)
-        self.btnRefreshVariables.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        set_variant(self.btnRefreshVariables, "ghost")
+        self.btnRefreshVariables.setIcon(icon("refresh"))
 
         btn_layout.addWidget(self.btnAddVariable)
         btn_layout.addWidget(self.btnRemoveVariable)
@@ -1010,10 +1033,12 @@ class OptimizationPanel(QWidget):
         self.btnRefreshOperands = QPushButton()
         self.btnRefreshOperands.setToolTip("Refresh current values")
         self.btnRefreshOperands.setFixedSize(25, 25)
-        self.btnRefreshOperands.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        set_variant(self.btnRefreshOperands, "ghost")
+        self.btnRefreshOperands.setIcon(icon("refresh"))
         self.btnSortOperands = QPushButton("Sort by %")
         self.btnSortOperands.setObjectName("btnSortOperands")
         self.btnSortOperands.setCheckable(True)
+        set_variant(self.btnSortOperands, "secondary")
         self.btnSortOperands.setToolTip(
             "Order operands by their contribution to the merit (largest first)."
         )
@@ -1038,6 +1063,7 @@ class OptimizationPanel(QWidget):
         self.operandProgress.setVisible(False)
         self.btnStopOperandRefresh = QPushButton("Cancel Update")
         self.btnStopOperandRefresh.setVisible(False)
+        set_variant(self.btnStopOperandRefresh, "danger")  # visible only while busy
         progress_layout.addWidget(self.lblOperandStatus, 1)
         progress_layout.addWidget(self.operandProgress)
         progress_layout.addWidget(self.btnStopOperandRefresh)
@@ -1256,8 +1282,9 @@ class OptimizationPanel(QWidget):
         self._tabs.currentChanged.connect(self._operand_visibility_changed)
         self.tblOperands.itemDoubleClicked.connect(self._on_operand_double_clicked)
 
-        self.btnRun.clicked.connect(self._on_run)
-        self.btnStop.clicked.connect(self._on_stop)
+        self.run_action.triggered.connect(self._on_run)
+        self.stop_action.triggered.connect(self._on_stop)
+        self.reset_action.triggered.connect(self._on_undo_applied)
         service = self.connector._optimization_service
         service.progressChanged.connect(self._on_optimization_progress)
         service.completed.connect(self._on_optimization_finished)
@@ -1526,7 +1553,7 @@ class OptimizationPanel(QWidget):
         target = od.get("target")
 
         cat_item = QTableWidgetItem(category)
-        cat_item.setForeground(QColor(CATEGORY_COLORS.get(category, "#8D969F")))
+        cat_item.setForeground(category_color(category))
         cat_item.setFlags(cat_item.flags() & ~Qt.ItemIsEditable)
         table.setItem(row, 0, cat_item)
 
@@ -1601,65 +1628,14 @@ class OptimizationPanel(QWidget):
             self._operand_rows_pending.clear()
             self._refresh_operands_table()
             return
-        muted = QColor("#8D969F")
         for index in sorted(self._operand_rows_pending)[:128]:
             self._operand_rows_pending.discard(index)
             table_row = self._row_of.get(index)
-            if (
-                table_row is None
-                or index >= len(previews.rows)
-                or table_row >= self.tblOperands.rowCount()
-            ):
+            if not self._operand_row_installable(index, table_row):
                 continue
             row = previews.rows[index]
-            value, state, error = row["value"], row["state"], row["error"]
-            if value is None:
-                text = {"pending": "Pending…", "error": "Error"}.get(state, "—")
-            else:
-                suffix = {
-                    "pending": " (updating)",
-                    "stale": " (stale)",
-                    "error": " (stale; error)",
-                }.get(state, "")
-                text = f"{value:.6f}{suffix}"
-            item = self.tblOperands.item(table_row, 2)
-            if item is None:
-                item = QTableWidgetItem()
-                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                self.tblOperands.setItem(table_row, 2, item)
-            item.setText(text)
-            if state == "error":
-                item.setForeground(QColor("#E57373"))
-            elif state == "current":
-                item.setData(Qt.ForegroundRole, None)
-            else:
-                item.setForeground(muted)
-            item.setToolTip(
-                error
-                or (
-                    "Previous value; awaiting an update"
-                    if state in {"pending", "stale"}
-                    else "Current optical revision"
-                )
-            )
-            share = row.get("share")
-            current_share = share if share is not None and state == "current" else None
-            share_item = self.tblOperands.item(table_row, 6)
-            if share_item is None:
-                share_item = QTableWidgetItem()
-                self.tblOperands.setItem(table_row, 6, share_item)
-            share_item.setText(
-                f"{share:.2f}" if share is not None and state == "current" else "—"
-            )
-            share_item.setData(
-                Qt.UserRole,
-                None if current_share is None else current_share / 100.0,
-            )
-            share_item.setToolTip(
-                ""
-                if current_share is None
-                else f"{current_share:.2f}% of the merit function"
-            )
+            self._install_value_cell(table_row, row)
+            self._install_share_cell(table_row, row)
         if self._operand_rows_pending:
             self._operand_install_timer.start(0)
             return
@@ -1668,6 +1644,70 @@ class OptimizationPanel(QWidget):
             new_order = self._compute_order(len(operands))
             if new_order != self._order:
                 self._refresh_operands_table()
+
+    def _operand_row_installable(self, index: int, table_row: int | None) -> bool:
+        """Whether preview ``index`` still maps onto an existing table row."""
+        return (
+            table_row is not None
+            and index < len(self._operand_previews.rows)
+            and table_row < self.tblOperands.rowCount()
+        )
+
+    def _install_value_cell(self, table_row: int, row: dict) -> None:
+        """Write the value, colour and tooltip of one operand preview."""
+        value, state, error = row["value"], row["state"], row["error"]
+        if value is None:
+            text = {"pending": "Pending…", "error": "Error"}.get(state, "—")
+        else:
+            suffix = {
+                "pending": " (updating)",
+                "stale": " (stale)",
+                "error": " (stale; error)",
+            }.get(state, "")
+            text = f"{value:.6f}{suffix}"
+        item = self.tblOperands.item(table_row, 2)
+        if item is None:
+            item = QTableWidgetItem()
+            item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self.tblOperands.setItem(table_row, 2, item)
+        item.setText(text)
+        if state == "error":
+            item.setForeground(current_theme().color("danger-text"))
+        elif state == "current":
+            item.setData(Qt.ForegroundRole, None)
+        else:
+            item.setForeground(current_theme().color("text-muted"))
+        item.setToolTip(
+            error
+            or (
+                "Previous value; awaiting an update"
+                if state in {"pending", "stale"}
+                else "Current optical revision"
+            )
+        )
+
+    def _install_share_cell(self, table_row: int, row: dict) -> None:
+        """Write the merit-function share of one operand preview."""
+        share = row.get("share")
+        current_share = (
+            share if share is not None and row["state"] == "current" else None
+        )
+        share_item = self.tblOperands.item(table_row, 6)
+        if share_item is None:
+            share_item = QTableWidgetItem()
+            self.tblOperands.setItem(table_row, 6, share_item)
+        share_item.setText(
+            f"{share:.2f}" if share is not None and row["state"] == "current" else "—"
+        )
+        share_item.setData(
+            Qt.UserRole,
+            None if current_share is None else current_share / 100.0,
+        )
+        share_item.setToolTip(
+            ""
+            if current_share is None
+            else f"{current_share:.2f}% of the merit function"
+        )
 
     @Slot(str, int, int)
     def _operand_status_changed(self, status, completed, total):
@@ -1724,14 +1764,14 @@ class OptimizationPanel(QWidget):
         self._iteration_count = 0
         self.resultBar.show_outcome({"state": "none"})
         self.txtLog.append("Starting optimization...")
-        self.btnRun.setEnabled(False)
-        self.btnStop.setEnabled(True)
+        self.run_action.setEnabled(False)
+        self.stop_action.setEnabled(True)
 
         cls = self.cmbAlgorithm.currentData()
         if cls is None:
             self.txtLog.append("Error: no optimizer selected.")
-            self.btnRun.setEnabled(True)
-            self.btnStop.setEnabled(False)
+            self.run_action.setEnabled(True)
+            self.stop_action.setEnabled(False)
             return
 
         # Validate bounds requirements for the selected optimizer
@@ -1741,8 +1781,8 @@ class OptimizationPanel(QWidget):
             tm = getattr(self.connector, "toast_manager", None)
             if tm is not None:
                 tm.notify(bounds_err, "error")
-            self.btnRun.setEnabled(True)
-            self.btnStop.setEnabled(False)
+            self.run_action.setEnabled(True)
+            self.stop_action.setEnabled(False)
             return
 
         # Validate operand input_data before starting
@@ -1756,8 +1796,8 @@ class OptimizationPanel(QWidget):
                 tm = getattr(self.connector, "toast_manager", None)
                 if tm is not None:
                     tm.notify(err, "error")
-                self.btnRun.setEnabled(True)
-                self.btnStop.setEnabled(False)
+                self.run_action.setEnabled(True)
+                self.stop_action.setEnabled(False)
                 return
 
         optimizer_kwargs = self._collect_optimizer_kwargs()
@@ -1777,7 +1817,7 @@ class OptimizationPanel(QWidget):
                 f" — evaluations {details['evaluations']}, latest merit "
                 f"{details['merit']:.6g}, {details['elapsed']:.1f} s"
             )
-        self.btnStop.setToolTip(text)
+        self.stop_action.setToolTip(text)
         self.txtLog.append(text)
         if self.chkLiveVars.isChecked() and details.get("definitions_current", True):
             self.tblVariables.setHorizontalHeaderItem(
@@ -1803,9 +1843,9 @@ class OptimizationPanel(QWidget):
         self._restore_splitter()
         self.monitor.finish(self._run_status(summary), self._final_merit)
         self._final_merit = None
-        self.btnRun.setEnabled(True)
-        self.btnStop.setEnabled(False)
-        self.btnStop.setText("■  Stop")
+        self.run_action.setEnabled(True)
+        self.stop_action.setEnabled(False)
+        self.stop_action.setText("Stop")
         self.tblVariables.setHorizontalHeaderItem(2, QTableWidgetItem("Current Value"))
         self._refresh_variables_table()
 
@@ -1816,8 +1856,8 @@ class OptimizationPanel(QWidget):
     @Slot(str)
     def _on_optimization_state(self, state: str) -> None:
         if state == "cancelling":
-            self.btnStop.setText("Cancelling…")
-            self.btnStop.setEnabled(False)
+            self.stop_action.setText("Cancelling…")
+            self.stop_action.setEnabled(False)
 
     def _begin_monitor(self) -> None:
         """Reset the monitor for a run that starts now."""
@@ -1862,6 +1902,9 @@ class OptimizationPanel(QWidget):
     @Slot(dict)
     def _on_outcome(self, outcome: dict) -> None:
         self.resultBar.show_outcome(outcome)
+        self.reset_action.setEnabled(
+            self.connector._optimization_service.can_undo_applied
+        )
         if outcome.get("state") != "none":
             self._final_merit = outcome.get("final_merit")
 
@@ -1883,6 +1926,7 @@ class OptimizationPanel(QWidget):
         """Keep Undo honest once the applied result is no longer the newest edit."""
         service = self.connector._optimization_service
         self.resultBar.set_undo_available(service.can_undo_applied)
+        self.reset_action.setEnabled(service.can_undo_applied)
 
     @Slot()
     def _on_stop(self) -> None:
@@ -1902,6 +1946,8 @@ class OptimizationPanel(QWidget):
             theme_name: ``"dark"`` or ``"light"``.
         """
         self.current_theme = theme_name
+        self.btnRefreshVariables.setIcon(icon("refresh", mode=theme_name))
+        self.btnRefreshOperands.setIcon(icon("refresh", mode=theme_name))
         self.monitor.set_theme(theme_name)
         for delegate in (
             self._type_delegate,

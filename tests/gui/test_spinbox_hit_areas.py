@@ -20,9 +20,7 @@ from PySide6.QtGui import (
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
-    QDoubleSpinBox as NativeDoubleSpinBox,
     QLineEdit,
-    QSpinBox as NativeSpinBox,
     QStyle,
     QStyleFactory,
     QStyleOptionSpinBox,
@@ -31,7 +29,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from PySide6.QtWidgets import (
+    QDoubleSpinBox as NativeDoubleSpinBox,
+)
+from PySide6.QtWidgets import (
+    QSpinBox as NativeSpinBox,
+)
 
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.spinbox_hit_areas import (
     DoubleSpinBox,
     SpinBox,
@@ -180,12 +185,7 @@ def test_wide_right_arrow_uses_editor_edge(styled_app):
 @pytest.mark.parametrize("spin_type", [SpinBox, DoubleSpinBox])
 @pytest.mark.parametrize("width", [100, 180])
 def test_arrows_are_separate_and_clickable(styled_app, theme, spin_type, width):
-    theme_path = (
-        Path(__file__).parents[2]
-        / "optiland_gui/resources/styles"
-        / f"{theme}_theme.qss"
-    )
-    styled_app.setStyleSheet(theme_path.read_text(encoding="utf-8"))
+    styled_app.setStyleSheet(render_mode_qss(theme))
     container = QWidget()
     container.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     layout = QVBoxLayout(container)
@@ -255,8 +255,7 @@ def test_hit_areas_survive_theme_font_and_size_changes(styled_app, direction):
     container.show()
     try:
         for theme in ("dark", "light", "dark"):
-            path = Path(__file__).parents[2] / "optiland_gui/resources/styles"
-            styled_app.setStyleSheet((path / f"{theme}_theme.qss").read_text())
+            styled_app.setStyleSheet(render_mode_qss(theme))
             for width, points in ((180, 10), (100, 14), (240, 12)):
                 font = spin.font()
                 font.setPointSize(points)
@@ -383,8 +382,7 @@ def test_filter_observes_only_its_editor(qapp, monkeypatch, spin_type):
 def test_replacement_editor_owns_guard_and_cleans_up(styled_app, spin_type):
     spin = spin_type()
     spin.resize(180, 40)
-    path = Path(__file__).parents[2] / "optiland_gui/resources/styles/dark_theme.qss"
-    spin.setStyleSheet(path.read_text(encoding="utf-8"))
+    spin.setStyleSheet(render_mode_qss("dark"))
     spin.show()
     styled_app.processEvents()
     old_guard = spin.lineEdit()._spinbox_hit_area_guard
@@ -442,6 +440,7 @@ def test_native_delegate_spinboxes_get_editor_local_guards(qapp, value, expected
     registered = []
     owner = SimpleNamespace(
         tableWidget=table,
+        connector=SimpleNamespace(COL_MATERIAL=-1),
         hover_presentation=SimpleNamespace(
             register_editor=lambda widget, index: registered.append(widget),
             unregister_editor=lambda widget: registered.remove(widget),

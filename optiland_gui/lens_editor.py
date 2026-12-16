@@ -9,6 +9,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import contextlib
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -16,13 +17,22 @@ from PySide6.QtCore import (
     QEvent,
     QItemSelectionModel,
     QModelIndex,
+    QRect,
     QSize,
     Qt,
     QTimer,
     Signal,
     Slot,
 )
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPen
+from PySide6.QtGui import (
+    QAction,
+    QBrush,
+    QColor,
+    QFont,
+    QHelpEvent,
+    QPainter,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -34,7 +44,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QProgressBar,
-    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionTabWidgetFrame,
@@ -43,9 +52,13 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
+
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
 from .editor_hover_presentation import EditorHoverPresentation
@@ -54,6 +67,7 @@ from .services.surface_parameters import (
     get_descriptor,
     set_free,
 )
+from .services.tolerancing_heat import column_attribute, heat_color, paint_heat_bar
 from .surface_interaction import EditorHoverTracker, SurfaceInteractionState
 from .widgets.free_gauge import (
     GAUGE_ROLE,
@@ -68,6 +82,10 @@ from .widgets.spinbox_hit_areas import protect_spinbox_editor
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+    from .services.tolerancing_heat import SurfaceHeat, ToleranceHeat
+
+#: Width of the heat bar in the row header.
+_GUTTER = 4
 
 
 class _SurfacePropertiesTabs(QTabWidget):
@@ -233,7 +251,8 @@ class SurfaceTypeWidget(QWidget):
         # properties button
         self.props_button = QToolButton()
         self.props_button.setObjectName("PropertiesButton")
-        self.props_button.setIcon(QIcon(":/icons/dark/tool.svg"))
+        self.props_button.setIcon(icon("tool"))
+        current_theme().themeChanged.connect(self._refresh_props_icon)
         self.props_button.setFixedSize(20, 20)
         self.props_button.setIconSize(QSize(16, 16))
         self.props_button.setToolTip("Open in Surface Inspector")
@@ -290,6 +309,10 @@ class SurfaceTypeWidget(QWidget):
             self._show_type_text(info["display_text"])
         self.props_button.setVisible(True)
 
+    def _refresh_props_icon(self) -> None:
+        """Re-tint the properties wrench after a theme change."""
+        self.props_button.setIcon(icon("tool"))
+
     def type_selected(self, new_type):
         self._show_type_text(new_type)
         self.surfaceTypeChanged.emit(new_type)
@@ -309,14 +332,43 @@ class SurfaceTypeWidget(QWidget):
             self._show_type_text(type_info["display_text"])
 
 
+class _HeatHeader(QHeaderView):
+    """Row header with the tolerance heat gutter left of the row number."""
+
+    def __init__(self, editor: LensEditor) -> None:
+        super().__init__(Qt.Orientation.Vertical, editor.tableWidget)
+        self.editor = editor
+        self.setSectionsClickable(True)
+        self.setHighlightSections(True)
+
+    def paintSection(  # noqa: N802
+        self, painter: QPainter, rect: QRect, logical_index: int
+    ) -> None:
+        """Draw the header cell, then the heat bar."""
+        painter.save()
+        super().paintSection(painter, rect, logical_index)
+        painter.restore()
+        heat = self.editor.row_heat(logical_index)
+        if heat is not None and heat.level is not None:
+            bar = QRect(rect.left(), rect.top() + 1, _GUTTER, rect.height() - 2)
+            paint_heat_bar(painter, bar, heat.level, heat.stale)
+
+    def viewportEvent(self, event: QEvent) -> bool:  # noqa: N802
+        """Show the row's tolerances as its tooltip."""
+        if event.type() == QEvent.Type.ToolTip:
+            heat = self.editor.row_heat(self.logicalIndexAt(event.pos()))
+            if heat is not None:
+                QToolTip.showText(event.globalPos(), heat.tooltip(), self)
+                return True
+        return super().viewportEvent(event)
+
+
 class _AccentFocusDelegate(QStyledItemDelegate):
     """Item delegate that draws an accent-coloured border around the focused cell.
 
     Replaces Qt's default dotted focus rectangle with a clean 1.5 px accent
     border so the active cell is clearly visible without visual noise.
     """
-
-    _ACCENT = QColor("#007ACC")
 
     def __init__(self, editor: LensEditor) -> None:
         super().__init__(editor.tableWidget)
@@ -331,6 +383,10 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             protect_spinbox_editor(widget)
         if widget is not None:
             self.editor.hover_presentation.register_editor(widget, index)
+        if isinstance(widget, QLineEdit) and (
+            index.column() == self.editor.connector.COL_MATERIAL
+        ):
+            self.editor.attach_glass_picker(widget, index, self)
         return widget
 
     def destroyEditor(self, editor: QWidget, index: QModelIndex) -> None:
@@ -408,12 +464,59 @@ class _AccentFocusDelegate(QStyledItemDelegate):
                 option=option,
             )
 
+        self._paint_heat(painter, option, index)
+
         if option.state & QStyle.State_HasFocus:
             painter.save()
-            pen = QPen(self._ACCENT, 1.5)
+            pen = QPen(current_theme().color("accent"), 1.5)
             painter.setPen(pen)
             painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
             painter.restore()
+
+    def _paint_heat(
+        self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex
+    ) -> None:
+        """Tint toleranced rows and mark the toleranced cells with a ``±``."""
+        heat = self.editor.row_heat(index.row())
+        if heat is None:
+            return
+        color = heat_color(heat.level or 0.0, heat.stale)
+        painter.save()
+        if heat.level is not None:
+            tint = QColor(color)
+            tint.setAlpha(22 + round(26 * heat.level))
+            painter.fillRect(option.rect.adjusted(0, 0, -1, -1), tint)
+        if self.editor.cell_is_toleranced(heat, index.column()):
+            font = QFont(option.font)
+            font.setPixelSize(11)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(color)
+            painter.drawText(
+                option.rect.adjusted(0, 0, -3, 0),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+                "\u00b1",
+            )
+        painter.restore()
+
+    def helpEvent(  # noqa: N802
+        self,
+        event: QHelpEvent,
+        view: QAbstractItemView,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> bool:
+        """Add the tolerances of a marked cell to its tooltip."""
+        if event.type() == QEvent.Type.ToolTip and index.isValid():
+            heat = self.editor.row_heat(index.row())
+            if heat is not None and self.editor.cell_is_toleranced(
+                heat, index.column()
+            ):
+                own = index.data(Qt.ItemDataRole.ToolTipRole)
+                text = f"{own}\n\n{heat.tooltip()}" if own else heat.tooltip()
+                QToolTip.showText(event.globalPos(), text, view)
+                return True
+        return super().helpEvent(event, view, option, index)
 
     def _paint_cell(
         self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex
@@ -454,6 +557,7 @@ class LensEditor(QWidget):
         self._load_timer.timeout.connect(self._load_table_batch)
 
         self._free_map = None
+        self.tolerance_heat = None
         self.free_tracker = LiveValueTracker.for_connector(connector)
         self.free_tracker.changed.connect(self._on_live_values_changed)
         self._init_ui()
@@ -475,6 +579,8 @@ class LensEditor(QWidget):
         self.tableWidget.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.tableWidget.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
 
+        self.tableWidget.setVerticalHeader(_HeatHeader(self))
+
         # Accent focus delegate (SPEC §4.1)
         self._focus_delegate = _AccentFocusDelegate(self)
         self.tableWidget.setItemDelegate(self._focus_delegate)
@@ -486,22 +592,30 @@ class LensEditor(QWidget):
         self._load_progress.hide()
         self.layout.addWidget(self._load_progress)
 
-        self.buttonLayout = QHBoxLayout()
-        self.btnAddSurface = QPushButton("Add Surface")
-        self.btnAddSurface.setToolTip(
-            "Add a new surface after the current selection (Insert)"
+        # Add / Insert / Remove live in the Design context bar; the editor owns
+        # the actions and disables them while the table reloads.
+        self.add_surface_action = QAction(icon("plus"), "Add surface", self)
+        self.add_surface_action.setToolTip("Add a surface after the selection (Insert)")
+        self.insert_surface_action = QAction(
+            icon("between-horizontal-start"), "Insert before", self
         )
-        self.btnRemoveSurface = QPushButton("Remove Surface")
-        self.btnRemoveSurface.setToolTip(
-            "Remove the currently selected surface (Delete)"
+        self.insert_surface_action.setToolTip("Insert a surface before the selection")
+        self.remove_surface_action = QAction(icon("minus"), "Remove surface", self)
+        self.remove_surface_action.setToolTip("Remove the selected surface (Delete)")
+        self.add_surface_action.triggered.connect(lambda: self.add_surface_handler())
+        self.insert_surface_action.triggered.connect(self.insert_surface_before_handler)
+        self.remove_surface_action.triggered.connect(
+            lambda: self.remove_surface_handler()
         )
-        self.buttonLayout.addWidget(self.btnAddSurface)
-        self.buttonLayout.addWidget(self.btnRemoveSurface)
-        self.layout.addLayout(self.buttonLayout)
+
+    def _surface_actions(self) -> tuple[QAction, QAction, QAction]:
+        return (
+            self.add_surface_action,
+            self.insert_surface_action,
+            self.remove_surface_action,
+        )
 
     def connect_signals(self):
-        self.btnAddSurface.clicked.connect(self.add_surface_handler)
-        self.btnRemoveSurface.clicked.connect(self.remove_surface_handler)
         self.tableWidget.itemChanged.connect(self.on_item_changed_handler)
         self.tableWidget.customContextMenuRequested.connect(self.show_context_menu)
         self.tableWidget.itemSelectionChanged.connect(self.update_headers_on_selection)
@@ -555,6 +669,42 @@ class LensEditor(QWidget):
                 return True
         return super().eventFilter(source, event)
 
+    def set_tolerance_heat(self, heat: ToleranceHeat) -> None:
+        """Paint the sensitivity heat of ``heat`` on the rows.
+
+        Args:
+            heat: Per-surface heat of the tolerancing setup.
+        """
+        self.tolerance_heat = heat
+        heat.changed.connect(self._repaint_heat)
+        self._repaint_heat()
+
+    def row_heat(self, ui_row: int) -> SurfaceHeat | None:
+        """Return the heat of a table row, or None.
+
+        Args:
+            ui_row: Table row; inline property rows have none.
+        """
+        if self.tolerance_heat is None or ui_row < 0 or self.is_properties_row(ui_row):
+            return None
+        return self.tolerance_heat.surface(self.map_ui_row_to_surface_index(ui_row))
+
+    def cell_is_toleranced(self, heat: SurfaceHeat, column: int) -> bool:
+        """Return whether a column of a row carries a tolerance.
+
+        Args:
+            heat: Heat of the row.
+            column: Table column.
+        """
+        return any(
+            getattr(self.connector, column_attribute(kind), None) == column
+            for kind, _ in heat.entries
+        )
+
+    def _repaint_heat(self) -> None:
+        self.tableWidget.viewport().update()
+        self.tableWidget.verticalHeader().viewport().update()
+
     def _free_keys(self) -> dict[int, str]:
         """Map LDE columns that can hold a free value to descriptor keys."""
         c = self.connector
@@ -593,6 +743,35 @@ class LensEditor(QWidget):
         suggested_type = _col_var_type.get(ui_col, "radius")
         self.connector.requestAddOptimizationVariable.emit(
             surface_index, suggested_type
+        )
+
+    def attach_glass_picker(
+        self, widget: QLineEdit, index: QModelIndex, delegate: QStyledItemDelegate
+    ) -> None:
+        """Attach the smart glass picker to a material cell editor."""
+        from .widgets.glass_picker import attach_glass_picker, make_shared_picker
+
+        if getattr(self, "_glass_picker", None) is None:
+            self._glass_picker = make_shared_picker(self)
+        surface = self.map_ui_row_to_surface_index(index.row())
+
+        def apply(ref) -> None:
+            self.connector.set_surface_glass(surface, ref)
+
+            def close() -> None:
+                with contextlib.suppress(RuntimeError):
+                    delegate.closeEditor.emit(
+                        widget, QStyledItemDelegate.EndEditHint.RevertModelCache
+                    )
+
+            QTimer.singleShot(0, close)
+
+        attach_glass_picker(
+            widget,
+            self._glass_picker,
+            lambda: surface,
+            lambda: self.connector.get_surface_glass(surface),
+            apply,
         )
 
     def map_ui_row_to_surface_index(self, ui_row):
@@ -637,36 +816,54 @@ class LensEditor(QWidget):
         if change.structural:
             self._refresh_structure()
             return
+        self._apply_local_data_change(change)
+
+    def _apply_local_data_change(self, change):
+        """Update only the changed cells, sparing the active editor and selection."""
         table = self.tableWidget
         current = table.currentIndex()
         editing = table.state() == QAbstractItemView.State.EditingState
         rows = change.surface_indices or range(self.connector.get_surface_count())
         columns = change.columns or range(table.columnCount())
         display_rows = self.connector.get_surface_display_rows(rows, columns)
+        edited_cell = (current.row(), current.column()) if editing else None
         previous = table.blockSignals(True)
         try:
             for surface_index in rows:
                 row = self.map_surface_index_to_ui_row(surface_index)
-                if self.connector.COL_TYPE in columns:
-                    widget = table.cellWidget(row, self.connector.COL_TYPE)
-                    if isinstance(widget, SurfaceTypeWidget):
-                        widget.refresh_type_info()
-                if surface_index in self.open_prop_source_rows:
-                    widget = table.cellWidget(row + 1, 0)
-                    if isinstance(widget, SurfacePropertiesWidget):
-                        widget.refresh_values()
-                for column in columns:
-                    if editing and current.row() == row and current.column() == column:
-                        continue
-                    item = table.item(row, column)
-                    if item is not None:
-                        value = display_rows[surface_index][column]
-                        text = str(value) if value is not None else ""
-                        if item.text() != text:
-                            item.setText(text)
+                self._refresh_row_widgets(row, surface_index, columns)
+                self._refresh_row_items(
+                    row, columns, display_rows[surface_index], edited_cell
+                )
         finally:
             table.blockSignals(previous)
         self.update_headers_on_selection()
+
+    def _refresh_row_widgets(self, row, surface_index, columns):
+        """Refresh the type and property-panel widgets of one surface row."""
+        table = self.tableWidget
+        if self.connector.COL_TYPE in columns:
+            widget = table.cellWidget(row, self.connector.COL_TYPE)
+            if isinstance(widget, SurfaceTypeWidget):
+                widget.refresh_type_info()
+        if surface_index in self.open_prop_source_rows:
+            widget = table.cellWidget(row + 1, 0)
+            if isinstance(widget, SurfacePropertiesWidget):
+                widget.refresh_values()
+
+    def _refresh_row_items(self, row, columns, display_row, edited_cell):
+        """Rewrite changed item texts of one row, skipping the cell being edited."""
+        table = self.tableWidget
+        for column in columns:
+            if (row, column) == edited_cell:
+                continue
+            item = table.item(row, column)
+            if item is None:
+                continue
+            value = display_row[column]
+            text = str(value) if value is not None else ""
+            if item.text() != text:
+                item.setText(text)
 
     def _refresh_structure(self):
         """Reload with surviving surface identities, including deferred batches."""
@@ -723,66 +920,77 @@ class LensEditor(QWidget):
         """Creates and configures the appropriate widget or item for a
         single table cell."""
         if col_idx == self.connector.COL_TYPE:
-            type_info = self.connector.get_surface_type_info(row)
-            params = self.connector.get_surface_geometry_params(row)
-            type_info["has_extra_params"] = bool(params)
-
-            widget = SurfaceTypeWidget(row, type_info, self.connector)
-            widget.surfaceTypeChanged.connect(
-                lambda nt, r=row: self.connector.set_surface_type(r, nt)
-            )
-            # The tool button opens the Surface Inspector, which edits every
-            # parameter of the surface; the inline panel stays in the menu.
-            widget.propertiesIconClicked.connect(
-                lambda r=row: self.inspectorRequested.emit(r)
-            )
-            self.tableWidget.setCellWidget(row, col_idx, widget)
-
-            # Badge for non-standard variable types (asphere_coeff, index, …)
-            _standard_types = {"radius", "thickness", "conic"}
-            extra_var_types = [
-                vd["type"]
-                for vd in self.connector.get_optimization_variables()
-                if vd.get("surface_number") == row
-                and vd.get("type") not in _standard_types
-            ]
-            widget.setHasVariables(extra_var_types)
+            self._install_type_cell(row, col_idx)
         else:
-            item_data = (
-                display_row[col_idx]
-                if display_row is not None
-                else self.connector.get_surface_data(row, col_idx)
-            )
-            item = QTableWidgetItem(str(item_data) if item_data is not None else "")
+            self._install_data_cell(row, col_idx, header, display_row)
 
-            # Determine if the cell should be editable
-            num_surfaces = self.connector.get_surface_count()
-            is_obj_or_img = row == 0 or row == num_surfaces - 1
-            is_non_editable_header = header in [
-                "Radius",
-                "Thickness",
-                "Material",
-                "Conic",
-                "Semi-Diameter",
-            ]
-            is_last_thickness = row == num_surfaces - 1 and header == "Thickness"
+    def _install_type_cell(self, row, col_idx):
+        """Install the surface type widget of one row."""
+        type_info = self.connector.get_surface_type_info(row)
+        params = self.connector.get_surface_geometry_params(row)
+        type_info["has_extra_params"] = bool(params)
 
-            if (is_obj_or_img and is_non_editable_header) or is_last_thickness:
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        widget = SurfaceTypeWidget(row, type_info, self.connector)
+        widget.surfaceTypeChanged.connect(
+            lambda nt, r=row: self.connector.set_surface_type(r, nt)
+        )
+        # The tool button opens the Surface Inspector, which edits every
+        # parameter of the surface; the inline panel stays in the menu.
+        widget.propertiesIconClicked.connect(
+            lambda r=row: self.inspectorRequested.emit(r)
+        )
+        self.tableWidget.setCellWidget(row, col_idx, widget)
 
-            # Free parameters carry a range gauge, painted by the delegate.
-            key = self._free_keys().get(col_idx)
-            if key is not None:
-                if self._free_map is None:
-                    self._free_map = self._compute_free_map()
-                entry = self._free_map.get((row, key))
-                if entry is not None:
-                    state = entry[1]
-                    cell = GaugeCell(row, key, state.min_val, state.max_val)
-                    item.setData(GAUGE_ROLE, cell)
-                    item.setToolTip(cell.describe(parse_number(item.text())))
+        # Badge for non-standard variable types (asphere_coeff, index, …)
+        _standard_types = {"radius", "thickness", "conic"}
+        extra_var_types = [
+            vd["type"]
+            for vd in self.connector.get_optimization_variables()
+            if vd.get("surface_number") == row and vd.get("type") not in _standard_types
+        ]
+        widget.setHasVariables(extra_var_types)
 
-            self.tableWidget.setItem(row, col_idx, item)
+    def _install_data_cell(self, row, col_idx, header, display_row):
+        """Install the text item (and range gauge) of one data cell."""
+        item_data = (
+            display_row[col_idx]
+            if display_row is not None
+            else self.connector.get_surface_data(row, col_idx)
+        )
+        item = QTableWidgetItem(str(item_data) if item_data is not None else "")
+        if not self._cell_is_editable(row, header):
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self._attach_gauge(item, row, col_idx)
+        self.tableWidget.setItem(row, col_idx, item)
+
+    def _cell_is_editable(self, row, header):
+        """Whether the data cell at ``row`` / ``header`` accepts edits."""
+        num_surfaces = self.connector.get_surface_count()
+        is_obj_or_img = row == 0 or row == num_surfaces - 1
+        is_non_editable_header = header in [
+            "Radius",
+            "Thickness",
+            "Material",
+            "Conic",
+            "Semi-Diameter",
+        ]
+        is_last_thickness = row == num_surfaces - 1 and header == "Thickness"
+        return not ((is_obj_or_img and is_non_editable_header) or is_last_thickness)
+
+    def _attach_gauge(self, item, row, col_idx):
+        """Free parameters carry a range gauge, painted by the delegate."""
+        key = self._free_keys().get(col_idx)
+        if key is None:
+            return
+        if self._free_map is None:
+            self._free_map = self._compute_free_map()
+        entry = self._free_map.get((row, key))
+        if entry is None:
+            return
+        state = entry[1]
+        cell = GaugeCell(row, key, state.min_val, state.max_val)
+        item.setData(GAUGE_ROLE, cell)
+        item.setToolTip(cell.describe(parse_number(item.text())))
 
     def _process_table_row(self, row_index, display_row=None):
         """Populates a single row in the lens data editor table."""
@@ -799,9 +1007,8 @@ class LensEditor(QWidget):
         self._pending_table_state = self._capture_table_state()
         if not self._table_loading:
             self._table_was_enabled = self.tableWidget.isEnabled()
-            self._buttons_were_enabled = (
-                self.btnAddSurface.isEnabled(),
-                self.btnRemoveSurface.isEnabled(),
+            self._buttons_were_enabled = tuple(
+                action.isEnabled() for action in self._surface_actions()
             )
         self._table_loading = True
         self._displayed_surfaces = tuple(self.connector.get_optic().surfaces)
@@ -816,8 +1023,8 @@ class LensEditor(QWidget):
             self.hover_tracker.set_suspended(True)
         self.tableWidget.blockSignals(True)
         self.tableWidget.setEnabled(False)
-        self.btnAddSurface.setEnabled(False)
-        self.btnRemoveSurface.setEnabled(False)
+        for action in self._surface_actions():
+            action.setEnabled(False)
         num_surfaces = self.connector.get_surface_count()
         old_count = self.tableWidget.rowCount()
         self._load_phase = "clear"
@@ -845,28 +1052,49 @@ class LensEditor(QWidget):
         """Advance one bounded widget batch, including property-panel restoration."""
         deadline = perf_counter() + self._BATCH_SECONDS
         count = len(self._displayed_surfaces)
-        if self._load_phase == "clear":
-            while self.tableWidget.rowCount():
-                self.tableWidget.removeRow(self.tableWidget.rowCount() - 1)
-                if not synchronous and perf_counter() >= deadline:
-                    self._load_timer.start(0)
-                    return
-            self.tableWidget.setRowCount(count)
-            self.tableWidget.setHorizontalHeaderLabels(
-                self.connector.get_column_headers()
-            )
-            self._load_phase = "capture"
-            if not synchronous:
+        if self._load_phase == "clear" and self._run_clear_phase(
+            count, synchronous, deadline
+        ):
+            return
+        if self._load_phase == "capture" and self._run_capture_phase(
+            count, synchronous
+        ):
+            return
+        if self._run_populate_phase(count, synchronous, deadline):
+            return
+        if self._restore_property_panels(synchronous, deadline):
+            return
+        self._restore_table_state()
+        self._finish_table_loading()
+
+    def _run_clear_phase(self, count, synchronous, deadline):
+        """Remove old rows; return True when the batch must yield to the timer."""
+        while self.tableWidget.rowCount():
+            self.tableWidget.removeRow(self.tableWidget.rowCount() - 1)
+            if not synchronous and perf_counter() >= deadline:
                 self._load_timer.start(0)
-                return
-        if self._load_phase == "capture":
-            self._display_rows = self.connector.get_surface_display_rows()
-            self._load_phase = "populate"
-            self._load_progress.setRange(0, count)
-            self._load_progress.setValue(0)
-            if not synchronous:
-                self._load_timer.start(0)
-                return
+                return True
+        self.tableWidget.setRowCount(count)
+        self.tableWidget.setHorizontalHeaderLabels(self.connector.get_column_headers())
+        self._load_phase = "capture"
+        if not synchronous:
+            self._load_timer.start(0)
+            return True
+        return False
+
+    def _run_capture_phase(self, count, synchronous):
+        """Capture display rows; return True when the batch must yield."""
+        self._display_rows = self.connector.get_surface_display_rows()
+        self._load_phase = "populate"
+        self._load_progress.setRange(0, count)
+        self._load_progress.setValue(0)
+        if not synchronous:
+            self._load_timer.start(0)
+            return True
+        return False
+
+    def _run_populate_phase(self, count, synchronous, deadline):
+        """Populate rows; return True when rows remain and the batch must yield."""
         while self._next_load_row < count:
             row = self._next_load_row
             self._process_table_row(row, self._display_rows[row])
@@ -876,7 +1104,11 @@ class LensEditor(QWidget):
         self._load_progress.setValue(self._next_load_row)
         if self._next_load_row < count:
             self._load_timer.start(0)
-            return
+            return True
+        return False
+
+    def _restore_property_panels(self, synchronous, deadline):
+        """Reopen property panels; return True when the batch must yield."""
         for owner in self._pending_properties:
             self._insert_properties_widget(owner)
             panel = self.tableWidget.cellWidget(
@@ -889,9 +1121,8 @@ class LensEditor(QWidget):
             )
             if not synchronous and perf_counter() >= deadline:
                 self._load_timer.start(0)
-                return
-        self._restore_table_state()
-        self._finish_table_loading()
+                return True
+        return False
 
     def _finish_table_loading(self, error=None):
         self._load_timer.stop()
@@ -902,8 +1133,10 @@ class LensEditor(QWidget):
             self.tableWidget.setRowCount(0)
         self.tableWidget.blockSignals(False)
         self.tableWidget.setEnabled(self._table_was_enabled)
-        self.btnAddSurface.setEnabled(self._buttons_were_enabled[0])
-        self.btnRemoveSurface.setEnabled(self._buttons_were_enabled[1])
+        for action, was_enabled in zip(
+            self._surface_actions(), self._buttons_were_enabled, strict=True
+        ):
+            action.setEnabled(was_enabled)
         if error:
             self._load_progress.setRange(0, 1)
             self._load_progress.setValue(1)
@@ -1014,6 +1247,15 @@ class LensEditor(QWidget):
                 else self.connector.get_surface_count() - 1
             )
             self.connector.add_surface(index=insert_pos)
+
+    @Slot()
+    def insert_surface_before_handler(self) -> None:
+        """Insert a surface before the selected row (at the end if none)."""
+        ui_row = self.tableWidget.currentRow()
+        if ui_row == -1:
+            self.add_surface_handler()
+            return
+        self.connector.add_surface(index=self.map_ui_row_to_surface_index(ui_row))
 
     @Slot()
     def remove_surface_handler(self, surface_index_to_remove=None):

@@ -10,10 +10,11 @@ plots and `VTKViewer` for 3D rendering.
 
 from __future__ import annotations
 
+import sys
+
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, QTimer, Slot
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -28,6 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.icons import icon
+
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 try:
@@ -38,7 +41,8 @@ try:
 except ImportError:
     VTK_AVAILABLE = False
 
-from typing import TYPE_CHECKING
+
+from typing import TYPE_CHECKING, Any
 
 from . import gui_plot_utils
 from .analysis_panel import CustomMatplotlibToolbar
@@ -53,11 +57,40 @@ from .layout_presenter import (
     reset_preview_state,
     style_chief_rays,
 )
+from .services.job_records import OpticSnapshot
+from .utils.plot_theme import style_figure
+from .utils.variants import set_variant
 from .widgets.layout_job_view import LayoutJobView
 from .widgets.ray_count import RayCountSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+
+def _create_render_window() -> Any:
+    """Return the render window to embed in the Qt widget, or ``None``.
+
+    ``vtkRenderWindow()`` goes through VTK's object factory, which on Windows
+    probes OpenGL support by opening and initializing a real, unparented
+    ``vtkWin32OpenGLRenderWindow``. That probe is the stray second window seen
+    at startup. Constructing the platform class directly skips the probe and
+    lets ``QVTKRenderWindowInteractor`` embed the window in its widget.
+
+    Returns:
+        A ``vtkWin32OpenGLRenderWindow`` on Windows; ``None`` elsewhere (or when
+        the class is unavailable), so the interactor uses the factory default.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        from vtkmodules.vtkRenderingOpenGL2 import vtkWin32OpenGLRenderWindow
+    except ImportError:
+        return None
+    return vtkWin32OpenGLRenderWindow()
+
+
+#: Job target of the layout of an inspected tolerancing trial.
+_INSPECT_TARGET = "layout-inspect"
 
 
 class SagViewer(QWidget):
@@ -89,7 +122,7 @@ class SagViewer(QWidget):
         plot_layout.addWidget(toolbar_container)
 
         # --- Matplotlib Canvas ---
-        self.figure = Figure(figsize=(5, 5), dpi=100)
+        self.figure = style_figure(Figure(figsize=(5, 5), dpi=100))
         self.canvas = FigureCanvas(self.figure)
         plot_layout.addWidget(self.canvas, 1)
 
@@ -116,10 +149,6 @@ class SagViewer(QWidget):
         # --- Cursor Coordinate Label ---
         self.cursor_coord_label = QLabel("", self.canvas)
         self.cursor_coord_label.setObjectName("CursorCoordLabel")
-        self.cursor_coord_label.setStyleSheet(
-            "background-color:rgba(0,0,0,0.65);color:white;padding:2px 4px;"
-            "border-radius:3px;"
-        )
         self.cursor_coord_label.setVisible(False)
         self.cursor_coord_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -162,6 +191,7 @@ class SagViewer(QWidget):
         settings_form.addRow("View Extent:", self.maxExtentSpinBox)
 
         apply_button = QPushButton("Plot Sag")
+        set_variant(apply_button, "secondary")
         apply_button.clicked.connect(self.plot_sag)
         settings_layout.addWidget(apply_button)
         main_layout.addWidget(self.settings_area)
@@ -227,7 +257,7 @@ class SagViewer(QWidget):
     def update_theme(self, theme="dark"):
         self.current_theme = theme
         self.toolbar.update_theme(theme)
-        self.settings_toggle_btn.setIcon(QIcon(f":/icons/{theme}/settings.svg"))
+        self.settings_toggle_btn.setIcon(icon("settings", mode=theme))
         self.layout_job.redraw()
 
     @Slot()
@@ -301,29 +331,14 @@ class ViewerPanel(QWidget):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(5, 5, 5, 5)
 
-        # Add toolbar with 'Preserve Zoom' checkbox
-        toolbar_layout = QHBoxLayout()
-        self.preserve_zoom_checkbox = QCheckBox("Preserve Zoom")
-        self.preserve_zoom_checkbox.setToolTip(
-            "Lock the current zoom and pan level when the system updates."
-        )
-        self.preserve_zoom_checkbox.toggled.connect(self._set_preserve_zoom)
-        toolbar_layout.addWidget(self.preserve_zoom_checkbox)
-        toolbar_layout.addStretch()
-
-        layout.addLayout(toolbar_layout)
         layout.addWidget(self.viewer2D)
         return container
-
-    def _set_preserve_zoom(self, checked):
-        self.viewer2D.preserve_zoom = checked
 
     @Slot()
     def update_viewers(self):
         """Updates all active viewers with the current optic data."""
         if self.viewer2D:
-            preserve = self.preserve_zoom_checkbox.isChecked()
-            self.viewer2D.plot_optic(preserve_zoom=preserve)
+            self.viewer2D.plot_optic(preserve_zoom=self.viewer2D.preserve_zoom)
         if self.viewer3D:
             self.viewer3D.render_optic()
 
@@ -351,6 +366,9 @@ class MatplotlibViewer(QWidget):
         toolbar (CustomMatplotlibToolbar): The toolbar for plot navigation.
         settings_area (QWidget): The panel for viewer-specific settings.
     """
+
+    #: Emitted when a trial inspection ends, however it ends.
+    inspectionEnded = Signal()
 
     def __init__(self, connector: OptilandConnector, parent=None):
         """
@@ -388,7 +406,7 @@ class MatplotlibViewer(QWidget):
         plot_layout.setContentsMargins(0, 0, 0, 0)
         self.layout.addWidget(plot_container, 1)
 
-        self.figure = Figure(figsize=(5, 4), dpi=100)
+        self.figure = style_figure(Figure(figsize=(5, 4), dpi=100))
         self.canvas = FigureCanvas(self.figure)
         plot_layout.addWidget(self.canvas)
         self.ax = self.figure.add_subplot(111)
@@ -397,7 +415,8 @@ class MatplotlibViewer(QWidget):
         self._highlight_bindings = None
 
         self._is_plotting = False
-        self._user_initiated_view_change = False
+        self._view_changed_by_user = False
+        self._init_fit_view_pill()
 
         self.toolbar = CustomMatplotlibToolbar(self.canvas, self.toolbar_container)
         toolbar_layout.addWidget(self.toolbar)
@@ -440,6 +459,7 @@ class MatplotlibViewer(QWidget):
         self.settings_form_layout.addRow(self.chief_ray_checkbox)
 
         apply_button = QPushButton("Apply")
+        set_variant(apply_button, "secondary")
         apply_button.clicked.connect(self.plot_optic)
 
         settings_layout.addLayout(self.settings_form_layout)
@@ -455,10 +475,6 @@ class MatplotlibViewer(QWidget):
 
         self.cursor_coord_label = QLabel("", self.canvas)
         self.cursor_coord_label.setObjectName("CursorCoordLabel")
-        self.cursor_coord_label.setStyleSheet(
-            "background-color:rgba(0,0,0,0.65);color:white;padding:2px 4px;"
-            "border-radius:3px;"
-        )
         self.cursor_coord_label.setVisible(False)
         self.cursor_coord_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -475,6 +491,55 @@ class MatplotlibViewer(QWidget):
         )
         self.plot_optic()
         self.update_theme()
+
+    @property
+    def _user_initiated_view_change(self) -> bool:
+        """Whether the user zoomed or panned away from the fitted view."""
+        return self._view_changed_by_user
+
+    @_user_initiated_view_change.setter
+    def _user_initiated_view_change(self, value: bool) -> None:
+        self._view_changed_by_user = bool(value)
+        self._sync_fit_pill()
+
+    def _init_fit_view_pill(self) -> None:
+        """Create the "Fit view" pill shown after a manual zoom or pan."""
+        self.fit_view_pill = QToolButton(self.canvas)
+        self.fit_view_pill.setObjectName("FitViewPill")
+        self.fit_view_pill.setText("Fit view")
+        self.fit_view_pill.setToolTip("Fit the whole layout in view (double-click)")
+        self.fit_view_pill.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        self.fit_view_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fit_view_pill.setIcon(icon("fit-view", mode="dark"))
+        self.fit_view_pill.clicked.connect(lambda _checked=False: self.reset_view())
+        self.fit_view_pill.hide()
+        self.canvas.mpl_connect("button_press_event", self._on_canvas_press)
+        self.canvas.mpl_connect("resize_event", lambda _e: self._place_fit_pill())
+
+    def _on_canvas_press(self, event) -> None:
+        """Double-click on the plain canvas fits the view."""
+        if event.dblclick and event.button == 1 and not self.toolbar.mode:
+            self.reset_view()
+
+    def _sync_fit_pill(self) -> None:
+        pill = getattr(self, "fit_view_pill", None)
+        if pill is None:
+            return
+        if self._view_changed_by_user:
+            self._place_fit_pill()
+            pill.show()
+            pill.raise_()
+        else:
+            pill.hide()
+        if getattr(self, "preview_badge", None) is not None:
+            self._place_badge()
+
+    def _place_fit_pill(self) -> None:
+        pill = self.fit_view_pill
+        pill.adjustSize()
+        pill.move(max(self.canvas.width() - pill.width() - 8, 4), 8)
 
     def connect_limit_callbacks(self):
         """Watch the axes limits; ``Axes.clear`` drops the callbacks, so redo it."""
@@ -533,7 +598,8 @@ class MatplotlibViewer(QWidget):
             gui_plot_utils.apply_gui_matplotlib_styles(theme=self.current_theme)
             self.layout_job.redraw()
         self.toolbar.update_theme(theme)
-        self.settings_toggle_btn.setIcon(QIcon(f":/icons/{theme}/settings.svg"))
+        self.settings_toggle_btn.setIcon(icon("settings", mode=theme))
+        self.fit_view_pill.setIcon(icon("fit-view", "text-primary", mode=theme))
 
     def set_interaction_state(self, state):
         """Attach shared editor state without recomputing the existing scene."""
@@ -594,6 +660,9 @@ class MatplotlibViewer(QWidget):
         """Follow the optimization service's candidate frames, read-only."""
         self._preview_active = False
         self._preview_paused = False
+        self._inspect_banner = None
+        self._inspect_token = None
+        self._inspect_job = None
         self._preview_scene = None
         self._preview_ghost = None
         self._preview_context = None
@@ -614,11 +683,26 @@ class MatplotlibViewer(QWidget):
             service.completed.connect(self.end_preview)
             service.failed.connect(self.end_preview)
         self.connector.document_state.committed.connect(self._on_document_committed)
+        jobs = getattr(self.connector, "calculation_jobs", None)
+        if jobs is not None:
+            jobs.finished.connect(self._on_inspection_layout)
 
     def _place_badge(self):
+        badge = self.preview_badge
+        # A long trial banner wraps instead of running off a narrow canvas.
+        width = max(self.canvas.width() - 16, 80)
+        badge.setWordWrap(False)
+        badge.setMaximumWidth(width)
+        if badge.sizeHint().width() > width:
+            badge.setWordWrap(True)
+            badge.setFixedWidth(width)
+        else:
+            badge.setMinimumWidth(0)
         self.preview_badge.adjustSize()
         x = max(self.canvas.width() - self.preview_badge.width() - 8, 4)
-        self.preview_badge.move(x, 8)
+        pill = getattr(self, "fit_view_pill", None)
+        top = 8 + pill.height() + 6 if pill is not None and pill.isVisible() else 8
+        self.preview_badge.move(x, top)
 
     def _set_badge(self, text, state):
         self.preview_badge.setText(text)
@@ -634,6 +718,8 @@ class MatplotlibViewer(QWidget):
         scene = details.get("preview")
         if scene is None or self._preview_paused:
             return
+        if self.inspecting:
+            self.end_inspection()
         if not self._preview_active:
             optic = self.connector.get_optic()
             request = getattr(self.connector._optimization_service, "_request", None)
@@ -664,6 +750,11 @@ class MatplotlibViewer(QWidget):
         QTimer.singleShot(0, self._check_preview_edit)
 
     def _check_preview_edit(self):
+        if self.inspecting:
+            # GUI-only edits keep the optical token, so they do not end it.
+            if self.connector.document_state.token != self._inspect_token:
+                self.end_inspection()
+            return
         if (
             self._preview_active
             and not self._preview_paused
@@ -675,7 +766,7 @@ class MatplotlibViewer(QWidget):
 
     def end_preview(self, *_args):
         """Leave preview mode and show the document again."""
-        if not self._preview_active:
+        if not self._preview_active or self.inspecting:
             return
         self._preview_active = False
         self._preview_paused = False
@@ -684,6 +775,90 @@ class MatplotlibViewer(QWidget):
         reset_preview_state(self)
         self.preview_badge.hide()
         self.layout_job.redraw()
+
+    # ------------------------------------------------------------------
+    # Trial inspection
+    # ------------------------------------------------------------------
+
+    @property
+    def inspecting(self) -> bool:
+        """Whether a tolerancing trial is shown instead of the design."""
+        return self._inspect_banner is not None
+
+    def show_inspection(self, optic: Any, banner: str) -> None:
+        """Draw a detached system over a ghost of the design. Read only.
+
+        The layout is traced in the calculation worker with the viewer's own
+        ray settings. The document is not touched.
+
+        Args:
+            optic: The perturbed and compensated system.
+            banner: Text of the badge on the canvas.
+        """
+        self.end_preview()
+        self._inspect_banner = banner
+        self._inspect_token = self.connector.document_state.token
+        self._set_badge(f"{banner} \u00b7 preparing\u2026", "inspect")
+        # Drop an unfinished trial first, so it cannot arrive under this banner.
+        self._inspect_job = None
+        self.connector.calculation_jobs.cancel_target(_INSPECT_TARGET)
+        try:
+            request = self.connector.calculation_jobs.submit(
+                _INSPECT_TARGET,
+                "optiland_gui.services.layout_tasks:prepare_2d",
+                OpticSnapshot.capture(optic),
+                self._layout_parameters(),
+                context={"surfaces": len(list(optic.surfaces))},
+            )
+        except Exception as exc:  # reported on the canvas
+            if self._preview_active:  # the previous trial: show the design
+                self._preview_active = False
+                reset_preview_state(self)
+                self.layout_job.redraw()
+            self._set_badge(f"Unable to draw the trial: {exc}", "paused")
+            return
+        self._inspect_job = request.job_id
+
+    def end_inspection(self) -> None:
+        """Return to the design."""
+        if not self.inspecting:
+            return
+        self._inspect_banner = None
+        self._inspect_job = None
+        self.connector.calculation_jobs.cancel_target(_INSPECT_TARGET)
+        if self._preview_active:
+            self.end_preview()
+        else:
+            self.preview_badge.hide()
+        self.inspectionEnded.emit()
+
+    def _on_inspection_layout(self, result: Any) -> None:
+        request = result.request
+        if (
+            request.target != _INSPECT_TARGET
+            or request.job_id != self._inspect_job
+            or not self.inspecting
+        ):
+            return
+        if result.status != "succeeded" or not result.current:
+            self._set_badge("Unable to draw the trial \u00b7 Esc to exit", "paused")
+            return
+        identities = list(self.connector.get_optic().surfaces)
+        # A trial of an earlier design can have another surface count.
+        identities += [object() for _ in range(request.context["surfaces"])]
+        self._preview_context = {
+            "document_id": self.connector.document_state.token.document_id,
+            "surface_identities": tuple(identities),
+        }
+        design = self.layout_job.data
+        self._preview_ghost = result.data if design is None else design
+        self._preview_scene = result.data
+        self._preview_bounds = None
+        self._preview_active = True
+        self._preview_paused = False
+        reset_preview_state(self)
+        self._draw_preview(result.data)
+        self._set_badge(self._inspect_banner, "inspect")
 
     def plot_optic(self, preserve_zoom=False):
         """Request the latest visible layout; calculation belongs to its worker."""
@@ -727,7 +902,7 @@ class VTKViewer(QWidget):
             return
 
         self.layout = QVBoxLayout(self)
-        self.vtkWidget = QVTKRenderWindowInteractor(self)
+        self.vtkWidget = QVTKRenderWindowInteractor(self, rw=_create_render_window())
         self.layout.addWidget(self.vtkWidget)
 
         self.renderer = vtk.vtkRenderer()

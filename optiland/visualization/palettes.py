@@ -61,6 +61,9 @@ dark_palette = {
 }
 
 
+# Solarized accent colors; the dark variant swaps the first two.
+_solarized_accents = ["#268bd2", "#2aa198", "#859900", "#d33682", "#cb4b16", "#6c71c4"]
+
 # Solarized light palette
 solarized_light_palette = {
     "background": "#fdf6e3",
@@ -69,14 +72,7 @@ solarized_light_palette = {
     "grid": "#eee8d5",
     "lens": "#93a1a1",
     "edges": "#657b83",
-    "ray_cycle": [
-        "#268bd2",
-        "#2aa198",
-        "#859900",
-        "#d33682",
-        "#cb4b16",
-        "#6c71c4",
-    ],
+    "ray_cycle": _solarized_accents[:],
 }
 
 # Solarized dark palette
@@ -88,12 +84,9 @@ solarized_dark_palette = {
     "lens": "#586e75",
     "edges": "#839496",
     "ray_cycle": [
-        "#2aa198",
-        "#268bd2",
-        "#859900",
-        "#d33682",
-        "#cb4b16",
-        "#6c71c4",
+        _solarized_accents[1],
+        _solarized_accents[0],
+        *_solarized_accents[2:],
     ],
 }
 

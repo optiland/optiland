@@ -34,7 +34,7 @@ def test_metadata_noop_transactions_hidden_views_and_theme_have_bounded_work(
         assert jobs._serial == serial
         assert sag.data is None
 
-        panel.preserve_zoom_checkbox.setChecked(True)
+        panel.viewer2D.preserve_zoom = True
         panel.viewer2D.ax.set_xlim(0, 40)
         panel.viewer2D.ax.set_ylim(-3, 3)
         with connector.change_transaction():

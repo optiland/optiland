@@ -256,7 +256,48 @@ class BaseBooleanAperture(BaseAperture):
         return cls(a, b)
 
 
-class UnionAperture(BaseBooleanAperture):
+class _MaskCombineAperture(BaseBooleanAperture):
+    """Boolean aperture that combines the containment masks of its two parts.
+
+    Subclasses only define how the two masks combine.
+
+    Args:
+        a (BaseAperture): The first aperture.
+        b (BaseAperture): The second aperture.
+
+    """
+
+    @staticmethod
+    @abstractmethod
+    def _combine(mask_a: BEArray, mask_b: BEArray) -> BEArray:
+        """Combines the two apertures' containment masks.
+
+        Args:
+            mask_a (be.ndarray): Boolean mask of points inside aperture ``a``.
+            mask_b (be.ndarray): Boolean mask of points inside aperture ``b``.
+
+        Returns:
+            be.ndarray: The combined boolean mask.
+
+        """
+        # pragma: no cover
+
+    def contains(self, x: BEArray, y: BEArray) -> BEArray:
+        """Checks if the given point is inside the combined aperture.
+
+        Args:
+            x (be.ndarray): The x-coordinate of the point.
+            y (be.ndarray): The y-coordinate of the point.
+
+        Returns:
+            be.ndarray: Boolean array indicating if the point is inside the
+                aperture
+
+        """
+        return self._combine(self.a.contains(x, y), self.b.contains(x, y))
+
+
+class UnionAperture(_MaskCombineAperture):
     """Class for union of two apertures.
 
     Args:
@@ -268,22 +309,22 @@ class UnionAperture(BaseBooleanAperture):
     def __init__(self, a: BaseAperture, b: BaseAperture):
         super().__init__(a, b)
 
-    def contains(self, x: BEArray, y: BEArray) -> BEArray:
-        """Checks if the given point is inside either aperture.
+    @staticmethod
+    def _combine(mask_a: BEArray, mask_b: BEArray) -> BEArray:
+        """Combines the masks with a logical OR.
 
         Args:
-            x (be.ndarray): The x-coordinate of the point.
-            y (be.ndarray): The y-coordinate of the point.
+            mask_a (be.ndarray): Boolean mask of points inside aperture ``a``.
+            mask_b (be.ndarray): Boolean mask of points inside aperture ``b``.
 
         Returns:
-            be.ndarray: Boolean array indicating if the point is inside the
-                aperture
+            be.ndarray: The combined boolean mask.
 
         """
-        return be.logical_or(self.a.contains(x, y), self.b.contains(x, y))
+        return be.logical_or(mask_a, mask_b)
 
 
-class IntersectionAperture(BaseBooleanAperture):
+class IntersectionAperture(_MaskCombineAperture):
     """Class for intersection of two apertures.
 
     Args:
@@ -295,19 +336,19 @@ class IntersectionAperture(BaseBooleanAperture):
     def __init__(self, a: BaseAperture, b: BaseAperture):
         super().__init__(a, b)
 
-    def contains(self, x: BEArray, y: BEArray) -> BEArray:
-        """Checks if the given point is inside the aperture.
+    @staticmethod
+    def _combine(mask_a: BEArray, mask_b: BEArray) -> BEArray:
+        """Combines the masks with a logical AND.
 
         Args:
-            x (be.ndarray): The x-coordinate of the point.
-            y (be.ndarray): The y-coordinate of the point.
+            mask_a (be.ndarray): Boolean mask of points inside aperture ``a``.
+            mask_b (be.ndarray): Boolean mask of points inside aperture ``b``.
 
         Returns:
-            be.ndarray: Boolean array indicating if the point is inside the
-                aperture
+            be.ndarray: The combined boolean mask.
 
         """
-        return be.logical_and(self.a.contains(x, y), self.b.contains(x, y))
+        return be.logical_and(mask_a, mask_b)
 
 
 class DifferenceAperture(BaseBooleanAperture):
