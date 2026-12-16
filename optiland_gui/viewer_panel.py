@@ -10,6 +10,8 @@ plots and `VTKViewer` for 3D rendering.
 
 from __future__ import annotations
 
+import sys
+
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
@@ -39,6 +41,7 @@ try:
 except ImportError:
     VTK_AVAILABLE = False
 
+
 from typing import TYPE_CHECKING, Any
 
 from . import gui_plot_utils
@@ -62,6 +65,28 @@ from .widgets.ray_count import RayCountSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+
+def _create_render_window() -> Any:
+    """Return the render window to embed in the Qt widget, or ``None``.
+
+    ``vtkRenderWindow()`` goes through VTK's object factory, which on Windows
+    probes OpenGL support by opening and initializing a real, unparented
+    ``vtkWin32OpenGLRenderWindow``. That probe is the stray second window seen
+    at startup. Constructing the platform class directly skips the probe and
+    lets ``QVTKRenderWindowInteractor`` embed the window in its widget.
+
+    Returns:
+        A ``vtkWin32OpenGLRenderWindow`` on Windows; ``None`` elsewhere (or when
+        the class is unavailable), so the interactor uses the factory default.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        from vtkmodules.vtkRenderingOpenGL2 import vtkWin32OpenGLRenderWindow
+    except ImportError:
+        return None
+    return vtkWin32OpenGLRenderWindow()
 
 
 #: Job target of the layout of an inspected tolerancing trial.
@@ -877,7 +902,7 @@ class VTKViewer(QWidget):
             return
 
         self.layout = QVBoxLayout(self)
-        self.vtkWidget = QVTKRenderWindowInteractor(self)
+        self.vtkWidget = QVTKRenderWindowInteractor(self, rw=_create_render_window())
         self.layout.addWidget(self.vtkWidget)
 
         self.renderer = vtk.vtkRenderer()
