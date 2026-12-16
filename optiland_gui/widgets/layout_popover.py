@@ -81,13 +81,24 @@ class LayoutPopover(QFrame):
         self.hide()
         slot()
 
-    def rebuild(self) -> None:
-        """Rebuild the contents from the host's current layouts."""
-        while self._root.count():
-            item = self._root.takeAt(0)
+    @classmethod
+    def _clear(cls, layout) -> None:
+        """Remove and delete every widget of *layout*, including nested rows."""
+        while layout.count():
+            item = layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.setParent(None)
                 widget.deleteLater()
+                continue
+            child = item.layout()
+            if child is not None:
+                cls._clear(child)
+                child.deleteLater()
+
+    def rebuild(self) -> None:
+        """Rebuild the contents from the host's current layouts."""
+        self._clear(self._root)
         self.command_buttons = {}
         self.layout_rows = {}
         host = self._host
@@ -114,7 +125,7 @@ class LayoutPopover(QFrame):
     def _row(self, name: str) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(2)
-        open_button = QPushButton(name)
+        open_button = QPushButton(name.replace("&", "&&"))
         open_button.setProperty("variant", "ghost")
         open_button.setFlat(True)
         open_button.setObjectName("layout-open")

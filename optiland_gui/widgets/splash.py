@@ -23,7 +23,7 @@ from PySide6.QtCore import (
     QTimer,
 )
 from PySide6.QtGui import QFont, QGuiApplication, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QWidget
 
 from optiland_gui.theme.engine import current_theme
 from optiland_gui.theme.icons import icon
@@ -71,6 +71,7 @@ class SplashCard(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setFixedSize(*CARD_SIZE)
         self._version = package_version() if version is None else version
         self._stage = ""
@@ -164,7 +165,7 @@ class StartupSplash:
         clock: Monotonic clock in seconds; inject a fake one in tests.
         show_after_ms: Startup time after which the card appears.
         pump: Called after the card changes so it repaints during the blocking
-            startup; defaults to ``QApplication.processEvents``.
+            startup; defaults to repainting the card directly.
         version: Version text; defaults to :func:`package_version`.
     """
 
@@ -190,11 +191,14 @@ class StartupSplash:
         self._timer.timeout.connect(self._maybe_show)
         self._timer.start(show_after_ms)
 
-    @staticmethod
-    def _process_events() -> None:
-        app = QApplication.instance()
-        if app is not None:
-            app.processEvents()
+    def _process_events(self) -> None:
+        """Repaint the card directly, without running the event loop.
+
+        ``QApplication.processEvents`` would also deliver user input and queued
+        events to a half-built main window, so only the card is repainted.
+        """
+        if self._card is not None:
+            self._card.repaint()
 
     @property
     def card(self) -> SplashCard | None:
@@ -204,7 +208,12 @@ class StartupSplash:
     @property
     def visible(self) -> bool:
         """Whether the card is currently on screen."""
-        return self._card is not None and self._card.isVisible()
+        if self._card is None:
+            return False
+        try:
+            return self._card.isVisible()
+        except RuntimeError:  # the card closed and was deleted
+            return False
 
     def report(self, stage: str, fraction: float) -> None:
         """Record a startup stage; shows the card if startup is already slow.

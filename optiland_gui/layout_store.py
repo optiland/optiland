@@ -173,12 +173,12 @@ class LayoutStore:
                 and settings.contains(f"{prefix}State")
             ):
                 continue
-            name = (
-                clean_layout_name(
-                    settings.value(f"{prefix}Name", f"Workspace {slot}", type=str)
-                )
-                or f"Workspace {slot}"
-            )
+            raw_name = settings.value(f"{prefix}Name", f"Workspace {slot}", type=str)
+            name = clean_layout_name(raw_name) or f"Workspace {slot}"
+            if name != raw_name:
+                # Keep the legacy key in step so "Restore Workspace N" finds
+                # the migrated layout by the name it now has.
+                settings.setValue(f"{prefix}Name", name)
             if self.exists(name):
                 continue
             terminal = (

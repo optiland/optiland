@@ -19,6 +19,8 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch
 from matplotlib.path import Path
 
+from optiland_gui.theme.tokens import resolve_tokens
+
 if TYPE_CHECKING:
     from matplotlib.artist import Artist
     from matplotlib.colorizer import ColorizingArtist
@@ -533,9 +535,10 @@ def draw_analysis_plot(figure: Figure, prepared: dict, theme: str = "dark") -> N
     apply_gui_matplotlib_styles(theme)
     figure.clear()
     dark = "dark" in theme.lower()
-    foreground = "#dddddd" if dark else "#222222"
-    background = "#1e1e1e" if dark else "white"
-    figure.set_facecolor(background)
+    tokens = resolve_tokens("dark" if dark else "light")
+    foreground = tokens["plot-text"]
+    background = tokens["plot-bg"]
+    figure.set_facecolor(tokens["plot-fig-bg"])
     layout = prepared["subplot_grid"]
     single = _fills_canvas(prepared)
     grid = _configure_layout(figure, layout)

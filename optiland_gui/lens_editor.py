@@ -370,8 +370,6 @@ class _AccentFocusDelegate(QStyledItemDelegate):
     border so the active cell is clearly visible without visual noise.
     """
 
-    _ACCENT = QColor("#007ACC")
-
     def __init__(self, editor: LensEditor) -> None:
         super().__init__(editor.tableWidget)
         self.editor = editor
@@ -470,7 +468,7 @@ class _AccentFocusDelegate(QStyledItemDelegate):
 
         if option.state & QStyle.State_HasFocus:
             painter.save()
-            pen = QPen(self._ACCENT, 1.5)
+            pen = QPen(current_theme().color("accent"), 1.5)
             painter.setPen(pen)
             painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
             painter.restore()

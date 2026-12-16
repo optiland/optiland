@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QAction, QColor
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -49,12 +49,12 @@ from optiland_gui.utils.variants import set_variant
 
 from .config import DEFAULT_TAB_POSITION
 from .widgets.merit_table import (
-    CATEGORY_COLORS,
     MeritSummary,
     NumberEditDelegate,
     OperandTypeDelegate,
     RangeBarDelegate,
     ShareBarDelegate,
+    category_color,
     draw_icon,
     filter_operand_types,
     fraction_in_range,
@@ -363,9 +363,7 @@ class AddOperandDialog(QDialog):
             self._apply_initial_od(initial_od)
 
         self._error_label = QLabel("")
-        self._error_label.setStyleSheet(
-            f"color: {current_theme().token('danger-text')};"
-        )
+        self._error_label.setObjectName("OptDialogError")
         self._error_label.setVisible(False)
         layout.addWidget(self._error_label)
 
@@ -949,7 +947,7 @@ class OptimizationPanel(QWidget):
         self.btnRefreshVariables.setToolTip("Refresh current values")
         self.btnRefreshVariables.setFixedSize(25, 25)
         set_variant(self.btnRefreshVariables, "ghost")
-        self.btnRefreshVariables.setIcon(icon("refresh", mode="dark"))
+        self.btnRefreshVariables.setIcon(icon("refresh"))
 
         btn_layout.addWidget(self.btnAddVariable)
         btn_layout.addWidget(self.btnRemoveVariable)
@@ -1036,7 +1034,7 @@ class OptimizationPanel(QWidget):
         self.btnRefreshOperands.setToolTip("Refresh current values")
         self.btnRefreshOperands.setFixedSize(25, 25)
         set_variant(self.btnRefreshOperands, "ghost")
-        self.btnRefreshOperands.setIcon(icon("refresh", mode="dark"))
+        self.btnRefreshOperands.setIcon(icon("refresh"))
         self.btnSortOperands = QPushButton("Sort by %")
         self.btnSortOperands.setObjectName("btnSortOperands")
         self.btnSortOperands.setCheckable(True)
@@ -1555,7 +1553,7 @@ class OptimizationPanel(QWidget):
         target = od.get("target")
 
         cat_item = QTableWidgetItem(category)
-        cat_item.setForeground(QColor(CATEGORY_COLORS.get(category, "#8D969F")))
+        cat_item.setForeground(category_color(category))
         cat_item.setFlags(cat_item.flags() & ~Qt.ItemIsEditable)
         table.setItem(row, 0, cat_item)
 
@@ -1948,6 +1946,8 @@ class OptimizationPanel(QWidget):
             theme_name: ``"dark"`` or ``"light"``.
         """
         self.current_theme = theme_name
+        self.btnRefreshVariables.setIcon(icon("refresh", mode=theme_name))
+        self.btnRefreshOperands.setIcon(icon("refresh", mode=theme_name))
         self.monitor.set_theme(theme_name)
         for delegate in (
             self._type_delegate,

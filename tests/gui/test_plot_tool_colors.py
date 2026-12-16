@@ -103,12 +103,20 @@ def test_navigation_modes_render_legibly_after_repeated_switches(qapp, controls,
     for selected_theme in (theme, "dark" if theme == "light" else "light", theme):
         set_theme(qapp, controls, selected_theme)
     for action in toolbar._navigation_icons:
-        assert (
-            opaque_colors(action.icon(), QIcon.Mode.Normal).most_common(1)[0][0]
-            == foreground
-        )
-        for mode in (QIcon.Mode.Active, QIcon.Mode.Selected):
-            assert opaque_colors(action.icon(), mode).most_common(1)[0][0] == accent
+        # Normal keeps the foreground in both states; hover/selected use the accent
+        # in both states (the checked State.On icon included).
+        for state in (QIcon.State.Off, QIcon.State.On):
+            assert (
+                opaque_colors(action.icon(), QIcon.Mode.Normal, state).most_common(1)[
+                    0
+                ][0]
+                == foreground
+            )
+            for mode in (QIcon.Mode.Active, QIcon.Mode.Selected):
+                assert (
+                    opaque_colors(action.icon(), mode, state).most_common(1)[0][0]
+                    == accent
+                )
         assert (
             opaque_colors(action.icon(), QIcon.Mode.Disabled).most_common(1)[0][0]
             == disabled

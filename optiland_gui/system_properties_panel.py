@@ -255,6 +255,12 @@ class _NavTree(QTreeWidget):
         self._muted = QColor()
         self._selected_text = QColor()
         self._accent = current_theme().color("accent")
+        current_theme().themeChanged.connect(self._refresh_accent)
+
+    def _refresh_accent(self) -> None:
+        """Re-read the accent token after a theme change and repaint."""
+        self._accent = current_theme().color("accent")
+        self.viewport().update()
 
     def _get_item(self) -> QColor:
         return self._item

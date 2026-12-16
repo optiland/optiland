@@ -1293,7 +1293,8 @@ class AnalysisPanel(QWidget):
         """Title the panel with *name* and point the empty state at its Run."""
         text = f"Run {name} to see results" if name else "Select an analysis to run"
         self.plotTitleLabel.setText(name or "Analysis")
-        self.dataInfoLabel.setText(f"{text}.")
+        # The empty state already shows this text; do not repeat it below.
+        self.dataInfoLabel.setText("")
         label = getattr(self, "emptyStateLabel", None)
         if label is not None and isValid(label):
             label.setText(text)

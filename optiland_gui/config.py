@@ -20,7 +20,8 @@ STYLES_DIR = os.path.join(RESOURCES_DIR, "styles")
 
 # The legacy QSS files were merged into ``app.qss.tmpl`` (rendered by
 # ``optiland_gui.theme``). These constants remain as opaque theme identifiers:
-# the files need not exist, but the names must contain "dark" / "light".
+# the files need not exist and are never read: only the names matter, and they
+# must contain "dark" / "light". Do not open them as stylesheets.
 THEME_DARK_PATH = os.path.join(STYLES_DIR, "dark_theme.qss")
 THEME_LIGHT_PATH = os.path.join(STYLES_DIR, "light_theme.qss")
 SIDEBAR_QSS_PATH = os.path.join(STYLES_DIR, "sidebar.qss")

@@ -56,12 +56,12 @@ _A_DARK: dict[str, str] = {
     # Lines.
     "border": "#3A3E45",
     "border-strong": "#4B515A",
-    # Accent (violet from the logo ring).
+    # Accent (VS Code blue).
     "accent": "#3794FF",
     "accent-hover": "#5AA9FF",
     "accent-pressed": "#2B7DD6",
     "accent-solid": "#0E639C",
-    "accent-muted": "rgba(139, 128, 245, 0.18)",
+    "accent-muted": "rgba(55, 148, 255, 0.18)",
     "on-accent": "#04111F",
     "focus-ring": "#3794FF",
     "live": "#3CD3EA",
@@ -143,7 +143,7 @@ _A_LIGHT: dict[str, str] = {
     "accent-hover": "#005A9E",
     "accent-pressed": "#004C87",
     "accent-solid": "#0066B8",
-    "accent-muted": "rgba(91, 71, 214, 0.12)",
+    "accent-muted": "rgba(0, 102, 184, 0.12)",
     "on-accent": "#FFFFFF",
     "focus-ring": "#0066B8",
     "live": "#0B8FA6",

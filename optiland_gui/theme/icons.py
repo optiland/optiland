@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import re
 import tempfile
+import weakref
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QFile, QIODevice, Qt
@@ -66,7 +67,7 @@ _SIZES: tuple[int, ...] = (16, 20, 24, 32, 48, 64)
 _cache: dict[tuple, QIcon] = {}
 _svg_cache: dict[str, str] = {}
 _file_cache: dict[tuple, str] = {}
-_hooked_engines: set[int] = set()
+_hooked_engines: weakref.WeakSet = weakref.WeakSet()
 _file_dir: Path | None = None
 
 
@@ -132,8 +133,8 @@ def clear_icon_cache() -> None:
 
 
 def _hook(engine) -> None:
-    if id(engine) not in _hooked_engines:
-        _hooked_engines.add(id(engine))
+    if engine not in _hooked_engines:
+        _hooked_engines.add(engine)
         engine.themeChanged.connect(clear_icon_cache)
 
 

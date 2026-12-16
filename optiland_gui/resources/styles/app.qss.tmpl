@@ -10,16 +10,13 @@
  * before substitution. No raw colour literals belong in this file.
  */
 
-/*@if light*/
 /* Global Settings for all QWidget based classes */
 QWidget {
     font-family: ${font-family-ui};
-    font-size: 9pt;
-    color: ${text-primary};
-    background-color: ${surface-0};
+    /*@if light*/font-size: 9pt;/*@endif*/
+    /*@if light*/color: ${text-primary};/*@endif*/
+    /*@if light*/background-color: ${surface-0};/*@endif*/
 }
-
-/*@endif*/
 
 QMainWindow {
     background-color: ${surface-0};
@@ -605,7 +602,7 @@ QScrollBar::sub-line:vertical {
 /* QSplitter - Handles between resizable sections/docks */
 QSplitter::handle {
     background-color: ${surface-3};
-    border: 3px solid ${text-primary};
+    border: none;
 }
 
 /*@endif*/
@@ -2630,6 +2627,49 @@ QLabel#LayoutPopoverEmpty {
 }
 
 /* == W1.4 panels == */
+
+/* Command palette */
+QWidget#CommandPaletteOverlay {
+    background: ${scrim};
+}
+
+QWidget#CommandPaletteWidget {
+    background-color: ${surface-popover};
+    border-radius: ${radius-lg};
+    border: 1px solid ${border};
+}
+
+QLineEdit#PaletteSearchInput {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid ${border};
+    color: ${text-primary};
+    font-size: ${font-size-lg};
+    padding: 12px 16px;
+}
+
+QListWidget#PaletteResultsList {
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
+QListWidget#PaletteResultsList::item {
+    color: ${text-primary};
+    padding: 8px 16px;
+    border-left: 3px solid transparent;
+}
+
+QListWidget#PaletteResultsList::item:hover,
+QListWidget#PaletteResultsList::item:selected {
+    background: ${accent-muted};
+    border-left: 3px solid ${accent};
+    color: ${text-primary};
+}
+
+QLabel#OptDialogError {
+    color: ${danger-text};
+}
 
 /* Matplotlib navigation toolbar (CustomMatplotlibToolbar) */
 QToolBar#MPLNavToolbar {

@@ -35,6 +35,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
+
 ACCENT = "#007ACC"
 BAD = "#E57373"
 WARN = "#E0A030"
@@ -55,13 +57,27 @@ THEME_COLORS = {
     },
 }
 
-#: Category accent colours for the category column.
+#: Category accent colours for the category column, as design-token names.
 CATEGORY_COLORS = {
-    "Paraxial": "#4C9BE8",
-    "Aberration": "#B77DE8",
-    "Ray": "#E8A04C",
-    "Lens": "#5BC08A",
+    "Paraxial": "info",
+    "Aberration": "badge-amber",
+    "Ray": "badge-teal",
+    "Lens": "success",
 }
+
+
+def category_color(category: str, fallback: str = "text-muted") -> QColor:
+    """Return the theme colour of an operand category.
+
+    Args:
+        category: Operand category name.
+        fallback: Token used for an unknown category.
+
+    Returns:
+        The colour for the current theme.
+    """
+    return current_theme().color(CATEGORY_COLORS.get(category, fallback))
+
 
 #: Readable names; unknown keys fall back to :func:`operand_display_name`'s rule.
 _NAMES = {
@@ -454,7 +470,7 @@ class OperandTypeDelegate(_ThemedDelegate):
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(CATEGORY_COLORS.get(category, palette["muted"])))
+        painter.setBrush(category_color(category))
         painter.drawEllipse(QPointF(rect.left() + 3, rect.center().y()), 3.0, 3.0)
         text_rect = rect.adjusted(14, 0, 0, 0)
         painter.setFont(opt.font)

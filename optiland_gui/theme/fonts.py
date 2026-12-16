@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 
 from optiland_gui.theme import tokens as _tokens
 
@@ -33,12 +33,21 @@ FALLBACK_FAMILIES: tuple[str, ...] = (
 )
 
 
+#: ``(application id, families)`` of the last registration, so a repeated call
+#: for the same application does not register every font file again.
+_loaded: tuple[int, list[str]] | None = None
+
+
 def load_fonts() -> list[str]:
-    """Register the bundled fonts with Qt.
+    """Register the bundled fonts with Qt (once per application).
 
     Returns:
         The font family names that were registered (empty if none loaded).
     """
+    global _loaded
+    app_id = id(QGuiApplication.instance())
+    if _loaded is not None and _loaded[0] == app_id:
+        return list(_loaded[1])
     families: list[str] = []
     for name in FONT_FILES:
         path = FONTS_DIR / name
@@ -49,6 +58,7 @@ def load_fonts() -> list[str]:
         for family in QFontDatabase.applicationFontFamilies(font_id):
             if family not in families:
                 families.append(family)
+    _loaded = (app_id, list(families))
     return families
 
 

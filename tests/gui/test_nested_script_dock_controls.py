@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTextEdit, QWidget
 
 from optiland_gui.theme import render_mode_qss
+from optiland_gui.theme.tokens import resolve_tokens
 from optiland_gui.widgets.custom_dock_title_bar import CustomDockTitleBar
 from optiland_gui.widgets.python_terminal import PythonTerminalWidget
 
@@ -148,7 +149,7 @@ def test_script_header_hover_and_keyboard_focus_render_in_complete_window(
     image = window.grab().toImage()
     point = title.mapTo(window, QPoint(title.width() // 2, 2))
     assert image.pixelColor(point).name() == (
-        "#2e2e2e" if theme == "dark" else "#dee2e6"
+        resolve_tokens(theme)["surface-3"].lower()
     )
 
 

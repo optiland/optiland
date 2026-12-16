@@ -45,6 +45,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
+
 _MAX_RESULTS = 20
 _MAX_RECENT = 5
 _PALETTE_WIDTH = 560
@@ -276,7 +278,7 @@ class CommandPaletteWidget(QWidget):
         self._overlay = QWidget(self.parent())
         self._overlay.setObjectName("CommandPaletteOverlay")
         self._overlay.setAttribute(Qt.WA_TransparentForMouseEvents, False)
-        self._overlay.setStyleSheet("background: rgba(0,0,0,120);")
+        self._overlay.setAttribute(Qt.WA_StyledBackground, True)
         self._overlay.hide()
         self._overlay.mousePressEvent = lambda e: self.close_palette()  # type: ignore[method-assign]
 
@@ -284,15 +286,6 @@ class CommandPaletteWidget(QWidget):
         self.setObjectName("CommandPaletteWidget")
         self.setFixedWidth(_PALETTE_WIDTH)
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(
-            """
-            QWidget#CommandPaletteWidget {
-                background-color: #252526;
-                border-radius: 10px;
-                border: 1px solid #3C3C3C;
-            }
-            """
-        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 8)
@@ -302,43 +295,11 @@ class CommandPaletteWidget(QWidget):
         self._search_input = QLineEdit()
         self._search_input.setObjectName("PaletteSearchInput")
         self._search_input.setPlaceholderText("Search commands…")
-        self._search_input.setStyleSheet(
-            """
-            QLineEdit#PaletteSearchInput {
-                background: transparent;
-                border: none;
-                border-bottom: 1px solid #3C3C3C;
-                color: #E0E0E0;
-                font-size: 14px;
-                padding: 12px 16px;
-            }
-            """
-        )
         layout.addWidget(self._search_input)
 
         # Results list
         self._results_list = QListWidget()
         self._results_list.setObjectName("PaletteResultsList")
-        self._results_list.setStyleSheet(
-            """
-            QListWidget#PaletteResultsList {
-                background: transparent;
-                border: none;
-                outline: none;
-            }
-            QListWidget#PaletteResultsList::item {
-                color: #E0E0E0;
-                padding: 8px 16px;
-                border-left: 3px solid transparent;
-            }
-            QListWidget#PaletteResultsList::item:hover,
-            QListWidget#PaletteResultsList::item:selected {
-                background: rgba(0,122,204,0.15);
-                border-left: 3px solid #007ACC;
-                color: #FFFFFF;
-            }
-            """
-        )
         self._results_list.setMaximumHeight(360)
         layout.addWidget(self._results_list)
 
@@ -435,7 +396,7 @@ class CommandPaletteWidget(QWidget):
         if not results:
             item = QListWidgetItem("No results found")
             item.setFlags(Qt.NoItemFlags)
-            item.setForeground(QColor("#888888"))
+            item.setForeground(current_theme().color("text-muted"))
             self._results_list.addItem(item)
             return
 
@@ -443,7 +404,7 @@ class CommandPaletteWidget(QWidget):
         if not query.strip():
             header = QListWidgetItem("  RECENT")
             header.setFlags(Qt.NoItemFlags)
-            header.setForeground(QColor("#888888"))
+            header.setForeground(current_theme().color("text-muted"))
             self._results_list.addItem(header)
 
         for cmd in results:

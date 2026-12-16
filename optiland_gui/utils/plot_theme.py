@@ -30,7 +30,7 @@ def set_active_palette(palette: str) -> None:
     """Select the palette used by later calls to the helpers in this module.
 
     Args:
-        palette: ``"A"`` or ``"B"``.
+        palette: ``"A"`` (the only palette).
     """
     global _active_palette
     _active_palette = palette
