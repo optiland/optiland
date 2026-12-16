@@ -29,6 +29,8 @@ from optiland_gui.services.materials_model import (
     GlassRef,
     PreviewResult,
 )
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.utils.variants import set_variant
 from optiland_gui.widgets.design_glass_table import row_badges
 
 if TYPE_CHECKING:
@@ -57,7 +59,14 @@ def _fmt(value, pattern: str) -> str:
     return pattern.format(number) if math.isfinite(number) else DASH
 
 
-GOOD, BAD, MUTED = "#3fa66b", "#d9534f", "#8a8f98"
+def _hud_colors() -> tuple[str, str, str]:
+    """Return the (good, bad, muted) text colours of the current theme."""
+    engine = current_theme()
+    return (
+        engine.token("success-text"),
+        engine.token("danger-text"),
+        engine.token("text-muted"),
+    )
 
 
 def hud_text(result: PreviewResult | None) -> str:
@@ -89,6 +98,7 @@ def hud_html(result: PreviewResult | None) -> str:
     """
     if result is None:
         return ""
+    GOOD, BAD, MUTED = _hud_colors()  # noqa: N806
     if result.error:
         return (
             f'<span style="color:{BAD}">Preview failed: '
@@ -158,8 +168,10 @@ class GlassCard(QWidget):
         self.message.setWordWrap(True)
 
         self.apply_button = QPushButton("Apply", self)
+        set_variant(self.apply_button, "primary")
         self.apply_button.clicked.connect(self._apply)
         self.partners_button = QPushButton("Find partners", self)
+        set_variant(self.partners_button, "secondary")
         self.partners_button.setToolTip("Run the pair/triplet finder here.")
         self.partners_button.clicked.connect(self.partnersRequested)
         actions = QHBoxLayout()

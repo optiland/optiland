@@ -60,6 +60,8 @@ from .property_summaries import (
     polarization_summary,
     wavelengths_summary,
 )
+from .theme.engine import current_theme
+from .utils.variants import set_variant
 from .widgets.field_map import FieldMap
 from .widgets.spectrum_strip import SpectrumStrip, wavelength_swatch
 from .widgets.spinbox_hit_areas import DoubleSpinBox
@@ -201,7 +203,9 @@ class _NavDelegate(QStyledItemDelegate):
             text = nav.selected_text_color
             muted = QColor(text)
             muted.setAlphaF(0.78)
-        accent = nav.accent_color if nav is not None else QColor("#007ACC")
+        accent = (
+            nav.accent_color if nav is not None else current_theme().color("accent")
+        )
 
         rect = QRectF(option.rect)
         painter.save()
@@ -250,7 +254,13 @@ class _NavTree(QTreeWidget):
         self._item = QColor()
         self._muted = QColor()
         self._selected_text = QColor()
-        self._accent = QColor("#007ACC")
+        self._accent = current_theme().color("accent")
+        current_theme().themeChanged.connect(self._refresh_accent)
+
+    def _refresh_accent(self) -> None:
+        """Re-read the accent token after a theme change and repaint."""
+        self._accent = current_theme().color("accent")
+        self.viewport().update()
 
     def _get_item(self) -> QColor:
         return self._item
@@ -591,6 +601,7 @@ class ApertureEditor(PropertyEditorBase):
         layout.addRow("Value:", self.spnApertureValue)
 
         self.btnApplyAperture = QPushButton("Apply Aperture Changes")
+        set_variant(self.btnApplyAperture, "primary")
         self.btnApplyAperture.setMaximumWidth(FIELD_MAX_WIDTH)
         layout.addRow("", self.btnApplyAperture)
 
@@ -807,6 +818,7 @@ class FieldsEditor(PropertyEditorBase):
         self.btnAddField = QPushButton("Add Field")
         self.btnRemoveField = QPushButton("Remove Field")
         self.btnApplyFields = QPushButton("Apply Field Changes")
+        set_variant(self.btnApplyFields, "primary")
         for button in (self.btnAddField, self.btnRemoveField, self.btnApplyFields):
             column.addWidget(button)
         row.addLayout(column, 1)
@@ -1047,8 +1059,6 @@ class WavelengthsEditor(PropertyEditorBase):
     wavelengths on the spectrum.
     """
 
-    _PRIMARY_STAR = QColor("#E8A317")
-
     def init_ui(self):
         """Initializes the UI for the wavelengths editor."""
         main_layout = QVBoxLayout(self)
@@ -1117,6 +1127,7 @@ class WavelengthsEditor(PropertyEditorBase):
         self.btnSetPrimary.setToolTip("Set the selected wavelength as primary")
         self.btnApplyWavelengths = QPushButton("Apply Changes")
         self.btnApplyWavelengths.setToolTip("Apply edits made in the table")
+        set_variant(self.btnApplyWavelengths, "primary")
         button_layout.addWidget(self.btnAddWavelength, 0, 0)
         button_layout.addWidget(self.btnRemoveWavelength, 0, 1)
         button_layout.addWidget(self.btnSetPrimary, 1, 0)
@@ -1129,8 +1140,9 @@ class WavelengthsEditor(PropertyEditorBase):
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(self._PRIMARY_STAR, 1.2))
-        painter.setBrush(self._PRIMARY_STAR if filled else Qt.BrushStyle.NoBrush)
+        star = current_theme().color("warning")
+        painter.setPen(QPen(star, 1.2))
+        painter.setBrush(star if filled else Qt.BrushStyle.NoBrush)
         points = []
         for k in range(10):
             radius = 6.0 if k % 2 == 0 else 2.6
@@ -1393,11 +1405,12 @@ class PolarizationEditor(PropertyEditorBase):
 
         self.lblError = QLabel()
         self.lblError.setWordWrap(True)
-        self.lblError.setStyleSheet("color: red;")
+        self.lblError.setObjectName("SysPropError")
         self.lblError.hide()
         main_layout.addWidget(self.lblError)
 
         self.btnApply = QPushButton("Apply Polarization")
+        set_variant(self.btnApply, "primary")
         main_layout.addWidget(self.btnApply)
         self.lblApplied = QLabel()
         self.lblApplied.setWordWrap(True)

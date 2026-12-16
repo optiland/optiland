@@ -8,6 +8,7 @@ from matplotlib.patches import Polygon
 
 from optiland.visualization.themes import get_active_theme
 from optiland_gui import gui_plot_utils
+from optiland_gui.theme.tokens import MODES, resolve_tokens
 
 
 def present_2d(viewer, data, context, restyle=False, *, reset=False):
@@ -471,7 +472,8 @@ def style_chief_rays(viewer):
     highlight = viewer.chief_ray_checkbox.isChecked()
     # Keep the chief distinct from the theme's selection/hover accents and
     # green rays, including under red-green color-vision deficiencies.
-    blue = "#C4CFFF" if viewer.current_theme == "dark" else "#101A78"
+    mode = viewer.current_theme if viewer.current_theme in MODES else "dark"
+    blue = resolve_tokens(mode)["text-primary"]
     for line, color, width, order in viewer._chief_ray_artists:
         line.set_color(blue if highlight else color)
         line.set_linewidth(1.8 if highlight else width)
@@ -487,7 +489,9 @@ def present_3d(viewer, data, context, restyle=False):
     if not viewer._initialized:
         viewer.iren.Initialize()
         viewer._initialized = True
-    viewer.renderer.SetBackground(*to_rgb(theme.get("axes.facecolor", "#202020")))
+    mode = viewer.current_theme if viewer.current_theme in MODES else "dark"
+    fallback = resolve_tokens(mode)["plot-bg"]
+    viewer.renderer.SetBackground(*to_rgb(theme.get("axes.facecolor", fallback)))
     if restyle and hasattr(viewer, "_scene_actor_specs"):
         for actor, mesh in viewer._scene_actor_specs:
             _style_3d_actor(actor, mesh, theme)

@@ -14,9 +14,10 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
 
 from optiland_gui.analysis_panel import AnalysisPanel, CustomMatplotlibToolbar
-from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.resources import resources_rc  # noqa: F401
+from optiland_gui.theme import render_mode_qss
+from optiland_gui.theme import tokens as design_tokens
 from optiland_gui.viewer_panel import MatplotlibViewer, SagViewer
 
 
@@ -52,9 +53,13 @@ def controls(qapp):
     qapp.setStyleSheet(previous_style)
 
 
+def token_color(theme, name):
+    """Return design token *name* of *theme* as a lower-case ``#rrggbb``."""
+    return design_tokens.resolve_tokens(theme, "A")[name].lower()
+
+
 def set_theme(qapp, controls, theme):
-    path = THEME_DARK_PATH if theme == "dark" else THEME_LIGHT_PATH
-    qapp.setStyleSheet(Path(path).read_text())
+    qapp.setStyleSheet(render_mode_qss(theme))
     controls[2].update_theme(theme)
     qapp.processEvents()
 
@@ -92,16 +97,25 @@ def test_navigation_modes_render_legibly_after_repeated_switches(qapp, controls,
     axes.set_xlim(0.25, 1.5)
     toolbar.push_current()
     toolbar.pan()
-    foreground = "#e0e0e0" if theme == "dark" else "#212529"
-    disabled = "#8d969f" if theme == "dark" else "#6c757d"
+    foreground = token_color(theme, "text-primary")
+    accent = token_color(theme, "accent")
+    disabled = token_color(theme, "text-disabled")
     for selected_theme in (theme, "dark" if theme == "light" else "light", theme):
         set_theme(qapp, controls, selected_theme)
     for action in toolbar._navigation_icons:
-        for mode in (QIcon.Mode.Normal, QIcon.Mode.Active, QIcon.Mode.Selected):
-            for state in (QIcon.State.Off, QIcon.State.On):
+        # Normal keeps the foreground in both states; hover/selected use the accent
+        # in both states (the checked State.On icon included).
+        for state in (QIcon.State.Off, QIcon.State.On):
+            assert (
+                opaque_colors(action.icon(), QIcon.Mode.Normal, state).most_common(1)[
+                    0
+                ][0]
+                == foreground
+            )
+            for mode in (QIcon.Mode.Active, QIcon.Mode.Selected):
                 assert (
                     opaque_colors(action.icon(), mode, state).most_common(1)[0][0]
-                    == foreground
+                    == accent
                 )
         assert (
             opaque_colors(action.icon(), QIcon.Mode.Disabled).most_common(1)[0][0]
@@ -138,9 +152,9 @@ def test_navigation_checked_hover_and_focus_have_visible_non_color_cues(
     toolbar.pan()
     qapp.processEvents()
     checked = button.grab().toImage()
-    foreground = "#e0e0e0" if theme == "dark" else "#212529"
+    accent = token_color(theme, "accent")
     assert normal != checked
-    assert checked.pixelColor(button.width() // 2, 0).name() == foreground
+    assert checked.pixelColor(button.width() // 2, 0).name() == accent
     button.setFocus(Qt.FocusReason.TabFocusReason)
     qapp.processEvents()
     focused = button.grab().toImage()
@@ -204,7 +218,7 @@ def test_viewers_theme_navigation_without_requests_or_mode_changes(
     viewer.toolbar.pan()
     for selected_theme in (theme, "dark" if theme == "light" else "light", theme):
         viewer.update_theme(selected_theme)
-    expected = "#e0e0e0" if theme == "dark" else "#212529"
+    expected = token_color(theme, "text-primary")
     assert (
         opaque_colors(viewer.toolbar._actions["home"].icon()).most_common(1)[0][0]
         == expected
@@ -237,7 +251,7 @@ def test_analysis_toolbar_starts_with_current_theme(qapp, theme):
     toolbar = panel.active_mpl_toolbar_widget
     assert toolbar.canvas is canvas
     assert opaque_colors(toolbar._actions["home"].icon()).most_common(1)[0][0] == (
-        "#e0e0e0" if theme == "dark" else "#212529"
+        token_color(theme, "text-primary")
     )
     panel.close()
     panel.deleteLater()

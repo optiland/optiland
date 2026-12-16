@@ -1,0 +1,2799 @@
+/*
+ * Optiland application stylesheet template (merged from the former dark, light
+ * and sidebar stylesheets).
+ *
+ * Rendered by optiland_gui.theme with string.Template: every dollar-brace token
+ * placeholder comes from optiland_gui/theme/tokens.py and a missing token
+ * raises. A literal dollar sign must be written as two. Rules or declarations
+ * that differ between modes sit between "if dark"/"if light" and "endif"
+ * marker comments (see theme/qss.py); the other mode's blocks are removed
+ * before substitution. No raw colour literals belong in this file.
+ */
+
+/* Global Settings for all QWidget based classes */
+QWidget {
+    font-family: ${font-family-ui};
+    /*@if light*/font-size: 9pt;/*@endif*/
+    /*@if light*/color: ${text-primary};/*@endif*/
+    /*@if light*/background-color: ${surface-0};/*@endif*/
+}
+
+QMainWindow {
+    background-color: ${surface-0};
+    /*@if dark*/color: ${text-primary};/*@endif*/
+}
+
+/* Separators between dock widgets in QMainWindow */
+QMainWindow::separator {
+    width: 5px;
+    height: 5px;
+    background-color: ${surface-3};
+    border: 1px solid ${text-muted};
+}
+
+QMainWindow::separator:hover {
+    background-color: ${text-muted};
+    border: 1px solid ${text-secondary};
+}
+
+QDockWidget {
+    border: 2px solid ${accent};
+    border-radius: /*@if dark*/${radius-md}/*@endif*//*@if light*/5px/*@endif*/;
+}
+
+QDockWidget > QWidget {
+    background-color: ${surface-1};
+    /*@if dark*/border-bottom: 2px solid ${border};/*@endif*/
+    /*@if dark*/border-left: 2px solid ${border};/*@endif*/
+    /*@if dark*/border-right: 2px solid ${border};/*@endif*/
+    /*@if dark*/border-bottom-left-radius: ${radius-md};/*@endif*/
+    /*@if dark*/border-bottom-right-radius: ${radius-md};/*@endif*/
+}
+
+/*@if light*/
+/* QLabel - General labels throughout the application */
+QLabel {
+    color: ${text-primary};
+    background-color: transparent;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* QDockWidget styling */
+QDockWidget::title {
+    color: ${text-primary};
+    padding: 6px 10px;
+    border: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+QDockWidget::title {
+    text-align: left;
+    background-color: ${surface-3};
+    padding: 5px;
+    border: 1px solid ${border};
+    border-bottom-width: 2px;
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QDockWidget::title:focus {
+    background-color: ${surface-1};
+    border-top: 2px solid ${focus-ring};
+    padding-top: 5px;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* === Custom Title Bar Styles === */
+QToolBar#CustomTitleBarToolbar {
+    background-color: ${surface-1};
+}
+
+/*@endif*/
+
+/* Main container for the custom title bar */
+#CustomTitleBar {
+    background-color: ${surface-1};
+    border-bottom: 1px solid ${border};
+}
+
+/* "Optiland" application title label */
+#TitleBarOptilandLabel {
+    color: ${text-primary};
+    font-weight: bold;
+    /*@if dark*/font-size: 12pt;/*@endif*/
+    padding-left: 5px;
+    background-color: transparent;
+}
+
+/* QMenuBar embedded within the title bar */
+#TitleBarMenuBar {
+    color: ${text-primary};
+    background-color: transparent;
+    /*@if light*/padding: 0px;/*@endif*/
+    margin: 0px;
+    font-size: /*@if dark*/10pt/*@endif*//*@if light*/9pt/*@endif*/;
+}
+
+/* Individual top-level items in the #TitleBarMenuBar (e.g., "File", "Edit") */
+#TitleBarMenuBar::item {
+    color: ${text-primary};
+    background-color: transparent;
+    padding: 6px 10px;
+}
+
+/* Hovered top-level menu bar item in #TitleBarMenuBar */
+#TitleBarMenuBar::item:selected {
+    background-color: ${surface-3};
+}
+
+/* Pressed top-level menu bar item in #TitleBarMenuBar */
+#TitleBarMenuBar::item:pressed {
+    background-color: ${surface-3};
+}
+
+/* Project name label */
+#TitleBarProjectLabel {
+    color: ${text-primary};
+    font-size: 8pt;
+    background-color: transparent;
+}
+
+/* Window control buttons: Minimize, Maximize, Close */
+#TitleBarMinimizeButton,
+#TitleBarMaximizeButton,
+#TitleBarCloseButton {
+    background-color: transparent;
+    color: ${text-primary};
+    border: none;
+    font-weight: bold;
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0px;
+    margin: 0px;
+}
+
+/* Hover state for Minimize and Maximize buttons in TitleBar */
+#TitleBarMinimizeButton:hover,
+#TitleBarMaximizeButton:hover {
+    background-color: ${fill-ghost};
+}
+
+/* Hover state for the Close button in TitleBar */
+#TitleBarCloseButton:hover {
+    background-color: ${danger};
+    color: ${on-danger};
+}
+
+/* Pressed state for all window control buttons in TitleBar */
+#TitleBarMinimizeButton:pressed,
+#TitleBarMaximizeButton:pressed,
+#TitleBarCloseButton:pressed {
+    background-color: ${fill-ghost};
+}
+
+/* === End of Custom Title Bar Styles === */
+/* QTabWidget - For tabbed interfaces (e.g., ViewerPanel, Analysis/Optimization) ----------------------------------------- */
+/* The pane where the content of the current tab is displayed */
+QTabWidget::pane {
+    border: 1px solid ${border};
+    background-color: ${surface-1};
+    /*@if light*/padding: 5px;/*@endif*/
+}
+
+/*@if dark*/
+/* Individual tabs in the QTabBar */
+QTabBar::tab {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    padding: 8px 15px;
+    border-top-left-radius: ${radius-md};
+    border-top-right-radius: ${radius-md};
+    border: 1px solid ${border};
+    border-bottom: none;
+    margin-right: 2px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QTabBar::tab {
+    background-color: ${surface-3};
+    color: ${text-secondary};
+    border: 1px solid ${border};
+    border-bottom: none;
+    padding: 6px 10px;
+    margin-right: 1px;
+    border-top-left-radius: ${radius-sm};
+    border-top-right-radius: ${radius-sm};
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* The currently selected tab */
+QTabBar::tab:selected {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-bottom: 1px solid ${border};
+    border-top: 2px solid ${accent};
+    padding-top: 6px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QTabBar::tab:selected {
+    background-color: ${surface-0};
+    color: ${text-primary};
+    border-left: 1px solid ${border};
+    border-right: 1px solid ${border};
+    border-top: 3px solid ${text-muted};
+    border-bottom: 1px solid ${border};
+    padding-top: 4px;
+    padding-bottom: 6px;
+    padding-left: 10px;
+    padding-right: 10px;
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Hover state for non-selected tabs */
+QTabBar::tab:hover:!selected {
+    background-color: ${surface-1};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QTabBar::tab:!selected:hover {
+    background-color: ${surface-3};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QLabel, QCheckBox, QRadioButton {
+    color: ${text-primary};
+    background-color: transparent;
+    padding: 2px;
+}
+
+/*@endif*/
+
+/* Keep the properties close control visible without relying on native chrome. */
+QToolButton#CloseSurfacePropertiesButton {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${text-muted};
+    border-radius: ${radius-sm};
+    padding: 0;
+    margin: 0;
+}
+
+QToolButton#CloseSurfacePropertiesButton:hover {
+    background-color: ${surface-3};
+}
+
+QToolButton#CloseSurfacePropertiesButton:pressed {
+    background-color: ${surface-3};
+}
+
+QToolButton#CloseSurfacePropertiesButton:focus {
+    border: 2px solid ${text-secondary};
+}
+
+/*@if dark*/
+QPushButton {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: none;
+    padding: 8px 15px;
+    border-radius: ${radius-md};
+    font-weight: bold;
+}
+
+/*@endif*/
+
+/*@if light*/
+QPushButton {
+    color: ${text-primary};
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    padding: 6px 12px;
+    border-radius: ${radius-sm};
+    min-height: 16px;
+    font-weight: bold;
+}
+
+/*@endif*/
+
+QPushButton:hover {
+    background-color: ${surface-3};
+    /*@if light*/border-color: ${border-strong};/*@endif*/
+}
+
+QPushButton:pressed {
+    background-color: ${surface-1};
+    /*@if light*/border-color: ${border-strong};/*@endif*/
+    padding-top: /*@if dark*/9px/*@endif*//*@if light*/7px/*@endif*/;
+    padding-bottom: /*@if dark*/7px/*@endif*//*@if light*/5px/*@endif*/;
+}
+
+QPushButton:focus {
+    border: 1.5px solid ${focus-ring};
+    outline: none;
+}
+
+/*@if light*/
+QPushButton:disabled {
+    color: ${text-disabled};
+    background-color: ${surface-3};
+    border-color: ${border};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* QLineEdit, QDoubleSpinBox, QComboBox - Input fields */
+QLineEdit, QDoubleSpinBox, QComboBox {
+    color: ${text-primary};
+    background-color: ${surface-2};
+    border: 1px solid ${border};
+    padding: 4px;
+    border-radius: ${radius-sm};
+    min-height: 16px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QLineEdit:focus, QDoubleSpinBox:focus, QComboBox:focus {
+    border: 1.5px solid ${focus-ring};
+    outline: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+QLineEdit:read-only {
+    background-color: ${surface-1};
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* Style for non-accented buttons, if needed (e.g., secondary actions) */
+QPushButton.secondary {
+    background-color: ${surface-1};
+    color: ${text-primary};
+    border: 1px solid ${border};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QPushButton.secondary:hover {
+    background-color: ${surface-3};
+    border-color: ${border-strong};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QPushButton.secondary:pressed {
+    background-color: ${surface-3};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QLineEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    padding: 5px;
+    border-radius: ${radius-sm};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
+    border: 1.5px solid ${focus-ring};
+    background-color: ${surface-1};
+    outline: none;
+}
+
+/*@endif*/
+
+/*@if dark*/
+QComboBox::drop-down {
+    border: none;
+    background-color: transparent;
+    width: 20px;
+}
+
+/*@endif*/
+
+QComboBox::down-arrow {
+    /*@if light*/border: 1px solid ${border};/*@endif*/
+    /*@if light*/background-color: ${surface-1};/*@endif*/
+    /*@if light*/min-width: 16px;/*@endif*/
+    /*@if dark*/image: none;/*@endif*/
+}
+
+/*@if light*/
+QComboBox QAbstractItemView {
+    background-color: ${surface-2};
+    border: 1px solid ${border};
+    selection-background-color: ${text-muted};
+    selection-color: ${on-accent};
+    color: ${text-primary};
+    padding: 2px;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* A simple triangle character as an arrow (works on some platforms) QComboBox::down-arrow { symbol: ▼; For a more robust solution, an SVG icon is better. } */
+QTableWidget {
+    background-color: ${surface-1};
+    color: ${text-primary};
+    gridline-color: ${border};
+    border: 1px solid ${border};
+    border-radius: ${radius-sm};
+}
+
+/*@endif*/
+
+/*@if light*/
+QTableWidget {
+    color: ${text-primary};
+    background-color: ${surface-0};
+    border: 1px solid ${border};
+    gridline-color: ${border};
+}
+
+/*@endif*/
+
+/* Embedded lens-editor controls reveal the delegate's row/cell hover tint. */
+QTableWidget#LensDataTable::item:hover:!selected {
+    background-color: transparent;
+}
+
+QTableWidget#LensDataTable::item:hover:selected {
+    background-color: ${selection-bg};
+}
+
+/*@if light*/
+QTableWidget#LensDataTable::item:hover:selected:focus {
+    background-color: ${selection-bg};
+}
+
+/*@endif*/
+
+QTableWidget#LensDataTable QWidget[ldeHoverBackground="true"],
+QTableWidget#LensDataTable QLineEdit[ldeHoverBackground="true"],
+QTableWidget#LensDataTable QToolButton[ldeHoverBackground="true"] {
+    background-color: transparent;
+}
+
+/* Header sections of QTableWidget (column and row headers) */
+QHeaderView::section {
+    background-color: ${surface-1};
+    color: ${text-primary};
+    padding: /*@if dark*/6px/*@endif*//*@if light*/4px/*@endif*/;
+    border: 1px solid ${border};
+    /*@if dark*/border-bottom: 2px solid ${border};/*@endif*/
+    font-weight: bold;
+}
+
+/*@if light*/
+/* Corner button where horizontal and vertical headers meet in a QTableWidget */
+QTableWidget QTableCornerButton::section {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+}
+
+/*@endif*/
+
+/* Default appearance for all items/cells in QTableWidget */
+QTableWidget::item {
+    padding: /*@if dark*/5px/*@endif*//*@if light*/3px/*@endif*/;
+    /*@if light*/border: none;/*@endif*/
+    /*@if light*/color: ${text-primary};/*@endif*/
+    /*@if light*/background-color: transparent;/*@endif*/
+    /*@if dark*/border-bottom: 1px solid ${border};/*@endif*/
+}
+
+/* Styling for items in a selected row */
+/* Since lens_editor.py uses SelectRows, this will style the entire row when a cell in it is clicked. */
+QTableWidget::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+/*@if light*/
+/* Styling for the specific item/cell that currently has focus (e.g., the cell you clicked or navigated to) */
+/* This rule applies on top of the :selected style if the focused cell is also selected. */
+QTableWidget::item:selected:focus {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Optional: Style for a cell that has focus but its row is NOT selected. This is less common if SelectRows is the primary behavior, but can be useful. */
+QTableWidget::item:focus:!selected {
+
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Hover state for items - when the mouse is over a cell but it's not selected */
+QTableWidget::item:hover:!selected {
+    background-color: ${surface-1};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+QScrollBar:vertical {
+    /*@if light*/border: 1px solid ${border};/*@endif*/
+    background: ${surface-1};
+    width: 12px;
+    margin: /*@if dark*/0px 0px 0px 0px/*@endif*//*@if light*/12px 0 12px 0/*@endif*/;
+    /*@if dark*/border-left: 1px solid ${border};/*@endif*/
+}
+
+QScrollBar::handle:vertical {
+    background: ${border-strong};
+    min-height: /*@if dark*/25px/*@endif*//*@if light*/20px/*@endif*/;
+    border-radius: /*@if dark*/${radius-lg}/*@endif*//*@if light*/5px/*@endif*/;
+}
+
+/*@if dark*/
+QScrollBar::handle:vertical:hover {
+    background: ${accent};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+    background: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    border: 1px solid ${border};
+    background: ${surface-3};
+    height: 12px;
+    subcontrol-position: bottom;
+    subcontrol-origin: margin;
+}
+
+/*@endif*/
+
+/*@if light*/
+QScrollBar::sub-line:vertical {
+    subcontrol-position: top;
+}
+
+/*@endif*/
+
+/*@if light*/
+/* QSplitter - Handles between resizable sections/docks */
+QSplitter::handle {
+    background-color: ${surface-3};
+    border: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+QSplitter::handle:horizontal {
+    width: 2px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QSplitter::handle:vertical {
+    height: 2px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QSplitter::handle:pressed {
+    background-color: ${text-muted};
+}
+
+/*@endif*/
+
+/* Scrollbars - Basic styling for light theme */
+QScrollBar:horizontal {
+    /*@if light*/border: 1px solid ${border};/*@endif*/
+    background: ${surface-1};
+    height: 12px;
+    margin: /*@if dark*/0px 0px 0px 0px/*@endif*//*@if light*/0px 12px 0 12px/*@endif*/;
+    /*@if dark*/border-top: 1px solid ${border};/*@endif*/
+}
+
+QScrollBar::handle:horizontal {
+    background: ${border-strong};
+    min-width: /*@if dark*/25px/*@endif*//*@if light*/20px/*@endif*/;
+    border-radius: /*@if dark*/${radius-lg}/*@endif*//*@if light*/5px/*@endif*/;
+}
+
+/*@if dark*/
+QScrollBar::handle:horizontal:hover {
+    background: ${accent};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0px;
+    background: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    border: 1px solid ${border};
+    background: ${surface-3};
+    width: 12px;
+    subcontrol-position: right;
+    subcontrol-origin: margin;
+}
+
+/*@endif*/
+
+/*@if light*/
+QScrollBar::sub-line:horizontal {
+    subcontrol-position: left;
+}
+
+/*@endif*/
+
+/*@if dark*/
+QMenu {
+    background-color: ${surface-1};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    padding: 5px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QMenu {
+    background-color: ${surface-0};
+    border: 1px solid ${border-strong};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+QMenu::item {
+    padding: /*@if dark*/5px 20px 5px 20px/*@endif*//*@if light*/4px 20px/*@endif*/;
+}
+
+QMenu::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: ${surface-3};
+    margin-left: /*@if dark*/10px/*@endif*//*@if light*/5px/*@endif*/;
+    margin-right: 5px;
+}
+
+/*@if light*/
+/* QTreeWidget (e.g., System Properties navigation) and QListWidget */
+QTreeWidget, QListWidget {
+    color: ${text-primary};
+    background-color: ${surface-2};
+    border: 1px solid ${border};
+}
+
+/*@endif*/
+
+/*@if light*/
+QTreeWidget::item:hover, QListWidget::item:hover {
+    background-color: ${surface-3};
+}
+
+/*@endif*/
+
+/*@if light*/
+QTreeWidget::item:selected, QListWidget::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* QTextEdit (for displaying text, e.g., analysis results) */
+QTextEdit {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    padding: 3px;
+}
+
+/*@endif*/
+
+/*@if light*/
+QTextEdit:read-only {
+    background-color: ${surface-1};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style for Matplotlib canvas if it's a QWidget with an objectName */
+#matplotlib_viewer_widget {
+    background-color: ${surface-2};
+}
+
+/*@endif*/
+
+/* QMenuBar (general, e.g., main menu if not in custom title bar) and QMenu (dropdown menus) */
+/* Note: #TitleBarMenuBar styles above will override these for the specific menu bar in the title bar. */
+QMenuBar {
+    background-color: ${surface-1};
+    color: ${text-primary};
+}
+
+QMenuBar::item {
+    background-color: transparent;
+    /*@if light*/color: ${text-primary};/*@endif*/
+    padding: 4px 8px;
+}
+
+QMenuBar::item:selected {
+    background-color: ${fill-ghost};
+    /*@if dark*/color: ${text-primary};/*@endif*/
+}
+
+QMenuBar::item:pressed {
+    background-color: ${fill-ghost};
+    /*@if dark*/color: ${text-primary};/*@endif*/
+}
+
+/* Tooltip style */
+QToolTip {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    padding: 5px 8px;
+    border-radius: 5px;
+    font-size: 9pt;
+}
+
+/*@if dark*/
+/* Specific widget styling if needed */
+QWidget#matplotlib_viewer_widget {
+    background-color: ${surface-1};
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* Styling for Pagination Buttons in AnalysisPanel ------------------------------------------------------ */
+AnalysisPanel QScrollArea#PageButtonsScrollArea QPushButton {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+    color: ${on-badge};
+    font-size: 8pt;
+    background-color: ${text-primary};
+    border: 1px solid ${text-secondary};
+    border-radius: ${radius-md};
+    padding: 0px;
+}
+
+/*@endif*/
+
+/*@if light*/
+AnalysisPanel QScrollArea#PageButtonsScrollArea QPushButton {
+    color: ${on-badge};
+    background-color: ${surface-1};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-sm};
+    min-width: 10px;
+    max-width: 10px;
+    min-height: 10px;
+    max-height: 10px;
+}
+
+/*@endif*/
+
+AnalysisPanel QScrollArea#PageButtonsScrollArea QPushButton:hover {
+    background-color: ${surface-3};
+    border: 1px solid ${text-muted};
+}
+
+AnalysisPanel QScrollArea#PageButtonsScrollArea QPushButton:pressed {
+    background-color: ${surface-3};
+}
+
+AnalysisPanel QScrollArea#PageButtonsScrollArea QPushButton:checked {
+    color: ${on-accent};
+    background-color: ${accent};
+    border: 1px solid ${accent-pressed};
+}
+
+/*@if light*/
+/* -------------------------------------------------------------------------- */
+/* Analysis Panel - MPL Toolbar & Refresh Button (Light Theme) */
+/* -------------------------------------------------------------------------- */
+/* Make the toolbar container transparent */
+#MPLToolbarInTitlebarContainer,
+#MPLToolbarInTitlebarContainer QToolBar {
+    background: transparent;
+    border: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style all buttons on the MPL toolbar and the refresh button */
+#MPLToolbarInTitlebarContainer QToolButton {
+    background-color: ${text-muted};
+    border: 1px solid transparent;
+    padding: 1px;
+    border-radius: ${radius-md};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style for when the mouse is over the buttons */
+#MPLToolbarInTitlebarContainer QToolButton:hover,
+#RefreshPlotButton:hover {
+    background-color: ${text-secondary};
+    border: 1px solid ${scrim};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style for when a toggleable button (like Pan or Zoom) is active */
+#MPLToolbarInTitlebarContainer QToolButton:checked {
+    background-color: ${selection-bg};
+    border: 1px solid ${accent};
+    color: ${accent-pressed};
+}
+
+/*@endif*/
+
+/*@if light*/
+#RefreshPlotButton, #RunAllAnalysisButton, #StopAnalysisButton,
+#RunAnalysisButton, #ToggleSettingsButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    padding: 1px;
+    border-radius: 2px;
+}
+
+/*@endif*/
+
+/*@if light*/
+#RefreshPlotButton:hover,  #ToggleSettingsButton:hover, #RunAllAnalysisButton:hover, #StopAnalysisButton:hover,
+#RunAnalysisButton:hover {
+    background-color: ${fill-ghost};
+    border: 1px solid ${fill-ghost};
+}
+
+/*@endif*/
+
+/*@if light*/
+#RefreshPlotButton:pressed, #RunAllAnalysisButton:pressed, #StopAnalysisButton:pressed, 
+#RunAnalysisButton:pressed, #ToggleSettingsButton:pressed {
+    background-color: ${fill-ghost};
+}
+
+/*@endif*/
+
+/*@if light*/
+#ViewerToolbarContainer,
+#ViewerToolbarContainer QToolBar {
+    background: transparent;
+    border: none;
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style all buttons on the 2D Viewer toolbar */
+#ViewerToolbarContainer QToolButton {
+    background-color: ${text-muted};
+    border: 1px solid transparent;
+    padding: 1px;
+    border-radius: ${radius-md};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style for when the mouse is over the buttons */
+#ViewerToolbarContainer QToolButton:hover {
+    background-color: ${text-secondary};
+    border: 1px solid ${scrim};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if light*/
+/* Style for when a toggleable button (like Pan or Zoom) is active */
+#ViewerToolbarContainer QToolButton:checked {
+    background-color: ${selection-bg};
+    border: 1px solid ${accent};
+    color: ${accent-pressed};
+}
+
+/*@endif*/
+
+/*@if dark*/
+AnalysisPanel QPushButton#ToggleSettingsButton {
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    margin: 0px;
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if dark*/
+AnalysisPanel QPushButton#ToggleSettingsButton:hover {
+    background-color: ${fill-ghost};
+    border-radius: ${radius-sm};
+}
+
+/*@endif*/
+
+/*@if dark*/
+AnalysisPanel QPushButton#ToggleSettingsButton:checked {
+    background-color: transparent;
+    border: none;
+}
+
+/*@endif*/
+
+/*@if dark*/
+AnalysisPanel > QFrame#MainSeparatorLine {
+
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* Plot Area Title Bar (containing title, toolbar, settings toggle) */
+/* You might not need to style plot_area_title_bar_layout directly unless for spacing */
+/* Separator line below the plot title/toolbar row */
+AnalysisPanel QFrame#PlotDisplayFrame QFrame#TitlePlotSeparatorLine {
+    max-height: 1px;
+    border: none;
+    border-top: 1px solid ${border-strong};
+    margin-top: 3px;
+    margin-bottom: 3px;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* Matplotlib Toolbar Container (now inside the title bar layout) */
+AnalysisPanel QFrame#PlotDisplayFrame QWidget#MPLToolbarInTitlebarContainer {
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    margin-left: 5px;
+    margin-right: 5px;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* Matplotlib Navigation Toolbar (QToolBar) */
+AnalysisPanel QFrame#PlotDisplayFrame QToolBar#AnalysisPlotToolbarTitle {
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    margin: 0px;
+    min-height: 20px;
+    max-height: 20px;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* Buttons within the Matplotlib Toolbar */
+AnalysisPanel QFrame#PlotDisplayFrame QToolBar#AnalysisPlotToolbarTitle QToolButton {
+    padding: 0px 1px;
+    margin: 0px 0px;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 2px;
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* ... (hover, pressed, checked states for QToolButton as before) ... */
+AnalysisPanel QFrame#PlotDisplayFrame QToolBar#AnalysisPlotToolbarTitle QToolButton:hover {
+    background-color: ${fill-ghost};
+    border: 1px solid ${fill-ghost};
+}
+
+/*@endif*/
+
+/*@if dark*/
+AnalysisPanel QFrame#PlotDisplayFrame QToolBar#AnalysisPlotToolbarTitle QToolButton:pressed,
+AnalysisPanel QFrame#PlotDisplayFrame QToolBar#AnalysisPlotToolbarTitle QToolButton:checked {
+    background-color: ${accent-muted};
+    border: 1px solid ${accent};
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* -------------------------------------------------------------------------- */
+/* Analysis Panel - Fix for Settings Button Background (Dark Theme) */
+/* -------------------------------------------------------------------------- */
+#ToggleSettingsButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+}
+
+/*@endif*/
+
+/*@if dark*/
+#ToggleSettingsButton:hover {
+    background-color: ${fill-ghost};
+    border: 1px solid ${fill-ghost};
+}
+
+/*@endif*/
+
+/*@if dark*/
+#ToggleSettingsButton:pressed {
+    background-color: ${fill-ghost};
+}
+
+/*@endif*/
+
+/*@if dark*/
+/* -------------------------------------------------------------------------- */
+/* Analysis Panel - Fix for Refresh Button Background (Dark Theme) */
+/* -------------------------------------------------------------------------- */
+#RefreshPlotButton, #RunAllAnalysisButton, #StopAnalysisButton,
+#RunAnalysisButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    padding: 1px;
+    border-radius: ${radius-md};
+}
+
+/*@endif*/
+
+/*@if dark*/
+#RefreshPlotButton:hover, #RunAllAnalysisButton:hover, #StopAnalysisButton:hover,  
+#RunAnalysisButton:hover {
+    background-color: ${fill-ghost};
+    border: 1px solid ${fill-ghost};
+}
+
+/*@endif*/
+
+/*@if dark*/
+#RefreshPlotButton:pressed, #RunAllAnalysisButton:pressed, #StopAnalysisButton:pressed,
+#RunAnalysisButton:pressed {
+    background-color: ${fill-ghost};
+}
+
+/*@endif*/
+
+QTableWidget QLineEdit {
+    padding: 0px;
+    margin: 0px;
+    border: none;
+    border-radius: /*@if dark*/1px/*@endif*//*@if light*/0px/*@endif*/;
+    background-color: ${surface-2};
+    color: ${text-primary};
+}
+
+/* === Custom Dock Widget Title Bar (Dark) === */
+QWidget#CustomDockTitleBar {
+    background-color: ${surface-2};
+    border: none;
+    border-bottom: 1px solid ${text-muted};
+}
+
+QWidget#CustomDockTitleBar QLabel {
+    color: ${text-primary};
+    font-weight: bold;
+    padding: 0px;
+    border: none;
+    background: transparent;
+}
+
+QToolButton#DockUndockButton, QToolButton#DockCloseButton {
+    color: ${text-primary};
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-sm};
+    margin: 0px;
+    padding: 0px;
+}
+
+QToolButton#DockUndockButton:hover, QToolButton#DockCloseButton:hover {
+    background-color: ${fill-ghost};
+    border: 1px solid ${text-muted};
+}
+
+QToolButton#DockUndockButton:pressed, QToolButton#DockCloseButton:pressed {
+    background-color: ${fill-ghost};
+    border: 1px solid ${text-secondary};
+}
+
+QToolButton#DockUndockButton:focus, QToolButton#DockCloseButton:focus {
+    border: 2px solid ${text-secondary};
+}
+
+/*@if dark*/
+QFrame#TitleBarSeparator {
+    background-color: ${text-secondary};
+    max-width: 2px;
+    max-height: 15px;
+    border: none;
+}
+
+/*@endif*/
+
+/* ============================================================ Phase 1 QSS Polish (dark theme) ============================================================ */
+/* Lens editor table row hover */
+QTableWidget::item:hover {
+    background-color: ${fill-ghost};
+}
+
+/* Column header hover — brighter to confirm clickability */
+QHeaderView::section:hover {
+    background-color: ${surface-1};
+}
+
+/*@if dark*/
+/* Dock widget grip affordance — 2×3 dot pattern on the title bar */
+QDockWidget::title {
+    padding-left: 20px;
+}
+
+/*@endif*/
+
+/* Global focus indicator — accent border instead of dotted rectangle */
+QWidget:focus {
+    outline: none;
+}
+
+QPushButton:focus,
+QComboBox:focus,
+QLineEdit:focus,
+QSpinBox:focus,
+QDoubleSpinBox:focus {
+    border: 1.5px solid ${focus-ring};
+    outline: none;
+}
+
+/*@if dark*/
+/* Toast overlay (dark) */
+QWidget#CommandPaletteOverlay {
+    background: ${scrim};
+}
+
+/*@endif*/
+
+/* Reserve text padding for both native Windows 11 arrow hit areas, scaling with the control's font metrics. Keep arrow painting with the native style. */
+QSpinBox, QDoubleSpinBox {
+    padding-right: 2em;
+}
+
+/* Explicit indicators remain legible when the native Windows theme differs. */
+QCheckBox {
+    spacing: 6px;
+    padding: 2px;
+    border: 1px solid transparent;
+    border-radius: ${radius-sm};
+}
+
+QCheckBox:focus {
+    border-color: ${accent-hover};
+}
+
+QCheckBox::indicator {
+    width: 18px;
+    height: 18px;
+    border: 1px solid ${text-muted};
+    border-radius: ${radius-sm};
+    background-color: ${surface-1};
+}
+
+QCheckBox::indicator:unchecked {
+    image: none;
+}
+
+QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate {
+    background-color: ${accent-solid};
+}
+
+QCheckBox::indicator:checked {
+    image: url(:/icons/checkbox-tick.svg);
+}
+
+QCheckBox::indicator:indeterminate {
+    image: url(:/icons/checkbox-minus.svg);
+}
+
+QCheckBox::indicator:hover, QCheckBox::indicator:pressed {
+    border-color: ${accent-hover};
+}
+
+QCheckBox::indicator:checked:hover, QCheckBox::indicator:checked:pressed,
+QCheckBox::indicator:indeterminate:hover, QCheckBox::indicator:indeterminate:pressed {
+    background-color: ${accent-solid};
+}
+
+QCheckBox:disabled {
+    color: ${text-secondary};
+}
+
+QCheckBox::indicator:disabled {
+    border-color: ${text-muted};
+}
+
+QCheckBox::indicator:checked:disabled, QCheckBox::indicator:indeterminate:disabled {
+    background-color: ${text-disabled};
+}
+
+/* Radio indicators match the checkbox; the native one is invisible here. */
+QRadioButton::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid ${text-muted};
+    border-radius: 9px;
+    background-color: ${surface-1};
+}
+
+QRadioButton::indicator:checked {
+    border-color: ${accent-solid};
+    background-color: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 ${on-accent}, stop:0.35 ${on-accent}, stop:0.45 ${accent-solid}, stop:1 ${accent-solid});
+}
+
+QRadioButton::indicator:hover, QRadioButton::indicator:pressed {
+    border-color: ${accent-hover};
+}
+
+QRadioButton:disabled {
+    color: ${text-secondary};
+}
+
+QRadioButton::indicator:disabled {
+    border-color: ${text-muted};
+}
+
+QRadioButton::indicator:checked:disabled {
+    background-color: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 ${fill-ghost}, stop:0.35 ${fill-ghost}, stop:0.45 ${fill-ghost}, stop:1 ${fill-ghost});
+}
+
+QScrollArea#OptMonitorScroll, QWidget#OptMonitorContent {
+    background: transparent;
+    border: none;
+}
+
+QLabel#OptMonitorEmpty {
+    color: ${text-secondary};
+    padding: 24px;
+}
+
+QFrame#OptMonitorHeader, QFrame#OptMonitorCard {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+}
+
+QFrame#OptMonitorCard QLabel, QFrame#OptMonitorHeader QLabel {
+    background: transparent;
+}
+
+QLabel#OptMonitorSection {
+    color: ${text-secondary};
+    font-size: 11px;
+    font-weight: bold;
+}
+
+QLabel#OptMonitorMuted {
+    color: ${text-secondary};
+}
+
+QLabel#OptMonitorMerit {
+    font-size: 18px;
+    font-weight: bold;
+}
+
+QLabel#OptMonitorChange {
+    color: ${text-secondary};
+    font-weight: bold;
+}
+
+QLabel#OptMonitorChange[trend="good"] {
+    color: ${success};
+}
+
+QLabel#OptMonitorStatus {
+    font-weight: bold;
+    color: ${text-secondary};
+}
+
+QLabel#OptMonitorStatus[state="running"] {
+    color: ${info};
+}
+
+QLabel#OptMonitorStatus[state="done"] {
+    color: ${success};
+}
+
+QLabel#OptMonitorStatus[state="failed"] {
+    color: ${danger};
+}
+
+QTableWidget#OptMonitorVariables::item {
+    padding: 0px 4px;
+    border-bottom: 1px solid ${border};
+}
+
+QFrame#OptResultBar {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-left: 3px solid ${text-muted};
+    border-radius: ${radius-md};
+}
+
+QFrame#OptResultBar[state="applied"] {
+    border-left: 3px solid ${success};
+}
+
+QFrame#OptResultBar[state="retained"] {
+    border-left: 3px solid ${warning};
+}
+
+QFrame#OptResultBar QLabel {
+    background: transparent;
+}
+
+QFrame#OptResultBar QPushButton {
+    padding: 3px 10px;
+}
+
+QFrame#OptResultBar QPushButton#OptResultPrimary {
+    background-color: ${accent};
+    border: 1px solid ${accent};
+    color: ${on-accent};
+}
+
+QFrame#OptResultBar QPushButton#OptResultPrimary:hover {
+    background-color: ${accent-hover};
+}
+
+QSplitter#OptPanelSplitter::handle {
+    border: none;
+}
+
+/* ===== Surface Inspector and free parameters (workstream C) ===== */
+QLabel#InspectorTitle {
+    font-size: 14px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#InspectorSubtitle {
+    color: ${text-muted};
+}
+
+QLabel#InspectorSectionTitle {
+    color: ${text-muted};
+    font-size: 10px;
+    font-weight: 600;
+}
+
+QLabel#InspectorFieldLabel {
+    color: ${text-secondary};
+}
+
+QLabel#InspectorEmptyState {
+    color: ${text-muted};
+    padding: 24px;
+}
+
+QWidget#InspectorBody {
+    background: transparent;
+}
+
+QScrollArea#InspectorScroll {
+    background: transparent;
+    border: none;
+}
+
+QTableWidget#ParameterTable {
+    background: transparent;
+    border: none;
+    gridline-color: transparent;
+}
+
+QTableWidget#ParameterTable QTableCornerButton::section {
+    background: transparent;
+    border: none;
+}
+
+QTableWidget#ParameterTable::item {
+    padding: 0 6px;
+    border-bottom: 1px solid ${border};
+}
+
+QTableWidget#ParameterTable::item:selected {
+    background: ${selection-bg};
+    color: ${text-primary};
+}
+
+QTableWidget#ParameterTable QHeaderView {
+    background: transparent;
+    border: none;
+}
+
+QTableWidget#ParameterTable QHeaderView::section {
+    background: transparent;
+    color: ${text-muted};
+    border: none;
+    border-bottom: 1px solid ${border};
+    padding: 2px 6px;
+    font-size: 10px;
+}
+
+QToolButton#InspectorTermButton {
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    color: ${text-secondary};
+}
+
+QToolButton#InspectorTermButton:hover {
+    border-color: ${accent};
+    color: ${text-primary};
+}
+
+QToolButton#FreeToggle {
+    border: none;
+    background: transparent;
+}
+
+QComboBox#InspectorTypeCombo {
+    min-height: 22px;
+}
+
+/* ========================================================================== System Viewer: live optimization preview badge. ========================================================================== */
+QLabel#LivePreviewBadge {
+    background-color: ${surface-0};
+    color: ${text-primary};
+    border: 1px solid ${accent};
+    border-radius: 9px;
+    padding: 2px 10px;
+    font-size: 11px;
+}
+
+QLabel#LivePreviewBadge[state="paused"] {
+    border: 1px solid ${warning};
+}
+
+/* ===== Workstream B: layout and navigation polish (append-only) ===== */
+QTreeWidget#SystemPropertiesNav {
+    background-color: ${surface-1};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-sm};
+    outline: 0;
+    padding: 4px;
+}
+
+QTreeWidget#SystemPropertiesNav::item {
+    padding: 6px 8px;
+    border-radius: ${radius-sm};
+}
+
+QTreeWidget#SystemPropertiesNav::item:hover:!selected {
+    background-color: ${surface-2};
+}
+
+QTreeWidget#SystemPropertiesNav::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+/* ===== Dash workspace (append-only) ===== */
+QWidget#DashPanel, QScrollArea#DashScroll, QWidget#DashContent {
+    background: transparent;
+    border: none;
+}
+
+QLabel#DashTitle {
+    font-size: 14px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#DashStatus {
+    color: ${text-muted};
+}
+
+QLabel#DashStatus[state="loading"] {
+    color: ${info};
+}
+
+QLabel#DashStatus[state="error"] {
+    color: ${danger};
+}
+
+QPushButton#DashRefresh {
+    padding: 3px 12px;
+}
+
+QFrame#DashCard {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-lg};
+}
+
+QFrame#DashCard QLabel, QFrame#DashCard QWidget {
+    background: transparent;
+}
+
+QLabel#DashCardTitle {
+    color: ${text-muted};
+    font-size: 10px;
+    font-weight: 600;
+}
+
+QLabel#DashCardNote {
+    color: ${text-muted};
+    padding: 16px 4px;
+}
+
+QLabel#DashCardNote[kind="error"] {
+    color: ${danger};
+}
+
+QLabel#DashMetricLabel {
+    color: ${text-muted};
+    font-size: 11px;
+}
+
+QLabel#DashMetricValue {
+    color: ${text-primary};
+    font-size: 15px;
+    font-weight: 600;
+}
+
+QLabel#DashSystemText {
+    color: ${text-secondary};
+}
+
+/* ===== Integration fixes (append-only) ===== */
+/* The empty part of a header (beside the last column, below the last row) and the table corner use the header colour instead of the platform white. */
+QTableView QHeaderView {
+    background-color: ${surface-1};
+}
+
+QTableView QTableCornerButton::section {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+}
+
+/* The page-button strip beside an analysis plot keeps the panel background. */
+QScrollArea#PageButtonsScrollArea,
+QScrollArea#PageButtonsScrollArea > QWidget > QWidget {
+    background: transparent;
+    border: none;
+}
+
+/* ---- Surface Inspector term buttons ---- */
+/* ===== Workstream B: Surface Inspector term buttons (dark) ===== */
+QToolButton#InspectorTermButton {
+    padding: 0 8px;
+    font-size: 11px;
+    background: ${fill-ghost};
+}
+
+QToolButton#InspectorTermButton:hover {
+    background: ${accent-muted};
+}
+
+QToolButton#InspectorTermButton:disabled {
+    color: ${text-disabled};
+    border-color: ${border};
+}
+
+/* ---- Dash hero, tiles and cards ---- */
+/* ===== Workstream D: Dash redesign (dark) ===== */
+QWidget#DashPanel QLabel#DashTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QWidget#DashPanel QLabel#DashSectionTitle {
+    color: ${text-muted};
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+QWidget#DashPanel QLabel#DashBaselineNote {
+    color: ${text-muted};
+    font-size: 11px;
+}
+
+QWidget#DashPanel QPushButton#DashLinkButton {
+    background: transparent;
+    border: none;
+    color: ${info};
+    padding: 2px 6px;
+    font-size: 11px;
+}
+
+QWidget#DashPanel QPushButton#DashLinkButton:hover {
+    color: ${info-text};
+    text-decoration: underline;
+}
+
+QWidget#DashPanel QFrame#MetricTile {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 ${surface-1}, stop:1 ${surface-1});
+    border: 1px solid ${border};
+    border-radius: 8px;
+}
+
+QWidget#DashPanel QFrame#MetricTile:hover {
+    border-color: ${border-strong};
+}
+
+QWidget#DashPanel QFrame#MetricTile QLabel, QWidget#DashPanel QFrame#MetricTile QWidget {
+    background: transparent;
+}
+
+QLabel#MetricTileCaption {
+    color: ${text-muted};
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+}
+
+QLabel#MetricTileValue {
+    color: ${text-primary};
+    font-size: 24px;
+    font-weight: 600;
+}
+
+QLabel#MetricTileUnit {
+    padding-bottom: 4px;
+    color: ${text-muted};
+    font-size: 12px;
+}
+
+QWidget#DashPanel QFrame#DashCard {
+    background-color: /*@if dark*/qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 ${surface-1}, stop:1 ${surface-1})/*@endif*//*@if light*/${surface-2}/*@endif*/;
+    border: 1px solid ${border};
+    border-bottom: 2px solid ${border};
+    border-radius: 10px;
+}
+
+QWidget#DashPanel QFrame#DashCard:hover {
+    border-color: ${border-strong};
+    border-bottom-color: ${border};
+}
+
+QWidget#DashPanel QLabel#DashCardTitle {
+    color: ${text-secondary};
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+QWidget#DashPanel QToolButton#DashCardAction {
+    background: transparent;
+    border: none;
+    border-radius: ${radius-md};
+    color: ${text-muted};
+    font-size: 11px;
+    padding: 2px 6px;
+}
+
+QWidget#DashPanel QToolButton#DashCardAction:hover {
+    color: ${info};
+    background: ${info-bg};
+}
+
+QWidget#DashPanel QLabel#DashMetricValue {
+    color: ${text-primary};
+    font-size: 15px;
+    font-weight: 600;
+}
+
+/* ---- System Properties nav and pages ---- */
+/* ===== Workstream E: System Properties pages (dark) ===== */
+QTreeWidget#SystemPropertiesNav {
+    qproperty-itemcolor: ${q-item};
+    qproperty-mutedcolor: ${q-muted};
+    qproperty-selectedtextcolor: ${q-selected-text};
+    qproperty-accentcolor: ${q-accent};
+    padding: 4px 2px;
+}
+
+QTreeWidget#SystemPropertiesNav::item {
+    padding: 0px;
+    margin: 1px 0px;
+    border-radius: ${radius-md};
+}
+
+QTreeWidget#SystemPropertiesNav::item:hover:!selected {
+    background-color: ${surface-2};
+}
+
+QTreeWidget#SystemPropertiesNav::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+QLabel#SysPropTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#SysPropHint {
+    font-size: 11px;
+    color: ${text-muted};
+}
+
+QLabel#SysPropCaption {
+    font-size: 10px;
+    font-weight: 600;
+    color: ${text-muted};
+    letter-spacing: 1px;
+}
+
+QLabel#SysPropValue {
+    font-size: 16px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QFrame#SysPropTile {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: 5px;
+}
+
+QFrame#SysPropTile QLabel {
+    background: transparent;
+    border: none;
+}
+
+QTableWidget#SysPropTable {
+    background-color: ${surface-1};
+    alternate-background-color: ${surface-1};
+    gridline-color: ${border};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    selection-background-color: ${selection-bg};
+    selection-color: ${text-primary};
+}
+
+QTableWidget#SysPropTable QHeaderView::section {
+    background-color: ${surface-1};
+    color: ${text-secondary};
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 6px;
+    border: none;
+    border-bottom: 1px solid ${border};
+}
+
+QPushButton#SysPropPresets {
+    padding: 4px 12px;
+}
+
+FieldMap#FieldMap {
+    qproperty-linecolor: ${q-line};
+    qproperty-textcolor: ${q-text};
+    qproperty-dotcolor: ${q-dot};
+}
+
+SpectrumStrip#SpectrumStrip {
+    qproperty-textcolor: ${q-text};
+    qproperty-markercolor: ${q-marker};
+    qproperty-outlinecolor: ${q-outline};
+}
+
+/* ---- Merit function editor and monitor ---- */
+/* Workstream F: merit-function editor, variables table, monitor numbers. */
+QTableWidget#OptOperandsTable, QTableWidget#OptVariablesTable {
+    alternate-background-color: ${surface-1};
+    selection-background-color: ${accent-muted};
+    selection-color: ${text-primary};
+}
+
+QTableWidget#OptOperandsTable::item, QTableWidget#OptVariablesTable::item {
+    padding: 0px 4px;
+    border: none;
+}
+
+QTableWidget#OptOperandsTable::item:selected, QTableWidget#OptVariablesTable::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+QTableWidget#OptOperandsTable QHeaderView::section, QTableWidget#OptVariablesTable QHeaderView::section {
+    background-color: ${surface-1};
+    color: ${text-secondary};
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 6px;
+    border: none;
+    border-bottom: 1px solid ${border};
+}
+
+QTableWidget#OptOperandsTable QLineEdit, QTableWidget#OptOperandsTable QDoubleSpinBox {
+    border: 1px solid ${accent};
+    border-radius: 2px;
+    padding: 0px 4px;
+    background-color: ${surface-0};
+}
+
+QFrame#MeritSummary {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-lg};
+}
+
+QFrame#MeritSummary QLabel {
+    background: transparent;
+}
+
+QLabel#MeritSummaryTotal {
+    font-size: 22px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#MeritSummaryCaption {
+    color: ${text-secondary};
+    font-size: 11px;
+}
+
+QLabel#MeritSummaryErrors {
+    color: ${danger};
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QFrame#MeritSummary QLabel#MeritChip {
+    background-color: ${accent-muted};
+    color: ${info-text};
+    border: 1px solid ${accent};
+    border-radius: 9px;
+    padding: 1px 8px;
+    font-size: 11px;
+}
+
+QPushButton#btnAddOperand, QPushButton#btnDuplicateOperand, QPushButton#btnRemoveOperand,
+QPushButton#btnAutoGenerate, QPushButton#btnAddVariable, QPushButton#btnRemoveVariable,
+QPushButton#btnSortOperands {
+    background-color: transparent;
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    padding: 3px 8px;
+}
+
+QPushButton#btnAddOperand:hover, QPushButton#btnDuplicateOperand:hover, QPushButton#btnRemoveOperand:hover,
+QPushButton#btnAutoGenerate:hover, QPushButton#btnAddVariable:hover, QPushButton#btnRemoveVariable:hover,
+QPushButton#btnSortOperands:hover {
+    background-color: ${fill-ghost};
+}
+
+QPushButton#btnSortOperands:checked {
+    background-color: ${accent-muted};
+    border-color: ${accent};
+    color: ${text-primary};
+}
+
+QListWidget#OperandSearchResults {
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+}
+
+/* Monitor: big merit number, improvement chip, premium chart card. */
+QLabel#OptMonitorMerit {
+    font-size: 28px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#OptMonitorChange {
+    background-color: ${fill-ghost};
+    color: ${text-secondary};
+    border-radius: 9px;
+    padding: 1px 9px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QLabel#OptMonitorChange[trend="good"] {
+    background-color: ${success-bg};
+    color: ${success-text};
+}
+
+QLabel#OptMonitorChange[trend="worse"] {
+    background-color: ${danger-bg};
+    color: ${danger-text};
+}
+
+QLabel#OptMonitorStatus {
+    background-color: ${fill-ghost};
+    border-radius: 8px;
+    padding: 1px 9px;
+    font-size: 11px;
+}
+
+QLabel#OptMonitorStatus[state="running"] {
+    background-color: ${accent-muted};
+    color: ${info-text};
+}
+
+QLabel#OptMonitorStatus[state="done"] {
+    background-color: ${success-bg};
+    color: ${success-text};
+}
+
+QLabel#OptMonitorStatus[state="failed"] {
+    background-color: ${danger-bg};
+    color: ${danger-text};
+}
+
+QFrame#OptMonitorCard {
+    border-radius: ${radius-lg};
+}
+
+QTableWidget#OptMonitorVariables {
+    alternate-background-color: ${surface-1};
+    selection-background-color: transparent;
+}
+
+QTableWidget#OptMonitorVariables::item {
+    border: none;
+}
+
+QTableWidget#OptMonitorVariables QHeaderView::section {
+    background-color: ${surface-1};
+    color: ${text-secondary};
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 6px;
+    border: none;
+    border-bottom: 1px solid ${border};
+}
+
+/* === W2 tolerancing setup === */
+QLabel#TolHint {
+    color: ${text-secondary};
+    font-size: 11px;
+}
+
+QLabel#TolError {
+    color: ${danger-text};
+}
+
+QLabel#TolSummary {
+    font-weight: 600;
+}
+
+QLabel#TolBanner {
+    color: ${warning-text};
+    background-color: ${warning-bg};
+    border: 1px solid ${warning};
+    border-radius: ${radius-md};
+    padding: 5px 8px;
+}
+
+QTableView#TolTable::item {
+    padding: 0 4px;
+    border-bottom: 1px solid ${border};
+}
+
+QTableView#TolTable QHeaderView::section,
+QTableWidget#TolCriteriaTable QHeaderView::section,
+QTableWidget#TolCompensatorTable QHeaderView::section,
+QTableWidget#TolMergeTable QHeaderView::section {
+    background-color: ${surface-1};
+    padding: 3px 4px;
+    border: none;
+    border-bottom: 1px solid ${border};
+}
+
+QTableView#TolTable {
+    background-color: ${surface-1};
+    alternate-background-color: ${surface-1};
+    color: ${text-primary};
+    selection-background-color: ${selection-bg};
+    selection-color: ${text-primary};
+}
+
+QTableView#TolTable::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+QToolButton#btnAddTolerance {
+    background-color: ${accent};
+    color: ${on-accent};
+    border: 1px solid ${accent};
+    border-radius: ${radius-md};
+    padding: 4px 18px 4px 10px;
+}
+
+QToolButton#btnAddTolerance::menu-indicator {
+    subcontrol-position: right center;
+    right: 4px;
+}
+
+QWidget#TolerancingPanel QPushButton:disabled {
+    background-color: ${surface-2};
+    color: ${text-muted};
+}
+
+/* === W3 tolerancing results === */
+QFrame#TolStaleBanner {
+    background-color: ${warning-bg};
+    border: 1px solid ${warning};
+    border-radius: ${radius-md};
+}
+
+QFrame#TolStaleBanner QLabel {
+    color: ${warning-text};
+    background: transparent;
+}
+
+QLabel#TolHeadline {
+    font-weight: 600;
+}
+
+QLabel#TolResultsInfo {
+    color: ${text-secondary};
+    font-size: 11px;
+}
+
+QLabel#TolYieldChip {
+    background-color: ${fill-ghost};
+    border-radius: 8px;
+    padding: 2px 10px;
+    font-weight: 600;
+}
+
+QLabel#TolFailedNote {
+    color: ${danger-text};
+}
+
+/* === W4 tolerancing extras === */
+QLabel#LivePreviewBadge[state="inspect"] {
+    background-color: ${warning-solid};
+    color: ${on-warning};
+    border-radius: ${radius-md};
+    padding: 2px 8px;
+    font-weight: 600;
+}
+
+QPushButton#TolHeatButton:!checked {
+    background-color: ${surface-2};
+    color: ${text-secondary};
+}
+
+/*@if light*/
+QWidget#TolerancingResultsPanel QSplitter::handle {
+    background-color: ${surface-3};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QDialog#TolDialog {
+    background-color: ${surface-1};
+    color: ${text-primary};
+}
+
+/*@endif*/
+
+/*@if dark*/
+QDialog#TolDialog QLabel,
+QDialog#TolDialog QCheckBox {
+    color: ${text-primary};
+    background: transparent;
+}
+
+/*@endif*/
+
+/*@if dark*/
+QDialog#TolDialog QCheckBox:disabled {
+    color: ${text-muted};
+}
+
+/*@endif*/
+
+/* === PR F laptop fit: scrollable docks === */
+/* Tall or wide panels sit in a scroll area so docks can shrink on small screens; the area itself stays invisible on the dock background. */
+QScrollArea#DockScrollArea,
+QScrollArea#DockScrollArea > QWidget#qt_scrollarea_viewport {
+    background: transparent;
+    border: none;
+}
+
+/* === W4 materials picker === */
+QFrame#GlassPicker {
+    background-color: ${surface-1};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-lg};
+}
+
+QListView#GlassPickerList {
+    background-color: ${surface-0};
+    color: ${text-primary};
+    border: none;
+    outline: 0;
+}
+
+QLabel#GlassPickerHeadline {
+    color: ${text-primary};
+    font-weight: 600;
+    background: transparent;
+}
+
+QLabel#GlassPickerFilter, QLabel#GlassPickerHint {
+    color: ${text-secondary};
+    background: transparent;
+}
+
+QPushButton#GlassPickerOpenButton {
+    padding: 2px 10px;
+}
+
+QDialog#GlassImportDialog {
+    background-color: ${surface-1};
+    color: ${text-primary};
+}
+
+QDialog#GlassImportDialog QLabel {
+    background: transparent;
+    color: ${text-primary};
+}
+
+QLabel#GlassImportStatus {
+    color: ${text-secondary};
+}
+
+/* === W2 materials shell === */
+QLabel#MaterialsNote {
+    color: ${text-muted};
+}
+
+QLabel#GlassCardTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#MaterialsHud {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    padding: 6px 8px;
+}
+
+QLabel#GlassMapSkeleton {
+    color: ${text-muted};
+    background-color: ${surface-1};
+}
+
+QLabel#GlassMapNotice {
+    color: ${text-muted};
+    padding: 2px 6px;
+}
+
+QLabel#MaterialBadge, QLabel#ProvenanceBadge {
+    border-radius: 7px;
+    padding: 0 6px;
+    color: ${on-badge};
+    background-color: ${text-muted};
+}
+
+QLabel#MaterialBadge[hue="amber"] {
+    background-color: ${badge-amber};
+}
+
+QLabel#MaterialBadge[hue="red"] {
+    background-color: ${badge-red};
+}
+
+QLabel#MaterialBadge[hue="violet"] {
+    background-color: ${badge-violet};
+}
+
+QLabel#MaterialBadge[hue="teal"] {
+    background-color: ${badge-teal};
+}
+
+QLabel#ProvenanceBadge {
+    background-color: transparent;
+    color: ${text-muted};
+    border: 1px solid ${border};
+}
+
+QLabel#ProvenanceBadge[provenance="derived"] {
+    color: ${badge-amber};
+    border-color: ${badge-amber};
+}
+
+QLabel#ProvenanceBadge[provenance="missing"] {
+    color: ${badge-red};
+    border-color: ${badge-red};
+}
+
+QLabel#ProvenanceBadge[provenance="user"] {
+    color: ${badge-violet};
+    border-color: ${badge-violet};
+}
+
+QLabel#ProvenanceBadge[provenance="model"] {
+    color: ${badge-teal};
+    border-color: ${badge-teal};
+}
+
+QTableWidget#DesignGlassGrid {
+    background-color: ${surface-1};
+    alternate-background-color: ${surface-1};
+}
+
+QTableWidget#DesignGlassGrid QHeaderView::section {
+    background-color: ${surface-1};
+    padding: 3px 4px;
+    border: none;
+    border-bottom: 1px solid ${border};
+}
+
+QFrame#PalettePopover {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+}
+
+/* Styling for the QSplitter handle (targets all horizontal handles if not specific) */
+/* This will be effective if sidebar.qss is appended to the global stylesheet */
+QSplitter::handle:horizontal {
+    background-color: ${border};
+    width: 6px;
+}
+
+QSplitter::handle:horizontal:hover {
+    background-color: ${border-strong};
+}
+
+/* == button variants == */
+/* Default (no variant property) is the secondary look defined above. */
+QPushButton[variant="primary"],
+QToolButton[variant="primary"] {
+    background-color: ${accent};
+    color: ${on-accent};
+    border: 1px solid ${accent};
+}
+QPushButton[variant="primary"]:hover,
+QToolButton[variant="primary"]:hover {
+    background-color: ${accent-hover};
+    border-color: ${accent-hover};
+}
+QPushButton[variant="primary"]:pressed,
+QToolButton[variant="primary"]:pressed {
+    background-color: ${accent-pressed};
+    border-color: ${accent-pressed};
+}
+QPushButton[variant="primary"]:disabled,
+QToolButton[variant="primary"]:disabled {
+    background-color: ${surface-3};
+    color: ${text-disabled};
+    border-color: ${border};
+}
+
+QPushButton[variant="ghost"],
+QToolButton[variant="ghost"] {
+    background-color: transparent;
+    color: ${text-secondary};
+    border: 1px solid transparent;
+}
+QPushButton[variant="ghost"]:hover,
+QToolButton[variant="ghost"]:hover {
+    background-color: ${fill-ghost};
+    color: ${text-primary};
+}
+QPushButton[variant="ghost"]:pressed,
+QToolButton[variant="ghost"]:pressed,
+QPushButton[variant="ghost"]:checked,
+QToolButton[variant="ghost"]:checked {
+    background-color: ${accent-muted};
+    color: ${text-primary};
+}
+QPushButton[variant="ghost"]:disabled,
+QToolButton[variant="ghost"]:disabled {
+    background-color: transparent;
+    color: ${text-disabled};
+}
+
+QPushButton[variant="danger"],
+QToolButton[variant="danger"] {
+    background-color: ${danger};
+    color: ${on-danger};
+    border: 1px solid ${danger};
+}
+QPushButton[variant="danger"]:hover,
+QToolButton[variant="danger"]:hover {
+    background-color: ${danger-hover};
+    border-color: ${danger-hover};
+}
+QPushButton[variant="danger"]:pressed,
+QToolButton[variant="danger"]:pressed {
+    background-color: ${danger-pressed};
+    border-color: ${danger-pressed};
+}
+QPushButton[variant="danger"]:disabled,
+QToolButton[variant="danger"]:disabled {
+    background-color: ${surface-3};
+    color: ${text-disabled};
+    border-color: ${border};
+}
+
+
+/* == W1.2 icons == */
+
+/* == W1.3 chrome == */
+
+/* Rail: 64 px, 20 px icon over an always-visible label. */
+#SidebarWidget {
+    background-color: ${surface-1};
+    border-right: 1px solid ${border};
+}
+
+QToolButton[objectName^="sidebar-btn-"],
+QToolButton[objectName^="rail-btn-"] {
+    color: ${text-secondary};
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    padding: 6px 0px 2px 0px;
+    font-size: ${font-size-sm};
+}
+
+QToolButton[objectName^="sidebar-btn-"]:hover,
+QToolButton[objectName^="rail-btn-"]:hover {
+    background-color: ${fill-ghost};
+    color: ${text-primary};
+}
+
+QToolButton[objectName^="sidebar-btn-"]:checked,
+QToolButton[objectName^="sidebar-btn-"]:checked:hover {
+    background-color: ${accent-muted};
+    color: ${accent};
+}
+
+QToolButton[objectName^="sidebar-btn-"]:focus,
+QToolButton[objectName^="rail-btn-"]:focus {
+    border: 1px solid ${focus-ring};
+}
+
+QToolButton[objectName^="sidebar-btn-"][wip="true"],
+QToolButton[objectName^="sidebar-btn-"][wip="true"]:hover {
+    color: ${text-disabled};
+}
+
+/* Title bar: document title and icon buttons. */
+#TitleBarProjectLabel {
+    color: ${text-primary};
+    font-size: ${font-size-md};
+    font-weight: 500;
+    background-color: transparent;
+}
+
+QToolButton#TitleBarSettingsButton,
+QToolButton#TitleBarOpenButton,
+QToolButton#TitleBarSaveButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    padding: 2px;
+}
+
+QToolButton#TitleBarSettingsButton:hover,
+QToolButton#TitleBarOpenButton:hover,
+QToolButton#TitleBarSaveButton:hover {
+    background-color: ${fill-ghost};
+}
+
+QToolButton#TitleBarSettingsButton:pressed,
+QToolButton#TitleBarOpenButton:pressed,
+QToolButton#TitleBarSaveButton:pressed {
+    background-color: ${surface-3};
+}
+
+QToolButton#TitleBarSettingsButton:focus,
+QToolButton#TitleBarOpenButton:focus,
+QToolButton#TitleBarSaveButton:focus {
+    border: 1px solid ${focus-ring};
+}
+
+/* Context bar: one slim row under the title bar, one filled primary at most. */
+QToolBar#ContextBar {
+    background-color: ${surface-1};
+    border: none;
+    border-bottom: 1px solid ${border};
+    padding: 0px;
+    spacing: 6px;
+}
+
+QToolBar#ContextBar::separator {
+    background-color: ${border};
+    width: 1px;
+    margin: 4px 4px;
+}
+
+QToolBar#ContextBar QToolButton {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    padding: 1px 10px;
+    min-height: 18px;
+    margin: 3px 0px;
+}
+
+QToolBar#ContextBar QToolButton:hover {
+    background-color: ${fill-ghost};
+    border-color: ${border-strong};
+}
+
+QToolBar#ContextBar QToolButton:pressed {
+    background-color: ${surface-3};
+}
+
+QToolBar#ContextBar QToolButton:checked {
+    background-color: ${accent-muted};
+    border-color: ${accent};
+    color: ${accent};
+}
+
+QToolBar#ContextBar QToolButton:disabled {
+    background-color: transparent;
+    color: ${text-disabled};
+    border-color: ${border};
+}
+
+QToolBar#ContextBar QToolButton:focus {
+    border-color: ${focus-ring};
+}
+
+QToolBar#ContextBar QToolButton::menu-indicator {
+    subcontrol-position: right center;
+    right: 4px;
+}
+
+QToolBar#ContextBar QToolButton[variant="ghost"] {
+    background-color: transparent;
+    border-color: transparent;
+    padding: 3px 6px;
+}
+
+QToolBar#ContextBar QToolButton[variant="ghost"]:hover {
+    background-color: ${fill-ghost};
+}
+
+QToolBar#ContextBar QToolButton[variant="ghost"]:disabled {
+    background-color: transparent;
+    border-color: transparent;
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"] {
+    background-color: ${accent};
+    border-color: ${accent};
+    color: ${on-accent};
+    font-weight: 600;
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"]:hover {
+    background-color: ${accent-hover};
+    border-color: ${accent-hover};
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"]:pressed {
+    background-color: ${accent-pressed};
+    border-color: ${accent-pressed};
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"]:disabled {
+    background-color: ${surface-3};
+    border-color: ${border};
+    color: ${text-disabled};
+    font-weight: normal;
+}
+
+QToolBar#ContextBar QToolButton[variant="danger"] {
+    background-color: ${danger};
+    border-color: ${danger};
+    color: ${on-danger};
+    font-weight: 600;
+}
+
+QToolBar#ContextBar QToolButton[variant="danger"]:hover {
+    background-color: ${danger-hover};
+    border-color: ${danger-hover};
+}
+
+QToolBar#ContextBar QToolButton[variant="danger"]:pressed {
+    background-color: ${danger-pressed};
+    border-color: ${danger-pressed};
+}
+
+QComboBox#ContextAnalysisPicker {
+    min-height: 22px;
+    min-width: 150px;
+}
+
+/* Layout popover. */
+QFrame#LayoutPopover {
+    background-color: ${surface-popover};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-lg};
+}
+
+QFrame#LayoutPopover QPushButton,
+QFrame#LayoutPopover QToolButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    color: ${text-primary};
+    padding: 4px 8px;
+    text-align: left;
+}
+
+QFrame#LayoutPopover QPushButton:hover,
+QFrame#LayoutPopover QToolButton:hover {
+    background-color: ${fill-ghost};
+}
+
+QFrame#LayoutPopover QPushButton:focus,
+QFrame#LayoutPopover QToolButton:focus {
+    border-color: ${focus-ring};
+}
+
+QLabel#LayoutPopoverHeader {
+    color: ${text-muted};
+    font-size: ${font-size-xs};
+    padding: 8px 8px 2px 8px;
+    background-color: transparent;
+}
+
+QLabel#LayoutPopoverEmpty {
+    color: ${text-muted};
+    padding: 2px 8px;
+    background-color: transparent;
+}
+
+/* == W1.4 panels == */
+
+/* Command palette */
+QWidget#CommandPaletteOverlay {
+    background: ${scrim};
+}
+
+QWidget#CommandPaletteWidget {
+    background-color: ${surface-popover};
+    border-radius: ${radius-lg};
+    border: 1px solid ${border};
+}
+
+QLineEdit#PaletteSearchInput {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid ${border};
+    color: ${text-primary};
+    font-size: ${font-size-lg};
+    padding: 12px 16px;
+}
+
+QListWidget#PaletteResultsList {
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
+QListWidget#PaletteResultsList::item {
+    color: ${text-primary};
+    padding: 8px 16px;
+    border-left: 3px solid transparent;
+}
+
+QListWidget#PaletteResultsList::item:hover,
+QListWidget#PaletteResultsList::item:selected {
+    background: ${accent-muted};
+    border-left: 3px solid ${accent};
+    color: ${text-primary};
+}
+
+QLabel#OptDialogError {
+    color: ${danger-text};
+}
+
+/* Matplotlib navigation toolbar (CustomMatplotlibToolbar) */
+QToolBar#MPLNavToolbar {
+    background: transparent;
+    border: none;
+    spacing: 2px;
+}
+
+QToolBar#MPLNavToolbar QToolButton {
+    background-color: transparent;
+    color: ${text-primary};
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    padding: 2px;
+}
+
+QToolBar#MPLNavToolbar QToolButton:hover {
+    background-color: ${fill-ghost};
+}
+
+QToolBar#MPLNavToolbar QToolButton:checked,
+QToolBar#MPLNavToolbar QToolButton:pressed {
+    background-color: ${accent-muted};
+    border: 1px solid ${accent};
+}
+
+QToolBar#MPLNavToolbar QToolButton:focus {
+    border: 1px dashed ${text-primary};
+}
+
+QToolBar#MPLNavToolbar QToolButton:disabled {
+    background-color: transparent;
+    color: ${text-disabled};
+}
+
+/* Cursor read-out on plots */
+QLabel#CursorCoordLabel {
+    background-color: ${surface-popover};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-sm};
+    padding: 2px 4px;
+}
+
+/* "Fit view" pill shown on the 2D layout after a manual zoom or pan */
+QToolButton#FitViewPill {
+    background-color: ${surface-popover};
+    color: ${text-primary};
+    border: 1px solid ${border-strong};
+    border-radius: 11px;
+    padding: 2px 10px 2px 6px;
+    font-size: ${font-size-sm};
+}
+
+QToolButton#FitViewPill:hover {
+    background-color: ${fill-ghost};
+    border-color: ${accent};
+}
+
+QToolButton#FitViewPill:focus {
+    border: 1px solid ${accent};
+}
+
+/* Analysis header: Stop reads as danger only while a run is active */
+QPushButton#StopAnalysisButton[variant="danger"] {
+    background-color: ${danger};
+    color: ${on-danger};
+    border: 1px solid ${danger};
+    border-radius: ${radius-md};
+}
+
+QPushButton#StopAnalysisButton[variant="danger"]:hover {
+    background-color: ${danger-hover};
+    border-color: ${danger-hover};
+}
+
+QPushButton#StopAnalysisButton[variant="danger"]:pressed {
+    background-color: ${danger-pressed};
+    border-color: ${danger-pressed};
+}
+
+/* Analysis empty state */
+QWidget#AnalysisEmptyState {
+    background-color: transparent;
+}
+
+QLabel#AnalysisEmptyLabel {
+    color: ${text-secondary};
+    font-size: ${font-size-lg};
+}
+
+/* Finder and Make-real lists must follow the theme in both modes */
+FinderSection QListWidget,
+MakeRealBox QListWidget {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-sm};
+    outline: 0;
+}
+
+FinderSection QListWidget::item:hover,
+MakeRealBox QListWidget::item:hover {
+    background-color: ${fill-ghost};
+}
+
+FinderSection QListWidget::item:selected,
+MakeRealBox QListWidget::item:selected {
+    background-color: ${selection-bg};
+    color: ${text-primary};
+}
+
+/* System Properties page error line */
+QLabel#SysPropError {
+    color: ${danger-text};
+}
+
+/* Lens editor properties wrench */
+QToolButton#PropertiesButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-sm};
+}
+
+QToolButton#PropertiesButton:hover {
+    background-color: ${fill-ghost};
+}

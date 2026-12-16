@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -43,14 +43,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.theme.icons import icon
+from optiland_gui.utils.variants import set_variant
+
 from .config import DEFAULT_TAB_POSITION
 from .widgets.merit_table import (
-    CATEGORY_COLORS,
     MeritSummary,
     NumberEditDelegate,
     OperandTypeDelegate,
     RangeBarDelegate,
     ShareBarDelegate,
+    category_color,
     draw_icon,
     filter_operand_types,
     fraction_in_range,
@@ -359,7 +363,7 @@ class AddOperandDialog(QDialog):
             self._apply_initial_od(initial_od)
 
         self._error_label = QLabel("")
-        self._error_label.setStyleSheet("color: #e57373;")
+        self._error_label.setObjectName("OptDialogError")
         self._error_label.setVisible(False)
         layout.addWidget(self._error_label)
 
@@ -814,15 +818,16 @@ class OptimizationPanel(QWidget):
         outer.setContentsMargins(4, 4, 4, 4)
         outer.setSpacing(6)
 
-        # Run / Stop and the run outcome stay above the splitter so they are
-        # reachable at any dock height.
-        run_layout = QHBoxLayout()
-        self.btnRun = QPushButton("▶  Run")
-        self.btnStop = QPushButton("■  Stop")
-        self.btnStop.setEnabled(False)
-        run_layout.addWidget(self.btnRun)
-        run_layout.addWidget(self.btnStop)
-        outer.addLayout(run_layout)
+        # Run / Stop / Reset live in the workspace context bar; the panel owns
+        # the actions and keeps their enabled state current.
+        self.run_action = QAction(icon("run"), "Run", self)
+        self.run_action.setToolTip("Run the optimizer")
+        self.stop_action = QAction(icon("stop"), "Stop", self)
+        self.stop_action.setToolTip("Stop the running optimization")
+        self.stop_action.setEnabled(False)
+        self.reset_action = QAction(icon("undo-2"), "Reset to start", self)
+        self.reset_action.setToolTip("Undo the applied optimization result")
+        self.reset_action.setEnabled(False)
 
         self.resultBar = OptimizationResultBar()
         outer.addWidget(self.resultBar)
@@ -881,7 +886,9 @@ class OptimizationPanel(QWidget):
         button = QPushButton(text)
         button.setObjectName(object_name)
         button.setProperty("flat", True)
-        button.setIcon(draw_icon(icon, "#9AA7B5"))
+        button.setIcon(draw_icon(icon, current_theme().token("text-secondary")))
+        # The workspace's one primary is the context bar's Run.
+        set_variant(button, "secondary")
         button.setToolTip(tooltip)
         return button
 
@@ -939,7 +946,8 @@ class OptimizationPanel(QWidget):
         self.btnRefreshVariables = QPushButton()
         self.btnRefreshVariables.setToolTip("Refresh current values")
         self.btnRefreshVariables.setFixedSize(25, 25)
-        self.btnRefreshVariables.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        set_variant(self.btnRefreshVariables, "ghost")
+        self.btnRefreshVariables.setIcon(icon("refresh"))
 
         btn_layout.addWidget(self.btnAddVariable)
         btn_layout.addWidget(self.btnRemoveVariable)
@@ -1025,10 +1033,12 @@ class OptimizationPanel(QWidget):
         self.btnRefreshOperands = QPushButton()
         self.btnRefreshOperands.setToolTip("Refresh current values")
         self.btnRefreshOperands.setFixedSize(25, 25)
-        self.btnRefreshOperands.setIcon(QIcon(":/icons/dark/refresh.svg"))
+        set_variant(self.btnRefreshOperands, "ghost")
+        self.btnRefreshOperands.setIcon(icon("refresh"))
         self.btnSortOperands = QPushButton("Sort by %")
         self.btnSortOperands.setObjectName("btnSortOperands")
         self.btnSortOperands.setCheckable(True)
+        set_variant(self.btnSortOperands, "secondary")
         self.btnSortOperands.setToolTip(
             "Order operands by their contribution to the merit (largest first)."
         )
@@ -1053,6 +1063,7 @@ class OptimizationPanel(QWidget):
         self.operandProgress.setVisible(False)
         self.btnStopOperandRefresh = QPushButton("Cancel Update")
         self.btnStopOperandRefresh.setVisible(False)
+        set_variant(self.btnStopOperandRefresh, "danger")  # visible only while busy
         progress_layout.addWidget(self.lblOperandStatus, 1)
         progress_layout.addWidget(self.operandProgress)
         progress_layout.addWidget(self.btnStopOperandRefresh)
@@ -1271,8 +1282,9 @@ class OptimizationPanel(QWidget):
         self._tabs.currentChanged.connect(self._operand_visibility_changed)
         self.tblOperands.itemDoubleClicked.connect(self._on_operand_double_clicked)
 
-        self.btnRun.clicked.connect(self._on_run)
-        self.btnStop.clicked.connect(self._on_stop)
+        self.run_action.triggered.connect(self._on_run)
+        self.stop_action.triggered.connect(self._on_stop)
+        self.reset_action.triggered.connect(self._on_undo_applied)
         service = self.connector._optimization_service
         service.progressChanged.connect(self._on_optimization_progress)
         service.completed.connect(self._on_optimization_finished)
@@ -1541,7 +1553,7 @@ class OptimizationPanel(QWidget):
         target = od.get("target")
 
         cat_item = QTableWidgetItem(category)
-        cat_item.setForeground(QColor(CATEGORY_COLORS.get(category, "#8D969F")))
+        cat_item.setForeground(category_color(category))
         cat_item.setFlags(cat_item.flags() & ~Qt.ItemIsEditable)
         table.setItem(row, 0, cat_item)
 
@@ -1660,11 +1672,11 @@ class OptimizationPanel(QWidget):
             self.tblOperands.setItem(table_row, 2, item)
         item.setText(text)
         if state == "error":
-            item.setForeground(QColor("#E57373"))
+            item.setForeground(current_theme().color("danger-text"))
         elif state == "current":
             item.setData(Qt.ForegroundRole, None)
         else:
-            item.setForeground(QColor("#8D969F"))
+            item.setForeground(current_theme().color("text-muted"))
         item.setToolTip(
             error
             or (
@@ -1752,14 +1764,14 @@ class OptimizationPanel(QWidget):
         self._iteration_count = 0
         self.resultBar.show_outcome({"state": "none"})
         self.txtLog.append("Starting optimization...")
-        self.btnRun.setEnabled(False)
-        self.btnStop.setEnabled(True)
+        self.run_action.setEnabled(False)
+        self.stop_action.setEnabled(True)
 
         cls = self.cmbAlgorithm.currentData()
         if cls is None:
             self.txtLog.append("Error: no optimizer selected.")
-            self.btnRun.setEnabled(True)
-            self.btnStop.setEnabled(False)
+            self.run_action.setEnabled(True)
+            self.stop_action.setEnabled(False)
             return
 
         # Validate bounds requirements for the selected optimizer
@@ -1769,8 +1781,8 @@ class OptimizationPanel(QWidget):
             tm = getattr(self.connector, "toast_manager", None)
             if tm is not None:
                 tm.notify(bounds_err, "error")
-            self.btnRun.setEnabled(True)
-            self.btnStop.setEnabled(False)
+            self.run_action.setEnabled(True)
+            self.stop_action.setEnabled(False)
             return
 
         # Validate operand input_data before starting
@@ -1784,8 +1796,8 @@ class OptimizationPanel(QWidget):
                 tm = getattr(self.connector, "toast_manager", None)
                 if tm is not None:
                     tm.notify(err, "error")
-                self.btnRun.setEnabled(True)
-                self.btnStop.setEnabled(False)
+                self.run_action.setEnabled(True)
+                self.stop_action.setEnabled(False)
                 return
 
         optimizer_kwargs = self._collect_optimizer_kwargs()
@@ -1805,7 +1817,7 @@ class OptimizationPanel(QWidget):
                 f" — evaluations {details['evaluations']}, latest merit "
                 f"{details['merit']:.6g}, {details['elapsed']:.1f} s"
             )
-        self.btnStop.setToolTip(text)
+        self.stop_action.setToolTip(text)
         self.txtLog.append(text)
         if self.chkLiveVars.isChecked() and details.get("definitions_current", True):
             self.tblVariables.setHorizontalHeaderItem(
@@ -1831,9 +1843,9 @@ class OptimizationPanel(QWidget):
         self._restore_splitter()
         self.monitor.finish(self._run_status(summary), self._final_merit)
         self._final_merit = None
-        self.btnRun.setEnabled(True)
-        self.btnStop.setEnabled(False)
-        self.btnStop.setText("■  Stop")
+        self.run_action.setEnabled(True)
+        self.stop_action.setEnabled(False)
+        self.stop_action.setText("Stop")
         self.tblVariables.setHorizontalHeaderItem(2, QTableWidgetItem("Current Value"))
         self._refresh_variables_table()
 
@@ -1844,8 +1856,8 @@ class OptimizationPanel(QWidget):
     @Slot(str)
     def _on_optimization_state(self, state: str) -> None:
         if state == "cancelling":
-            self.btnStop.setText("Cancelling…")
-            self.btnStop.setEnabled(False)
+            self.stop_action.setText("Cancelling…")
+            self.stop_action.setEnabled(False)
 
     def _begin_monitor(self) -> None:
         """Reset the monitor for a run that starts now."""
@@ -1890,6 +1902,9 @@ class OptimizationPanel(QWidget):
     @Slot(dict)
     def _on_outcome(self, outcome: dict) -> None:
         self.resultBar.show_outcome(outcome)
+        self.reset_action.setEnabled(
+            self.connector._optimization_service.can_undo_applied
+        )
         if outcome.get("state") != "none":
             self._final_merit = outcome.get("final_merit")
 
@@ -1911,6 +1926,7 @@ class OptimizationPanel(QWidget):
         """Keep Undo honest once the applied result is no longer the newest edit."""
         service = self.connector._optimization_service
         self.resultBar.set_undo_available(service.can_undo_applied)
+        self.reset_action.setEnabled(service.can_undo_applied)
 
     @Slot()
     def _on_stop(self) -> None:
@@ -1930,6 +1946,8 @@ class OptimizationPanel(QWidget):
             theme_name: ``"dark"`` or ``"light"``.
         """
         self.current_theme = theme_name
+        self.btnRefreshVariables.setIcon(icon("refresh", mode=theme_name))
+        self.btnRefreshOperands.setIcon(icon("refresh", mode=theme_name))
         self.monitor.set_theme(theme_name)
         for delegate in (
             self._type_delegate,

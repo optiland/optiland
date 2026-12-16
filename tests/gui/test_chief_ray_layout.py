@@ -28,9 +28,14 @@ from optiland_gui.services.layout_rays import (
 )
 from optiland_gui.services.layout_tasks import prepare_2d, prepare_3d
 from optiland_gui.surface_interaction import SurfaceInteractionState
+from optiland_gui.theme.tokens import resolve_tokens
 from optiland_gui.viewer_panel import MatplotlibViewer
 from optiland_gui.widgets.ray_count import RayCountSpinBox
 from tests.gui.test_calculation_jobs import wait_for
+
+# The highlighted chief ray uses the primary text token of each mode.
+CHIEF_DARK = resolve_tokens("dark")["text-primary"]
+CHIEF_LIGHT = resolve_tokens("light")["text-primary"]
 
 
 def progress(*args):
@@ -258,7 +263,7 @@ def test_checkbox_restyles_without_jobs_and_latest_choice_survives_result(
         serial, token = jobs._serial, connector.document_state.edit_token
         old_data = viewer.layout_job.data
         line, normal_color, normal_width, order = viewer._chief_ray_artists[0]
-        assert to_rgba(line.get_color()) == to_rgba("#C4CFFF")
+        assert to_rgba(line.get_color()) == to_rgba(CHIEF_DARK)
         assert line.get_zorder() > order and line.get_linewidth() > normal_width
         trace = MagicMock(side_effect=AssertionError("Display toggle retraced"))
         monkeypatch.setattr(connector.get_optic(), "trace_generic", trace)
@@ -281,17 +286,17 @@ def test_checkbox_restyles_without_jobs_and_latest_choice_survives_result(
             == 5
         )
         line = viewer._chief_ray_artists[0][0]
-        assert to_rgba(line.get_color()) == to_rgba("#C4CFFF")
+        assert to_rgba(line.get_color()) == to_rgba(CHIEF_DARK)
         viewer.update_theme("light")
         assert to_rgba(viewer._chief_ray_artists[0][0].get_color()) == to_rgba(
-            "#101A78"
+            CHIEF_LIGHT
         )
         assert jobs._serial == serial + 1
         assert viewer.ax.get_xlim() == (0, 35)
         viewer.reset_view()
         assert viewer.ax.get_xlim() != (0, 35)
         assert to_rgba(viewer._chief_ray_artists[0][0].get_color()) == to_rgba(
-            "#101A78"
+            CHIEF_LIGHT
         )
         assert jobs._serial == serial + 1
     finally:

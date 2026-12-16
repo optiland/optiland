@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.custom_dock_widget import CustomDockWidget
 from optiland_gui.widgets.custom_title_bar import CustomTitleBar
 from optiland_gui.widgets.frameless_window import FramelessWindow
@@ -1126,7 +1127,7 @@ def test_long_project_name_clips_without_inflating_frame_resize_minimum(
     title.set_project_name(name)
     QApplication.processEvents()
     assert title.project_label.toolTip() == name
-    assert title.project_label.text() == f"Current Project: {name}"
+    assert title.project_label.text() == name
     assert frame.minimumSizeHint().width() == baseline
     monkeypatch.setattr(frame, "_start_system_resize", lambda edges: False)
     before = frame.geometry()
@@ -1137,9 +1138,9 @@ def test_long_project_name_clips_without_inflating_frame_resize_minimum(
     assert frame.width() == max(frame.minimumWidth(), baseline)
     assert frame.x() == before.x()
     for button in (
+        title.open_button,
+        title.save_button,
         title.settings_button,
-        title.github_button,
-        title.help_button,
         title.minimize_button,
         title.maximize_button,
         title.close_button,
@@ -1152,12 +1153,7 @@ def test_long_project_name_clips_without_inflating_frame_resize_minimum(
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_frame_grips_preserve_actual_theme_pixels(frame, theme):
-    path = (
-        Path(__file__).parents[2]
-        / "optiland_gui/resources/styles"
-        / f"{theme}_theme.qss"
-    )
-    frame.setStyleSheet(path.read_text())
+    frame.setStyleSheet(render_mode_qss(theme))
     QApplication.processEvents()
     with_grips = frame.grab().toImage()
     for grip in frame._grips.values():

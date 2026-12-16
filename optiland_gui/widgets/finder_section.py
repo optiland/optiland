@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -34,14 +34,14 @@ from optiland_gui.services.materials_model import (
     GlassRef,
     PreviewResult,
 )
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.utils.variants import set_variant
 
 if TYPE_CHECKING:
     from optiland_gui.services.materials_service import MaterialsService
 
 #: Sort keys of the result list: label -> key function of a result row.
 SORT_MODES = ("Residual", "Power ratio", "Headline Δ")
-POSITIVE = QColor("#3b82c4")
-NEGATIVE = QColor("#d4813a")
 
 
 def headline_delta(result: PreviewResult | None) -> float | None:
@@ -101,6 +101,8 @@ class PowerBar(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802
         total = sum(abs(p) for p in self.powers) or 1.0
         painter = QPainter(self)
+        engine = current_theme()
+        positive, negative = engine.color("info"), engine.color("warning")
         x = 1.0
         width = self.width() - 2.0
         for p in self.powers:
@@ -110,7 +112,7 @@ class PowerBar(QWidget):
                 2,
                 max(int(w) - 1, 1),
                 self.height() - 4,
-                POSITIVE if p >= 0 else NEGATIVE,
+                positive if p >= 0 else negative,
             )
             x += w
 
@@ -140,6 +142,7 @@ class FinderSection(QWidget):
         self.elements = QListWidget(self)
         self.elements.setMaximumHeight(96)
         self.run_button = QPushButton("Run", self)
+        set_variant(self.run_button, "secondary")
         self.run_button.clicked.connect(self.run)
         self.sort_combo = QComboBox(self)
         self.sort_combo.addItems(SORT_MODES)
@@ -157,10 +160,12 @@ class FinderSection(QWidget):
         self.table.setMinimumHeight(120)
         self.table.itemSelectionChanged.connect(self._on_selected)
         self.apply_button = QPushButton("Apply", self)
+        set_variant(self.apply_button, "primary")
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.apply_selected)
         self.optimize_button = QPushButton("Optimize…", self)
         self.optimize_button.setFlat(True)
+        set_variant(self.optimize_button, "ghost")
         self.optimize_button.setToolTip("Open the Optimization workspace.")
         self.optimize_button.clicked.connect(self.optimizeRequested)
 
@@ -360,6 +365,8 @@ class MakeRealBox(QWidget):
         self.list.setMaximumHeight(120)
         self.preview_button = QPushButton("Preview", self)
         self.apply_button = QPushButton("Apply", self)
+        set_variant(self.preview_button, "secondary")
+        set_variant(self.apply_button, "secondary")
         self.message = QLabel("", self)
         self.message.setObjectName("MaterialsNote")
         self.message.setWordWrap(True)

@@ -184,7 +184,7 @@ def test_failed_restoration_releases_controls_and_retains_panel_owners_for_retry
     ]
     assert editor.tableWidget.isEnabled()
     assert not editor.tableWidget.signalsBlocked()
-    assert editor.btnAddSurface.isEnabled() and editor.btnRemoveSurface.isEnabled()
+    assert all(action.isEnabled() for action in editor._surface_actions())
     assert not editor.hover_tracker._suspended
     assert not editor._load_timer.isActive()
 

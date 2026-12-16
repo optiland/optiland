@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
@@ -20,6 +18,7 @@ from optiland_gui.config import DEFAULT_TAB_POSITION
 from optiland_gui.main_window import MainWindow
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.optimization_panel import OptimizationPanel
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.python_terminal import PythonTerminalWidget
 
 
@@ -73,8 +72,7 @@ def test_outer_nested_and_script_tabs_stay_above_retained_contents(
     terminal.dock_area.tabifyDockWidget(terminal.editor_dock, terminal.console_dock)
     terminal.editor_dock.raise_()
     terminal.script_tabs.widget(0).setPlainText("optic.name = 'keep this draft'")
-    styles = Path(__file__).parents[2] / "optiland_gui/resources/styles"
-    window.setStyleSheet((styles / f"{theme}_theme.qss").read_text())
+    window.setStyleSheet(render_mode_qss(theme))
     window.show()
     QTest.qWait(20)
     assert QTabWidget.TabPosition.North == DEFAULT_TAB_POSITION

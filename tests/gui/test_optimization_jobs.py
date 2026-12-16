@@ -258,8 +258,8 @@ def test_candidate_preview_and_panel_slots_do_not_modify_live_document(
         assert connector.get_optic() is original
         panel.update_theme("light")
         assert panel.monitor._theme == "light"
-        assert panel.btnRun.isEnabled()
-        assert not panel.btnStop.isEnabled()
+        assert panel.run_action.isEnabled()
+        assert not panel.stop_action.isEnabled()
         assert not panel.resultBar.isHidden()
         assert not panel.resultBar.btnApply.isHidden()
     finally:

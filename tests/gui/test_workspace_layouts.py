@@ -287,7 +287,7 @@ def test_script_dock_identities_and_outer_inner_states_restore_repeatedly(
     inner = topology(terminal.dock_area, [terminal.editor_dock, terminal.console_dock])
     workspace.action_manager.get_action("save_layout_1").trigger()
     assert isinstance(
-        workspace.settings.value("Layouts/Config1TerminalState"), QByteArray
+        workspace.settings.value("layouts/named/Workspace 1/terminal_state"), QByteArray
     )
     assert workspace.next_save_slot_index == 1
     for _ in range(3):
@@ -312,8 +312,10 @@ def test_supported_old_outer_slot_restores_without_changing_nested_state(
     terminal = manager.python_terminal
     manager.viewer_dock.hide()
     outer = workspace.saveState()
-    workspace.settings.setValue("Layouts/Config2Geometry", workspace.saveGeometry())
-    workspace.settings.setValue("Layouts/Config2State", outer)
+    workspace.settings.setValue(
+        "layouts/named/Workspace 2/geometry", workspace.saveGeometry()
+    )
+    workspace.settings.setValue("layouts/named/Workspace 2/state", outer)
     manager.viewer_dock.show()
     terminal.editor_dock.hide()
     terminal.console_dock.setFloating(True)
@@ -345,13 +347,13 @@ def test_failed_restore_keeps_working_outer_inner_state_and_geometry(
     inner = topology(terminal.dock_area, [terminal.editor_dock, terminal.console_dock])
     before = contents(workspace)
     keys = {
-        "geometry": "Geometry",
-        "outer": "State",
-        "inner": "TerminalState",
-        "type": "TerminalState",
-        "missing": "State",
+        "geometry": "geometry",
+        "outer": "state",
+        "inner": "terminal_state",
+        "type": "terminal_state",
+        "missing": "state",
     }
-    key = f"Layouts/Config1{keys[failure]}"
+    key = f"layouts/named/Workspace 1/{keys[failure]}"
     if failure == "missing":
         workspace.settings.remove(key)
     else:
@@ -386,6 +388,14 @@ def test_workspace_commands_are_reachable_from_main_menu_and_palette(workspace):
         "dark_theme",
         "light_theme",
         "about",
+        "docs",
+        "shortcuts",
+        "report_issue",
+        "github",
+        "run_analysis",
+        "run_optimize",
+        "run_tolerancing",
+        "stop_all",
     ):
         workspace.action_manager._create_action(key, key)
     bar = QMenuBar(workspace)
@@ -404,7 +414,7 @@ def test_workspace_commands_are_reachable_from_main_menu_and_palette(workspace):
         manager.lens_editor_dock
     )
     workspace.command_registry.find("Save Workspace 1").callback()
-    assert workspace.settings.contains("Layouts/Config1TerminalState")
+    assert workspace.settings.contains("layouts/named/Workspace 1/terminal_state")
 
 
 def test_hiding_script_pane_keeps_outer_terminal_visible(qapp, workspace):
@@ -431,8 +441,8 @@ def test_restore_without_notifications_keeps_return_value(workspace, saved):
         workspace.save_named_layout_slot(1)
     workspace.toast_manager = None
     assert workspace._load_layout_from_slot(1) is saved
-    workspace.settings.setValue("Layouts/Config1Geometry", "invalid")
-    workspace.settings.setValue("Layouts/Config1State", QByteArray())
+    workspace.settings.setValue("layouts/named/Workspace 1/geometry", "invalid")
+    workspace.settings.setValue("layouts/named/Workspace 1/state", QByteArray())
     assert not workspace._load_layout_from_slot(1)
 
 
@@ -471,7 +481,9 @@ def test_named_explicit_and_alternating_slots_update_actions_and_persist(
     workspace.settings.sync()
     stored = QSettings(workspace.settings.fileName(), QSettings.Format.IniFormat)
     assert stored.value("Layouts/Config1Name") == "Optical Review"
-    assert isinstance(stored.value("Layouts/Config2TerminalState"), QByteArray)
+    assert isinstance(
+        stored.value("layouts/named/Workspace 2/terminal_state"), QByteArray
+    )
 
 
 @pytest.mark.parametrize("name", ["Ray & Fan", "&File"])
@@ -512,7 +524,7 @@ def test_workspace_palette_tracks_literal_names_and_runs_existing_actions(
     assert command.description.endswith("Ray & Fan")
     assert command.keywords == ["Ray & Fan"]
     command.callback()
-    assert workspace.settings.contains("Layouts/Config1TerminalState")
+    assert workspace.settings.contains("layouts/named/Ray & Fan/terminal_state")
     assert len(workspace.command_registry.all_commands()) == 7
 
 
@@ -529,8 +541,10 @@ def test_failed_restore_preserves_window_state_and_original_normal_geometry(
         workspace.showFullScreen()
     qapp.processEvents()
     window_state = workspace.windowState()
-    key = "State" if failure == "outer" else "TerminalState"
-    workspace.settings.setValue(f"Layouts/Config1{key}", QByteArray(b"invalid"))
+    key = "state" if failure == "outer" else "terminal_state"
+    workspace.settings.setValue(
+        f"layouts/named/Workspace 1/{key}", QByteArray(b"invalid")
+    )
     assert not workspace._load_layout_from_slot(1)
     qapp.processEvents()
     assert workspace.windowState() == window_state

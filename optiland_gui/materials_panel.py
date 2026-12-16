@@ -39,6 +39,7 @@ from optiland_gui.services.materials_model import (
     GlassRef,
     RowFlag,
 )
+from optiland_gui.utils.plot_theme import glass_map_theme
 from optiland_gui.widgets.design_glass_table import DesignGlassTable
 from optiland_gui.widgets.dispersion_strip import DispersionStrip
 from optiland_gui.widgets.finder_section import FinderSection, MakeRealBox
@@ -52,30 +53,6 @@ logger = logging.getLogger(__name__)
 
 #: Window height below which the dispersion strip starts collapsed.
 STRIP_MIN_WINDOW_HEIGHT = 800
-_THEMES = {
-    "dark": {
-        "bg": "#1E1F22",
-        "fg": "#D8DCE0",
-        "muted": "#6F7780",
-        "grid": "#33373C",
-        "accent": "#3EA6F2",
-        "model": "#2BB3A3",
-        "user": "#9B7FD1",
-        "marker": "#F0F0F0",
-        "card": "#2A2D31",
-    },
-    "light": {
-        "bg": "#FFFFFF",
-        "fg": "#24292E",
-        "muted": "#9AA3AB",
-        "grid": "#E3E7EB",
-        "accent": "#0A78C2",
-        "model": "#1B8F82",
-        "user": "#7A5BB8",
-        "marker": "#202020",
-        "card": "#F4F6F8",
-    },
-}
 
 
 class PalettePopover(QFrame):
@@ -417,7 +394,7 @@ class MaterialsPanel(QObject):
 
     def theme_tokens(self) -> dict:
         """Return the map theme tokens of the current theme."""
-        return dict(_THEMES[self._theme])
+        return glass_map_theme(self._theme)
 
     # -- map ------------------------------------------------------------
 

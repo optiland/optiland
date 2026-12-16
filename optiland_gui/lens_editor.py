@@ -25,11 +25,11 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import (
+    QAction,
     QBrush,
     QColor,
     QFont,
     QHelpEvent,
-    QIcon,
     QPainter,
     QPen,
 )
@@ -44,7 +44,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QProgressBar,
-    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionTabWidgetFrame,
@@ -57,6 +56,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
 from .editor_hover_presentation import EditorHoverPresentation
@@ -249,7 +251,8 @@ class SurfaceTypeWidget(QWidget):
         # properties button
         self.props_button = QToolButton()
         self.props_button.setObjectName("PropertiesButton")
-        self.props_button.setIcon(QIcon(":/icons/dark/tool.svg"))
+        self.props_button.setIcon(icon("tool"))
+        current_theme().themeChanged.connect(self._refresh_props_icon)
         self.props_button.setFixedSize(20, 20)
         self.props_button.setIconSize(QSize(16, 16))
         self.props_button.setToolTip("Open in Surface Inspector")
@@ -305,6 +308,10 @@ class SurfaceTypeWidget(QWidget):
         if not self.type_edit.hasFocus():
             self._show_type_text(info["display_text"])
         self.props_button.setVisible(True)
+
+    def _refresh_props_icon(self) -> None:
+        """Re-tint the properties wrench after a theme change."""
+        self.props_button.setIcon(icon("tool"))
 
     def type_selected(self, new_type):
         self._show_type_text(new_type)
@@ -362,8 +369,6 @@ class _AccentFocusDelegate(QStyledItemDelegate):
     Replaces Qt's default dotted focus rectangle with a clean 1.5 px accent
     border so the active cell is clearly visible without visual noise.
     """
-
-    _ACCENT = QColor("#007ACC")
 
     def __init__(self, editor: LensEditor) -> None:
         super().__init__(editor.tableWidget)
@@ -463,7 +468,7 @@ class _AccentFocusDelegate(QStyledItemDelegate):
 
         if option.state & QStyle.State_HasFocus:
             painter.save()
-            pen = QPen(self._ACCENT, 1.5)
+            pen = QPen(current_theme().color("accent"), 1.5)
             painter.setPen(pen)
             painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
             painter.restore()
@@ -587,22 +592,30 @@ class LensEditor(QWidget):
         self._load_progress.hide()
         self.layout.addWidget(self._load_progress)
 
-        self.buttonLayout = QHBoxLayout()
-        self.btnAddSurface = QPushButton("Add Surface")
-        self.btnAddSurface.setToolTip(
-            "Add a new surface after the current selection (Insert)"
+        # Add / Insert / Remove live in the Design context bar; the editor owns
+        # the actions and disables them while the table reloads.
+        self.add_surface_action = QAction(icon("plus"), "Add surface", self)
+        self.add_surface_action.setToolTip("Add a surface after the selection (Insert)")
+        self.insert_surface_action = QAction(
+            icon("between-horizontal-start"), "Insert before", self
         )
-        self.btnRemoveSurface = QPushButton("Remove Surface")
-        self.btnRemoveSurface.setToolTip(
-            "Remove the currently selected surface (Delete)"
+        self.insert_surface_action.setToolTip("Insert a surface before the selection")
+        self.remove_surface_action = QAction(icon("minus"), "Remove surface", self)
+        self.remove_surface_action.setToolTip("Remove the selected surface (Delete)")
+        self.add_surface_action.triggered.connect(lambda: self.add_surface_handler())
+        self.insert_surface_action.triggered.connect(self.insert_surface_before_handler)
+        self.remove_surface_action.triggered.connect(
+            lambda: self.remove_surface_handler()
         )
-        self.buttonLayout.addWidget(self.btnAddSurface)
-        self.buttonLayout.addWidget(self.btnRemoveSurface)
-        self.layout.addLayout(self.buttonLayout)
+
+    def _surface_actions(self) -> tuple[QAction, QAction, QAction]:
+        return (
+            self.add_surface_action,
+            self.insert_surface_action,
+            self.remove_surface_action,
+        )
 
     def connect_signals(self):
-        self.btnAddSurface.clicked.connect(self.add_surface_handler)
-        self.btnRemoveSurface.clicked.connect(self.remove_surface_handler)
         self.tableWidget.itemChanged.connect(self.on_item_changed_handler)
         self.tableWidget.customContextMenuRequested.connect(self.show_context_menu)
         self.tableWidget.itemSelectionChanged.connect(self.update_headers_on_selection)
@@ -994,9 +1007,8 @@ class LensEditor(QWidget):
         self._pending_table_state = self._capture_table_state()
         if not self._table_loading:
             self._table_was_enabled = self.tableWidget.isEnabled()
-            self._buttons_were_enabled = (
-                self.btnAddSurface.isEnabled(),
-                self.btnRemoveSurface.isEnabled(),
+            self._buttons_were_enabled = tuple(
+                action.isEnabled() for action in self._surface_actions()
             )
         self._table_loading = True
         self._displayed_surfaces = tuple(self.connector.get_optic().surfaces)
@@ -1011,8 +1023,8 @@ class LensEditor(QWidget):
             self.hover_tracker.set_suspended(True)
         self.tableWidget.blockSignals(True)
         self.tableWidget.setEnabled(False)
-        self.btnAddSurface.setEnabled(False)
-        self.btnRemoveSurface.setEnabled(False)
+        for action in self._surface_actions():
+            action.setEnabled(False)
         num_surfaces = self.connector.get_surface_count()
         old_count = self.tableWidget.rowCount()
         self._load_phase = "clear"
@@ -1121,8 +1133,10 @@ class LensEditor(QWidget):
             self.tableWidget.setRowCount(0)
         self.tableWidget.blockSignals(False)
         self.tableWidget.setEnabled(self._table_was_enabled)
-        self.btnAddSurface.setEnabled(self._buttons_were_enabled[0])
-        self.btnRemoveSurface.setEnabled(self._buttons_were_enabled[1])
+        for action, was_enabled in zip(
+            self._surface_actions(), self._buttons_were_enabled, strict=True
+        ):
+            action.setEnabled(was_enabled)
         if error:
             self._load_progress.setRange(0, 1)
             self._load_progress.setValue(1)
@@ -1233,6 +1247,15 @@ class LensEditor(QWidget):
                 else self.connector.get_surface_count() - 1
             )
             self.connector.add_surface(index=insert_pos)
+
+    @Slot()
+    def insert_surface_before_handler(self) -> None:
+        """Insert a surface before the selected row (at the end if none)."""
+        ui_row = self.tableWidget.currentRow()
+        if ui_row == -1:
+            self.add_surface_handler()
+            return
+        self.connector.add_surface(index=self.map_ui_row_to_surface_index(ui_row))
 
     @Slot()
     def remove_surface_handler(self, surface_index_to_remove=None):

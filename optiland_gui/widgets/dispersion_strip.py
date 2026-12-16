@@ -22,17 +22,24 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.services.materials_model import _scalar
+from optiland_gui.theme.tokens import MODES, resolve_tokens
 
 if TYPE_CHECKING:
     from optiland_gui.services.materials_service import MaterialsService
 
 SAMPLES = 80
 BAND_MARGIN = 0.20
-_COLORS = {
-    "dark": {"grid": "#3A3F44", "text": "#8D969F", "current": "#D0D0D0"},
-    "light": {"grid": "#E3E7EB", "text": "#6C757D", "current": "#2A2A2A"},
-}
-CANDIDATE_COLOR = "#2BB3A3"
+
+
+def _colors(mode: str) -> dict[str, str]:
+    """Return the plot colours for *mode*, resolved from the design tokens."""
+    t = resolve_tokens(mode if mode in MODES else "dark")
+    return {
+        "grid": t["plot-grid"],
+        "text": t["text-muted"],
+        "current": t["text-primary"],
+        "candidate": t["badge-teal"],
+    }
 
 
 def sample_curve(material, wavelengths: np.ndarray, derivative: bool):
@@ -67,7 +74,7 @@ class _Canvas(QWidget):
         return QSize(400, 110)
 
     def paintEvent(self, _event) -> None:
-        colors = _COLORS[self.theme]
+        colors = _colors(self.theme)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = QRectF(self.rect()).adjusted(48, 8, -10, -22)
@@ -110,7 +117,7 @@ class _Canvas(QWidget):
                 label,
             )
         for curve, role in self.curves:
-            color = CANDIDATE_COLOR if role == "candidate" else colors["current"]
+            color = colors["candidate"] if role == "candidate" else colors["current"]
             path = QPainterPath()
             started = False
             for wl, value in zip(self.wavelengths, curve, strict=True):

@@ -22,6 +22,7 @@ from optiland_gui.system_properties_panel import (
     NAV_WIDTH,
     SystemPropertiesPanel,
 )
+from optiland_gui.theme import render_mode_qss
 from optiland_gui.widgets.sidebar import SidebarWidget
 from tests.gui import test_workspace_layouts
 
@@ -103,7 +104,7 @@ def test_coming_soon_buttons_are_subdued_with_a_tooltip(qapp):
     materials = sidebar.findChild(
         type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-materials"
     )
-    assert not materials.property("wip") and materials.toolTip() == ""
+    assert not materials.property("wip") and materials.toolTip() == "Materials"
     sidebar._wip_buttons.append("materials")
     sidebar.refresh_wip_state()
     assert materials.property("wip") and materials.toolTip() == "Coming soon"
@@ -203,10 +204,5 @@ def test_strip_rewraps_only_when_it_removes_scrolling(qapp):
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_theme_stylesheets_have_balanced_braces(theme):
     """An unclosed rule makes Qt discard the whole style sheet."""
-    from pathlib import Path
-
-    import optiland_gui
-
-    path = Path(optiland_gui.__file__).parent / "resources" / "styles"
-    text = (path / f"{theme}_theme.qss").read_text(encoding="utf-8")
+    text = render_mode_qss(theme)
     assert text.count("{") == text.count("}")

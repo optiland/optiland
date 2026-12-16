@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt
-from PySide6.QtGui import QIcon
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -24,7 +23,35 @@ from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.main_window import MainWindow
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.panel_manager import PanelManager
+from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.sidebar import SidebarDockWidget, SidebarWidget
+
+
+class ResizableRail(QWidget):
+    """A stand-in navigation widget the user can resize between 60 and 150 px.
+
+    The production rail has one fixed width, so the dock's remembered-width
+    behaviour is exercised with a resizable stand-in instead.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumWidth(60)
+        self.setMaximumWidth(150)
+
+
+def sidebar_toolbar(window):
+    """A toolbar with the sidebar toggle first, then the File actions."""
+    toolbar = QToolBar(window)
+    action = window.panel_manager.sidebar.toggleViewAction()
+    action.setToolTip("Show/hide navigation sidebar")
+    toolbar.addAction(action)
+    button = toolbar.widgetForAction(action)
+    button.setObjectName("SidebarToggleButton")
+    button.setAccessibleName("Show/hide navigation sidebar")
+    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+    toolbar.addActions(window.action_manager.get_actions("new", "open", "save"))
+    return toolbar
 
 
 class SidebarWindow(MainWindow):
@@ -43,7 +70,7 @@ class SidebarWindow(MainWindow):
         self.toast_manager = SimpleNamespace(notify=MagicMock())
         manager = self.panel_manager = PanelManager(self, connector)
         manager.sidebar = SidebarDockWidget(self)
-        manager.sidebar.setWidget(SidebarWidget(self))
+        manager.sidebar.setWidget(ResizableRail(self))
         self.addDockWidget(Qt.LeftDockWidgetArea, manager.sidebar)
         manager.all_docks = [manager.sidebar]
         dock = QDockWidget("Retained results", self)
@@ -89,8 +116,8 @@ def test_leftmost_toolbar_sidebar_action_syncs_menu_keyboard_and_native_state(
     qapp, workspace, theme_path
 ):
     sidebar = workspace.panel_manager.sidebar
-    toolbar = QToolBar(workspace)
-    workspace._populate_quick_actions_toolbar(toolbar)
+    workspace.action_manager._create_file_actions()
+    toolbar = sidebar_toolbar(workspace)
     workspace.addToolBar(toolbar)
     workspace.current_theme_path = theme_path
     workspace.load_stylesheets()
@@ -107,7 +134,7 @@ def test_leftmost_toolbar_sidebar_action_syncs_menu_keyboard_and_native_state(
     theme = "dark" if theme_path == THEME_DARK_PATH else "light"
     assert (
         button.icon().pixmap(24, 24).toImage()
-        == QIcon(f":/icons/{theme}/menu.svg").pixmap(24, 24).toImage()
+        == icon("menu", mode=theme).pixmap(24, 24).toImage()
     )
     assert (
         button.geometry().right()
@@ -140,26 +167,62 @@ def test_leftmost_toolbar_sidebar_action_syncs_menu_keyboard_and_native_state(
     assert sidebar.isHidden() and contents(workspace) == before
 
 
-def test_sidebar_navigation_starts_at_top_and_survives_width_changes(qapp):
+def test_rail_has_fixed_width_visible_labels_and_bottom_buttons(qapp):
     sidebar = SidebarWidget()
-    sidebar.resize(60, 600)
+    sidebar.resize(64, 700)
     sidebar.show()
     qapp.processEvents()
-    buttons = sidebar.findChildren(QToolButton)
-    assert len(buttons) == 7
-    assert sidebar.layout().itemAt(0).widget() is buttons[0]
-    assert buttons[0].y() == sidebar.layout().contentsMargins().top()
-    assert all(button.toolButtonStyle() == Qt.ToolButtonIconOnly for button in buttons)
-    selected = []
+    assert sidebar.minimumWidth() == sidebar.maximumWidth() == 64
+    items = [i for i in sidebar._buttons_list if i["widget"].isVisible()]
+    assert [i["name"] for i in items] == [
+        "dash",
+        "design",
+        "analysis",
+        "optimization",
+        "materials",
+        "tolerancing",
+        "scripts",
+    ]
+    # Home is part of the rail but hidden until the start screen exists.
+    assert [i["name"] for i in sidebar._buttons_list][0] == "home"
+    assert not sidebar._buttons_list[0]["widget"].isVisible()
+    for item in items:
+        button = item["widget"]
+        assert button.text() and button.text() == item["text"]
+        assert button.toolButtonStyle() == Qt.ToolButtonTextUnderIcon
+        assert button.iconSize().width() == 20
+        assert not button.icon().isNull()
+        assert button.width() <= 64
+    first = items[0]["widget"]
+    assert first.y() == sidebar.layout().contentsMargins().top()
+    assert sidebar.layout_button.text() == "Layout"
+    assert sidebar.settings_button.text() == "Settings"
+    assert sidebar.layout_button.y() > items[-1]["widget"].y()
+    selected, layouts, settings = [], [], []
     sidebar.menuSelected.connect(selected.append)
+    sidebar.layoutRequested.connect(lambda: layouts.append(1))
+    sidebar.settingsRequested.connect(lambda: settings.append(1))
     analysis = sidebar.findChild(QToolButton, "sidebar-btn-analysis")
     QTest.mouseClick(analysis, Qt.LeftButton)
-    sidebar.resize(150, 600)
-    qapp.processEvents()
+    QTest.mouseClick(sidebar.layout_button, Qt.LeftButton)
+    QTest.mouseClick(sidebar.settings_button, Qt.LeftButton)
     assert selected == ["analysis"] and analysis.isChecked()
-    assert analysis.text() == "Analysis"
-    assert all(
-        button.toolButtonStyle() == Qt.ToolButtonTextUnderIcon for button in buttons
+    assert layouts == [1] and settings == [1]
+    sidebar.close()
+    sidebar.deleteLater()
+
+
+def test_rail_selection_pill_and_icon_use_the_accent(qapp):
+    sidebar = SidebarWidget()
+    sidebar.show()
+    sidebar.select("analysis")
+    qapp.processEvents()
+    selected = sidebar.findChild(QToolButton, "sidebar-btn-analysis")
+    other = sidebar.findChild(QToolButton, "sidebar-btn-scripts")
+    assert selected.isChecked() and not other.isChecked()
+    assert (
+        selected.icon().pixmap(20, 20).toImage()
+        != other.icon().pixmap(20, 20).toImage()
     )
     sidebar.close()
     sidebar.deleteLater()
@@ -171,10 +234,9 @@ def test_sidebar_toggle_retains_resized_width_and_navigation(
     qapp, workspace, theme_path, width
 ):
     sidebar = workspace.panel_manager.sidebar
-    sidebar.setWidget(SidebarWidget(workspace))
+    sidebar.setWidget(ResizableRail(workspace))
     workspace.action_manager._create_file_actions()
-    toolbar = QToolBar(workspace)
-    workspace._populate_quick_actions_toolbar(toolbar)
+    toolbar = sidebar_toolbar(workspace)
     workspace.addToolBar(toolbar)
     workspace.current_theme_path = theme_path
     workspace.load_stylesheets()
@@ -187,7 +249,6 @@ def test_sidebar_toggle_retains_resized_width_and_navigation(
     sidebar.setMaximumWidth(150)
     qapp.processEvents()
     before = sidebar.width()
-    collapsed = sidebar.widget()._is_collapsed
     contents_before = contents(workspace)
     button = toolbar.widgetForAction(sidebar.toggleViewAction())
     assert before == width
@@ -198,7 +259,6 @@ def test_sidebar_toggle_retains_resized_width_and_navigation(
         QTest.mouseClick(button, Qt.LeftButton)
         qapp.processEvents()
         assert sidebar.isVisible() and sidebar.width() == before
-        assert sidebar.widget()._is_collapsed == collapsed
         assert sidebar.minimumWidth() == 60 and sidebar.maximumWidth() == 150
     # A resize after showing must update the width remembered on the next hide.
     other_width = 75 if width > 80 else 130
@@ -219,7 +279,7 @@ def test_sidebar_toggle_retains_resized_width_and_navigation(
 def test_sidebar_width_follows_native_restore_and_new_limits(qapp, workspace):
     states = {}
     sidebar = workspace.panel_manager.sidebar
-    sidebar.setWidget(SidebarWidget(workspace))
+    sidebar.setWidget(ResizableRail(workspace))
     for slot, width in ((1, 110), (2, 75)):
         sidebar.setFixedWidth(width)
         workspace.resizeDocks([sidebar], [width], Qt.Horizontal)
@@ -254,7 +314,7 @@ def test_sidebar_width_follows_native_restore_and_new_limits(qapp, workspace):
 
 def test_sidebar_width_ignores_parent_hide_and_floating_geometry(qapp, workspace):
     sidebar = workspace.panel_manager.sidebar
-    sidebar.setWidget(SidebarWidget(workspace))
+    sidebar.setWidget(ResizableRail(workspace))
     sidebar.setFixedWidth(110)
     workspace.resizeDocks([sidebar], [110], Qt.Horizontal)
     workspace.layout().activate()
@@ -282,7 +342,7 @@ def test_sidebar_width_ignores_parent_hide_and_floating_geometry(qapp, workspace
 def test_initially_hidden_sidebar_can_show_without_remembered_width(qapp):
     window = QMainWindow()
     sidebar = SidebarDockWidget(window)
-    sidebar.setWidget(SidebarWidget(window))
+    sidebar.setWidget(ResizableRail(window))
     window.addDockWidget(Qt.LeftDockWidgetArea, sidebar)
     sidebar.toggleViewAction().trigger()
     window.show()

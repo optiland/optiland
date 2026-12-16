@@ -6,7 +6,7 @@ Author: Manuel Fragata Mendes, 2025
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QIcon, QPainter, QPalette
+from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.resources import resources_rc  # noqa: F401
+from optiland_gui.theme.icons import icon
 
 
 class CustomDockTitleBar(QWidget):
@@ -106,8 +107,8 @@ class CustomDockTitleBar(QWidget):
         """Keep the bundled action glyphs legible when the theme changes."""
         background = self.palette().color(QPalette.ColorRole.Window)
         theme = "light" if background.lightness() > 128 else "dark"
-        self.undock_btn.setIcon(QIcon(f":/icons/{theme}/maximize_restore.svg"))
-        self.close_btn.setIcon(QIcon(f":/icons/{theme}/close.svg"))
+        self.undock_btn.setIcon(icon("maximize_restore", "text-primary", mode=theme))
+        self.close_btn.setIcon(icon("close", "text-primary", mode=theme))
 
     def changeEvent(self, event: QEvent) -> None:
         """Update glyph contrast with Qt's stylesheet-driven palette."""

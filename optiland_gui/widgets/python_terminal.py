@@ -23,9 +23,7 @@ from typing import Any
 from PySide6.QtCore import QRegularExpression, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
-    QColor,
     QFont,
-    QIcon,
     QSyntaxHighlighter,
     QTextCharFormat,
 )
@@ -50,6 +48,11 @@ from PySide6.QtWidgets import (
 )
 from qtconsole.inprocess import QtInProcessKernelManager
 from qtconsole.rich_jupyter_widget import RichJupyterWidget
+
+from optiland_gui.theme.engine import parse_color
+from optiland_gui.theme.fonts import MONO_FAMILY
+from optiland_gui.theme.icons import icon, icon_file
+from optiland_gui.theme.tokens import resolve_tokens
 
 from ..config import DEFAULT_TAB_POSITION
 from .custom_dock_title_bar import CustomDockTitleBar
@@ -291,32 +294,25 @@ class PythonTerminalWidget(QWidget):
 
     def _define_themes(self) -> None:
         """Define the colour palettes for the light and dark themes."""
-        self.themes = {
-            "dark": {
-                "keyword": QColor("#CF8A2E"),
-                "string": QColor("#A2E05D"),
-                "comment": QColor("#9E9E9E"),
-                "number": QColor("#B5CEA8"),
-                "editor_bg": "#2B2B2B",
-                "editor_fg": "#F8F8F2",
-                "jupyter_style": "monokai",
-                "btn_hover": "#555555",
-                "splitter": "#555555",
-                "title_snippets": "#F8F8F2",
-            },
-            "light": {
-                "keyword": QColor("#0000FF"),
-                "string": QColor("#008000"),
-                "comment": QColor("#808080"),
-                "number": QColor("#A31515"),
-                "editor_bg": "#FFFFFF",
-                "editor_fg": "#000000",
-                "jupyter_style": "default",
-                "btn_hover": "#EEEEEE",
-                "splitter": "#FFFFFF",
-                "title_snippets": "#2B2B2B",
-            },
-        }
+        self.themes = {}
+        for mode, jupyter_style in (("dark", "monokai"), ("light", "default")):
+            t = resolve_tokens(mode)
+            self.themes[mode] = {
+                "keyword": parse_color(t["badge-amber"]),
+                "string": parse_color(t["success-text"]),
+                "comment": parse_color(t["text-muted"]),
+                "number": parse_color(t["info-text"]),
+                "editor_bg": t["surface-1"],
+                "editor_fg": t["text-primary"],
+                "jupyter_style": jupyter_style,
+                "btn_hover": t["fill-ghost"],
+                "splitter": t["border"],
+                "title_snippets": t["text-primary"],
+                "title_bg": t["surface-3"],
+                "border": t["border"],
+                "selection_bg": t["selection-bg"],
+                "mono": t["font-family-mono"],
+            }
 
     def _setup_ui(self) -> None:
         """Set up the main UI layout and dock widgets for the terminal."""
@@ -439,7 +435,7 @@ class PythonTerminalWidget(QWidget):
         self.untitled_script_counter += 1
 
         editor = QTextEdit()
-        editor.setFont(QFont("Cascadia Code", 10))
+        editor.setFont(QFont(MONO_FAMILY, 10))
         editor.setLineWrapMode(QTextEdit.NoWrap)
         editor.setPlainText(content)
 
@@ -527,12 +523,13 @@ class PythonTerminalWidget(QWidget):
 
     def _toggle_snippets_collapse(self) -> None:
         """Toggle the Quick-Actions panel between collapsed and expanded states."""
-        icon_name = f":/icons/{self.current_theme}/flash.svg"
         if self.snippets_list.isVisible():
             self.snippets_list.setVisible(False)
             self.snippets_panel.setFixedWidth(40)
             self.snippets_title_label.setText("")
-            self.snippets_title_label.setPixmap(QIcon(icon_name).pixmap(24))
+            self.snippets_title_label.setPixmap(
+                icon("flash", mode=self.current_theme).pixmap(24)
+            )
         else:
             self.snippets_list.setVisible(True)
             self.snippets_panel.setFixedWidth(200)
@@ -689,10 +686,9 @@ class PythonTerminalWidget(QWidget):
         self.current_theme = theme_name
         theme_palette = self.themes.get(theme_name, self.themes["dark"])
 
-        dark = theme_name == "dark"
-        foreground = "#E0E0E0" if dark else "#212529"
-        background = "#2E2E2E" if dark else "#DEE2E6"
-        hover = "#4A4A4A" if dark else "#CED4DA"
+        foreground = theme_palette["editor_fg"]
+        background = theme_palette["title_bg"]
+        hover = theme_palette["btn_hover"]
         for dock in self.findChildren(QDockWidget):
             title = dock.titleBarWidget()
             if not isinstance(title, CustomDockTitleBar):
@@ -733,16 +729,14 @@ class PythonTerminalWidget(QWidget):
             f"color: {theme_palette['title_snippets']};"
         )
 
-        self.btn_new_script.setIcon(QIcon(f":/icons/{theme_name}/add.svg"))
-        self.btn_run_script.setIcon(QIcon(f":/icons/{theme_name}/run.svg"))
-        self.btn_save_script.setIcon(QIcon(f":/icons/{theme_name}/save_settings.svg"))
-        self.btn_load_script.setIcon(QIcon(f":/icons/{theme_name}/load_settings.svg"))
-        self.btn_save_quick_action.setIcon(
-            QIcon(f":/icons/{theme_name}/add_quick_action.svg")
-        )
+        self.btn_new_script.setIcon(icon("add", mode=theme_name))
+        self.btn_run_script.setIcon(icon("run", mode=theme_name))
+        self.btn_save_script.setIcon(icon("save_settings", mode=theme_name))
+        self.btn_load_script.setIcon(icon("load_settings", mode=theme_name))
+        self.btn_save_quick_action.setIcon(icon("add_quick_action", mode=theme_name))
         self.script_tabs.setStyleSheet(
             "QTabBar::close-button {"
-            f" image: url(:/icons/{theme_name}/close.svg);"
+            f" image: url({icon_file('close', mode=theme_name)});"
             " margin: 2px 8px; }"
             "QTabBar::close-button:hover {"
             f" background: {theme_palette['btn_hover']}; }}"
@@ -759,7 +753,7 @@ class PythonTerminalWidget(QWidget):
             f"QTextEdit {{ "
             f"background-color: {theme_palette['editor_bg']}; "
             f"color: {theme_palette['editor_fg']}; "
-            f"font-family: Cascadia Code; "
+            f"font-family: {theme_palette['mono']}; "
             f"}}"
         )
         for i in range(self.script_tabs.count()):
@@ -771,9 +765,22 @@ class PythonTerminalWidget(QWidget):
             if highlighter:
                 highlighter.update_theme(theme_palette)
 
+        self.snippets_list.setStyleSheet(
+            "QListWidget {"
+            f" background-color: {theme_palette['editor_bg']};"
+            f" color: {theme_palette['editor_fg']};"
+            f" border: 1px solid {theme_palette['border']}; }}"
+            "QListWidget::item:selected {"
+            f" background-color: {theme_palette['selection_bg']};"
+            f" color: {theme_palette['editor_fg']}; }}"
+            "QListWidget::item:hover {"
+            f" background-color: {theme_palette['btn_hover']}; }}"
+        )
+
         if not self.snippets_list.isVisible():
-            icon_name = f":/icons/{self.current_theme}/flash.svg"
-            self.snippets_title_label.setPixmap(QIcon(icon_name).pixmap(24))
+            self.snippets_title_label.setPixmap(
+                icon("flash", mode=self.current_theme).pixmap(24)
+            )
 
     def shutdown_kernel(self) -> None:
         """Shut down the Jupyter kernel cleanly on application exit."""

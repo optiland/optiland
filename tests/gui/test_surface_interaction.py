@@ -238,7 +238,7 @@ def test_keyboard_selection_scroll_and_pointer_leave(qapp, minimal_optic):
         assert state.hovered_surface is minimal_optic.surfaces[0]
         table.verticalScrollBar().setValue(table.rowHeight(0))
         assert state.hovered_surface is minimal_optic.surfaces[1]
-        move_pointer(editor.btnAddSurface, editor.btnAddSurface.rect().center())
+        move_pointer(editor, QPoint(1, editor.height() - 1))
         assert state.hovered_surface is None
         assert state.selected_surfaces == (minimal_optic.surfaces[2],)
         conn.set_surface_data.assert_not_called()

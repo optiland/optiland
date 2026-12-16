@@ -56,7 +56,7 @@ Main Window (`main_window.py`)
 The `MainWindow` class is the entry point and central hub of the GUI. It uses an `ActionManager` to create and manage `QAction` instances, and a `PanelManager` to handle the creation and layout of all dockable panels. Its responsibilities include:
 
 *   **Menu Bar and Toolbars**: Provides standard application menus (File, Edit, View, Help) and quick-action toolbars.
-*   **Theme Handling**: Supports light and dark themes, loading stylesheets (`.qss` files) and propagating theme changes to child widgets and plots.
+*   **Theme Handling**: Supports light and dark themes, rendering the token-based stylesheet and propagating theme changes to child widgets and plots.
 *   **Window Control**: Implements a custom title bar for a modern look and feel, handling minimize, maximize, and close operations.
 *   **Settings Persistence**: Uses `QSettings` to save and load window geometry and layout configurations.
 *   **Dialogs**: Manages application-level dialogs like "About" and file open/save.
@@ -259,7 +259,7 @@ filter or polling loop is needed.
 Styling and Resources
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-*   **Qt StyleSheets (`.qss`)**: Themes (e.g., `dark_theme.qss`, `light_theme.qss`) are defined using QSS, Qt's CSS-like styling language. These are located in `optiland_gui/resources/styles/`.
+*   **Theme and stylesheet (``optiland_gui/theme/``)**: There are no separate dark and light ``.qss`` files. A single template, ``optiland_gui/resources/styles/app.qss.tmpl``, is rendered by ``ThemeEngine`` from design tokens defined in ``theme/tokens.py`` (the only place raw colour literals may appear). Rules that differ per mode sit between ``/*@if dark*/`` and ``/*@if light*/`` markers. Widgets read colours with ``current_theme().color("token-name")`` (and re-read them on ``themeChanged`` when they cache a value) or through ``qproperty-*`` rules in the template. ``config.THEME_DARK_PATH`` and ``THEME_LIGHT_PATH`` remain only as opaque theme identifiers.
 *   **Resource Files (`resources.qrc`, `resources_rc.py`)**: Icons and other assets are managed using Qt's resource system. `resources.qrc` is an XML file defining resources, which is compiled into `resources_rc.py` using `pyside6-rcc`. This allows resources to be bundled with the application.
 *   **Plot Styling (`gui_plot_utils.py`)**: Contains utility functions to apply consistent Matplotlib styles that match the selected GUI theme.
 *   **Tab Placement (``config.DEFAULT_TAB_POSITION``)**: The shared default is

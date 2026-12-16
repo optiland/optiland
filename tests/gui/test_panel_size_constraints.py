@@ -16,6 +16,7 @@ from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.optimization_panel import OptimizationPanel
 from optiland_gui.system_properties_panel import SystemPropertiesPanel
+from optiland_gui.theme import render_mode_qss
 
 
 @pytest.fixture(params=[THEME_LIGHT_PATH, THEME_DARK_PATH], ids=["light", "dark"])
@@ -31,7 +32,9 @@ def panels(qapp, request):
     properties = SystemPropertiesPanel(connector)
     properties.load_properties()
     optimization = OptimizationPanel(connector)
-    stylesheet = Path(request.param).read_text(encoding="utf-8")
+    stylesheet = render_mode_qss(
+        "dark" if request.param == THEME_DARK_PATH else "light"
+    )
     for panel in (properties, optimization):
         panel.setStyleSheet(stylesheet)
         panel.ensurePolished()
@@ -153,7 +156,7 @@ def test_live_update_keyboard_controls_preserve_preview_and_variable_options(
 
     run = MagicMock()
     monkeypatch.setattr(connector, "run_optimization", run)
-    QTest.keyClick(optimization.btnRun, Qt.Key_Space)
+    optimization.run_action.trigger()
     run.assert_called_once()
     assert connector._optimization_service.preview_options == {
         "enabled": True,

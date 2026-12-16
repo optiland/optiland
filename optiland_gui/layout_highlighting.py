@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor
 import optiland.backend as be
 from optiland.visualization.system.surface import Surface2D
 from optiland.visualization.system.utils import transform
+from optiland_gui.theme.tokens import MODES, resolve_tokens
 
 
 @dataclass
@@ -169,7 +170,8 @@ class LayoutHighlightController(QObject):
     def apply(self):
         # Match the desktop theme's selection accent (dark) / focused
         # selection accent (light), rather than an unrelated native palette.
-        selected = QColor("#007ACC" if self.theme() == "dark" else "#6C757D")
+        mode = self.theme()
+        selected = QColor(resolve_tokens(mode if mode in MODES else "dark")["accent"])
         hover = selected.lighter(140)
         for binding in self.bindings:
             kind = (

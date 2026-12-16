@@ -37,6 +37,7 @@ from .optimization_panel import AddOperandDialog, AddVariableDialog
 from .services import tolerance_tables as tables
 from .services.tolerancing_model import Compensator, Criterion, new_uid
 from .services.tolerancing_units import family_of, to_core, unit_for
+from .utils.variants import set_variant
 from .widgets.compensator_list import CompensatorList
 from .widgets.criteria_table import CriteriaTable
 from .widgets.spinbox_hit_areas import SpinBox
@@ -151,6 +152,8 @@ class TolerancingPanel(QWidget):
         self.btnDrawing = self._button(
             "Drawing…", "btnImportDrawing", "Import ISO 10110 drawing files"
         )
+        set_variant(self.btnTable, "secondary")
+        set_variant(self.btnDrawing, "secondary")
         self.btnBulk = self._button("Edit…", "btnBulkEdit", "Edit selected rows")
         self.btnDelete = self._button("Delete", "btnDeleteTolerance")
         self.chkGrouped = QCheckBox("Group")
@@ -240,6 +243,14 @@ class TolerancingPanel(QWidget):
         self.btnMonteCarlo = self._button("Run Monte Carlo", "btnRunMonteCarlo")
         self.btnInverse = self._button("Inverse limits", "btnRunInverse")
         self.btnStop = self._button("Stop", "btnStopTolerancing")
+        # The workspace's one primary is the context bar's sensitivity run.
+        for button in (
+            self.btnSensitivity,
+            self.btnMonteCarlo,
+            self.btnInverse,
+            self.btnStop,
+        ):
+            set_variant(button, "secondary")
         first, second = QHBoxLayout(), QHBoxLayout()
         first.addWidget(self.btnSensitivity)
         first.addWidget(self.btnMonteCarlo)
@@ -490,6 +501,7 @@ class TolerancingPanel(QWidget):
             "" if has_budget else "Set an inverse budget Δ on a criterion."
         )
         self.btnStop.setEnabled(running)
+        set_variant(self.btnStop, "danger" if running else "secondary")
         self.lblReason.setText("A run is in progress." if running else reason)
 
     def runtime_estimate(self) -> str:
