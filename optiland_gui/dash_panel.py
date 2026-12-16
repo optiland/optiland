@@ -410,7 +410,8 @@ class DashCard(QFrame):
         self.action.setAutoRaise(True)
         set_variant(self.action, "ghost")
         self.action.clicked.connect(lambda: self.openRequested.emit(self.key))
-        self.action.setVisible(bool(key))
+        if not key:
+            self.action.hide()
         header.addWidget(self.action)
         self.note = QLabel("")
         self.note.setObjectName("DashCardNote")
