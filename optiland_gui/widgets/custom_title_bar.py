@@ -1,19 +1,18 @@
 """Provides a custom title bar for the main application window.
 
 This module defines :class:`CustomTitleBar`, a :class:`~PySide6.QtWidgets.QWidget`
-that replaces the default window title bar to allow custom styling and additional
-widgets — specifically the main menu bar and a project-name label.
+that replaces the default window title bar. It holds the ring mark, the main
+menu bar, compact Open and Save buttons, the centered document title, the
+settings gear and the window controls.
 
 Author: Manuel Fragata Mendes, 2025
 """
 
 from __future__ import annotations
 
-import webbrowser
-
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QFrame,
     QHBoxLayout,
     QLabel,
     QMenuBar,
@@ -26,18 +25,18 @@ from PySide6.QtWidgets import (
 
 from optiland_gui.theme.icons import icon
 
-_GITHUB_URL = "https://github.com/optiland/optiland"
-_HELP_URL = "https://docs.optiland.org/"
-
 _BTN_SIZE = QSize(30, 30)
+_MARK_PX = 20
+#: Gap kept between the centered title and its neighbours.
+_TITLE_GAP = 16
 
 
 class CustomTitleBar(QWidget):
     """A custom title bar for the main application window.
 
-    Hosts the application name label, the main menu bar, quick-access tool
-    buttons (settings, GitHub, help), and custom-styled minimize, maximize,
-    and close buttons. The frameless window owns title dragging.
+    Hosts the ring mark, the main menu bar, Open and Save icon buttons, the
+    centered document title, the settings gear and custom-styled minimize,
+    maximize and close buttons. The frameless window owns title dragging.
 
     Signals:
         minimize_requested: Emitted when the minimize button is clicked.
@@ -68,16 +67,18 @@ class CustomTitleBar(QWidget):
         self.setAutoFillBackground(True)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 0, 5, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 0, 5, 0)
+        layout.setSpacing(4)
 
-        self.title_label = QLabel("Optiland")
+        # The ring mark; kept as ``title_label`` for the title bar's identity.
+        self.title_label = QLabel()
         self.title_label.setObjectName("TitleBarOptilandLabel")
+        self.title_label.setFixedSize(_MARK_PX + 6, _MARK_PX + 6)
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.title_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
-        )
+        self.title_label.setAccessibleName("Optiland")
         layout.addWidget(self.title_label)
+        layout.addSpacing(6)
 
         self.main_menu_bar = main_menu_bar_instance
         if self.main_menu_bar:
@@ -86,51 +87,35 @@ class CustomTitleBar(QWidget):
                 QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
             )
             layout.addWidget(self.main_menu_bar, 0, Qt.AlignmentFlag.AlignCenter)
+        layout.addSpacing(8)
 
-        # Vertical separator between menu and tool buttons
-        separator = QFrame()
-        separator.setObjectName("TitleBarSeparator")
-        separator.setFrameShape(QFrame.Shape.VLine)
-        separator.setFrameShadow(QFrame.Shadow.Sunken)
-        layout.addWidget(separator)
+        self.open_button = self._file_button("TitleBarOpenButton", "Open")
+        layout.addWidget(self.open_button)
+        self.save_button = self._file_button("TitleBarSaveButton", "Save")
+        layout.addWidget(self.save_button)
+        self._file_actions: dict[QToolButton, tuple[QAction, str]] = {}
 
-        # Quick-access tool buttons (settings, GitHub, documentation)
+        layout.addStretch(1)
+
+        # The document title is centered on the whole bar, so it sits outside
+        # the layout and is placed in :meth:`_position_title`.
+        self.project_label = QLabel(self)
+        self.project_label.setObjectName("TitleBarProjectLabel")
+        self.project_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.project_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.set_project_name("")
+
         self.settings_button = QToolButton()
         self.settings_button.setObjectName("TitleBarSettingsButton")
         self.settings_button.setFixedSize(_BTN_SIZE)
         self.settings_button.setToolTip("Settings")
+        self.settings_button.setAccessibleName("Settings")
+        self.settings_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.settings_button.clicked.connect(self.settings_requested.emit)
         layout.addWidget(self.settings_button)
-        layout.addSpacing(-10)
-
-        self.github_button = QToolButton()
-        self.github_button.setObjectName("TitleBarGitHubButton")
-        self.github_button.setFixedSize(_BTN_SIZE)
-        self.github_button.setToolTip("Open GitHub Page")
-        self.github_button.clicked.connect(self._open_github_url)
-        layout.addWidget(self.github_button)
-        layout.addSpacing(-10)
-
-        self.help_button = QToolButton()
-        self.help_button.setObjectName("TitleBarHelpButton")
-        self.help_button.setFixedSize(_BTN_SIZE)
-        self.help_button.setToolTip("Open Documentation")
-        self.help_button.clicked.connect(self._open_help_url)
-        layout.addWidget(self.help_button)
-
-        layout.addStretch(1)
-
-        self.project_label = QLabel()
-        self.project_label.setObjectName("TitleBarProjectLabel")
-        self.project_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.project_label.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
-        )
-        self.set_project_name("")
-        layout.addWidget(self.project_label, 1)
 
         layout.addSpacerItem(
-            QSpacerItem(20, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+            QSpacerItem(12, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
         )
 
         # Window management buttons (minimize, maximize/restore, close)
@@ -158,6 +143,47 @@ class CustomTitleBar(QWidget):
 
         self.update_theme_icons()
 
+    @staticmethod
+    def _file_button(object_name: str, label: str) -> QToolButton:
+        button = QToolButton()
+        button.setObjectName(object_name)
+        button.setFixedSize(_BTN_SIZE)
+        button.setAccessibleName(label)
+        button.setToolTip(label)
+        # Ctrl+O / Ctrl+S and the File menu are the keyboard routes.
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        return button
+
+    def set_file_actions(self, open_action: QAction, save_action: QAction) -> None:
+        """Wire the Open and Save buttons to the shared file actions.
+
+        The tooltips show the actions' shortcuts and follow their enabled state.
+
+        Args:
+            open_action: The File > Open action.
+            save_action: The File > Save action.
+        """
+        self._file_actions = {
+            self.open_button: (open_action, "Open"),
+            self.save_button: (save_action, "Save"),
+        }
+        for button, (action, _label) in self._file_actions.items():
+            button.clicked.connect(lambda _=False, a=action: a.trigger())
+            action.changed.connect(self._refresh_file_buttons)
+        self._refresh_file_buttons()
+
+    def _refresh_file_buttons(self) -> None:
+        for button, (action, label) in self._file_actions.items():
+            tip = label
+            shortcut = action.shortcut().toString(
+                QKeySequence.SequenceFormat.NativeText
+            )
+            if shortcut:
+                tip = f"{label} ({shortcut})"
+            button.setToolTip(tip)
+            button.setEnabled(action.isEnabled())
+
     def update_theme_icons(self, theme: str = "dark") -> None:
         """Update all button icons to match *theme*.
 
@@ -169,20 +195,50 @@ class CustomTitleBar(QWidget):
         self.close_button.setIcon(icon("close", mode=theme))
         self.update_maximize_button_state(self.maximize_button.isChecked())
         self.settings_button.setIcon(icon("settings", mode=theme))
-        self.github_button.setIcon(icon("brand_github", mode=theme))
-        self.help_button.setIcon(icon("help", mode=theme))
+        self.open_button.setIcon(icon("folder-open", mode=theme))
+        self.save_button.setIcon(icon("save", mode=theme))
+        self.title_label.setPixmap(
+            icon("home", "accent", size=_MARK_PX, mode=theme).pixmap(_MARK_PX, _MARK_PX)
+        )
 
     def set_project_name(self, name: str) -> None:
-        """Set the displayed project name label.
+        """Set the centered document title.
 
         Args:
-            name: The project name.  Falls back to ``"UnnamedProject.opds"``
+            name: The document name.  Falls back to ``"UnnamedProject.opds"``
                 if empty.
         """
         if not name:
             name = "UnnamedProject.opds"
-        self.project_label.setText(f"Current Project: {name}")
+        self.project_label.setText(name)
         self.project_label.setToolTip(name)
+        self._position_title()
+
+    def _position_title(self) -> None:
+        """Center the title on the bar, clear of the buttons on either side."""
+        label = getattr(self, "project_label", None)
+        if label is None or not hasattr(self, "settings_button"):
+            return
+        left = self.save_button.geometry().right() + _TITLE_GAP
+        right = self.settings_button.geometry().left() - _TITLE_GAP
+        available = max(0, right - left)
+        wanted = label.fontMetrics().horizontalAdvance(label.text()) + 8
+        width = min(wanted, available)
+        x = (self.width() - width) // 2
+        x = max(left, min(x, right - width))
+        label.setGeometry(x, 0, width, self.height())
+
+    def resizeEvent(self, event) -> None:  # noqa: ANN001, N802
+        """Keep the document title centered when the bar is resized."""
+        super().resizeEvent(event)
+        self._position_title()
+
+    def event(self, event: QEvent) -> bool:
+        """Re-place the title once the layout has settled."""
+        handled = super().event(event)
+        if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Show):
+            self._position_title()
+        return handled
 
     def update_maximize_button_state(self, is_maximized: bool) -> None:
         """Update the visual state and tooltip of the maximize/restore button.
@@ -210,11 +266,3 @@ class CustomTitleBar(QWidget):
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: ANN001
         """Let the frame own title double-clicks along with its other gestures."""
         event.ignore()
-
-    def _open_github_url(self) -> None:
-        """Open the Optiland GitHub repository in the default browser."""
-        webbrowser.open(_GITHUB_URL)
-
-    def _open_help_url(self) -> None:
-        """Open the Optiland documentation in the default browser."""
-        webbrowser.open(_HELP_URL)

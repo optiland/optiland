@@ -74,7 +74,11 @@ def _used_names() -> set[str]:
 def test_every_name_used_in_code_resolves(qapp, engine):
     used = _used_names()
     sidebar_src = (GUI_ROOT / "widgets" / "sidebar.py").read_text(encoding="utf-8")
-    used.update(re.findall(r'\("\w+", "\w+", "([\w-]+)"\)', sidebar_src))
+    used.update(
+        re.findall(r'\("\w+", "\w+", "([\w-]+)", (?:True|False)\)', sidebar_src)
+    )
+    actions_src = (GUI_ROOT / "action_manager.py").read_text(encoding="utf-8")
+    used.update(re.findall(r'glyph="([\w-]+)"', actions_src))
     assert {"run", "stop", "settings", "scripts", "dash"} <= used
     for name in sorted(used):
         assert not icon(name).isNull(), name

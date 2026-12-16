@@ -2,7 +2,8 @@
 
 This module initializes the :class:`~PySide6.QtWidgets.QApplication` and the
 :class:`~optiland_gui.main_window.MainWindow`, starting the event loop to run
-the graphical user interface for Optiland.
+the graphical user interface for Optiland. A branded splash with real load
+stages is shown only when startup is slow.
 
 Authors:
     Manuel Fragata Mendes, 2025
@@ -14,15 +15,15 @@ import ctypes
 import os
 import sys
 
-from PySide6.QtCore import QLocale, QSize, Qt
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QApplication, QSplashScreen
+from PySide6.QtCore import QLocale
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication
 
 from .config import APPLICATION_NAME, OPTILAND_ICON_PATH, ORGANIZATION_NAME
-from .main_window import MainWindow
 from .resources import resources_rc  # noqa: F401
 from .theme import load_fonts, make_app_font
 from .utils.plot_theme import apply_token_colors
+from .widgets.splash import STAGES, StartupSplash
 
 
 def create_application(argv: list[str] | None = None) -> QApplication:
@@ -62,31 +63,20 @@ def main() -> None:
     app = create_application(sys.argv)
     app.setWindowIcon(QIcon(OPTILAND_ICON_PATH))
 
-    original_pixmap = QPixmap(":/images/logo.png")
-    desired_size = QSize(700, 400)
-    scaled_pixmap = original_pixmap.scaled(
-        desired_size, Qt.KeepAspectRatio, Qt.SmoothTransformation
-    )
+    # The splash appears only if startup outlasts SHOW_AFTER_MS. The heavy
+    # imports and the window construction below report real stages to it.
+    splash = StartupSplash()
+    splash.report(STAGES[0], 0.02)
+    import optiland  # noqa: F401  (the slowest import; reported in two steps)
 
-    # Create and show splash screen
-    splash = QSplashScreen(scaled_pixmap)
-    splash.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
-    splash.setEnabled(False)
-    splash.showMessage(
-        "<h3>Initializing application...</h3>",
-        Qt.AlignBottom | Qt.AlignHCenter,
-        Qt.white,
-    )
-    splash.show()
-    app.processEvents()
+    splash.report(STAGES[0], 0.15)
+    from .main_window import MainWindow
 
-    # Initialize the main window while splash is visible.  The time taken
-    # here is the actual loading time the user experiences.
-    window = MainWindow()
+    splash.report(STAGES[0], 0.25)
+
+    window = MainWindow(progress=splash.report)
     window.show()
-
-    # Close the splash screen once the main window is ready.
-    splash.finish(window)
+    splash.finish()
 
     sys.exit(app.exec())
 

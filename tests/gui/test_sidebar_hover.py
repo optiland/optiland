@@ -80,6 +80,15 @@ def live_background(window, button):
     return image.pixelColor(round((button.width() - 10) * ratio), round(10 * ratio))
 
 
+def nav_items(sidebar):
+    """The visible workspace entries (Home stays hidden until the start screen)."""
+    return [i for i in sidebar._buttons_list if i["widget"].isVisibleTo(sidebar)]
+
+
+def nav_buttons(sidebar):
+    return [i["widget"] for i in nav_items(sidebar)]
+
+
 def hover_paths(button):
     x, y = button.width() // 2, button.height() // 2
     return {
@@ -90,7 +99,7 @@ def hover_paths(button):
     }
 
 
-@pytest.mark.parametrize("width", [60, 150])
+@pytest.mark.parametrize("width", [64])
 @pytest.mark.parametrize("selected", [False, True])
 def test_icon_paths_repaint_without_forced_grabs(qapp, sidebar_frame, width, selected):
     window, dock, sidebar, theme = sidebar_frame
@@ -108,12 +117,13 @@ def test_icon_paths_repaint_without_forced_grabs(qapp, sidebar_frame, width, sel
         QTest.mouseMove(window.windowHandle(), outside)
         QTest.qWait(20)
 
-    for item in sidebar._buttons_list:
+    items = nav_items(sidebar)
+    for item in items:
         if selected and item["name"] in sidebar._wip_buttons:
             continue
         button = item["widget"]
         # Select a different implemented button for an unselected target.
-        alternate = sidebar._buttons_list[-1 if item["name"] == "design" else 1]
+        alternate = items[-1 if item["name"] == "design" else 1]
         alternate["widget"].setChecked(True)
         if selected:
             button.setChecked(True)
@@ -130,14 +140,18 @@ def test_icon_paths_repaint_without_forced_grabs(qapp, sidebar_frame, width, sel
                 qapp.processEvents()
             QTest.qWait(20)
             assert observer.count > 0, direction
-            assert live_background(window, button).name() == expected, direction
+            if selected:
+                # The accent-muted pill is the selected look; hover keeps it.
+                assert live_background(window, button) == baseline, direction
+            else:
+                assert live_background(window, button).name() == expected, direction
             assert button.geometry() == geometry and button.isChecked() == selected
             move_outside()
             assert live_background(window, button) == baseline, direction
         assert navigation == [] and wip == []
 
 
-@pytest.mark.parametrize("width", [60, 150])
+@pytest.mark.parametrize("width", [64])
 @pytest.mark.parametrize("selected", [False, True])
 def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
     qapp, sidebar_frame, width, selected
@@ -145,7 +159,7 @@ def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
     window, dock, sidebar, theme = sidebar_frame
     dock.setFixedWidth(width)
     qapp.processEvents()
-    button = sidebar._buttons_list[-1]["widget"]
+    button = nav_buttons(sidebar)[-1]
     button.setChecked(selected)
     QTest.mouseMove(
         window.windowHandle(), QPoint(window.width() - 20, window.height() // 2)
@@ -181,14 +195,20 @@ def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
             send_hover(QEvent.Type.HoverMove, point)
         QTest.qWait(20)
         assert observer.count > 0, direction
-        assert live_background(window, button).name() == expected, direction
+        if selected:
+            assert live_background(window, button) == baseline, direction
+        else:
+            assert live_background(window, button).name() == expected, direction
         assert button.geometry() == geometry and button.isChecked() == selected
         send_hover(QEvent.Type.HoverLeave, QPoint(-5, -5))
         QTest.qWait(20)
         assert live_background(window, button) == baseline
     send_hover(QEvent.Type.HoverEnter, button.rect().center())
     QTest.qWait(20)
-    assert live_background(window, button).name() == expected
+    if selected:
+        assert live_background(window, button) == baseline
+    else:
+        assert live_background(window, button).name() == expected
     # A hide must clear feedback even without HoverLeave.
     button.hide()
     button.show()
@@ -199,24 +219,27 @@ def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
     button.setFocus()
     QTest.keyClick(button, Qt.Key_Space)
     assert navigation == ["scripts"] and button.isChecked()
-    QTest.mouseClick(sidebar._buttons_list[1]["widget"], Qt.LeftButton)
+    QTest.mouseClick(nav_buttons(sidebar)[1], Qt.LeftButton)
     assert navigation == ["scripts", "design"]
-    assert sidebar._buttons_list[1]["widget"].isChecked()
+    assert nav_buttons(sidebar)[1].isChecked()
 
 
-@pytest.mark.parametrize("width", [60, 150])
+@pytest.mark.parametrize("width", [64])
 def test_sidebar_hover_crossings_work_for_selected_and_unselected_buttons(
     qapp, sidebar_frame, width
 ):
     window, dock, sidebar, theme_path = sidebar_frame
     dock.setFixedWidth(width)
     qapp.processEvents()
-    buttons = sidebar.findChildren(QToolButton)
+    buttons = [
+        b
+        for b in sidebar.findChildren(QToolButton)
+        if b.objectName().startswith("sidebar-btn-") and b.isVisibleTo(sidebar)
+    ]
     navigation, wip = [], []
     sidebar.menuSelected.connect(navigation.append)
     sidebar.showWipMessage.connect(wip.append)
     hover_color = hover_token(theme_path)
-    selected_border = theme_engine(theme_path).token("accent").lower()
     outside = QPoint(window.width() - 20, window.height() // 2)
 
     def move_to(button):
@@ -237,25 +260,27 @@ def test_sidebar_hover_crossings_work_for_selected_and_unselected_buttons(
             assert target.isChecked() == selected
             QTest.mouseMove(window.windowHandle(), outside)
             qapp.processEvents()
-            normal = target.grab().toImage()
             geometry = target.geometry()
             # Start at the adjacent button, then cross its edge and the gap.
             index = buttons.index(target)
             previous = buttons[index - 1] if index else buttons[1]
             move_to(previous)
             assert previous.underMouse() and not target.underMouse()
+            normal = target.grab().toImage()
             counts = len(navigation), len(wip)
             move_to(target)
             assert target.underMouse() and not previous.underMouse()
             hovered = target.grab().toImage()
-            assert hovered != normal
-            assert hovered.pixelColor(width // 2, 8).name() == hover_color
-            assert target.geometry() == geometry and target.isChecked() == selected
             if selected:
-                assert (
-                    hovered.pixelColor(1, target.height() // 2).name()
-                    == selected_border
+                # The selected pill keeps its accent-muted look under the pointer.
+                assert hovered.pixelColor(width // 2, 6).name() != hover_color
+                assert hovered.pixelColor(width // 2, 6) == normal.pixelColor(
+                    width // 2, 6
                 )
+            else:
+                assert hovered != normal
+                assert hovered.pixelColor(width // 2, 6).name() == hover_color
+            assert target.geometry() == geometry and target.isChecked() == selected
             move_to(previous)
             assert not target.underMouse()
             assert target.grab().toImage() == normal
@@ -275,7 +300,7 @@ def test_disabled_sidebar_button_keeps_disabled_feedback_and_cannot_activate(
     qapp, sidebar_frame
 ):
     window, _, sidebar, _ = sidebar_frame
-    button = sidebar._buttons_list[-1]["widget"]
+    button = nav_buttons(sidebar)[-1]
     navigation = []
     sidebar.menuSelected.connect(navigation.append)
     outside = QPoint(window.width() - 20, window.height() // 2)

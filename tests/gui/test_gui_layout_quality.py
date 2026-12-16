@@ -104,7 +104,7 @@ def test_coming_soon_buttons_are_subdued_with_a_tooltip(qapp):
     materials = sidebar.findChild(
         type(sidebar._buttons_list[0]["widget"]), "sidebar-btn-materials"
     )
-    assert not materials.property("wip") and materials.toolTip() == ""
+    assert not materials.property("wip") and materials.toolTip() == "Materials"
     sidebar._wip_buttons.append("materials")
     sidebar.refresh_wip_state()
     assert materials.property("wip") and materials.toolTip() == "Coming soon"

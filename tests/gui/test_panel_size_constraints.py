@@ -156,7 +156,7 @@ def test_live_update_keyboard_controls_preserve_preview_and_variable_options(
 
     run = MagicMock()
     monkeypatch.setattr(connector, "run_optimization", run)
-    QTest.keyClick(optimization.btnRun, Qt.Key_Space)
+    optimization.run_action.trigger()
     run.assert_called_once()
     assert connector._optimization_service.preview_options == {
         "enabled": True,

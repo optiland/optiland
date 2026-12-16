@@ -38,7 +38,7 @@ def sample(table, row, column):
 def test_whole_row_changes_and_pointed_cell_is_lighter(themed_editor, qapp):
     editor, connector, theme = themed_editor
     table = editor.tableWidget
-    move_pointer(editor.btnAddSurface, QPoint(5, 5))
+    move_pointer(editor, QPoint(1, editor.height() - 1))
     baseline = [sample(table, 1, column) for column in range(1, 7)]
     move_to_cell(editor, 1, 3)
     hovered = [sample(table, 1, column) for column in range(1, 7)]
@@ -64,7 +64,7 @@ def test_embedded_type_and_header_use_same_row_state(themed_editor):
     move_pointer(header.viewport(), QPoint(5, header.sectionViewportPosition(1) + 10))
     assert editor.interaction_state.hovered_column is None
     assert editor.hover_presentation.tint(1, 0) == editor.hover_presentation.tint(1, 3)
-    move_pointer(editor.btnAddSurface, QPoint(5, 5))
+    move_pointer(editor, QPoint(1, editor.height() - 1))
     assert embedded.type_edit.property("ldeHoverBackground") is False
     assert editor.hover_presentation.hovered_row() == -1
 
@@ -182,7 +182,7 @@ def test_hover_preserves_real_document_revision_selection_and_job_count(
             assert connector.document_state.token == token
             assert connector.calculation_jobs._serial == serial
             assert connector.is_modified() == modified
-        move_pointer(editor.btnAddSurface, QPoint(5, 5))
+        move_pointer(editor, QPoint(1, editor.height() - 1))
         assert editor.hover_presentation.hovered_row() == -1
     finally:
         editor.close()

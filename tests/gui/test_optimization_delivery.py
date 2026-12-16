@@ -29,7 +29,7 @@ def test_no_document_reports_error_to_signal_and_callback(qapp, owned_service):
     panel = OptimizationPanel(connector)
     panel._on_run()
     assert "Open an optical system" in panel.txtLog.toPlainText()
-    assert panel.btnRun.isEnabled() and not panel.btnStop.isEnabled()
+    assert panel.run_action.isEnabled() and not panel.stop_action.isEnabled()
     panel.close()
 
 
@@ -426,7 +426,7 @@ def test_algorithm_without_convergence_status_is_retained_from_panel(
     original = connector.get_optic()
     panel._on_run()
     panel._on_optimization_finished("Earlier run notification")
-    assert not panel.btnRun.isEnabled()
+    assert not panel.run_action.isEnabled()
     wait_for(qapp, lambda: completed or errors, timeout=25)
     assert not errors
     assert "without convergence" in completed[0] and "not reported" in completed[0]

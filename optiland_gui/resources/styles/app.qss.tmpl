@@ -185,91 +185,6 @@ QToolBar#CustomTitleBarToolbar {
 }
 
 /* === End of Custom Title Bar Styles === */
-/* Sidebar specific styling ----------------------------------------------------------------------------- */
-#SidebarWidget {
-    background-color: ${text-primary};
-    border-right: 1px solid ${text-secondary};
-}
-
-#SidebarTitleLabel {
-    color: ${text-primary};
-    font-weight: bold;
-    font-size: 11pt;
-    padding: 5px;
-    background-color: transparent;
-}
-
-#SidebarWidget QToolButton {
-    color: ${text-primary};
-    background-color: transparent;
-    border: 1px solid transparent;
-    padding: 8px;
-    border-radius: ${radius-sm};
-    text-align: left;
-    margin: 2px 0px;
-}
-
-#SidebarWidget QToolButton:hover,
-#SidebarWidget QToolButton:checked:hover {
-    background-color: ${fill-ghost};
-}
-
-#SidebarWidget QToolButton:checked,
-#SidebarWidget QToolButton:pressed {
-    background-color: transparent;
-    color: ${text-primary};
-    border-top: 1px solid transparent;
-    border-right: 1px solid transparent;
-    border-bottom: 1px solid transparent;
-    border-left: 3px solid ${accent};
-    padding-top: 8px;
-    padding-right: 8px;
-    padding-bottom: 8px;
-    padding-left: 6px;
-}
-
-/* QToolBar (e.g., the "Quick Actions" toolbar, NOT the custom title bar acting as toolbar) -------------------------------- */
-QToolBar#QuickActionsToolbar {
-    background-color: ${surface-1};
-    border: 1px solid ${border};
-    padding: 2px;
-    spacing: 3px;
-}
-
-QToolBar#QuickActionsToolbar::handle {
-
-}
-
-QToolBar#QuickActionsToolbar::separator {
-    height: 16px;
-    background-color: ${surface-3};
-    margin-left: 2px;
-    margin-right: 2px;
-    width: 1px;
-}
-
-/* QToolButton when placed inside the QuickActionsToolbar */
-QToolBar#QuickActionsToolbar QToolButton {
-    color: ${text-primary};
-    background-color: transparent;
-    border: 1px solid transparent;
-    padding: 3px;
-}
-
-QToolBar#QuickActionsToolbar QToolButton:hover {
-    background-color: ${fill-ghost};
-    border: 1px solid ${border};
-}
-
-QToolBar#QuickActionsToolbar QToolButton:pressed {
-    background-color: ${fill-ghost};
-}
-
-QToolBar#QuickActionsToolbar QToolButton:checked {
-    background-color: ${fill-ghost};
-    border: 1px solid ${border};
-}
-
 /* QTabWidget - For tabbed interfaces (e.g., ViewerPanel, Analysis/Optimization) ----------------------------------------- */
 /* The pane where the content of the current tab is displayed */
 QTabWidget::pane {
@@ -1265,28 +1180,6 @@ QFrame#TitleBarSeparator {
     max-width: 2px;
     max-height: 15px;
     border: none;
-}
-
-/*@endif*/
-
-/*@if dark*/
-/* --- Title Bar Icon-Only Buttons --- */
-QToolButton#TitleBarSettingsButton,
-QToolButton#TitleBarGitHubButton,
-QToolButton#TitleBarHelpButton {
-    background-color: transparent;
-    border: none;
-    padding: 2px;
-}
-
-/*@endif*/
-
-/*@if dark*/
-QToolButton#TitleBarSettingsButton:hover,
-QToolButton#TitleBarGitHubButton:hover,
-QToolButton#TitleBarHelpButton:hover {
-    background-color: ${fill-ghost};
-    border-radius: ${radius-md};
 }
 
 /*@endif*/
@@ -2419,38 +2312,6 @@ QFrame#PalettePopover {
     border: 1px solid ${border};
 }
 
-/* == sidebar == */
-#SidebarWidget {
-    background-color: ${surface-1};
-    border-right: 1px solid ${border};
-}
-
-QToolButton[objectName^="sidebar-btn-"] {
-    color: ${text-primary};
-    background-color: transparent;
-    border: none;
-    padding: 8px 10px;
-    text-align: left;
-    border-radius: ${radius-sm};
-}
-
-QToolButton[objectName^="sidebar-btn-"] QAbstractButton::icon {
-
-}
-
-/* Hover state for all sidebar buttons */
-QToolButton[objectName^="sidebar-btn-"]:hover {
-    background-color: ${fill-ghost};
-    color: ${accent};
-}
-
-/* Checked (active) state for all sidebar buttons */
-QToolButton[objectName^="sidebar-btn-"]:checked {
-    background-color: ${accent};
-    color: ${on-accent};
-    font-weight: bold;
-}
-
 /* Styling for the QSplitter handle (targets all horizontal handles if not specific) */
 /* This will be effective if sidebar.qss is appended to the global stylesheet */
 QSplitter::handle:horizontal {
@@ -2460,20 +2321,6 @@ QSplitter::handle:horizontal {
 
 QSplitter::handle:horizontal:hover {
     background-color: ${border-strong};
-}
-
-/* Collapsed mode specific styles (if needed beyond widget logic) */
-#SidebarWidget[collapsed="true"] QToolButton[objectName^="sidebar-btn-"] {
-
-}
-
-/* Coming-soon destinations keep the standard hover background but dim their label. */
-QToolButton[objectName^="sidebar-btn-"][wip="true"] {
-    color: ${text-muted};
-}
-
-QToolButton[objectName^="sidebar-btn-"][wip="true"]:hover {
-    color: ${text-muted};
 }
 
 /* == button variants == */
@@ -2552,5 +2399,234 @@ QToolButton[variant="danger"]:disabled {
 /* == W1.2 icons == */
 
 /* == W1.3 chrome == */
+
+/* Rail: 64 px, 20 px icon over an always-visible label. */
+#SidebarWidget {
+    background-color: ${surface-1};
+    border-right: 1px solid ${border};
+}
+
+QToolButton[objectName^="sidebar-btn-"],
+QToolButton[objectName^="rail-btn-"] {
+    color: ${text-secondary};
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    padding: 6px 0px 2px 0px;
+    font-size: ${font-size-sm};
+}
+
+QToolButton[objectName^="sidebar-btn-"]:hover,
+QToolButton[objectName^="rail-btn-"]:hover {
+    background-color: ${fill-ghost};
+    color: ${text-primary};
+}
+
+QToolButton[objectName^="sidebar-btn-"]:checked,
+QToolButton[objectName^="sidebar-btn-"]:checked:hover {
+    background-color: ${accent-muted};
+    color: ${accent};
+}
+
+QToolButton[objectName^="sidebar-btn-"]:focus,
+QToolButton[objectName^="rail-btn-"]:focus {
+    border: 1px solid ${focus-ring};
+}
+
+QToolButton[objectName^="sidebar-btn-"][wip="true"],
+QToolButton[objectName^="sidebar-btn-"][wip="true"]:hover {
+    color: ${text-disabled};
+}
+
+/* Title bar: document title and icon buttons. */
+#TitleBarProjectLabel {
+    color: ${text-primary};
+    font-size: ${font-size-md};
+    font-weight: 500;
+    background-color: transparent;
+}
+
+QToolButton#TitleBarSettingsButton,
+QToolButton#TitleBarOpenButton,
+QToolButton#TitleBarSaveButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    padding: 2px;
+}
+
+QToolButton#TitleBarSettingsButton:hover,
+QToolButton#TitleBarOpenButton:hover,
+QToolButton#TitleBarSaveButton:hover {
+    background-color: ${fill-ghost};
+}
+
+QToolButton#TitleBarSettingsButton:pressed,
+QToolButton#TitleBarOpenButton:pressed,
+QToolButton#TitleBarSaveButton:pressed {
+    background-color: ${surface-3};
+}
+
+QToolButton#TitleBarSettingsButton:focus,
+QToolButton#TitleBarOpenButton:focus,
+QToolButton#TitleBarSaveButton:focus {
+    border: 1px solid ${focus-ring};
+}
+
+/* Context bar: one slim row under the title bar, one filled primary at most. */
+QToolBar#ContextBar {
+    background-color: ${surface-1};
+    border: none;
+    border-bottom: 1px solid ${border};
+    padding: 0px;
+    spacing: 6px;
+}
+
+QToolBar#ContextBar::separator {
+    background-color: ${border};
+    width: 1px;
+    margin: 4px 4px;
+}
+
+QToolBar#ContextBar QToolButton {
+    background-color: ${surface-2};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    padding: 1px 10px;
+    min-height: 18px;
+    margin: 3px 0px;
+}
+
+QToolBar#ContextBar QToolButton:hover {
+    background-color: ${fill-ghost};
+    border-color: ${border-strong};
+}
+
+QToolBar#ContextBar QToolButton:pressed {
+    background-color: ${surface-3};
+}
+
+QToolBar#ContextBar QToolButton:checked {
+    background-color: ${accent-muted};
+    border-color: ${accent};
+    color: ${accent};
+}
+
+QToolBar#ContextBar QToolButton:disabled {
+    background-color: transparent;
+    color: ${text-disabled};
+    border-color: ${border};
+}
+
+QToolBar#ContextBar QToolButton:focus {
+    border-color: ${focus-ring};
+}
+
+QToolBar#ContextBar QToolButton::menu-indicator {
+    subcontrol-position: right center;
+    right: 4px;
+}
+
+QToolBar#ContextBar QToolButton[variant="ghost"] {
+    background-color: transparent;
+    border-color: transparent;
+    padding: 3px 6px;
+}
+
+QToolBar#ContextBar QToolButton[variant="ghost"]:hover {
+    background-color: ${fill-ghost};
+}
+
+QToolBar#ContextBar QToolButton[variant="ghost"]:disabled {
+    background-color: transparent;
+    border-color: transparent;
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"] {
+    background-color: ${accent};
+    border-color: ${accent};
+    color: ${on-accent};
+    font-weight: 600;
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"]:hover {
+    background-color: ${accent-hover};
+    border-color: ${accent-hover};
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"]:pressed {
+    background-color: ${accent-pressed};
+    border-color: ${accent-pressed};
+}
+
+QToolBar#ContextBar QToolButton[variant="primary"]:disabled {
+    background-color: ${surface-3};
+    border-color: ${border};
+    color: ${text-disabled};
+    font-weight: normal;
+}
+
+QToolBar#ContextBar QToolButton[variant="danger"] {
+    background-color: ${danger};
+    border-color: ${danger};
+    color: ${on-danger};
+    font-weight: 600;
+}
+
+QToolBar#ContextBar QToolButton[variant="danger"]:hover {
+    background-color: ${danger-hover};
+    border-color: ${danger-hover};
+}
+
+QToolBar#ContextBar QToolButton[variant="danger"]:pressed {
+    background-color: ${danger-pressed};
+    border-color: ${danger-pressed};
+}
+
+QComboBox#ContextAnalysisPicker {
+    min-height: 22px;
+    min-width: 150px;
+}
+
+/* Layout popover. */
+QFrame#LayoutPopover {
+    background-color: ${surface-popover};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-lg};
+}
+
+QFrame#LayoutPopover QPushButton,
+QFrame#LayoutPopover QToolButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: ${radius-md};
+    color: ${text-primary};
+    padding: 4px 8px;
+    text-align: left;
+}
+
+QFrame#LayoutPopover QPushButton:hover,
+QFrame#LayoutPopover QToolButton:hover {
+    background-color: ${fill-ghost};
+}
+
+QFrame#LayoutPopover QPushButton:focus,
+QFrame#LayoutPopover QToolButton:focus {
+    border-color: ${focus-ring};
+}
+
+QLabel#LayoutPopoverHeader {
+    color: ${text-muted};
+    font-size: ${font-size-xs};
+    padding: 8px 8px 2px 8px;
+    background-color: transparent;
+}
+
+QLabel#LayoutPopoverEmpty {
+    color: ${text-muted};
+    padding: 2px 8px;
+    background-color: transparent;
+}
 
 /* == W1.4 panels == */
