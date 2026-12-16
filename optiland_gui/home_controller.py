@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from optiland_gui.home_panel import HomePanel
     from optiland_gui.main_window import MainWindow
+    from optiland_gui.services.recovery import RecoveryInfo, RecoveryService
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +58,26 @@ class HomeController:
         panel.openPathRequested.connect(self.open_path)
         panel.sampleRequested.connect(self.open_sample)
         window.connector.opticLoaded.connect(self.record_current_file)
+        panel.set_tips(self.tips())
         if recent_menu is not None:
             recent_menu.aboutToShow.connect(self.fill_recent_menu)
             self.fill_recent_menu()
             self.recents.changed.connect(self.fill_recent_menu)
+
+    @staticmethod
+    def tips() -> list[str]:
+        """Return one-line tips drawn from the help registry."""
+        from optiland_gui.help.registry import get_help
+
+        keys = (
+            "action.undo",
+            "action.analysis_run_all",
+            "action.optimization_run",
+            "action.surface_insert_before",
+            "action.materials_library",
+        )
+        entries = [get_help(key) for key in keys]
+        return [f"{e.title}: {e.body}" for e in entries if e is not None]
 
     # -- actions -------------------------------------------------------
     def _to_design(self) -> None:
@@ -98,6 +115,51 @@ class HomeController:
         module, _, name = key.partition(":")
         self.window._load_sample_action(getattr(importlib.import_module(module), name))
         self._to_design()
+
+    # -- recovery ------------------------------------------------------
+    def attach_recovery(self, service: RecoveryService) -> None:
+        """Offer unsaved work from an earlier session on the Home page.
+
+        Args:
+            service: The running session's recovery service.
+        """
+        self.recovery = service
+        self._offered: RecoveryInfo | None = None
+        self.panel.recoveryRestoreRequested.connect(self.restore_recovery)
+        self.panel.recoveryDiscardRequested.connect(self.discard_recovery)
+        service.found.connect(self._offer_recovery)
+        service.scan()
+
+    def _offer_recovery(self, entries: list) -> None:
+        self._offered = entries[0] if entries else None
+        self.panel.set_recovery_banner(
+            {"message": self._offered.message} if self._offered else None
+        )
+
+    def restore_recovery(self) -> None:
+        """Load the offered recovery snapshot as an unsaved, untitled design."""
+        info = self._offered
+        if info is None or not self.window._confirm_discard_changes():
+            return
+        from optiland_gui.services.recovery import restore_into
+
+        try:
+            restore_into(self.window.connector, info)
+        except Exception as exc:  # noqa: BLE001 - corrupt payload: keep the file
+            logger.warning("Could not restore %s: %s", info.path, exc)
+            self.panel.set_recovery_banner(None)
+            return
+        self.recovery.remove(info.path)
+        self.recovery.scan()
+        self._to_design()
+
+    def discard_recovery(self) -> None:
+        """Delete the offered recovery snapshot."""
+        if self._offered is not None:
+            self.recovery.remove(self._offered.path)
+        self._offered = None
+        self.panel.set_recovery_banner(None)
+        self.recovery.scan()
 
     # -- recents -------------------------------------------------------
     def record_current_file(self) -> None:

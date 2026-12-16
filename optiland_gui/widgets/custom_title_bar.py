@@ -201,17 +201,19 @@ class CustomTitleBar(QWidget):
             icon("home", "accent", size=_MARK_PX, mode=theme).pixmap(_MARK_PX, _MARK_PX)
         )
 
-    def set_project_name(self, name: str) -> None:
+    def set_project_name(self, name: str, tooltip: str | None = None) -> None:
         """Set the centered document title.
 
         Args:
             name: The document name.  Falls back to ``"UnnamedProject.opds"``
                 if empty.
+            tooltip: Tooltip text, for example the full file path; defaults
+                to *name*.
         """
         if not name:
             name = "UnnamedProject.opds"
         self.project_label.setText(name)
-        self.project_label.setToolTip(name)
+        self.project_label.setToolTip(tooltip or name)
         self._position_title()
 
     def _position_title(self) -> None:

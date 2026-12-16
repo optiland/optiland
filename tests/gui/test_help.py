@@ -309,3 +309,21 @@ def test_question_mark_opens_sheet_unless_typing(main_window, qapp, monkeypatch)
     monkeypatch.setattr(sc, "_is_text_input", lambda w: False)
     assert press() is True and opened == [1]
     assert slug("A b") == "a_b"
+
+
+def test_panel_help_keys_attach_to_rewritten_system_properties(main_window):
+    """Every PANEL_KEYS attribute exists on its editor and carries its key."""
+    from PySide6.QtWidgets import QWidget
+
+    from optiland_gui.help.keys import PANEL_KEYS
+
+    found = {}
+    for widget in main_window.findChildren(QWidget):
+        found.setdefault(type(widget).__name__, widget)
+    for cls, attrs in PANEL_KEYS.items():
+        editor = found.get(cls)
+        assert editor is not None, cls
+        for attr, key in attrs.items():
+            target = getattr(editor, attr, None)
+            assert target is not None, f"{cls}.{attr} no longer exists"
+            assert target.property("helpKey") == key, f"{cls}.{attr}"

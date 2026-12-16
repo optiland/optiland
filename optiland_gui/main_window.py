@@ -472,6 +472,10 @@ class MainWindow(FramelessWindow):
         self.home_controller = HomeController(
             self, self.panel_manager.home_panel, recent_menu=self._recent_menu
         )
+        from .services.recovery import RecoveryService
+
+        self.recovery = RecoveryService(self.connector, parent=self)
+        self.home_controller.attach_recovery(self.recovery)
         launch = self.home_controller.launch_workspace()
         if launch is not None:
             self.panel_manager.activate_workspace(launch)
@@ -682,22 +686,19 @@ class MainWindow(FramelessWindow):
             light_theme_action.setChecked(not is_dark)
 
     def _update_project_name_in_title_bar(self) -> None:
-        """Update the project name displayed in the custom title bar."""
+        """Show ``name •`` (dirty) or ``name`` in the title bar.
+
+        A design without a file is called *Untitled*; the tooltip carries the
+        full path.
+        """
         if hasattr(self, "custom_title_bar_widget") and self.custom_title_bar_widget:
-            display_name = "UnnamedProject.json"
             current_file = self.connector.get_current_filepath()
-            is_modified = self.connector.is_modified()
-
-            if current_file:
-                display_name = os.path.basename(current_file)
-
-            if not current_file:
-                is_modified = True
-
-            if is_modified:
-                display_name += "*"
-
-            self.custom_title_bar_widget.set_project_name(display_name)
+            name = os.path.basename(current_file) if current_file else "Untitled"
+            if self.connector.is_modified():
+                name += " \u2022"
+            self.custom_title_bar_widget.set_project_name(
+                name, os.path.abspath(current_file) if current_file else "Not saved yet"
+            )
 
     def animate_dock_toggle(
         self, dock_widget: QDockWidget, show_state_after_toggle: bool
@@ -740,6 +741,8 @@ class MainWindow(FramelessWindow):
     @Slot()
     def new_system_action(self) -> None:
         """Slot for the *New System* action."""
+        if not self._confirm_discard_changes():
+            return
         self.connector.new_system()
         self._update_project_name_in_title_bar()
         logger.debug("New System action triggered")
@@ -793,23 +796,30 @@ class MainWindow(FramelessWindow):
             logger.debug("Save System As action triggered: %s", filepath)
 
     def _confirm_discard_changes(self) -> bool:
-        """Prompt the user to confirm discarding unsaved changes.
+        """Offer to save unsaved changes before they are replaced or closed.
 
         Returns:
-            ``True`` if the user confirms (or there are no unsaved changes),
-            ``False`` if the user cancels.
+            ``True`` if the caller may go on (saved, discarded or nothing to
+            save), ``False`` if the user cancelled or the save did not finish.
         """
         if not self.connector.is_modified():
             return True
+        path = self.connector.get_current_filepath()
+        name = os.path.basename(path) if path else "Untitled"
+        edits = self.connector.edits_since_save()
+        buttons = QMessageBox.StandardButton
         reply = QMessageBox.question(
             self,
-            "Unsaved Changes",
-            "The current system has unsaved changes. "
-            "Importing will replace it. Continue?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
+            "Unsaved changes",
+            f"Save changes to {name}?\n\n"
+            f"{edits} edit{'s' if edits != 1 else ''} since last save",
+            buttons.Save | buttons.Discard | buttons.Cancel,
+            buttons.Save,
         )
-        return reply == QMessageBox.StandardButton.Yes
+        if reply == buttons.Save:
+            self.save_system_action()
+            return not self.connector.is_modified()
+        return reply == buttons.Discard
 
     @Slot()
     def import_zemax_action(self):
@@ -1257,7 +1267,10 @@ class MainWindow(FramelessWindow):
         """Revoke calculations and wait asynchronously before destroying Qt owners."""
         if not getattr(self, "_calculation_shutdown_complete", False):
             event.ignore()
-            if not getattr(self, "_calculation_shutdown_requested", False):
+            if (
+                not getattr(self, "_calculation_shutdown_requested", False)
+                and self._confirm_discard_changes()
+            ):
                 self._calculation_shutdown_requested = True
                 lanes = [self.connector.calculation_jobs]
                 tolerancing = getattr(self.connector, "tolerancing_lane", None)
@@ -1269,6 +1282,9 @@ class MainWindow(FramelessWindow):
                     lane.shutdown()
             return
         logger.debug("Closing application.")
+        recovery = getattr(self, "recovery", None)
+        if recovery is not None:
+            recovery.shutdown()
         if hasattr(self, "panel_manager") and self.panel_manager.python_terminal:
             self.panel_manager.python_terminal.shutdown_kernel()
         event.accept()
