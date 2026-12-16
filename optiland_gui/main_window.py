@@ -40,6 +40,7 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDockWidget,
     QFileDialog,
@@ -66,6 +67,13 @@ from .config import (
     OPTILAND_ICON_PATH,
     ORGANIZATION_NAME,
     THEME_DARK_PATH,
+)
+from .help import (
+    ShortcutKeyFilter,
+    ShortcutSheet,
+    apply_help_keys,
+    collect_shortcuts,
+    install_help_tooltips,
 )
 from .layout_store import LayoutStore, clean_layout_name
 from .optiland_connector import OptilandConnector
@@ -440,6 +448,18 @@ class MainWindow(FramelessWindow):
 
         # Register commands
         self._register_palette_commands()
+
+        # Help: rich tooltips, keyboard shortcut sheet and its ``?`` key
+        self._shortcut_sheet: ShortcutSheet | None = None
+        self._help_filter = install_help_tooltips()
+        shortcuts_action = self.action_manager.get_action("shortcuts")
+        if shortcuts_action is not None:
+            shortcuts_action.setToolTip("")
+            shortcuts_action.setEnabled(True)
+            shortcuts_action.triggered.connect(self.show_shortcut_sheet)
+        self._shortcut_key_filter = ShortcutKeyFilter(self.show_shortcut_sheet, self)
+        QApplication.instance().installEventFilter(self._shortcut_key_filter)
+        apply_help_keys(self)
 
         self._initial_narrow_check_done = False
         self._update_project_name_in_title_bar()
@@ -844,6 +864,14 @@ class MainWindow(FramelessWindow):
             self.tolerancing_extras.export_report()
 
     @Slot()
+    def show_shortcut_sheet(self) -> None:
+        """Open the keyboard shortcut cheat sheet (regenerated on each open)."""
+        if self._shortcut_sheet is not None:
+            self._shortcut_sheet.close()
+            self._shortcut_sheet.deleteLater()
+        self._shortcut_sheet = ShortcutSheet(collect_shortcuts(self), self)
+        self._shortcut_sheet.show()
+
     def about_action(self):
         if not self.about_dialog:
             self.about_dialog = QDialog(self)

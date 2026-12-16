@@ -121,7 +121,7 @@ def test_menus_are_filled_and_gallery_moved_under_file(main_window):
         "About Optiland",
     ]
     shortcuts = main_window.action_manager.get_action("shortcuts")
-    assert not shortcuts.isEnabled()
+    assert shortcuts.isEnabled()  # opens the cheat sheet (WP2.3)
 
 
 def test_run_menu_shortcuts_exist_and_do_not_clash(main_window):
