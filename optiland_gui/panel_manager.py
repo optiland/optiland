@@ -287,8 +287,19 @@ class PanelManager:
         self.register_workspace("dash", WorkspaceSpec("Dash", "dash", focus="dash"))
         self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
 
+        self._create_home_panel()
         self._create_tolerancing_panels()
         self._create_materials_panels()
+
+    def _create_home_panel(self) -> None:
+        """Create the Home page dock and workspace and show its rail item."""
+        from .home_panel import HomePanel
+
+        self.home_panel = HomePanel()
+        self.home_dock = self._create_dock(self.home_panel, "HomeDock", "Home")
+        self.register_dock("home", self.home_dock)
+        self.register_workspace("home", WorkspaceSpec("Home", "home", focus="home"))
+        self.sidebar_content_widget.set_home_visible(True)
 
     def _create_materials_panels(self) -> None:
         """Create the materials service, its four docks and their workspace."""
@@ -726,6 +737,7 @@ class PanelManager:
             self._park_unused_docks(layout, spec.focus, docks)
             self._reset_terminal_docks()
             self.current_workspace = name
+            self._remember_workspace(name)
             self.apply_workspace_sizes()
             if name == "materials" and getattr(self, "materials_panel", None):
                 self.materials_panel.activate()
@@ -741,6 +753,17 @@ class PanelManager:
                 sidebar_widget.select(name)
         finally:
             window.setUpdatesEnabled(updates_enabled)
+
+    @staticmethod
+    def _remember_workspace(name: str) -> None:
+        """Store *name* so a launch without Home can reopen it."""
+        from PySide6.QtCore import QSettings
+
+        from .config import APPLICATION_NAME, ORGANIZATION_NAME
+
+        QSettings(ORGANIZATION_NAME, APPLICATION_NAME).setValue(
+            "layout/last_workspace", name
+        )
 
     def _park_unused_docks(
         self, layout: LayoutNode, focus: str, docks: dict[str, QDockWidget]

@@ -463,6 +463,18 @@ class MainWindow(FramelessWindow):
 
         self._initial_narrow_check_done = False
         self._update_project_name_in_title_bar()
+        self._start_home()
+
+    def _start_home(self) -> None:
+        """Wire the Home page and open the start-up workspace."""
+        from .home_controller import HomeController
+
+        self.home_controller = HomeController(
+            self, self.panel_manager.home_panel, recent_menu=self._recent_menu
+        )
+        launch = self.home_controller.launch_workspace()
+        if launch is not None:
+            self.panel_manager.activate_workspace(launch)
 
     def _apply_revised_default_dock_layout(self):
         """Applies the default docking layout to the main window.
@@ -508,8 +520,6 @@ class MainWindow(FramelessWindow):
         file_menu.addActions(am.get_actions("new", "open"))
         self._populate_sample_menu(file_menu.addMenu("Open &sample"))
         recent_menu = file_menu.addMenu("Open &recent")
-        recent_menu.setEnabled(False)
-        recent_menu.setToolTip("Recent files arrive with the start screen")
         self._recent_menu = recent_menu
         file_menu.addActions(am.get_actions("save", "save_as"))
         file_menu.addSeparator()
@@ -756,6 +766,7 @@ class MainWindow(FramelessWindow):
         current_path = self.connector.get_current_filepath()
         if current_path:
             self.connector.save_optic_to_file(current_path)
+            self.home_controller.after_save(current_path)
             self._update_project_name_in_title_bar()
             logger.debug("Save System action triggered: %s", current_path)
         else:
@@ -777,6 +788,7 @@ class MainWindow(FramelessWindow):
             ):
                 filepath += ".json"
             self.connector.save_optic_to_file(filepath)
+            self.home_controller.after_save(filepath)
             self._update_project_name_in_title_bar()
             logger.debug("Save System As action triggered: %s", filepath)
 
