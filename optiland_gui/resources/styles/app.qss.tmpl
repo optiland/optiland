@@ -1440,7 +1440,7 @@ QLabel#InspectorFieldLabel {
 
 QLabel#InspectorEmptyState {
     color: ${text-muted};
-    padding: 24px;
+    padding: 2px 12px;
 }
 
 QWidget#InspectorBody {
@@ -2858,4 +2858,16 @@ QScrollArea#SettingsScroll > QWidget#qt_scrollarea_viewport,
 QWidget#SettingsPage {
     background: transparent;
     border: none;
+}
+
+/* Rejected input (WP2.4): inline danger ring; the tooltip carries the reason. */
+QDoubleSpinBox[invalid="true"],
+QDoubleSpinBox[invalid="true"]:focus,
+QComboBox[invalid="true"],
+QComboBox[invalid="true"]:focus {
+    border: 1px solid ${danger};
+}
+
+QPushButton[invalid="true"] {
+    border: 1px solid ${danger};
 }

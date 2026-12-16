@@ -165,11 +165,15 @@ def test_structural_changes_retain_each_owner(editor):
     assert not editor.open_prop_source_rows
 
 
-def test_type_tool_opens_the_surface_inspector(editor):
+def test_enter_and_double_click_on_type_cell_open_the_surface_inspector(editor):
     requested = []
     editor.inspectorRequested.connect(requested.append)
-    editor.tableWidget.cellWidget(1, 0).props_button.click()
+    widget = editor.tableWidget.cellWidget(1, 0)
+    assert not hasattr(widget, "props_button")  # the wrench is gone
+    QTest.keyClick(widget.type_edit, Qt.Key_Return)
     assert requested == [1]
+    QTest.mouseDClick(widget.type_edit, Qt.LeftButton)
+    assert requested == [1, 1]
     assert not editor.open_prop_source_rows
 
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QModelIndex, QSize, Qt, Slot
+from PySide6.QtCore import QModelIndex, QSize, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -369,6 +369,9 @@ class ParameterTable(QTableWidget):
         set_bounds(self.connector, descriptor, lo, hi)
 
 
+QWIDGETSIZE_MAX = 16777215
+
+
 class SurfaceInspector(QWidget):
     """Dockable inspector for the selected surface.
 
@@ -380,6 +383,9 @@ class SurfaceInspector(QWidget):
         parent: Optional parent widget.
     """
 
+    emptyChanged = Signal(bool)
+    """Emitted with True when nothing is shown, False when a surface is."""
+
     def __init__(
         self,
         connector: OptilandConnector,
@@ -388,6 +394,7 @@ class SurfaceInspector(QWidget):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("SurfaceInspector")
+        self._is_empty: bool | None = None
         self.setWindowTitle("Surface Inspector")
         self.connector = connector
         self.interaction_state = interaction_state
@@ -400,10 +407,12 @@ class SurfaceInspector(QWidget):
 
         self._stack = QStackedLayout(self)
         self._stack.setContentsMargins(0, 0, 0, 0)
-        self._empty = QLabel("Select a surface in the Lens Data Editor")
+        self._empty = QLabel("Select a surface in the Lens Editor to inspect it.")
         self._empty.setObjectName("InspectorEmptyState")
-        self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty.setWordWrap(True)
+        self._empty.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self._empty.setContentsMargins(12, 4, 12, 4)
         self._stack.addWidget(self._empty)
 
         self._scroll = QScrollArea()
@@ -459,6 +468,7 @@ class SurfaceInspector(QWidget):
         count = self.connector.get_surface_count()
         if self.row is None or not 0 <= self.row < count:
             self._stack.setCurrentWidget(self._empty)
+            self._set_empty(True)
             return
         descriptors = self.connector.get_surface_parameters(self.row)
         variables = self.connector.get_optimization_variables()
@@ -481,6 +491,34 @@ class SurfaceInspector(QWidget):
             for table in self.tables.values():
                 table.refresh_values(optic)
         self._stack.setCurrentWidget(self._scroll)
+        self._set_empty(False)
+
+    def _set_empty(self, empty: bool) -> None:
+        """Shrink to a one-line hint strip when nothing is selected.
+
+        The height cap is released again on selection, and ``emptyChanged``
+        lets the dock layout give the space back.
+        """
+        if empty == self._is_empty:
+            return
+        self._is_empty = empty
+        if empty:
+            self.setMaximumHeight(self._empty.fontMetrics().height() + 14)
+        else:
+            self.setMaximumHeight(QWIDGETSIZE_MAX)
+        self.emptyChanged.emit(empty)
+
+    def is_empty(self) -> bool:
+        """Return True while the inspector shows only the hint strip."""
+        return bool(self._is_empty)
+
+    def focus_content(self) -> None:
+        """Move keyboard focus into the inspector (first table, if any)."""
+        tables = list(self.tables.values())
+        target = tables[0] if tables else self._scroll
+        target.setFocus(Qt.FocusReason.OtherFocusReason)
+        if tables and tables[0].rowCount():
+            tables[0].setCurrentCell(0, 1)
 
     def _rebuild(
         self, descriptors: list[ParameterDescriptor], optic: Any, variables: list[dict]

@@ -236,6 +236,8 @@ class PanelManager:
             self.surface_inspector, "SurfaceInspectorDock", "Surface Inspector"
         )
         self.lens_editor.inspectorRequested.connect(self.show_surface_inspector)
+        self._inspector_height = 0
+        self.surface_inspector.emptyChanged.connect(self._on_inspector_emptied)
 
         self.system_properties = SystemPropertiesPanel(self.connector)
         self.system_properties_dock = self._create_dock(
@@ -445,6 +447,23 @@ class PanelManager:
         dock.raise_()
         if surface_index is not None:
             self.surface_inspector.set_surface(surface_index)
+            self.surface_inspector.focus_content()
+
+    def _on_inspector_emptied(self, empty: bool) -> None:
+        """Give the Inspector its height back when a surface gets selected.
+
+        The inspector caps its own height while it only shows the hint strip;
+        the height it had before is restored once a surface is selected.
+        """
+        dock = self.surface_inspector_dock
+        if empty:
+            if dock.height() > dock.minimumSizeHint().height() + 40:
+                self._inspector_height = dock.height()
+            return
+        height = self._inspector_height
+        if not height or not dock.isVisible() or dock.isFloating():
+            return
+        self.main_window.resizeDocks([dock], [height], Qt.Orientation.Vertical)
 
     def _create_dock(
         self,
