@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from optiland_gui.theme.icons import icon
 
+from .opengl_probe import opengl_usable
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 try:
@@ -87,6 +88,13 @@ def _create_render_window() -> Any:
     except ImportError:
         return None
     return vtkWin32OpenGLRenderWindow()
+
+
+def _route_vtk_messages_to_stderr() -> None:
+    """Stop VTK from opening its modal output window on warnings and errors."""
+    window = vtk.vtkOutputWindow.GetInstance()
+    if window is not None and hasattr(window, "SetDisplayModeToAlwaysStdErr"):
+        window.SetDisplayModeToAlwaysStdErr()
 
 
 #: Job target of the layout of an inspected tolerancing trial.
@@ -896,11 +904,26 @@ class VTKViewer(QWidget):
         self.interaction_state = None
         self.highlight_controller = None
         self._highlight_context = None
+        self._gl_ok = False
         if not VTK_AVAILABLE:
             self.layout = QVBoxLayout(self)
             self.layout.addWidget(QLabel("VTK is not available."))
             return
+        if not opengl_usable():
+            # VTK would report errors in a pop-up and then hang on the first
+            # render, so never create its window on a machine without OpenGL.
+            self.layout = QVBoxLayout(self)
+            notice = QLabel(
+                "3D layout is unavailable: no working OpenGL driver was found.\n"
+                "Update or reinstall your graphics driver, then restart Optiland."
+            )
+            notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            notice.setWordWrap(True)
+            self.layout.addWidget(notice)
+            return
 
+        self._gl_ok = True
+        _route_vtk_messages_to_stderr()
         self.layout = QVBoxLayout(self)
         self.vtkWidget = QVTKRenderWindowInteractor(self, rw=_create_render_window())
         self.layout.addWidget(self.vtkWidget)
@@ -919,6 +942,8 @@ class VTKViewer(QWidget):
         return {}
 
     def set_interaction_state(self, state):
+        if not self._gl_ok:
+            return
         if self.highlight_controller is not None:
             self.interaction_state.changed.disconnect(
                 self.highlight_controller.schedule
@@ -944,7 +969,7 @@ class VTKViewer(QWidget):
         super().showEvent(event)
         # Context initialization can incur a native driver startup cost. Keep it
         # separate from result installation and never initialize a hidden tab.
-        if VTK_AVAILABLE and not self._initialized:
+        if self._gl_ok and not self._initialized:
             QTimer.singleShot(0, self._initialize_interactor)
 
     @Slot()
@@ -971,10 +996,10 @@ class VTKViewer(QWidget):
     def update_theme(self, theme="dark"):
         """Restyle retained scene data and defer native rendering for hidden tabs."""
         self.current_theme = theme
-        if VTK_AVAILABLE:
+        if self._gl_ok:
             self.layout_job.redraw()
 
     def render_optic(self):
         """Request 3D geometry only when this viewer is visible."""
-        if VTK_AVAILABLE:
+        if self._gl_ok:
             self.layout_job.request()
