@@ -291,12 +291,17 @@ class Material(MaterialFile):
     def to_dict(self):
         """Converts the material to a dictionary.
 
+        The dictionary holds what is needed to look the material up again
+        (name, catalog, reference, ...). It does not hold the path of the
+        database file, because that path differs from machine to machine.
+
         Returns:
             dict: A dictionary representation of the Material instance's
             configuration, not the material data itself.
 
         """
         material_dict = super().to_dict()
+        material_dict.pop("filename", None)
         material_dict.update(
             {
                 "name": self.name,
