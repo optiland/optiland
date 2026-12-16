@@ -238,10 +238,14 @@ def test_workspace_activation_shows_dash_alone(qapp):
         assert not manager.dash_dock.isVisible()
         assert dash_panel.TARGET == "dash"
     finally:
-        window.close()
         window.panel_manager.python_terminal.shutdown_kernel()
+        window.connector.calculation_jobs.shutdown()
         deadline = time.monotonic() + 10
         while (
             time.monotonic() < deadline and window.connector.calculation_jobs._process
         ):
             qapp.processEvents()
+        window._calculation_shutdown_complete = True
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

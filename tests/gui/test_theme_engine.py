@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from PySide6.QtCore import QLocale
+from PySide6.QtCore import QCoreApplication, QEvent, QLocale
 from PySide6.QtGui import QFontDatabase
 
 from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
@@ -18,6 +18,7 @@ from optiland_gui.theme import (
     tokens,
     unregister_theme,
 )
+from optiland_gui.theme import engine as theme_engine_module
 from optiland_gui.theme import fonts as fonts_module
 from optiland_gui.theme.qss import TEMPLATE_PATH
 
@@ -140,7 +141,8 @@ def test_engine_color_parses_hex_and_rgba(qapp):
         engine.color("nope")
 
 
-def test_current_theme_defaults_and_registration(qapp):
+def test_current_theme_defaults_and_registration(qapp, monkeypatch):
+    monkeypatch.setattr(theme_engine_module, "_registered", None)
     default = current_theme()
     assert (default.mode, default.palette, default.density) == (
         "dark",
@@ -230,5 +232,9 @@ def test_main_window_switch_theme_round_trip(qapp, minimal_optic):
         assert window.styleSheet() == dark_qss
         assert window.action_manager.get_action("dark_theme").isChecked()
     finally:
+        window.panel_manager.python_terminal.shutdown_kernel()
+        window.connector.calculation_jobs.shutdown()
+        window._calculation_shutdown_complete = True
         window.close()
         window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
