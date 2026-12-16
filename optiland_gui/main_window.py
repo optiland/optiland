@@ -70,6 +70,7 @@ from .config import (
 from .layout_store import LayoutStore, clean_layout_name
 from .optiland_connector import OptilandConnector
 from .panel_manager import PanelManager, default_window_size
+from .services.preference_apply import PreferenceApplier
 from .theme import ThemeEngine, register_theme, unregister_theme
 from .tolerancing_extras import TolerancingExtras
 from .utils import logging_handler as _log_handler
@@ -327,6 +328,7 @@ class MainWindow(FramelessWindow):
         self._ensure_theme_engine()
         self.analysis_panels = []
         self.settings = QSettings(ORGANIZATION_NAME, APPLICATION_NAME)
+        self.pref_applier = PreferenceApplier(self)
         self.next_save_slot_index = self.settings.value(
             "Layouts/NextSaveSlot", 1, type=int
         )
@@ -355,7 +357,7 @@ class MainWindow(FramelessWindow):
             self._handle_maximize_restore
         )
         self.custom_title_bar_widget.close_requested.connect(self.close)
-        self.custom_title_bar_widget.settings_requested.connect(self.show_settings_wip)
+        self.custom_title_bar_widget.settings_requested.connect(self.show_settings)
         self.custom_title_bar_widget.set_file_actions(
             self.action_manager.get_action("open"),
             self.action_manager.get_action("save"),
@@ -376,7 +378,7 @@ class MainWindow(FramelessWindow):
         sidebar = self.panel_manager.sidebar_content_widget
         sidebar.selectionChanged.connect(self.context_bar.set_workspace)
         sidebar.layoutRequested.connect(self.show_layout_popover)
-        sidebar.settingsRequested.connect(self.show_settings_wip)
+        sidebar.settingsRequested.connect(self.show_settings)
         self.layout_popover = LayoutPopover(self, self)
 
     def _setup_layout(self):
@@ -393,6 +395,7 @@ class MainWindow(FramelessWindow):
 
     def _finalize_setup(self):
         """Applies stylesheets, connects signals, and sets the initial UI state."""
+        self.pref_applier.apply_startup()
         self.load_stylesheets()
         dark_theme_action = self.action_manager.get_action("dark_theme")
         light_theme_action = self.action_manager.get_action("light_theme")
@@ -1239,12 +1242,21 @@ class MainWindow(FramelessWindow):
         QTimer.singleShot(0, self.close)
 
     @Slot()
-    def show_settings_wip(self):
-        """Shows a 'Work in Progress' message for the settings panel."""
-        if self.toast_manager:
-            self.toast_manager.notify(
-                "The settings panel is currently under development.", "info"
+    def show_settings(self) -> None:
+        """Open the Settings dialog (created once, then reused)."""
+        dialog = getattr(self, "settings_dialog", None)
+        if dialog is None:
+            from .settings_dialog import SettingsDialog
+
+            dialog = SettingsDialog(
+                handlers={"reset_all_layouts": self.pref_applier.reset_all_layouts},
+                parent=self,
             )
+            dialog.restartRequested.connect(self.pref_applier.restart_application)
+            self.settings_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _populate_sample_menu(self, samples_menu: QMenu) -> None:
         """Fill *samples_menu* (File > Open sample) from the samples package."""

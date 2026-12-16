@@ -21,17 +21,33 @@ from PySide6.QtWidgets import QApplication
 
 from .config import APPLICATION_NAME, OPTILAND_ICON_PATH, ORGANIZATION_NAME
 from .resources import resources_rc  # noqa: F401
+from .services.preferences import read_interface_zoom
 from .theme import load_fonts, make_app_font
 from .utils.plot_theme import apply_token_colors
 from .widgets.splash import STAGES, StartupSplash
+
+
+def _apply_interface_zoom() -> None:
+    """Export ``QT_SCALE_FACTOR`` from the stored interface zoom.
+
+    Must run before the ``QApplication`` exists. Nothing is set at 100 %, and an
+    existing ``QT_SCALE_FACTOR`` in the environment is respected.
+    """
+    if "QT_SCALE_FACTOR" in os.environ:
+        return
+    zoom = read_interface_zoom()
+    if zoom != 100:
+        os.environ["QT_SCALE_FACTOR"] = f"{zoom / 100:g}"
 
 
 def create_application(argv: list[str] | None = None) -> QApplication:
     """Create the ``QApplication`` with the shared GUI defaults.
 
     Sets the default locale to en_US (so numbers never use decimal commas),
-    registers the bundled fonts and applies the application font. Use this in
-    every entry point that builds a GUI.
+    applies the stored interface zoom through ``QT_SCALE_FACTOR`` (before the
+    ``QApplication`` exists, only when it is not 100 %), registers the bundled
+    fonts and applies the application font. Use this in every entry point that
+    builds a GUI.
 
     Args:
         argv: Command line arguments; defaults to ``sys.argv``.
@@ -40,7 +56,10 @@ def create_application(argv: list[str] | None = None) -> QApplication:
         The ``QApplication`` instance (an existing one is reused).
     """
     QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
-    app = QApplication.instance() or QApplication(sys.argv if argv is None else argv)
+    app = QApplication.instance()
+    if app is None:
+        _apply_interface_zoom()
+        app = QApplication(sys.argv if argv is None else argv)
     load_fonts()
     app.setFont(make_app_font())
     # First launch is dark: figures created before the theme loads (F12).

@@ -1,0 +1,194 @@
+"""Tests for the preferences service, its migration and the Settings dialog."""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QCheckBox, QComboBox, QSpinBox
+
+from optiland_gui.services import preferences as prefs
+from optiland_gui.settings_dialog import SettingsDialog
+
+
+@pytest.fixture
+def service(tmp_path, qapp):
+    """A service on a throw-away ini file; never touches user settings."""
+    settings = QSettings(str(tmp_path / "prefs.ini"), QSettings.Format.IniFormat)
+    svc = prefs.Preferences(settings)
+    previous = prefs._instance
+    prefs.set_preferences(svc)
+    yield svc
+    prefs.set_preferences(previous)
+
+
+def test_defaults(service):
+    assert service.get("appearance/theme") == "dark"
+    assert service.get("appearance/density") == "comfortable"
+    assert service.get("appearance/interface_zoom") == 100
+    assert service.get("layout/show_home_on_launch") is True
+    assert service.get("feedback/autosave_interval_min") == 2
+    assert service.get("compute/backend") == "numpy"
+
+
+def test_round_trip_and_changed_signal(service):
+    seen: list[str] = []
+    service.changed.connect(seen.append)
+    service.set("appearance/theme", "light")
+    service.set("appearance/theme", "light")  # no change, no signal
+    service.set("appearance/reduce_motion", True)
+    assert seen == ["appearance/theme", "appearance/reduce_motion"]
+    # A second service on the same file sees the stored values with the right types.
+    again = prefs.Preferences(service.settings())
+    assert again.get("appearance/theme") == "light"
+    assert again.get("appearance/reduce_motion") is True
+    assert isinstance(again.get("appearance/interface_zoom"), int)
+
+
+def test_validation_and_clamping(service):
+    service.set("appearance/interface_zoom", 500)
+    assert service.get("appearance/interface_zoom") == 150
+    service.set("appearance/interface_zoom", 10)
+    assert service.get("appearance/interface_zoom") == 90
+    with pytest.raises(ValueError):
+        service.set("appearance/theme", "purple")
+    with pytest.raises(KeyError):
+        service.get("nope/missing")
+
+
+def test_register_is_idempotent_and_late_rows_appear(service, qapp):
+    pref = prefs.Pref("viewer/test_rays", int, 7, "Rays", "", "Viewer", minimum=1)
+    try:
+        dialog = SettingsDialog(service)
+        assert "Viewer" not in dialog.section_names()
+        prefs.register_pref(pref)
+        prefs.register_pref(pref)
+        assert dialog.section_names().count("Viewer") == 1
+        spin = dialog.control("viewer/test_rays")
+        assert isinstance(spin, QSpinBox)
+        assert service.get("viewer/test_rays") == 7
+        dialog.deleteLater()
+    finally:
+        prefs._registry.pop(pref.key, None)
+
+
+def test_legacy_theme_migration(service):
+    settings = service.settings()
+    settings.setValue("theme", "C:/x/styles/light_theme.qss")
+    assert service.get("appearance/theme") == "light"
+    assert settings.value("preferences/appearance/theme") == "light"
+    assert settings.value("theme") == "C:/x/styles/light_theme.qss"  # kept
+
+
+def test_legacy_value_garbage_falls_back_to_default(service):
+    service.settings().setValue("theme", "???")
+    assert service.get("appearance/theme") == "dark"
+
+
+def test_new_key_wins_over_legacy(service):
+    service.settings().setValue("theme", "light")
+    service.set("appearance/theme", "system")
+    assert service.get("appearance/theme") == "system"
+
+
+def test_restart_pending(service):
+    assert service.restart_pending() == []
+    service.set("appearance/interface_zoom", 120)
+    assert service.restart_pending() == ["appearance/interface_zoom"]
+    service.set("appearance/interface_zoom", 100)
+    assert service.restart_pending() == []
+
+
+def test_read_interface_zoom_without_app(service):
+    service.settings().setValue("preferences/appearance/interface_zoom", "125")
+    assert prefs.read_interface_zoom(service.settings()) == 125
+
+
+def test_dialog_built_from_registry(service, qapp):
+    dialog = SettingsDialog(service)
+    names = dialog.section_names()
+    assert names == ["Appearance", "Layout", "Compute", "Feedback"]
+    assert isinstance(dialog.control("appearance/theme"), QComboBox)
+    assert isinstance(dialog.control("appearance/reduce_motion"), QCheckBox)
+    # Controls write through and reflect external changes.
+    dialog.control("appearance/reduce_motion").setChecked(True)
+    assert service.get("appearance/reduce_motion") is True
+    service.set("appearance/density", "compact")
+    assert dialog.control("appearance/density").currentData() == "compact"
+    dialog.deleteLater()
+
+
+def test_dialog_restart_banner_and_dependent_rows(service, qapp):
+    dialog = SettingsDialog(service)
+    dialog.show()
+    assert not dialog.banner.isVisible()
+    dialog.control("appearance/interface_zoom").setValue(125)
+    assert dialog.banner.isVisible()
+    interval = dialog.control("feedback/autosave_interval_min")
+    assert interval.isEnabled()
+    dialog.control("feedback/autosave_recovery").setChecked(False)
+    assert not interval.isEnabled()
+    dialog.close()
+    dialog.deleteLater()
+
+
+def test_torch_disabled_when_not_importable(service, qapp, monkeypatch):
+    monkeypatch.setattr(
+        "importlib.util.find_spec", lambda name, *a, **k: None, raising=True
+    )
+    dialog = SettingsDialog(service)
+    combo = dialog.control("compute/backend")
+    index = combo.findData("torch")
+    assert not combo.model().item(index).isEnabled()
+    assert combo.model().item(combo.findData("numpy")).isEnabled()
+    dialog.deleteLater()
+
+
+def test_theme_pref_applies_to_engine(service, qapp):
+    from optiland_gui.services.preference_apply import PreferenceApplier
+    from optiland_gui.theme import ThemeEngine
+
+    class _Window:
+        def __init__(self):
+            self.theme_engine = ThemeEngine(mode="dark")
+            self.current_theme_path = "dark"
+            self.loads = 0
+            self.toast_manager = None
+            self.connector = None
+
+        def switch_theme(self, path):
+            self.theme_engine.set_mode("light" if "light" in path else "dark")
+
+        def load_stylesheets(self):
+            self.loads += 1
+
+    from PySide6.QtWidgets import QMainWindow
+
+    host = QMainWindow()
+    win = _Window()
+    applier = PreferenceApplier.__new__(PreferenceApplier)
+    from PySide6.QtCore import QObject
+
+    QObject.__init__(applier)
+    applier._window = win
+    applier._prefs = service
+    service.changed.connect(applier.apply)
+
+    service.set("appearance/theme", "light")
+    assert win.theme_engine.mode == "light"
+    service.set("appearance/density", "compact")
+    assert win.theme_engine.density == "compact" and win.loads == 1
+    service.set("appearance/reduce_motion", True)
+    assert win.theme_engine.reduce_motion is True
+    service.set("appearance/theme", "dark")
+    assert win.theme_engine.mode == "dark"
+    host.deleteLater()
+
+
+def test_system_theme_falls_back_to_dark_without_scheme(monkeypatch):
+    from optiland_gui.services import preference_apply as pa
+
+    monkeypatch.setattr(pa, "system_color_scheme", lambda: None)
+    assert pa.resolve_theme_mode("system") == "dark"
+    monkeypatch.setattr(pa, "system_color_scheme", lambda: "light")
+    assert pa.resolve_theme_mode("system") == "light"
+    assert pa.resolve_theme_mode("dark") == "dark"
