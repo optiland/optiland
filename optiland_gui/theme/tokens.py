@@ -7,7 +7,7 @@ code that may contain raw colour literals.
 Layers:
 
 1. **Palettes** (``PALETTES``): the single palette ``"A"`` (Event horizon:
-   violet accent, cool graphite surfaces, cyan ``live``), chosen at gate G1.
+   VS Code blue accent, cool graphite surfaces, cyan ``live``), chosen at gate G1.
 2. **Semantic tokens** per mode (``dark`` / ``light``).
 3. **Sizing** per density (``compact`` / ``comfortable``).
 4. **Motion** (durations are zero when reduce-motion is on).
@@ -57,13 +57,13 @@ _A_DARK: dict[str, str] = {
     "border": "#3A3E45",
     "border-strong": "#4B515A",
     # Accent (violet from the logo ring).
-    "accent": "#8B80F5",
-    "accent-hover": "#A39AFA",
-    "accent-pressed": "#6F63DB",
-    "accent-solid": "#5B4FCB",
+    "accent": "#3794FF",
+    "accent-hover": "#5AA9FF",
+    "accent-pressed": "#2B7DD6",
+    "accent-solid": "#0E639C",
     "accent-muted": "rgba(139, 128, 245, 0.18)",
-    "on-accent": "#12102B",
-    "focus-ring": "#A39AFA",
+    "on-accent": "#04111F",
+    "focus-ring": "#3794FF",
     "live": "#3CD3EA",
     # Status.
     "success": "#4CC38A",
@@ -84,7 +84,7 @@ _A_DARK: dict[str, str] = {
     "info": "#5AAEF0",
     "info-bg": "rgba(90, 174, 240, 0.16)",
     "info-text": "#8CC8F5",
-    "selection-bg": "#3B3677",
+    "selection-bg": "#04395E",
     "variable-marker": "#E0A030",
     # Plots.
     "plot-bg": "#1E2024",
@@ -110,10 +110,10 @@ _A_DARK: dict[str, str] = {
     "q-item": "#C9CDD6",
     "q-muted": "#868D99",
     "q-selected-text": "#FFFFFF",
-    "q-accent": "#A39AFA",
+    "q-accent": "#3794FF",
     "q-line": "#3F444C",
     "q-text": "#868D99",
-    "q-dot": "#A39AFA",
+    "q-dot": "#3794FF",
     "q-marker": "#F2F4F6",
     "q-outline": "#11151A",
     # Matplotlib default colour cycle (unchanged behaviour).
@@ -139,13 +139,13 @@ _A_LIGHT: dict[str, str] = {
     "text-disabled": "#A3A9B3",
     "border": "#D5D9E0",
     "border-strong": "#B4BBC6",
-    "accent": "#5B47D6",
-    "accent-hover": "#4A38BF",
-    "accent-pressed": "#3C2DA3",
-    "accent-solid": "#4F3FC4",
+    "accent": "#0066B8",
+    "accent-hover": "#005A9E",
+    "accent-pressed": "#004C87",
+    "accent-solid": "#0066B8",
     "accent-muted": "rgba(91, 71, 214, 0.12)",
     "on-accent": "#FFFFFF",
-    "focus-ring": "#5B47D6",
+    "focus-ring": "#0066B8",
     "live": "#0B8FA6",
     "success": "#1E7B34",
     "success-bg": "rgba(30, 123, 52, 0.12)",
@@ -165,7 +165,7 @@ _A_LIGHT: dict[str, str] = {
     "info": "#0B6FB8",
     "info-bg": "rgba(11, 111, 184, 0.12)",
     "info-text": "#0B5C96",
-    "selection-bg": "#DAD5F8",
+    "selection-bg": "#CCE4F7",
     "variable-marker": "#B26A00",
     "plot-bg": "#FFFFFF",
     "plot-fig-bg": "#F5F6F8",
@@ -187,11 +187,11 @@ _A_LIGHT: dict[str, str] = {
     "badge-teal-text": "#12695F",
     "q-item": "#343A40",
     "q-muted": "#6B7280",
-    "q-selected-text": "#2A1F7A",
-    "q-accent": "#5B47D6",
+    "q-selected-text": "#0B3A66",
+    "q-accent": "#0066B8",
     "q-line": "#C4CAD1",
     "q-text": "#6B7280",
-    "q-dot": "#5B47D6",
+    "q-dot": "#0066B8",
     "q-marker": "#212529",
     "q-outline": "#F8F9FA",
     "plot-cycle-1": "#007ACC",
