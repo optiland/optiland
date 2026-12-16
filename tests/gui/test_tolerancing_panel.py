@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 import pytest
-from PySide6.QtCore import QObject, QSettings, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSettings, Qt, Signal
 from PySide6.QtWidgets import QDialog
 
 from optiland.samples.objectives import CookeTriplet
@@ -304,5 +304,9 @@ def test_workspace_registration(qapp, monkeypatch, available):
         names = {c.name for c in window.command_registry._commands}
         assert ("Tolerancing: Run Monte Carlo" in names) == available
     finally:
+        window.panel_manager.python_terminal.shutdown_kernel()
         window.connector.calculation_jobs.shutdown()
+        window._calculation_shutdown_complete = True
         window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
