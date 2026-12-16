@@ -150,6 +150,8 @@ def test_main_window_finalization_connects_file_status_and_confirmation(
     window.load_stylesheets = Mock()
     window._connect_dock_animations = Mock()
     window._register_palette_commands = Mock()
+    window.pref_applier = Mock()
+    window._start_home = Mock()
     window._update_project_name_in_title_bar = Mock()
     window._resolve_file_candidate = lambda identifier, path: (
         MainWindow._resolve_file_candidate(window, identifier, path)
