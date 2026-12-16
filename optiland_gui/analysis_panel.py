@@ -30,7 +30,14 @@ from PySide6.QtCore import (
     Qt,
     Slot,
 )
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QRegularExpressionValidator
+from PySide6.QtGui import (
+    QColor,
+    QIcon,
+    QPainter,
+    QPalette,
+    QPixmap,
+    QRegularExpressionValidator,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -54,6 +61,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from optiland.analysis import (
     Distortion,
@@ -71,6 +79,8 @@ from optiland.analysis import (
     YYbar,
 )
 from optiland.mtf import FFTMTF, GeometricMTF
+from optiland_gui.theme import tokens as _tokens
+from optiland_gui.theme.engine import parse_color
 from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 
@@ -79,12 +89,23 @@ from ._analysis_params import apply_param_overrides, resolve_annotation
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
 from .utils.plot_theme import style_figure
+from .utils.variants import set_variant
 from .widgets.analysis_canvas_viewport import AnalysisCanvasViewport
 from .widgets.retained_analysis_canvas import RetainedAnalysisCanvas
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+
+#: Navigation actions that use a themed glyph; pan and zoom keep their masks.
+_NAV_GLYPHS = {
+    "home": "home",
+    "back": "undo-2",
+    "forward": "redo-2",
+    "subplots": "settings",
+    "save": "save",
+}
 
 
 class CustomMatplotlibToolbar(PlotNavigationToolbar):
@@ -101,6 +122,7 @@ class CustomMatplotlibToolbar(PlotNavigationToolbar):
 
     def __init__(self, canvas, parent=None):
         super().__init__(canvas, parent, coordinates=False)
+        self.setObjectName("MPLNavToolbar")
 
         # Keep the original alpha masks; repeated theme changes must never
         # recolor an already dimmed disabled icon or replace navigation actions.
@@ -122,53 +144,56 @@ class CustomMatplotlibToolbar(PlotNavigationToolbar):
         self.update_theme("dark")
 
     def update_theme(self, theme="dark"):
-        """Theme navigation affordances without changing actions or view mode."""
-        dark = "dark" in theme.lower()
-        foreground, disabled, background, hover, checked = (
-            ("#E0E0E0", "#8D969F", "#2E2E2E", "#3C3C3C", "#4A4A4A")
-            if dark
-            else ("#212529", "#6C757D", "#F8F9FA", "#E9ECEF", "#DEE2E6")
-        )
+        """Theme navigation affordances without changing actions or view mode.
+
+        Colours come from the design tokens; the button chrome itself is styled
+        by the ``QToolBar#MPLNavToolbar`` rules of the application stylesheet.
+        """
+        mode = "dark" if "dark" in theme.lower() else "light"
+        toks = _tokens.resolve_tokens(mode, _tokens.DEFAULT_PALETTE)
+        foreground = parse_color(toks["text-primary"])
+        disabled = parse_color(toks["text-disabled"])
+        accent = parse_color(toks["accent"])
         palette = self.palette()
         for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Button):
-            palette.setColor(role, QColor(background))
+            palette.setColor(role, parse_color(toks["surface-1"]))
         for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
-            palette.setColor(role, QColor(foreground))
-            palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(disabled))
+            palette.setColor(role, foreground)
+            palette.setColor(QPalette.ColorGroup.Disabled, role, disabled)
         self.setPalette(palette)
-        self.setStyleSheet(
-            "QToolBar { background: transparent; border: none; }"
-            "QToolButton {"
-            f"background: {background}; color: {foreground};"
-            "border: 1px solid transparent; border-radius: 3px; padding: 2px; }"
-            f"QToolButton:hover {{ background: {hover}; }}"
-            "QToolButton:checked, QToolButton:pressed {"
-            f"background: {checked}; border-color: {foreground}; }}"
-            "QToolButton:focus {"
-            f"border: 1px dashed {foreground}; }}"
-            f"QToolButton:disabled {{ color: {disabled}; background: {background}; }}"
-        )
-        for action, source in self._navigation_icons.items():
-            icon = QIcon()
-            for mode in (
-                QIcon.Mode.Normal,
-                QIcon.Mode.Active,
-                QIcon.Mode.Selected,
-                QIcon.Mode.Disabled,
-            ):
-                pixmap = source.copy()
-                painter = QPainter(pixmap)
-                painter.setCompositionMode(
-                    QPainter.CompositionMode.CompositionMode_SourceIn
+        for key, action in self._actions.items():
+            glyph = _NAV_GLYPHS.get(key)
+            if glyph is not None:
+                action.setIcon(icon(glyph, "text-primary", mode=mode))
+            elif action in self._navigation_icons:
+                action.setIcon(
+                    _tinted_icon(
+                        self._navigation_icons[action], foreground, accent, disabled
+                    )
                 )
-                painter.fillRect(
-                    pixmap.rect(),
-                    QColor(disabled if mode == QIcon.Mode.Disabled else foreground),
-                )
-                painter.end()
-                for state in (QIcon.State.Off, QIcon.State.On):
-                    icon.addPixmap(pixmap, mode, state)
-            action.setIcon(icon)
+
+
+def _tinted_icon(source: QPixmap, normal: QColor, active: QColor, off: QColor):
+    """Recolour the alpha mask *source* for every icon mode."""
+    result = QIcon()
+    for mode in (
+        QIcon.Mode.Normal,
+        QIcon.Mode.Active,
+        QIcon.Mode.Selected,
+        QIcon.Mode.Disabled,
+    ):
+        color = {
+            QIcon.Mode.Normal: normal,
+            QIcon.Mode.Disabled: off,
+        }.get(mode, active)
+        pixmap = source.copy()
+        painter = QPainter(pixmap)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(pixmap.rect(), color)
+        painter.end()
+        for state in (QIcon.State.Off, QIcon.State.On):
+            result.addPixmap(pixmap, mode, state)
+    return result
 
 
 #: Widget types and the signal that reports a user edit of each.
@@ -297,6 +322,9 @@ class AnalysisPanel(QWidget):
         self.btnStop.setToolTip("Stop Analysis")
         self.btnStop.setFixedSize(25, 25)
 
+        # The workspace's one primary is the context bar's Run; these stay ghost.
+        for button in (self.btnRun, self.btnRunAll, self.btnStop):
+            set_variant(button, "ghost")
         top_bar_layout.addWidget(self.btnRun)
         top_bar_layout.addWidget(self.btnRunAll)
         top_bar_layout.addWidget(self.btnStop)
@@ -390,7 +418,7 @@ class AnalysisPanel(QWidget):
     def _setup_plot_title_bar(self, parent_layout):
         """Creates the title bar for the plot area."""
         self.plot_area_title_bar_layout = QHBoxLayout()
-        self.plotTitleLabel = QLabel("No Analysis Run")
+        self.plotTitleLabel = QLabel("Analysis")
         self.plotTitleLabel.setObjectName("PlotTitleLabel")
         self.plot_area_title_bar_layout.addWidget(self.plotTitleLabel)
 
@@ -422,6 +450,8 @@ class AnalysisPanel(QWidget):
         self.toggleSettingsButton = QPushButton()
         self.toggleSettingsButton.setObjectName("ToggleSettingsButton")
         self.toggleSettingsButton.setFixedSize(25, 25)
+        set_variant(self.btnRefreshPlot, "ghost")
+        set_variant(self.toggleSettingsButton, "ghost")
         self.plot_area_title_bar_layout.addWidget(self.toggleSettingsButton)
 
         parent_layout.addLayout(self.plot_area_title_bar_layout)
@@ -444,10 +474,6 @@ class AnalysisPanel(QWidget):
 
         self.cursor_coord_label = QLabel("", self.plot_container_widget)
         self.cursor_coord_label.setObjectName("CursorCoordLabel")
-        self.cursor_coord_label.setStyleSheet(
-            "background-color:rgba(0,0,0,0.65);"
-            "color:white;padding:2px 4px;border-radius:3px;"
-        )
         self.cursor_coord_label.setVisible(False)
         self.cursor_coord_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -956,7 +982,7 @@ class AnalysisPanel(QWidget):
             if page["name"] == analysis_name:
                 self._populate_settings_from_page_data(page)
         if self.current_plot_page_index == -1 or not self.analysis_results_pages:
-            self.plotTitleLabel.setText(analysis_name)
+            self._set_empty_state_text(analysis_name)
 
     def update_theme(self, theme="dark"):
         """Updates themes for icons AND all plots in the analysis panel."""
@@ -1244,11 +1270,35 @@ class AnalysisPanel(QWidget):
         self.mpl_toolbar_in_titlebar_container.setVisible(True)
 
     def _display_placeholder(self, layout):
-        """Displays a placeholder message when no analysis is selected."""
-        self.plotTitleLabel.setText("No Analysis Selected")
-        self.dataInfoLabel.setText("Run an analysis to see results.")
-        layout.addWidget(QLabel("Select or Run an Analysis"))
-        self._update_settings_ui(self.analysisTypeCombo.currentText())
+        """Show the empty state of the selected analysis, with its Run action."""
+        name = self.analysisTypeCombo.currentText()
+        empty = QWidget()
+        empty.setObjectName("AnalysisEmptyState")
+        box = QVBoxLayout(empty)
+        box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.emptyStateLabel = QLabel()
+        self.emptyStateLabel.setObjectName("AnalysisEmptyLabel")
+        self.emptyStateLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.emptyRunButton = QPushButton()
+        self.emptyRunButton.setObjectName("AnalysisEmptyRunButton")
+        self.emptyRunButton.setIcon(icon("run", mode=self.current_theme))
+        self.emptyRunButton.clicked.connect(self.btnRun.click)
+        box.addWidget(self.emptyStateLabel)
+        box.addWidget(self.emptyRunButton, 0, Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(empty)
+        self._set_empty_state_text(name)
+        self._update_settings_ui(name)
+
+    def _set_empty_state_text(self, name: str) -> None:
+        """Title the panel with *name* and point the empty state at its Run."""
+        text = f"Run {name} to see results" if name else "Select an analysis to run"
+        self.plotTitleLabel.setText(name or "Analysis")
+        self.dataInfoLabel.setText(f"{text}.")
+        label = getattr(self, "emptyStateLabel", None)
+        if label is not None and isValid(label):
+            label.setText(text)
+            self.emptyRunButton.setText(f"Run {name}" if name else "Run")
+            self.emptyRunButton.setEnabled(bool(name))
 
     def display_plot_page(self, page_index, *, update_settings=True):
         """Display a pending or completed stable page without rerunning analysis."""
@@ -1322,6 +1372,7 @@ class AnalysisPanel(QWidget):
     def _update_analysis_controls(self, *args):
         busy = self.runner.busy
         self.btnStop.setEnabled(busy)
+        set_variant(self.btnStop, "danger" if busy else "ghost")
         self.btnRunAll.setEnabled(bool(self.analysis_results_pages) and not busy)
         self.btnRunAll.setToolTip(
             "Run all configured pages against one design revision"

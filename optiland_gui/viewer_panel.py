@@ -56,6 +56,7 @@ from .layout_presenter import (
 )
 from .services.job_records import OpticSnapshot
 from .utils.plot_theme import style_figure
+from .utils.variants import set_variant
 from .widgets.layout_job_view import LayoutJobView
 from .widgets.ray_count import RayCountSpinBox
 
@@ -123,10 +124,6 @@ class SagViewer(QWidget):
         # --- Cursor Coordinate Label ---
         self.cursor_coord_label = QLabel("", self.canvas)
         self.cursor_coord_label.setObjectName("CursorCoordLabel")
-        self.cursor_coord_label.setStyleSheet(
-            "background-color:rgba(0,0,0,0.65);color:white;padding:2px 4px;"
-            "border-radius:3px;"
-        )
         self.cursor_coord_label.setVisible(False)
         self.cursor_coord_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -169,6 +166,7 @@ class SagViewer(QWidget):
         settings_form.addRow("View Extent:", self.maxExtentSpinBox)
 
         apply_button = QPushButton("Plot Sag")
+        set_variant(apply_button, "secondary")
         apply_button.clicked.connect(self.plot_sag)
         settings_layout.addWidget(apply_button)
         main_layout.addWidget(self.settings_area)
@@ -308,29 +306,14 @@ class ViewerPanel(QWidget):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(5, 5, 5, 5)
 
-        # Add toolbar with 'Preserve Zoom' checkbox
-        toolbar_layout = QHBoxLayout()
-        self.preserve_zoom_checkbox = QCheckBox("Preserve Zoom")
-        self.preserve_zoom_checkbox.setToolTip(
-            "Lock the current zoom and pan level when the system updates."
-        )
-        self.preserve_zoom_checkbox.toggled.connect(self._set_preserve_zoom)
-        toolbar_layout.addWidget(self.preserve_zoom_checkbox)
-        toolbar_layout.addStretch()
-
-        layout.addLayout(toolbar_layout)
         layout.addWidget(self.viewer2D)
         return container
-
-    def _set_preserve_zoom(self, checked):
-        self.viewer2D.preserve_zoom = checked
 
     @Slot()
     def update_viewers(self):
         """Updates all active viewers with the current optic data."""
         if self.viewer2D:
-            preserve = self.preserve_zoom_checkbox.isChecked()
-            self.viewer2D.plot_optic(preserve_zoom=preserve)
+            self.viewer2D.plot_optic(preserve_zoom=self.viewer2D.preserve_zoom)
         if self.viewer3D:
             self.viewer3D.render_optic()
 
@@ -407,7 +390,8 @@ class MatplotlibViewer(QWidget):
         self._highlight_bindings = None
 
         self._is_plotting = False
-        self._user_initiated_view_change = False
+        self._view_changed_by_user = False
+        self._init_fit_view_pill()
 
         self.toolbar = CustomMatplotlibToolbar(self.canvas, self.toolbar_container)
         toolbar_layout.addWidget(self.toolbar)
@@ -450,6 +434,7 @@ class MatplotlibViewer(QWidget):
         self.settings_form_layout.addRow(self.chief_ray_checkbox)
 
         apply_button = QPushButton("Apply")
+        set_variant(apply_button, "secondary")
         apply_button.clicked.connect(self.plot_optic)
 
         settings_layout.addLayout(self.settings_form_layout)
@@ -465,10 +450,6 @@ class MatplotlibViewer(QWidget):
 
         self.cursor_coord_label = QLabel("", self.canvas)
         self.cursor_coord_label.setObjectName("CursorCoordLabel")
-        self.cursor_coord_label.setStyleSheet(
-            "background-color:rgba(0,0,0,0.65);color:white;padding:2px 4px;"
-            "border-radius:3px;"
-        )
         self.cursor_coord_label.setVisible(False)
         self.cursor_coord_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -485,6 +466,55 @@ class MatplotlibViewer(QWidget):
         )
         self.plot_optic()
         self.update_theme()
+
+    @property
+    def _user_initiated_view_change(self) -> bool:
+        """Whether the user zoomed or panned away from the fitted view."""
+        return self._view_changed_by_user
+
+    @_user_initiated_view_change.setter
+    def _user_initiated_view_change(self, value: bool) -> None:
+        self._view_changed_by_user = bool(value)
+        self._sync_fit_pill()
+
+    def _init_fit_view_pill(self) -> None:
+        """Create the "Fit view" pill shown after a manual zoom or pan."""
+        self.fit_view_pill = QToolButton(self.canvas)
+        self.fit_view_pill.setObjectName("FitViewPill")
+        self.fit_view_pill.setText("Fit view")
+        self.fit_view_pill.setToolTip("Fit the whole layout in view (double-click)")
+        self.fit_view_pill.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        self.fit_view_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fit_view_pill.setIcon(icon("fit-view", mode="dark"))
+        self.fit_view_pill.clicked.connect(lambda _checked=False: self.reset_view())
+        self.fit_view_pill.hide()
+        self.canvas.mpl_connect("button_press_event", self._on_canvas_press)
+        self.canvas.mpl_connect("resize_event", lambda _e: self._place_fit_pill())
+
+    def _on_canvas_press(self, event) -> None:
+        """Double-click on the plain canvas fits the view."""
+        if event.dblclick and event.button == 1 and not self.toolbar.mode:
+            self.reset_view()
+
+    def _sync_fit_pill(self) -> None:
+        pill = getattr(self, "fit_view_pill", None)
+        if pill is None:
+            return
+        if self._view_changed_by_user:
+            self._place_fit_pill()
+            pill.show()
+            pill.raise_()
+        else:
+            pill.hide()
+        if getattr(self, "preview_badge", None) is not None:
+            self._place_badge()
+
+    def _place_fit_pill(self) -> None:
+        pill = self.fit_view_pill
+        pill.adjustSize()
+        pill.move(max(self.canvas.width() - pill.width() - 8, 4), 8)
 
     def connect_limit_callbacks(self):
         """Watch the axes limits; ``Axes.clear`` drops the callbacks, so redo it."""
@@ -544,6 +574,7 @@ class MatplotlibViewer(QWidget):
             self.layout_job.redraw()
         self.toolbar.update_theme(theme)
         self.settings_toggle_btn.setIcon(icon("settings", mode=theme))
+        self.fit_view_pill.setIcon(icon("fit-view", "text-primary", mode=theme))
 
     def set_interaction_state(self, state):
         """Attach shared editor state without recomputing the existing scene."""
@@ -644,7 +675,9 @@ class MatplotlibViewer(QWidget):
             badge.setMinimumWidth(0)
         self.preview_badge.adjustSize()
         x = max(self.canvas.width() - self.preview_badge.width() - 8, 4)
-        self.preview_badge.move(x, 8)
+        pill = getattr(self, "fit_view_pill", None)
+        top = 8 + pill.height() + 6 if pill is not None and pill.isVisible() else 8
+        self.preview_badge.move(x, top)
 
     def _set_badge(self, text, state):
         self.preview_badge.setText(text)

@@ -74,6 +74,31 @@ def apply_plot_theme(is_dark: bool) -> None:
     matplotlib.rcParams.update(valid)
 
 
+def glass_map_theme(mode: str, palette: str | None = None) -> dict[str, str]:
+    """Return the colour set of the glass map for *mode*, from the design tokens.
+
+    Args:
+        mode: ``"dark"`` or ``"light"``.
+        palette: Palette name; defaults to the active palette.
+
+    Returns:
+        A dict with ``bg``, ``fg``, ``muted``, ``grid``, ``accent``, ``model``,
+        ``user``, ``marker`` and ``card`` colours as ``#rrggbb`` strings.
+    """
+    t = _tokens.resolve_tokens(mode, palette or _active_palette)
+    return {
+        "bg": t["plot-fig-bg"],
+        "fg": t["plot-text"],
+        "muted": t["text-muted"],
+        "grid": t["plot-grid"],
+        "accent": t["accent"],
+        "model": t["badge-teal"],
+        "user": t["badge-violet"],
+        "marker": t["text-primary"],
+        "card": t["surface-2"],
+    }
+
+
 def style_figure(fig: Figure) -> Figure:
     """Set a figure's background colour from the active theme tokens.
 

@@ -43,7 +43,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
 from optiland_gui.theme.icons import icon
+from optiland_gui.utils.variants import set_variant
 
 from .config import DEFAULT_TAB_POSITION
 from .widgets.merit_table import (
@@ -361,7 +363,9 @@ class AddOperandDialog(QDialog):
             self._apply_initial_od(initial_od)
 
         self._error_label = QLabel("")
-        self._error_label.setStyleSheet("color: #e57373;")
+        self._error_label.setStyleSheet(
+            f"color: {current_theme().token('danger-text')};"
+        )
         self._error_label.setVisible(False)
         layout.addWidget(self._error_label)
 
@@ -884,7 +888,9 @@ class OptimizationPanel(QWidget):
         button = QPushButton(text)
         button.setObjectName(object_name)
         button.setProperty("flat", True)
-        button.setIcon(draw_icon(icon, "#9AA7B5"))
+        button.setIcon(draw_icon(icon, current_theme().token("text-secondary")))
+        # The workspace's one primary is the context bar's Run.
+        set_variant(button, "secondary")
         button.setToolTip(tooltip)
         return button
 
@@ -942,6 +948,7 @@ class OptimizationPanel(QWidget):
         self.btnRefreshVariables = QPushButton()
         self.btnRefreshVariables.setToolTip("Refresh current values")
         self.btnRefreshVariables.setFixedSize(25, 25)
+        set_variant(self.btnRefreshVariables, "ghost")
         self.btnRefreshVariables.setIcon(icon("refresh", mode="dark"))
 
         btn_layout.addWidget(self.btnAddVariable)
@@ -1028,10 +1035,12 @@ class OptimizationPanel(QWidget):
         self.btnRefreshOperands = QPushButton()
         self.btnRefreshOperands.setToolTip("Refresh current values")
         self.btnRefreshOperands.setFixedSize(25, 25)
+        set_variant(self.btnRefreshOperands, "ghost")
         self.btnRefreshOperands.setIcon(icon("refresh", mode="dark"))
         self.btnSortOperands = QPushButton("Sort by %")
         self.btnSortOperands.setObjectName("btnSortOperands")
         self.btnSortOperands.setCheckable(True)
+        set_variant(self.btnSortOperands, "secondary")
         self.btnSortOperands.setToolTip(
             "Order operands by their contribution to the merit (largest first)."
         )
@@ -1056,6 +1065,7 @@ class OptimizationPanel(QWidget):
         self.operandProgress.setVisible(False)
         self.btnStopOperandRefresh = QPushButton("Cancel Update")
         self.btnStopOperandRefresh.setVisible(False)
+        set_variant(self.btnStopOperandRefresh, "danger")  # visible only while busy
         progress_layout.addWidget(self.lblOperandStatus, 1)
         progress_layout.addWidget(self.operandProgress)
         progress_layout.addWidget(self.btnStopOperandRefresh)
@@ -1664,11 +1674,11 @@ class OptimizationPanel(QWidget):
             self.tblOperands.setItem(table_row, 2, item)
         item.setText(text)
         if state == "error":
-            item.setForeground(QColor("#E57373"))
+            item.setForeground(current_theme().color("danger-text"))
         elif state == "current":
             item.setData(Qt.ForegroundRole, None)
         else:
-            item.setForeground(QColor("#8D969F"))
+            item.setForeground(current_theme().color("text-muted"))
         item.setToolTip(
             error
             or (

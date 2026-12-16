@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.services.job_records import OpticSnapshot
+from optiland_gui.utils.variants import set_variant
 from optiland_gui.widgets.merit_table import operand_display_name
 from optiland_gui.widgets.metric_tile import (
     HealthChip,
@@ -407,6 +408,7 @@ class DashCard(QFrame):
         self.action.setToolTip(f"Open the full {title.lower()} analysis")
         self.action.setCursor(Qt.CursorShape.PointingHandCursor)
         self.action.setAutoRaise(True)
+        set_variant(self.action, "ghost")
         self.action.clicked.connect(lambda: self.openRequested.emit(self.key))
         self.action.setVisible(bool(key))
         header.addWidget(self.action)
@@ -611,6 +613,7 @@ class DashPanel(QWidget):
         self.status.setObjectName("DashStatus")
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.setObjectName("DashRefresh")
+        set_variant(self.refresh_button, "secondary")
         self.refresh_button.clicked.connect(lambda: self.refresh(immediate=True))
         header.addWidget(self.title)
         header.addStretch(1)
@@ -643,6 +646,7 @@ class DashPanel(QWidget):
         )
         self.baseline_button = QPushButton("Reset baseline")
         self.baseline_button.setObjectName("DashLinkButton")
+        set_variant(self.baseline_button, "ghost")
         self.baseline_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.baseline_button.setToolTip(
             "Use the current values as the reference for the change chips"

@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
 from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
@@ -250,7 +251,8 @@ class SurfaceTypeWidget(QWidget):
         # properties button
         self.props_button = QToolButton()
         self.props_button.setObjectName("PropertiesButton")
-        self.props_button.setIcon(icon("tool", mode="dark"))
+        self.props_button.setIcon(icon("tool"))
+        current_theme().themeChanged.connect(self._refresh_props_icon)
         self.props_button.setFixedSize(20, 20)
         self.props_button.setIconSize(QSize(16, 16))
         self.props_button.setToolTip("Open in Surface Inspector")
@@ -306,6 +308,10 @@ class SurfaceTypeWidget(QWidget):
         if not self.type_edit.hasFocus():
             self._show_type_text(info["display_text"])
         self.props_button.setVisible(True)
+
+    def _refresh_props_icon(self) -> None:
+        """Re-tint the properties wrench after a theme change."""
+        self.props_button.setIcon(icon("tool"))
 
     def type_selected(self, new_type):
         self._show_type_text(new_type)

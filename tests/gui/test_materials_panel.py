@@ -324,18 +324,24 @@ def test_hud_shows_colour_chips_and_notes(qapp, panel):
     )
     service.previewReady.emit(good)
     text = panel.card.hud.text()
-    assert "#3fa66b" in text and "compensated (thin-lens)" in text
+    assert _token("success-text") in text and "compensated (thin-lens)" in text
     assert "coarse" in text and "power not held" in text
     bad = PreviewResult(1, "RMS spot", 0.01, 0.02, coarse=False)
     service.previewReady.emit(bad)
     text = panel.card.hud.text()
-    assert "#d9534f" in text and "[raw]" in text and "coarse" not in text
+    assert _token("danger-text") in text and "[raw]" in text and "coarse" not in text
     service.previewReady.emit(PreviewResult(1, error="boom"))
     assert "Preview failed: boom" in panel.card.hud.text()
     service.previewReady.emit(None)
     assert panel.card.hud.text() == "No preview yet"
     service.focus_surface(None)
     assert panel.card.hud.text() == "Select a surface"
+
+
+def _token(name):
+    from optiland_gui.theme.engine import current_theme
+
+    return current_theme().token(name)
 
 
 def test_drag_enabled_rules(qapp, live):
