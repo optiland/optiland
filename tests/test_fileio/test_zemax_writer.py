@@ -262,7 +262,7 @@ class TestRoundTripOffsetAperture:
         optic = load_zemax_file(_zemax("lens_offset_aperture.zmx"))
         out = tmp_path / "offset.zmx"
         save_zemax_file(optic, str(out))
-        surface_lines = [line.strip() for line in out.read_text().splitlines()]
+        surface_lines = [line.strip() for line in out.read_text(encoding="utf-16").splitlines()]
 
         clap_index = next(
             index

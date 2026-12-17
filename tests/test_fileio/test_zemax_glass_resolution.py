@@ -207,6 +207,6 @@ class TestRoundTrip:
 
         out = tmp_path / "round_trip.zmx"
         save_zemax_file(optic, str(out))
-        assert "GCAT SCHOTT" in out.read_text(encoding="utf-8")
+        assert "GCAT SCHOTT" in out.read_text(encoding="utf-16")
         glass = _glass(load_zemax_file(str(out)))
         assert _catalog_file(glass) == "glass/schott/N-BK7.yml"

@@ -313,7 +313,7 @@ class TestFloatingStop:
         assert_allclose(reloaded.aperture.value, 20.0)
         stop_diam = [
             line.split()[1]
-            for line in out.read_text(encoding="utf-8").split("SURF 1")[1].splitlines()
+            for line in out.read_text(encoding="utf-16").split("SURF 1")[1].splitlines()
             if line.strip().startswith("DIAM")
         ]
         assert_allclose(float(stop_diam[0]), 10.0)
