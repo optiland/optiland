@@ -679,11 +679,23 @@ class HomePanel(QWidget):
     def _apply_style(self) -> None:
         self.setStyleSheet(_STYLE.format(**self._engine.tokens()))
 
+    def refresh_thumbnail(self, path: str, mode: str, palette: str) -> None:
+        """Queue a fresh thumbnail for a recently saved file."""
+        self._thumbs.refresh_file(path, mode, palette)
+
+    def shutdown(self) -> None:
+        """Stop queuing and drain the thumbnail worker thread."""
+        self._thumbs.shutdown()
+
     def _on_theme_changed(self) -> None:
         self._apply_style()
+        self._thumbs.cancel_pending()
+        key = self._key()
         for card in self._all_cards():
-            if card.rendered_for is not None and card.rendered_for != self._key():
+            if card.rendered_for is not None and card.rendered_for != key:
                 card.rendered_for = None
+            if card.loading_for is not None and card.loading_for != key:
+                card.loading_for = None
         self.request_visible()
 
     def set_theme(self, theme_name: str) -> None:

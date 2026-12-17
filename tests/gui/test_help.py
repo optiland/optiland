@@ -182,6 +182,7 @@ def test_leave_cancels_pending_popover(qapp, flt, monkeypatch):
     label = QLabel("x")
     label.setProperty("helpKey", "lde.conic")
     label.show()
+    qapp.processEvents()
     monkeypatch.setattr(
         tooltip_mod.QCursor,
         "pos",

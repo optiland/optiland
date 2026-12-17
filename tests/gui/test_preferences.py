@@ -192,3 +192,62 @@ def test_system_theme_falls_back_to_dark_without_scheme(monkeypatch):
     monkeypatch.setattr(pa, "system_color_scheme", lambda: "light")
     assert pa.resolve_theme_mode("system") == "light"
     assert pa.resolve_theme_mode("dark") == "dark"
+
+
+def test_backend_and_precision_require_restart(service, qapp):
+    from PySide6.QtCore import QObject
+    from PySide6.QtWidgets import QMainWindow
+
+    import optiland.backend as be
+    from optiland_gui.services.preference_apply import PreferenceApplier
+
+    assert prefs.BACKEND.restart is True
+    assert prefs.PRECISION.restart is True
+
+    initial_backend = be.get_backend()
+    host = QMainWindow()
+    applier = PreferenceApplier.__new__(PreferenceApplier)
+    QObject.__init__(applier)
+    applier._window = host
+    applier._prefs = service
+    service.changed.connect(applier.apply)
+
+    service.set("compute/precision", "float32")
+    assert "compute/precision" in service.restart_pending()
+    assert be.get_backend() == initial_backend
+    host.deleteLater()
+
+
+def test_apply_interface_zoom_and_restart_env(service, monkeypatch):
+    from optiland_gui import run_gui
+
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+    monkeypatch.delenv(run_gui.OWN_SCALE_FACTOR_ENV, raising=False)
+    monkeypatch.setattr(
+        run_gui, "read_interface_zoom", lambda: service.get("appearance/interface_zoom")
+    )
+
+    service.set("appearance/interface_zoom", 125)
+    run_gui._apply_interface_zoom()
+    assert run_gui.os.environ["QT_SCALE_FACTOR"] == "1.25"
+    assert run_gui.os.environ[run_gui.OWN_SCALE_FACTOR_ENV] == "1"
+
+    # Simulated restart after resetting zoom to 100 %: own env is cleared.
+    service.set("appearance/interface_zoom", 100)
+    run_gui._apply_interface_zoom()
+    assert "QT_SCALE_FACTOR" not in run_gui.os.environ
+    assert run_gui.OWN_SCALE_FACTOR_ENV not in run_gui.os.environ
+
+    # Externally set QT_SCALE_FACTOR (no own marker) is respected.
+    monkeypatch.setenv("QT_SCALE_FACTOR", "1.5")
+    service.set("appearance/interface_zoom", 110)
+    run_gui._apply_interface_zoom()
+    assert run_gui.os.environ["QT_SCALE_FACTOR"] == "1.5"
+
+
+def test_settings_dialog_sets_help_key(service, qapp):
+    dialog = SettingsDialog(service)
+    control = dialog.control("appearance/theme")
+    assert control is not None
+    assert control.property("helpKey") == "settings.theme"
+    dialog.deleteLater()

@@ -270,7 +270,8 @@ def kind_pixmap(kind: str) -> QPixmap:
     Kinds with a shipped optics glyph use the theme ``icon()``; the plain
     object, standard and other glyphs are drawn in the same stroke and colour.
     """
-    ratio = max(1.0, QApplication.primaryScreen().devicePixelRatio())
+    screen = QApplication.primaryScreen()
+    ratio = max(1.0, screen.devicePixelRatio()) if screen is not None else 1.0
     name = _KIND_ICONS.get(kind)
     if name is not None:
         pixmap = icon(name).pixmap(QSize(KIND_GLYPH_PX, KIND_GLYPH_PX))
@@ -310,6 +311,8 @@ class SurfaceTypeWidget(QWidget):
     surfaceTypeChanged = Signal(str)
     inspectorRequested = Signal()
     """The user asked for this surface in the Inspector (Enter / double-click)."""
+    propertiesIconClicked = Signal()
+    """Deprecated compatibility alias for :attr:`inspectorRequested`."""
 
     def __init__(self, row, current_type_info, connector, parent=None):
         super().__init__(parent)
@@ -338,6 +341,7 @@ class SurfaceTypeWidget(QWidget):
         self.type_edit.editingFinished.connect(self.text_changed)
         # Enter or a double-click hands the surface to the Inspector.
         self.type_edit.returnPressed.connect(self.inspectorRequested.emit)
+        self.inspectorRequested.connect(self.propertiesIconClicked.emit)
         self.type_edit.installEventFilter(self)
         self.kind_label.installEventFilter(self)
         self.layout.addWidget(self.type_edit, 1)

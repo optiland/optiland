@@ -12,7 +12,7 @@ import logging
 import sys
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QProcess
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
@@ -109,8 +109,6 @@ class PreferenceApplier(QObject):
         elif key == prefs.REDUCE_MOTION.key:
             win.theme_engine.set_reduce_motion(self._prefs.get(key))
             win.load_stylesheets()
-        elif key in (prefs.BACKEND.key, prefs.PRECISION.key):
-            self._apply_backend()
 
     def _apply_theme(self) -> None:
         mode = resolve_theme_mode(self._prefs.get(prefs.THEME.key))
@@ -172,7 +170,18 @@ class PreferenceApplier(QObject):
             args = ["-m", spec.name, *sys.argv[1:]]
         else:
             args = list(sys.argv)
-        if not QProcess.startDetached(sys.executable, args):
+        from optiland_gui.run_gui import OWN_SCALE_FACTOR_ENV
+
+        proc = QProcess()
+        proc.setProgram(sys.executable)
+        proc.setArguments(args)
+        env = QProcessEnvironment.systemEnvironment()
+        if env.value(OWN_SCALE_FACTOR_ENV) == "1":
+            env.remove("QT_SCALE_FACTOR")
+            env.remove(OWN_SCALE_FACTOR_ENV)
+        proc.setProcessEnvironment(env)
+        ok, _pid = proc.startDetached()
+        if not ok:
             self._notify("Could not restart the application.", "error")
             return False
         QApplication.quit()

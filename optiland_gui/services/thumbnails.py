@@ -30,6 +30,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import (
     QObject,
@@ -37,6 +38,7 @@ from PySide6.QtCore import (
     QRunnable,
     QStandardPaths,
     Qt,
+    QThread,
     QThreadPool,
     Signal,
 )
@@ -211,7 +213,7 @@ class ThumbnailCache:
 # ---------------------------------------------------------------------------
 # Rendering (worker thread: QImage / QPainter only)
 # ---------------------------------------------------------------------------
-def spec_line(optic) -> str:
+def spec_line(optic: Any) -> str:
     """Return a one-line summary: EFL, F/# and maximum field.
 
     Args:
@@ -266,7 +268,10 @@ def _geometry(optic):
 
 
 def render_optic_image(
-    optic, tokens: dict[str, str], width: int = THUMB_WIDTH, height: int = THUMB_HEIGHT
+    optic: Any,
+    tokens: dict[str, str],
+    width: int = THUMB_WIDTH,
+    height: int = THUMB_HEIGHT,
 ) -> QImage:
     """Paint a 2D layout of *optic* into a ``QImage``.
 
@@ -459,15 +464,31 @@ def run_job(
     return result(OK, image=image, spec=spec)
 
 
+class _Emitter(QObject):
+    """Carries a finished result from a worker thread to the service."""
+
+    done = Signal(object)
+
+
 class _Job(QRunnable):
-    def __init__(self, service: ThumbnailService, source, mode, palette) -> None:
+    """One render job; reports through an emitter that outlives the service."""
+
+    def __init__(
+        self, emitter: _Emitter, cache: ThumbnailCache, source, mode, palette
+    ) -> None:
         super().__init__()
-        self._service = service
+        self.setAutoDelete(True)
+        self._emitter = emitter
+        self._cache = cache
         self._args = (source, mode, palette)
 
     def run(self) -> None:
-        outcome = run_job(*self._args, self._service.cache)
-        self._service.thumbnailReady.emit(outcome)
+        """Render, then emit unless the service is already gone."""
+        outcome = run_job(*self._args, self._cache)
+        try:
+            self._emitter.done.emit(outcome)
+        except RuntimeError:  # emitter deleted during shutdown
+            logger.debug("Thumbnail result dropped: service destroyed")
 
 
 class ThumbnailService(QObject):
@@ -491,8 +512,20 @@ class ThumbnailService(QObject):
         """
         super().__init__(parent)
         self.cache = cache or ThumbnailCache()
+        self._closed = False
+        self._emitter = _Emitter(self)
+        self._emitter.done.connect(self._forward)
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
+        self._pool.setThreadPriority(QThread.Priority.LowPriority)
+
+    def _forward(self, outcome: ThumbnailResult) -> None:
+        if not self._closed:
+            self.thumbnailReady.emit(outcome)
+
+    def cancel_pending(self) -> None:
+        """Drop queued jobs that have not started (e.g. after a theme change)."""
+        self._pool.clear()
 
     def request(self, source: ThumbnailSource, mode: str, palette: str) -> None:
         """Queue a thumbnail job.
@@ -502,7 +535,9 @@ class ThumbnailService(QObject):
             mode: ``"dark"`` or ``"light"``.
             palette: Palette name.
         """
-        self._pool.start(_Job(self, source, mode, palette), -1)
+        if self._closed:
+            return
+        self._pool.start(_Job(self._emitter, self.cache, source, mode, palette), -1)
 
     def refresh_file(self, path: str, mode: str, palette: str) -> None:
         """Queue a fresh thumbnail for a file that was just saved.
@@ -519,6 +554,7 @@ class ThumbnailService(QObject):
         return self._pool.waitForDone(timeout_ms)
 
     def shutdown(self) -> None:
-        """Drop queued jobs and wait for the running one."""
+        """Drop queued jobs, wait for the running one and stop emitting."""
+        self._closed = True
         self._pool.clear()
         self._pool.waitForDone(3000)

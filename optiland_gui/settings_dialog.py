@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -243,7 +243,7 @@ class SettingsDialog(QDialog):
         label.setWordWrap(True)
         label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         control = self._make_control(pref)
-        control.setProperty("help_key", pref.help_key)
+        control.setProperty("helpKey", pref.help_key)
         control.setAccessibleName(pref.label)
         label.setBuddy(control)
         self._controls[pref.key] = control
@@ -366,9 +366,11 @@ class SettingsDialog(QDialog):
         if button is not None:
             button.setEnabled(True)
 
+    @Slot(str)
     def _on_registered(self, _name: str) -> None:
         self.rebuild()
 
+    @Slot(str)
     def _on_changed(self, key: str) -> None:
         try:
             pref = prefs.get_pref(key)
@@ -416,12 +418,17 @@ class SettingsDialog(QDialog):
                 enabled = False
                 reasons.append(whole)
             if isinstance(control, QComboBox) and pref.choice_reasons:
-                for choice, why in pref.choice_reasons().items():
-                    index = control.findData(choice)
-                    item = control.model().item(index) if index >= 0 else None
-                    if item is not None:
-                        item.setEnabled(False)
-                        item.setToolTip(why)
+                model = control.model()
+                disabled = pref.choice_reasons()
+                for index in range(control.count()):
+                    item = model.item(index)
+                    if item is None:
+                        continue
+                    choice = control.itemData(index)
+                    why = disabled.get(choice, "")
+                    item.setEnabled(not why)
+                    item.setToolTip(why)
+                    if why:
                         reasons.append(f"{control.itemText(index)}: {why}")
             control.setEnabled(enabled)
             self._set_reason(pref.key, " ".join(reasons))

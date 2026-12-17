@@ -215,3 +215,16 @@ def test_inspector_hint_strip_shrinks_and_restores(connector, qapp):
     assert not inspector.is_empty()
     assert inspector.maximumHeight() > 1000
     assert seen == [False]
+
+
+def test_surface_type_widget_properties_icon_clicked_alias(connector, qapp):
+    from optiland_gui.lens_editor import SurfaceTypeWidget
+
+    widget = SurfaceTypeWidget(
+        1, {"display_text": "Standard", "is_changeable": True}, connector
+    )
+    seen = []
+    widget.propertiesIconClicked.connect(lambda: seen.append("alias"))
+    widget.inspectorRequested.emit()
+    assert seen == ["alias"]
+    widget.deleteLater()

@@ -447,8 +447,9 @@ BACKEND = Pref(
     "Backend",
     "settings.backend",
     "Compute",
+    restart=True,
     choices=(("numpy", "NumPy"), ("torch", "PyTorch")),
-    description="Numerical backend for new calculations.",
+    description="Numerical backend for calculations.",
     choice_reasons=_torch_reason,
 )
 PRECISION = Pref(
@@ -458,6 +459,7 @@ PRECISION = Pref(
     "Precision",
     "settings.precision",
     "Compute",
+    restart=True,
     choices=(("float64", "Double (float64)"), ("float32", "Single (float32)")),
     description="Applies to the PyTorch backend only.",
 )

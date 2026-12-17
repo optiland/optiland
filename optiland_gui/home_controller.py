@@ -99,7 +99,8 @@ class HomeController:
 
     def _open_dialog(self) -> None:
         self.window.open_system_action()
-        self._to_design()
+        if self.window.connector.file_operations.busy:
+            self._to_design()
 
     def open_path(self, path: str) -> None:
         """Open a recent file after confirming that unsaved work may go."""
@@ -110,11 +111,15 @@ class HomeController:
 
     def open_sample(self, key: str) -> None:
         """Load the gallery sample ``module:Class``."""
-        if not self.window._confirm_discard_changes():
-            return
         module, _, name = key.partition(":")
-        self.window._load_sample_action(getattr(importlib.import_module(module), name))
-        self._to_design()
+        if self.window._load_sample_action(
+            getattr(importlib.import_module(module), name)
+        ):
+            self._to_design()
+
+    def shutdown(self) -> None:
+        """Stop background thumbnail work on the Home page."""
+        self.panel.shutdown()
 
     # -- recovery ------------------------------------------------------
     def attach_recovery(self, service: RecoveryService) -> None:
@@ -180,7 +185,7 @@ class HomeController:
         from optiland_gui.theme.engine import current_theme
 
         engine = current_theme()
-        self.panel._thumbs.refresh_file(path, engine.mode, engine.palette)
+        self.panel.refresh_thumbnail(path, engine.mode, engine.palette)
 
     def fill_recent_menu(self) -> None:
         """Rebuild *File > Open recent* from the list."""

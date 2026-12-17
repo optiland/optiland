@@ -7,6 +7,41 @@ import pytest
 import optiland.backend as be
 
 
+@pytest.fixture(autouse=True)
+def _isolate_gui_state(tmp_path, monkeypatch):
+    """Keep GUI tests from reading or writing real user settings, recovery or cache."""
+    from PySide6.QtCore import QSettings
+
+    from optiland_gui.services import preferences as prefs
+    from optiland_gui.services import recent_files as recents
+    from optiland_gui.services import recovery, thumbnails
+
+    prev_format = QSettings.defaultFormat()
+    qsettings_dir = tmp_path / "qsettings"
+    qsettings_dir.mkdir(exist_ok=True)
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    QSettings.setPath(
+        QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(qsettings_dir)
+    )
+
+    isolated = QSettings(str(qsettings_dir / "gui.ini"), QSettings.Format.IniFormat)
+    prev_prefs = prefs._instance
+    prev_recents = recents._instance
+    prefs.set_preferences(prefs.Preferences(isolated))
+    recents.set_recent_files(recents.RecentFiles(isolated))
+
+    rec_dir = str(tmp_path / "recovery")
+    thumb_dir = tmp_path / "thumbnails"
+    monkeypatch.setattr(recovery, "recovery_dir", lambda: rec_dir)
+    monkeypatch.setattr(thumbnails, "default_cache_dir", lambda: thumb_dir)
+    try:
+        yield
+    finally:
+        prefs.set_preferences(prev_prefs)
+        recents.set_recent_files(prev_recents)
+        QSettings.setDefaultFormat(prev_format)
+
+
 @pytest.fixture(scope="session")
 def qapp():
     """Session-scoped QApplication required by PySide6 signal/thread machinery."""

@@ -155,6 +155,7 @@ class _Emitter(QObject):
     """Signal carrier shared by worker tasks (signals are thread-safe)."""
 
     written = Signal(str)
+    write_failed = Signal(str)
     failed = Signal(str)
     found = Signal(object)
 
@@ -162,10 +163,13 @@ class _Emitter(QObject):
 class _Task(QRunnable):
     """One unit of work for the single recovery thread."""
 
-    def __init__(self, work: Callable[[], None], emitter: _Emitter) -> None:
+    def __init__(
+        self, work: Callable[[], None], emitter: _Emitter, *, is_write: bool = False
+    ) -> None:
         super().__init__()
         self._work = work
         self._emitter = emitter
+        self._is_write = is_write
         self.setAutoDelete(True)
 
     def run(self) -> None:
@@ -173,7 +177,11 @@ class _Task(QRunnable):
         try:
             self._work()
         except Exception as exc:  # noqa: BLE001 - never kill the pool thread
-            self._emitter.failed.emit(str(exc))
+            with contextlib.suppress(RuntimeError):
+                if self._is_write:
+                    self._emitter.write_failed.emit(str(exc))
+                else:
+                    self._emitter.failed.emit(str(exc))
 
 
 def _write_snapshot(path: str, record: dict) -> None:
@@ -221,10 +229,12 @@ class RecoveryService(QObject):
         self.path = os.path.join(self.directory, f"{self.session_id}.json")
         self._emitter = _Emitter(self)
         self._emitter.written.connect(self._on_written)
+        self._emitter.write_failed.connect(self._on_write_failed)
         self._emitter.failed.connect(self._on_failed)
         self._emitter.found.connect(self.found)
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)  # tasks run in submission order
+        self._closed = False
         self._in_flight = False
         self._stale = bool(connector.is_modified())  # edits since last snapshot
         self._timer = QTimer(self)
@@ -265,10 +275,16 @@ class RecoveryService(QObject):
 
     def _on_written(self, path: str) -> None:
         self._in_flight = False
-        self.written.emit(path)
+        if not self._closed:
+            self.written.emit(path)
+
+    def _on_write_failed(self, message: str) -> None:
+        self._in_flight = False
+        self._on_failed(message)
 
     def _on_failed(self, message: str) -> None:
-        self._in_flight = False
+        if self._closed:
+            return
         logger.warning("Autosave recovery failed: %s", message)
         self.failed.emit(message)
 
@@ -280,7 +296,8 @@ class RecoveryService(QObject):
             ``True`` if a snapshot was queued.
         """
         if (
-            not self.preferences.get(ENABLED_KEY)
+            self._closed
+            or not self.preferences.get(ENABLED_KEY)
             or self._in_flight
             or not self._stale
             or not self.connector.is_modified()
@@ -295,12 +312,14 @@ class RecoveryService(QObject):
         self._stale = False
         self._in_flight = True
         path = self.path
+        emitter = self._emitter
 
         def work() -> None:
             _write_snapshot(path, record)
-            self._emitter.written.emit(path)
+            with contextlib.suppress(RuntimeError):
+                emitter.written.emit(path)
 
-        self._pool.start(_Task(work, self._emitter))
+        self._pool.start(_Task(work, self._emitter, is_write=True))
         return True
 
     def _capture(self) -> dict:
@@ -333,11 +352,14 @@ class RecoveryService(QObject):
 
         The result arrives through :attr:`found`.
         """
+        if self._closed:
+            return
         directory, own = self.directory, self.session_id
         emitter = self._emitter
 
         def work() -> None:
-            emitter.found.emit(scan_recovery_files(directory, skip=own))
+            with contextlib.suppress(RuntimeError):
+                emitter.found.emit(scan_recovery_files(directory, skip=own))
 
         self._pool.start(_Task(work, emitter))
 
@@ -357,6 +379,7 @@ class RecoveryService(QObject):
         """
         self._timer.stop()
         self.discard()
+        self._closed = True
         self._pool.waitForDone(timeout_ms)
 
 

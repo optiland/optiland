@@ -225,3 +225,15 @@ def test_show_home_on_launch_pref(tmp_path, qapp):
         assert controller.launch_workspace() in (None, "design")
     finally:
         prefs.set_preferences(previous)
+
+
+def test_thumbnail_service_and_home_shutdown(panel, tmp_path):
+    cache = th.ThumbnailCache(tmp_path / "cache")
+    svc = th.ThumbnailService(cache)
+    svc.shutdown()
+    assert svc._closed is True
+    # Subsequent requests are ignored after shutdown.
+    missing = th.ThumbnailSource.for_file(str(tmp_path / "missing.json"))
+    svc.request(missing, "dark", "A")
+    assert svc.wait(500) is True
+    panel.shutdown()

@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 )
 
 import optiland.samples
+from optiland._deprecation import deprecated
 from optiland.optic import Optic
 from optiland_gui.theme.icons import icon
 
@@ -1282,6 +1283,18 @@ class MainWindow(FramelessWindow):
                     lane.shutdown()
             return
         logger.debug("Closing application.")
+        app = QApplication.instance()
+        help_filter = getattr(self, "_help_filter", None)
+        if help_filter is not None:
+            help_filter.popover.hide_now()
+            if app is not None:
+                app.removeEventFilter(help_filter)
+        shortcut_filter = getattr(self, "_shortcut_key_filter", None)
+        if shortcut_filter is not None and app is not None:
+            app.removeEventFilter(shortcut_filter)
+        home_controller = getattr(self, "home_controller", None)
+        if home_controller is not None:
+            home_controller.shutdown()
         recovery = getattr(self, "recovery", None)
         if recovery is not None:
             recovery.shutdown()
@@ -1313,6 +1326,12 @@ class MainWindow(FramelessWindow):
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+
+    @Slot()
+    @deprecated("MainWindow.show_settings()")
+    def show_settings_wip(self) -> None:
+        """Open the Settings dialog (deprecated alias for :meth:`show_settings`)."""
+        self.show_settings()
 
     def _populate_sample_menu(self, samples_menu: QMenu) -> None:
         """Fill *samples_menu* (File > Open sample) from the samples package."""
@@ -1525,16 +1544,22 @@ class MainWindow(FramelessWindow):
         if self.command_palette and self.command_palette._visible:
             self.command_palette._reposition()
 
-    def _load_sample_action(self, optic_class: type[Optic]) -> None:
+    def _load_sample_action(self, optic_class: type[Optic]) -> bool:
         """Instantiate and load the selected sample class.
 
         Args:
             optic_class: The sample :class:`~optiland.optic.Optic` subclass to load.
+
+        Returns:
+            ``True`` if the sample was loaded, ``False`` if cancelled or failed.
         """
+        if not self._confirm_discard_changes():
+            return False
         try:
             optic_instance = optic_class()
             self.connector.load_optic_from_object(optic_instance)
             print(f"Loaded sample: {optic_class.__name__}")
+            return True
 
         except Exception as e:
             msg = f"Could not load sample '{optic_class.__name__}': {e}"
@@ -1542,6 +1567,7 @@ class MainWindow(FramelessWindow):
                 self.toast_manager.notify(msg, "error")
             else:
                 QMessageBox.critical(self, "Sample Load Error", msg)
+            return False
 
     @Slot(str, str)
     def _resolve_file_candidate(self, identifier, path):

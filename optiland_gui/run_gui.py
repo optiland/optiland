@@ -26,18 +26,25 @@ from .theme import load_fonts, make_app_font
 from .utils.plot_theme import apply_token_colors
 from .widgets.splash import STAGES, StartupSplash
 
+#: Marker env var indicating ``QT_SCALE_FACTOR`` was set by Optiland itself.
+OWN_SCALE_FACTOR_ENV = "OPTILAND_GUI_SCALE_FACTOR"
+
 
 def _apply_interface_zoom() -> None:
     """Export ``QT_SCALE_FACTOR`` from the stored interface zoom.
 
     Must run before the ``QApplication`` exists. Nothing is set at 100 %, and an
-    existing ``QT_SCALE_FACTOR`` in the environment is respected.
+    externally set ``QT_SCALE_FACTOR`` (without :data:`OWN_SCALE_FACTOR_ENV`)
+    is respected.
     """
-    if "QT_SCALE_FACTOR" in os.environ:
+    if "QT_SCALE_FACTOR" in os.environ and os.environ.get(OWN_SCALE_FACTOR_ENV) != "1":
         return
+    os.environ.pop("QT_SCALE_FACTOR", None)
+    os.environ.pop(OWN_SCALE_FACTOR_ENV, None)
     zoom = read_interface_zoom()
     if zoom != 100:
         os.environ["QT_SCALE_FACTOR"] = f"{zoom / 100:g}"
+        os.environ[OWN_SCALE_FACTOR_ENV] = "1"
 
 
 def create_application(argv: list[str] | None = None) -> QApplication:
