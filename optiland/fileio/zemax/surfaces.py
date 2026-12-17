@@ -179,6 +179,9 @@ class ParaxialSurfaceHandler(BaseSurfaceHandler):
             "TYPE": self.zemax_type,
             "CURV": _curvature(float(geom.radius)),
             "PARM_1": float(surface.interaction_model.f),
+            # PARM 2 is OpticStudio's OPD mode. It changes wavefront results,
+            # not rays, and OpticStudio's own files carry 1.
+            "PARM_2": 1.0,
         }
 
 
