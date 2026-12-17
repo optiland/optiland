@@ -226,19 +226,27 @@ def _find_matches(
     name_lower = name.lower()
 
     dfi = df[
-        df["category_name"].str.lower().str.contains(name_lower, na=False)
-        | df["name"].str.lower().str.contains(name_lower, na=False)
-        | df["filename_no_ext"].str.lower().str.contains(name_lower, na=False)
+        df["category_name"].str.lower().str.contains(name_lower, na=False, regex=False)
+        | df["name"].str.lower().str.contains(name_lower, na=False, regex=False)
+        | df["filename_no_ext"]
+        .str.lower()
+        .str.contains(name_lower, na=False, regex=False)
     ].copy()
 
     if reference:
         ref_lower = reference.lower()
         dfi = dfi[
-            dfi["category_name"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["category_name_full"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["reference"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["name"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["filename"].str.lower().str.contains(ref_lower, na=False)
+            dfi["category_name"]
+            .str.lower()
+            .str.contains(ref_lower, na=False, regex=False)
+            | dfi["category_name_full"]
+            .str.lower()
+            .str.contains(ref_lower, na=False, regex=False)
+            | dfi["reference"]
+            .str.lower()
+            .str.contains(ref_lower, na=False, regex=False)
+            | dfi["name"].str.lower().str.contains(ref_lower, na=False, regex=False)
+            | dfi["filename"].str.lower().str.contains(ref_lower, na=False, regex=False)
         ]
 
     if min_wavelength is not None:
