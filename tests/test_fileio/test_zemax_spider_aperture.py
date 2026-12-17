@@ -159,7 +159,7 @@ class TestRoundTrip:
         out = tmp_path / "round_trip.zmx"
         save_zemax_file(optic, str(out))
         records = {}
-        for line in out.read_text(encoding="utf-8").splitlines():
+        for line in out.read_text(encoding="utf-16").splitlines():
             tokens = line.split()
             if tokens and tokens[0] in ("SPID", "OBDC", "CLAP", "OBSC"):
                 fields = tokens[1:4] if tokens[0] == "SPID" else tokens[1:3]
