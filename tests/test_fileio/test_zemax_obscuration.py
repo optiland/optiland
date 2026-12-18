@@ -73,7 +73,7 @@ def _passes(optic, x: float = 0.0, y: float = 0.0) -> bool:
 def _round_trip(optic, tmp_path):
     out = tmp_path / "round_trip.zmx"
     save_zemax_file(optic, str(out))
-    return load_zemax_file(str(out)), out.read_text(encoding="utf-8")
+    return load_zemax_file(str(out)), out.read_text(encoding="utf-16")
 
 
 class TestCentralObscuration:

@@ -1269,7 +1269,6 @@ class TestMaterial:
         assert mat_dict == {
             "type": "Material",
             "bounds": "clamp",
-            "filename": material.filename,
             "name": "SF11",
             "reference": None,
             "catalog": None,

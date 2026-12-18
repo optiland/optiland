@@ -17,6 +17,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import contextlib
 import os
 from typing import Any
 
@@ -238,6 +239,18 @@ class ClickableLabel(QLabel):
         super().mousePressEvent(event)
 
 
+def _unregister_kernel_events(state: list[Any]) -> None:
+    """Detach IPython shell event callbacks at most once."""
+    if not state:
+        return
+    events, callbacks = state
+    state.clear()
+    for event_name, callback in callbacks:
+        with contextlib.suppress(ValueError, RuntimeError):
+            if callback in events.callbacks.get(event_name, ()):
+                events.unregister(event_name, callback)
+
+
 class PythonTerminalWidget(QWidget):
     """An integrated Python scripting widget with an editor and console.
 
@@ -285,8 +298,21 @@ class PythonTerminalWidget(QWidget):
             self.kernel_manager.kernel.shell.push(self.injected_variables)
 
         events = self.kernel_manager.kernel.shell.events
-        events.register("pre_run_cell", self._on_kernel_will_execute)
-        events.register("post_run_cell", self._on_kernel_execute)
+        will_cb = self._on_kernel_will_execute
+        done_cb = self._on_kernel_execute
+        events.register("pre_run_cell", will_cb)
+        events.register("post_run_cell", done_cb)
+        # InteractiveShell is a process-wide singleton, so detach callbacks on
+        # both explicit shutdown and widget destruction.
+        state: list[Any] = [
+            events,
+            (
+                ("pre_run_cell", will_cb),
+                ("post_run_cell", done_cb),
+            ),
+        ]
+        self._kernel_event_state = state
+        self.destroyed.connect(lambda *_, st=state: _unregister_kernel_events(st))
 
         self._define_themes()
         self._setup_ui()
@@ -784,6 +810,9 @@ class PythonTerminalWidget(QWidget):
 
     def shutdown_kernel(self) -> None:
         """Shut down the Jupyter kernel cleanly on application exit."""
+        state = getattr(self, "_kernel_event_state", None)
+        if state is not None:
+            _unregister_kernel_events(state)
         if self.kernel_client and self.kernel_client.channels_running:
             self.kernel_client.stop_channels()
         if self.kernel_manager and self.kernel_manager.is_alive():

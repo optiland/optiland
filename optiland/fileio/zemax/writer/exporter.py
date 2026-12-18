@@ -41,7 +41,7 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
     """
     model = OpticToZemaxConverter(optic).convert()
     lines = ZemaxFileEncoder(model).encode()
-    with open(filepath, "w", encoding="utf-8") as fh:
+    with open(filepath, "w", encoding="utf-16") as fh:
         fh.write("\n".join(lines))
 
 

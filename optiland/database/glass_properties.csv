@@ -1389,7 +1389,7 @@ TPH55,ohara,1.755502,1.76259576544,25.066156,24.8587781799,0.62055822183,0.0197,
 YGH51,ohara,1.754998,1.75843644532,52.326713,52.0890094932,0.547944215288,-0.00784225344562,,,0.334,2.325,True,catalog,derived,catalog,derived,derived,derived,missing,missing
 YGH52,ohara,1.7865,1.79024631239,50.001717,49.7569853434,0.551348622264,-0.00834848974192,,,0.334,2.325,True,catalog,derived,catalog,derived,derived,derived,missing,missing
 AF32ECO,schott,1.511531,1.51348176487,62.574031,62.3748643029,0.534991084495,-0.00355939536298,,2.43,0.31,2.325,True,catalog,derived,catalog,derived,derived,derived,missing,catalog
-B270,schott,,1.52509979754,,58.345971401,,,,,0.43583,0.65627,False,missing,derived,missing,derived,missing,missing,missing,missing
+B270,schott,1.52308001579,1.52520879343,58.5713688324,58.3013185389,0.545426492436,0.000143534811979,,,0.334,2.5,False,derived,derived,derived,derived,derived,derived,missing,missing
 BAFN6,schott,1.589,1.59188961594,48.45,48.1550216079,0.562485245863,0.0002,1.50667505497e-06,3.17,0.35,2.325,True,catalog,derived,catalog,derived,derived,catalog,derived,catalog
 BK7G18,schott,1.51975,1.52169966172,63.58,63.3647448331,0.537597197302,0.0007,1.26567290513e-06,2.52,0.38,2.5,True,catalog,derived,catalog,derived,derived,catalog,derived,catalog
 BOROFLOAT33,schott,1.4714399402,1.47314983514,65.7524803155,65.5349807982,0.529966240879,-0.00323808722975,,,0.36501,1.55,False,derived,derived,derived,derived,derived,derived,missing,missing
