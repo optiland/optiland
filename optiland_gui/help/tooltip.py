@@ -1,10 +1,16 @@
-"""Rich tooltip popover and the application-level filter that shows it.
+"""Rich tooltip popover and the event filter that shows it.
 
 A widget opts in with the dynamic property ``helpKey``. Header sections use the
 ``helpPrefix`` property (key = prefix + slug of the section text) and table
 cells or header sections can carry the key in the model under
 :data:`HELP_ROLE`. Plain ``setToolTip`` strings keep working for anything
 without a help key.
+
+The filter is never installed on the ``QApplication``: a Python application
+filter is called for every event of every object, including C++-internal
+objects that are still being constructed (QtWebEngine creates such children),
+and PySide6 crashes while wrapping them. :meth:`HelpTooltipFilter.watch`
+installs it on the widgets that carry help instead.
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QComboBox,
     QFrame,
     QHeaderView,
     QLabel,
@@ -165,7 +172,9 @@ def _is_text_input(widget: QWidget | None) -> bool:
 
 
 class HelpTooltipFilter(QObject):
-    """Application-level filter that shows :class:`HelpPopover` on hover.
+    """Event filter that shows :class:`HelpPopover` on hover.
+
+    Install it on widgets with :meth:`watch` or :meth:`watch_tree`.
 
     Args:
         delay_ms: Hover delay before the popover appears.
@@ -185,6 +194,42 @@ class HelpTooltipFilter(QObject):
         self._timer.setInterval(delay_ms)
         self._timer.timeout.connect(self._fire)
         self._pending: tuple[str, QRect] | None = None
+
+    # -- installation ----------------------------------------------------
+    def watch(self, widget: QWidget) -> None:
+        """Install the filter on *widget* and the parts that receive its events.
+
+        Item views also watch their viewport and headers, and combo boxes their
+        popup list, because those get the hover and tooltip events.
+
+        Args:
+            widget: Widget that carries (or hosts cells with) help keys.
+        """
+        widget.installEventFilter(self)
+        if isinstance(widget, QAbstractItemView):
+            widget.viewport().installEventFilter(self)
+            for name in ("horizontalHeader", "verticalHeader"):
+                header = getattr(widget, name, None)
+                if header is not None:
+                    header().installEventFilter(self)
+        elif isinstance(widget, QComboBox):
+            self.watch(widget.view())
+
+    def watch_tree(self, root: QWidget) -> None:
+        """Watch every widget under *root* that carries or hosts help.
+
+        Args:
+            root: Top-level widget to scan; safe to call again after rebuilds.
+        """
+        for widget in root.findChildren(QWidget):
+            if (
+                widget.property("helpKey")
+                or isinstance(
+                    widget, QAbstractItemView | QHeaderView | QMenu | QComboBox
+                )
+                or self._widget_key(widget) is not None
+            ):
+                self.watch(widget)
 
     # -- key resolution ------------------------------------------------
     @staticmethod
@@ -311,14 +356,38 @@ class HelpTooltipFilter(QObject):
         return False
 
 
+_active: HelpTooltipFilter | None = None
+
+
+def active_help_filter() -> HelpTooltipFilter | None:
+    """Return the filter made by :func:`install_help_tooltips`, if any."""
+    return _active
+
+
 def install_help_tooltips(app: QApplication | None = None, **kw) -> HelpTooltipFilter:
-    """Install the rich tooltip filter on *app* and return it.
+    """Create the rich tooltip filter and make it the active one.
+
+    The filter is parented to *app* but not installed on it; call
+    :meth:`HelpTooltipFilter.watch_tree` (or ``apply_help_keys``) to attach it
+    to widgets.
 
     Args:
         app: Application; defaults to the running instance.
         **kw: Forwarded to :class:`HelpTooltipFilter`.
     """
+    global _active
     app = app or QApplication.instance()
-    flt = HelpTooltipFilter(parent=app, **kw)
-    app.installEventFilter(flt)
-    return flt
+    _active = HelpTooltipFilter(parent=app, **kw)
+    return _active
+
+
+def release_help_tooltips(flt: HelpTooltipFilter) -> None:
+    """Forget *flt* as the active filter and hide its popover.
+
+    Args:
+        flt: Filter returned by :func:`install_help_tooltips`.
+    """
+    global _active
+    flt.popover.hide_now()
+    if _active is flt:
+        _active = None

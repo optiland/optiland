@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.help.tooltip import active_help_filter
 from optiland_gui.services import preferences as prefs
 from optiland_gui.utils.variants import set_variant
 
@@ -244,6 +245,9 @@ class SettingsDialog(QDialog):
         label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         control = self._make_control(pref)
         control.setProperty("helpKey", pref.help_key)
+        help_filter = active_help_filter()
+        if help_filter is not None:
+            help_filter.watch(control)
         control.setAccessibleName(pref.label)
         label.setBuddy(control)
         self._controls[pref.key] = control

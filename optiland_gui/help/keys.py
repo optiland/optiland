@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QComboBox, QWidget
 
 from optiland_gui.help.registry import get_help, slug
-from optiland_gui.help.tooltip import HELP_ROLE
+from optiland_gui.help.tooltip import HELP_ROLE, active_help_filter
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QMainWindow
@@ -91,3 +91,6 @@ def apply_help_keys(window: QMainWindow) -> None:
         table = getattr(widget, "tableWidget", None) if cls == "LensEditor" else None
         if table is not None:
             table.horizontalHeader().setProperty("helpPrefix", "lde")
+    help_filter = active_help_filter()
+    if help_filter is not None:
+        help_filter.watch_tree(window)
