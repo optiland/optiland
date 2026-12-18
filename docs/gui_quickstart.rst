@@ -305,7 +305,7 @@ notifications when the three-card stack is full. Information, success, and
 warning notifications disappear automatically after seven seconds.
 
 Settings, Light Theme, and Dark Theme
-------------------------------------
+-------------------------------------
 
 Open **Settings** from the bottom of the navigation rail to configure
 **Appearance** (Theme, Density, Interface zoom, Reduce motion), **Layout**,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QObject, QRect, QSettings, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, QSettings, Qt
 
 from optiland_gui.services import preferences as prefs
 from optiland_gui.services.preference_apply import PreferenceApplier
@@ -61,13 +61,17 @@ def test_size_class_pref_is_enabled_and_applies_live(tmp_path, qapp):
             def reapply_size_class(self) -> None:
                 calls.append(service.get("layout/size_class"))
 
-        applier = PreferenceApplier(_DummyWindow(), service)  # type: ignore[arg-type]
+        window = _DummyWindow()
+        applier = PreferenceApplier(window, service)  # type: ignore[arg-type]
         service.set("layout/size_class", "compact")
         service.set("layout/size_class", "wide")
         assert calls == ["compact", "wide"]
         applier.deleteLater()
+        window.deleteLater()
     finally:
         prefs.set_preferences(previous)
+        # Destroy the objects now, not during a later test's teardown.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_panel_manager_specs_adapt_per_size_class(qapp, workspace):
