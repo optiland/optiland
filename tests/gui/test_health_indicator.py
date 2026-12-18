@@ -118,9 +118,7 @@ def test_health_service_skips_while_optimizing_and_resumes(qapp) -> None:
 
     connector._optimizing = False
     service.set_optimization_running(False)
-    _wait_until(
-        lambda: len(connector.calculation_jobs.submitted) == 1, timeout_ms=1000
-    )
+    _wait_until(lambda: len(connector.calculation_jobs.submitted) == 1, timeout_ms=1000)
 
     req = connector.calculation_jobs.submitted[0]
     assert req.target == "health"
