@@ -13,6 +13,7 @@ import optiland.backend as be
 from optiland import distribution
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
+from optiland.physical_apertures import RadialAperture
 from optiland.samples.eyepieces import EyepieceErfle
 from optiland.samples.objectives import CookeTriplet, DoubleGauss
 from optiland.wavefront import OPD, OPDFan, Wavefront, WavefrontData, ZernikeOPD
@@ -267,6 +268,30 @@ class TestZernikeOPD:
         assert_allclose(c[2], 0.14504379704525455)
         assert_allclose(c[6], -1.160298338689596e-13)
         assert_allclose(c[24], -0.0007283668376039182)
+
+    @staticmethod
+    def _clipped_cooke_triplet(r_min, r_max):
+        """Cooke triplet with a ring aperture on the stop that clips rays."""
+        optic = CookeTriplet()
+        stop = next(s for s in optic.surfaces if s.is_stop)
+        stop.aperture = RadialAperture(r_max=r_max, r_min=r_min)
+        return optic
+
+    def test_zernike_opd_no_valid_rays_raises(self, set_test_backend):
+        # a ring aperture so narrow that no ray of the bundle passes
+        optic = self._clipped_cooke_triplet(r_min=0.0005, r_max=0.001)
+        with pytest.raises(ValueError, match="No valid rays"):
+            ZernikeOPD(optic, (0, 0), 0.55, num_rings=6, num_terms=37)
+
+    def test_zernike_opd_partly_vignetted_fits_valid_rays(self, set_test_backend):
+        # r_max = 2 mm keeps 37 of the 127 rays
+        optic = self._clipped_cooke_triplet(r_min=0.0, r_max=2.0)
+        zernike_opd = ZernikeOPD(optic, (0, 0), 0.55, num_rings=6, num_terms=37)
+        data = zernike_opd.get_data(zernike_opd.fields[0], zernike_opd.wavelengths[0])
+        num_valid = int(be.sum(data.intensity > 0))
+        assert 0 < num_valid < 127
+        assert zernike_opd.num_pts == num_valid
+        assert be.all(be.isfinite(zernike_opd.coeffs))
 
     def test_zernike_xy_symmetry(self, set_test_backend):
         optic = CookeTriplet()
