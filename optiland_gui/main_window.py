@@ -440,6 +440,17 @@ class MainWindow(FramelessWindow):
             self.connector.file_operations, self
         )
         self.statusBar().addWidget(self.file_operation_status, 1)
+
+        from optiland_gui.services.health_service import HealthService
+        from optiland_gui.widgets.health_indicator import HealthIndicator
+
+        self.health_service = HealthService(self.connector, self)
+        self.panel_manager.dash_panel.set_health_service(self.health_service)
+        self.health_indicator = HealthIndicator(self)
+        self.statusBar().addPermanentWidget(self.health_indicator)
+        self.health_service.updated.connect(self.health_indicator.set_checks)
+        self.health_service.computing.connect(self.health_indicator.set_computing)
+        self.health_indicator.issueClicked.connect(self._on_health_issue_clicked)
         self.connector.file_operations.completed.connect(
             self._update_project_name_in_title_bar
         )
@@ -475,6 +486,29 @@ class MainWindow(FramelessWindow):
         self._initial_narrow_check_done = False
         self._update_project_name_in_title_bar()
         self._start_home()
+        if self.connector.get_optic() is not None:
+            self.health_service.schedule()
+
+    @Slot(dict)
+    def _on_health_issue_clicked(self, issue: dict) -> None:
+        """Select the affected surface in Lens Editor when an issue is clicked."""
+        self._show_workspace("design")
+        dock = getattr(self.panel_manager, "lens_editor_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
+        surfaces = issue.get("surfaces") or []
+        if not surfaces:
+            return
+        editor = getattr(self.panel_manager, "lens_editor", None)
+        table = getattr(editor, "tableWidget", None)
+        if table is not None:
+            row = int(surfaces[0])
+            if 0 <= row < table.rowCount():
+                table.selectRow(row)
+                item = table.item(row, 0)
+                if item is not None:
+                    table.scrollToItem(item)
 
     def _start_home(self) -> None:
         """Wire the Home page and open the start-up workspace."""

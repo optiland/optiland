@@ -762,11 +762,24 @@ class DashPanel(QWidget):
         self._timer.timeout.connect(self._submit)
 
         self.jobs = connector.calculation_jobs
+        self._health_service = None
         self.jobs.finished.connect(self._on_finished)
         connector.document_state.committed.connect(self._on_document_committed)
         connector.opticLoaded.connect(self._on_optic_loaded)
         connector.opticLoaded.connect(self.refresh)
         self.set_theme(self.theme)
+
+    def set_health_service(self, service) -> None:
+        """Attach the shared :class:`HealthService` to sync Dash and status bar."""
+        if self._health_service is service:
+            return
+        if self._health_service is not None:
+            self._health_service.updated.disconnect(self._present_health)
+        self._health_service = service
+        if service is not None:
+            service.updated.connect(self._present_health)
+            if service.checks:
+                self._present_health(service.checks)
 
     # ------------------------------------------------------------------
     # Visibility and refresh scheduling
@@ -927,7 +940,11 @@ class DashPanel(QWidget):
         section("mtf", self.mtf_plot.set_data)
         section("system", self._present_system)
         self._present_hero(data.get("hero"), data.get("system"))
-        self._present_health(data.get("health"))
+        health = data.get("health")
+        if health is not None and self._health_service is not None:
+            self._health_service.publish(health)
+        else:
+            self._present_health(health)
         merit = data.get("merit")
         merit_card = self.cards["merit"]
         merit_card.wanted = merit is not None or "merit" in errors

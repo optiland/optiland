@@ -58,6 +58,7 @@ from .layout_presenter import (
     style_chief_rays,
 )
 from .services.job_records import OpticSnapshot
+from .services.preferences import Pref, preferences, register_pref
 from .utils.plot_theme import style_figure
 from .utils.variants import set_variant
 from .widgets.layout_job_view import LayoutJobView
@@ -65,6 +66,57 @@ from .widgets.ray_count import RayCountSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+PREF_RAY_COLOR_MODE = Pref(
+    "viewer/ray_color_mode",
+    str,
+    "field",
+    "Ray color mode",
+    "",
+    "Viewer",
+    choices=(("field", "Field"), ("wavelength", "Wavelength")),
+)
+PREF_NUM_RAYS = Pref(
+    "viewer/num_rays",
+    int,
+    3,
+    "Number of rays",
+    "",
+    "Viewer",
+    minimum=1,
+    maximum=101,
+)
+PREF_HIGHLIGHT_CHIEF = Pref(
+    "viewer/highlight_chief_ray",
+    bool,
+    True,
+    "Highlight chief ray",
+    "",
+    "Viewer",
+)
+PREF_QUALITY_3D = Pref(
+    "viewer/quality_3d",
+    str,
+    "medium",
+    "3D quality",
+    "",
+    "Viewer",
+    choices=(("low", "Low"), ("medium", "Medium"), ("high", "High")),
+)
+
+
+def _register_viewer_prefs() -> None:
+    """Register Viewer preferences into the global registry."""
+    for pref in (
+        PREF_RAY_COLOR_MODE,
+        PREF_NUM_RAYS,
+        PREF_HIGHLIGHT_CHIEF,
+        PREF_QUALITY_3D,
+    ):
+        register_pref(pref)
+
+
+_register_viewer_prefs()
 
 
 def _create_render_window() -> Any:
@@ -437,8 +489,9 @@ class MatplotlibViewer(QWidget):
         settings_layout = QVBoxLayout(self.settings_area)
         self.settings_form_layout = QFormLayout()
 
+        prefs = preferences()
         self.num_rays_spinbox = RayCountSpinBox()
-        self.num_rays_spinbox.setValue(3)
+        self.num_rays_spinbox.setValue(int(prefs.get(PREF_NUM_RAYS.key)))
         self.settings_form_layout.addRow("Num Rays:", self.num_rays_spinbox)
 
         self.dist_combo = QComboBox()
@@ -447,16 +500,28 @@ class MatplotlibViewer(QWidget):
         self.dist_combo.currentTextChanged.connect(
             self.num_rays_spinbox.set_distribution
         )
+
+        self.color_by_combo = QComboBox()
+        self.color_by_combo.setObjectName("ray_color_mode")
+        self.color_by_combo.addItem("Field", "field")
+        self.color_by_combo.addItem("Wavelength", "wavelength")
+        mode_index = self.color_by_combo.findData(prefs.get(PREF_RAY_COLOR_MODE.key))
+        if mode_index >= 0:
+            self.color_by_combo.setCurrentIndex(mode_index)
+        self.color_by_combo.currentIndexChanged.connect(self.plot_optic)
+        self.settings_form_layout.addRow("Color by:", self.color_by_combo)
+
         self._chief_ray_artists = []
         self.chief_ray_checkbox = QCheckBox("Highlight chief ray")
         self.chief_ray_checkbox.setObjectName("highlight_chief_ray")
-        self.chief_ray_checkbox.setChecked(True)
+        self.chief_ray_checkbox.setChecked(bool(prefs.get(PREF_HIGHLIGHT_CHIEF.key)))
         self.chief_ray_checkbox.setToolTip(
             "Draw each field's pupil-center ray in blue above the other 2D rays. "
             "The chief is included in Num Rays; unchecking restores its normal style."
         )
         self.chief_ray_checkbox.toggled.connect(lambda: style_chief_rays(self))
         self.settings_form_layout.addRow(self.chief_ray_checkbox)
+        prefs.changed.connect(self._on_pref_changed)
 
         apply_button = QPushButton("Apply")
         set_variant(apply_button, "secondary")
@@ -639,7 +704,26 @@ class MatplotlibViewer(QWidget):
         return {
             "num_rays": self.num_rays_spinbox.value(),
             "distribution": self.dist_combo.currentText(),
+            "color_mode": self.color_by_combo.currentData() or "field",
         }
+
+    @Slot(str)
+    def _on_pref_changed(self, key: str) -> None:
+        """Synchronize viewer controls when a Viewer preference changes."""
+        prefs = preferences()
+        if key == PREF_RAY_COLOR_MODE.key:
+            idx = self.color_by_combo.findData(prefs.get(key))
+            if idx >= 0 and idx != self.color_by_combo.currentIndex():
+                self.color_by_combo.setCurrentIndex(idx)
+        elif key == PREF_NUM_RAYS.key:
+            val = int(prefs.get(key))
+            if val != self.num_rays_spinbox.value():
+                self.num_rays_spinbox.setValue(val)
+                self.plot_optic()
+        elif key == PREF_HIGHLIGHT_CHIEF.key:
+            checked = bool(prefs.get(key))
+            if checked != self.chief_ray_checkbox.isChecked():
+                self.chief_ray_checkbox.setChecked(checked)
 
     def _present_layout(self, data, context, restyle=False, *, reset=False):
         if self._preview_active and not self._preview_paused:
@@ -914,9 +998,19 @@ class VTKViewer(QWidget):
         self.layout_job = LayoutJobView(
             self, "3d", self.layout, self._layout_parameters, self._present_layout
         )
+        preferences().changed.connect(self._on_pref_changed)
 
     def _layout_parameters(self):
-        return {}
+        prefs = preferences()
+        return {
+            "color_mode": prefs.get(PREF_RAY_COLOR_MODE.key),
+            "quality_3d": prefs.get(PREF_QUALITY_3D.key),
+        }
+
+    @Slot(str)
+    def _on_pref_changed(self, key: str) -> None:
+        if key in {PREF_RAY_COLOR_MODE.key, PREF_QUALITY_3D.key}:
+            self.render_optic()
 
     def set_interaction_state(self, state):
         if self.highlight_controller is not None:
