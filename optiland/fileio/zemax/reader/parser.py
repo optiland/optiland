@@ -80,6 +80,7 @@ class ZemaxDataParser:
             "DIAM": self._read_diameter,
             "MODE": self._read_mode,
             "GCAT": self._read_glass_catalog,
+            "RAIM": self._read_ray_aiming,
             "FWGN": self._read_field_weights,
             "VDXN": self._read_vignette_decenter_x,
             "VDYN": self._read_vignette_decenter_y,
@@ -455,6 +456,13 @@ class ZemaxDataParser:
     def _read_mode(self, data: list[str]) -> None:
         if data[1] != "SEQ":
             raise ValueError("Only sequential mode is supported.")
+
+    def _read_ray_aiming(self, data: list[str]) -> None:
+        # RAIM 0 <mode> ...: OpticStudio writes 0 first; the mode is 0 (off),
+        # 1 (paraxial) or 2 (real ray aiming).
+        modes = {"0": "off", "1": "paraxial", "2": "real"}
+        if len(data) > 2 and data[2] in modes:
+            self.data_model.ray_aiming = modes[data[2]]
 
     def _read_glass_catalog(self, data: list[str]) -> None:
         self.data_model.glass_catalogs = data[1:]
