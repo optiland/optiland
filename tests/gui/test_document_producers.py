@@ -61,7 +61,7 @@ def test_system_property_actions_commit_once_and_refresh_their_tables(qapp):
         waves.tableWavelengths.setCurrentCell(1, 0)
         waves.set_primary_wavelength()
         assert waves.tableWavelengths.item(1, 2).text() == "Yes"
-        waves.tableWavelengths.setCurrentCell(1, 0)
+        waves.tableWavelengths.setCurrentCell(0, 0)  # the primary cannot be removed
         waves.remove_wavelength()
         assert waves.tableWavelengths.rowCount() == 1
         assert connector.get_optic().wavelengths.primary_index == 0
