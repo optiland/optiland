@@ -411,7 +411,7 @@ class PanelManager:
             "Materials",
             _row(
                 (24, "materials_design"),
-                (46, _column((78, "materials_map"), (22, "materials_strip"))),
+                (46, _column((72, "materials_map"), (28, "materials_strip"))),
                 (30, "materials_card"),
             ),
             focus="materials_map",
@@ -424,7 +424,7 @@ class PanelManager:
                     "Materials",
                     _row(
                         (24, "materials_design"),
-                        (48, _column((76, "materials_map"), (24, "materials_strip"))),
+                        (48, _column((72, "materials_map"), (28, "materials_strip"))),
                         (28, "materials_card"),
                     ),
                     focus="materials_map",
@@ -434,7 +434,7 @@ class PanelManager:
                     "Materials",
                     _row(
                         (22, "materials_design"),
-                        (50, _column((78, "materials_map"), (22, "materials_strip"))),
+                        (50, _column((72, "materials_map"), (28, "materials_strip"))),
                         (28, "materials_card"),
                     ),
                     focus="materials_map",
@@ -951,11 +951,15 @@ class PanelManager:
         if layout is None or spec.focus not in docks:
             raise ValueError(f"Workspace {name!r} has no available docks")
         window = self.main_window
-        if self.current_workspace == "materials" and hasattr(
-            self, "materials_strip_dock"
+        if (
+            self.current_workspace == "materials"
+            and hasattr(self, "materials_strip_dock")
+            and getattr(self, "_materials_strip_auto_shown", None) is not None
         ):
-            # Keep a user's toggle of the dispersion strip across workspaces.
-            self._materials_strip_remembered = not self.materials_strip_dock.isHidden()
+            visible_now = not self.materials_strip_dock.isHidden()
+            # Only remember explicit user toggles, not height-based auto-hiding.
+            if visible_now != self._materials_strip_auto_shown:
+                self._materials_strip_remembered = visible_now
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
         try:
@@ -981,12 +985,12 @@ class PanelManager:
             if name == "materials" and getattr(self, "materials_panel", None):
                 self.materials_panel.activate()
                 remembered = getattr(self, "_materials_strip_remembered", None)
-                if remembered is None:
-                    # Only the first activation applies the height default.
-                    remembered = self.materials_panel.strip_should_show(
-                        self.main_window.height()
-                    )
-                self.materials_strip_dock.setVisible(remembered)
+                auto_show = self.materials_panel.strip_should_show(
+                    self.main_window.height()
+                )
+                self._materials_strip_auto_shown = auto_show
+                show_strip = auto_show if remembered is None else remembered
+                self.materials_strip_dock.setVisible(show_strip)
             sidebar_widget = getattr(self, "sidebar_content_widget", None)
             if sidebar_widget is not None:
                 sidebar_widget.select(name)

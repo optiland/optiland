@@ -238,6 +238,7 @@ class CalculationJobs(QObject):
         cancel_on_document_change: bool = True,
         document_token: DocumentToken | None = None,
         context: Any = None,
+        priority: str = "normal",
     ) -> JobRequest:
         """Queue detached inputs; replace previews while keeping explicit FIFO jobs."""
         if self._closed:
@@ -260,6 +261,7 @@ class CalculationJobs(QObject):
             pickle.loads(pickle.dumps(parameters, protocol=5)),
             cancel_on_document_change,
             context,
+            priority=priority,
         )
         self._pending.append(request)
         self.state_changed.emit(request, "queued")
@@ -276,6 +278,12 @@ class CalculationJobs(QObject):
             request.snapshot is None
             or request.snapshot.backend == BackendConfig.capture()
         )
+
+    def has_target(self, target: str) -> bool:
+        """Return ``True`` if *target* is currently active or queued."""
+        if self._active is not None and self._active.target == target:
+            return True
+        return any(req.target == target for req in self._pending)
 
     def _is_live_target(self, request: JobRequest) -> bool:
         """Whether *request* still matches the open document and its target."""
@@ -330,14 +338,31 @@ class CalculationJobs(QObject):
     def _dispatch(self) -> None:
         if self._closed or self._active is not None or not self._pending:
             return
-        request = self._pending[0]
+        # Prefer normal-priority jobs over low-priority background jobs (e.g. health).
+        idx = 0
+        for i, candidate in enumerate(self._pending):
+            if getattr(candidate, "priority", "normal") != "low":
+                idx = i
+                break
+        if idx > 0:
+            self._pending.rotate(-idx)
+            request = self._pending[0]
+            self._pending.rotate(idx)
+        else:
+            request = self._pending[0]
         eligible = (
             request.generation == self._generations.get(request.target, 0)
             and self._visible.get(request.target, True)
             and (not request.cancel_on_document_change or self.is_current(request))
         )
         if not eligible:
-            self._terminal(self._pending.popleft(), "cancelled")
+            if idx > 0:
+                self._pending.rotate(-idx)
+                dropped = self._pending.popleft()
+                self._pending.rotate(idx)
+            else:
+                dropped = self._pending.popleft()
+            self._terminal(dropped, "cancelled")
             QTimer.singleShot(0, self._dispatch)
             return
         if self._process is None:
@@ -345,7 +370,12 @@ class CalculationJobs(QObject):
             return
         if not self._ready:
             return
-        request = self._pending.popleft()
+        if idx > 0:
+            self._pending.rotate(-idx)
+            request = self._pending.popleft()
+            self._pending.rotate(idx)
+        else:
+            request = self._pending.popleft()
         self._active = request
         self._cancelling = False
         try:

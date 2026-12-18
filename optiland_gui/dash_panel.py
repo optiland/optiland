@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.services.job_records import OpticSnapshot
+from optiland_gui.theme.motion import is_reduce_motion, motion_duration
 from optiland_gui.theme.tokens import MODES, resolve_tokens
 from optiland_gui.utils.variants import set_variant
 from optiland_gui.widgets.merit_table import operand_display_name
@@ -451,11 +452,14 @@ class DashCard(QFrame):
             self._fade_in()
 
     def _fade_in(self) -> None:
+        if is_reduce_motion():
+            self.body.setGraphicsEffect(None)
+            return
         effect = QGraphicsOpacityEffect(self.body)
         effect.setOpacity(0.0)
         self.body.setGraphicsEffect(effect)
         animation = QPropertyAnimation(effect, b"opacity", self)
-        animation.setDuration(self.FADE_MS)
+        animation.setDuration(motion_duration("dur-slow") or self.FADE_MS)
         animation.setStartValue(0.0)
         animation.setEndValue(1.0)
         animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -886,7 +890,7 @@ class DashPanel(QWidget):
         if not self.jobs.is_current(result.request):
             self.refresh()
             return
-        self.present(result.data)
+        self.present(result.data, document_token=result.request.document)
 
     def _fail(self, message: str) -> None:
         self._set_state("error")
@@ -914,7 +918,7 @@ class DashPanel(QWidget):
     # ------------------------------------------------------------------
     # Presentation
     # ------------------------------------------------------------------
-    def present(self, data: dict) -> None:
+    def present(self, data: dict, document_token=None) -> None:
         """Install a finished calculation into the cards.
 
         Args:
@@ -942,7 +946,7 @@ class DashPanel(QWidget):
         self._present_hero(data.get("hero"), data.get("system"))
         health = data.get("health")
         if health is not None and self._health_service is not None:
-            self._health_service.publish(health)
+            self._health_service.publish(health, document_token=document_token)
         else:
             self._present_health(health)
         merit = data.get("merit")

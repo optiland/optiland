@@ -224,3 +224,39 @@ def test_newer_edit_cancels_in_flight_auto_run(panel, qapp, monkeypatch):
     assert len(jobs.submissions) == 3
     second_auto_req = jobs.submissions[2]
     assert second_auto_req.document != first_auto_req.document
+
+    # Late completion of Edit 1 must be ignored and not overwrite result_token.
+    from optiland_gui.services.job_records import JobResult
+
+    assert first_auto_req.cancel_on_document_change is True
+    panel._analysis_finished(
+        page["page_id"],
+        JobResult(first_auto_req, "succeeded", data=result_data()),
+    )
+    assert page.get("result_token") != first_auto_req.document
+
+
+def test_interrupted_pick_auto_run_reruns_and_auto_refresh_preserves_draft(
+    panel, qapp, monkeypatch
+):
+    clock = iter([10.0, 10.1, 20.0, 20.1])
+    monkeypatch.setattr(
+        "optiland_gui.analysis_panel.time.monotonic", lambda: next(clock)
+    )
+    jobs = panel.connector.calculation_jobs
+    panel.analysisTypeCombo.setCurrentText("Ray Fan")
+    page = panel.analysis_results_pages[0]
+
+    # Edit before initial auto-pick finishes triggers a rerun instead of empty state.
+    panel.connector.document_state.change()
+    assert len(jobs.submissions) == 2
+    jobs.complete(page["page_id"], result_data())
+    qapp.processEvents()
+
+    # Unapplied draft settings survive auto-refresh.
+    page["settings_dirty"] = True
+    page["draft_settings"] = {"num_rays": 99}
+    panel.connector.document_state.change()
+    assert len(jobs.submissions) == 3
+    assert page["settings_dirty"] is True
+    assert page["draft_settings"] == {"num_rays": 99}

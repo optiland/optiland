@@ -69,8 +69,13 @@ class HealthService(QObject):
         connector.opticLoaded.connect(self._on_optic_loaded)
 
         opt_service = getattr(connector, "optimization_service", None)
-        if opt_service is not None and hasattr(opt_service, "stateChanged"):
-            opt_service.stateChanged.connect(self._on_optimization_state_changed)
+        if opt_service is not None:
+            if hasattr(opt_service, "stateChanged"):
+                opt_service.stateChanged.connect(self._on_optimization_state_changed)
+            if hasattr(opt_service, "completed"):
+                opt_service.completed.connect(self._on_optimization_settled)
+            if hasattr(opt_service, "failed"):
+                opt_service.failed.connect(self._on_optimization_settled)
 
     @property
     def checks(self) -> list[dict]:
@@ -110,6 +115,13 @@ class HealthService(QObject):
     @Slot(str)
     def _on_optimization_state_changed(self, state: str) -> None:
         self.set_optimization_running(state == "running")
+
+    @Slot()
+    def _on_optimization_settled(self, *_: object) -> None:
+        """Flush deferred health checks once optimization finishes committing."""
+        if self._dirty and not self._is_connector_optimizing():
+            self._optimization_running = False
+            self.schedule()
 
     @Slot(bool)
     def set_optimization_running(self, running: bool) -> None:
@@ -189,6 +201,11 @@ class HealthService(QObject):
         if self._optimization_running or self._is_connector_optimizing():
             self._dirty = True
             return
+        has_target = getattr(self._jobs, "has_target", None)
+        if callable(has_target) and has_target("dash"):
+            # Dash computes and publishes health; avoid duplicate background work.
+            self._dirty = False
+            return
         optic = self._connector.get_optic()
         if optic is None:
             self._dirty = False
@@ -207,6 +224,7 @@ class HealthService(QObject):
                 {},
                 replace=True,
                 cancel_on_document_change=True,
+                priority="low",
             )
         except Exception:
             self._request = None

@@ -645,7 +645,10 @@ class SkeletonWidget(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        self._timer.start()
+        if is_reduce_motion():
+            self._timer.stop()
+        else:
+            self._timer.start()
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)

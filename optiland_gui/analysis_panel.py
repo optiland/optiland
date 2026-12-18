@@ -1036,7 +1036,9 @@ class AnalysisPanel(QWidget):
         if auto_run and self._is_optic_valid_for_analysis(self.connector.get_optic()):
             self._cancel_in_flight_auto_runs()
             page = self._execute_analysis(
-                self._analysis_class_map[analysis_name], analysis_name
+                self._analysis_class_map[analysis_name],
+                analysis_name,
+                cancel_on_document_change=True,
             )
             if page is not None:
                 self._in_flight_auto_runs.add(page["page_id"])
@@ -1538,12 +1540,29 @@ class AnalysisPanel(QWidget):
 
     @Slot(str, object)
     def _analysis_finished(self, page_id, result):
+        was_auto = page_id in self._in_flight_auto_runs
         self._in_flight_auto_runs.discard(page_id)
         start_time = self._run_start_times.pop(page_id, None)
         page = next(
             (p for p in self.analysis_results_pages if p["page_id"] == page_id), None
         )
         if page is None:
+            return
+        # Ignore late auto-run completions whose document token is already superseded.
+        is_auto_request = was_auto or getattr(
+            result.request, "cancel_on_document_change", False
+        )
+        if (
+            is_auto_request
+            and result.status == "succeeded"
+            and result.request.document != self.connector.document_state.token
+        ):
+            page["state"] = "cancelled"
+            if self.analysis_results_pages.index(page) == self.current_plot_page_index:
+                self.display_plot_page(
+                    self.current_plot_page_index, update_settings=False
+                )
+            self._update_analysis_controls()
             return
         page["state"] = result.status
         page["error"] = result.error if result.status == "failed" else ""
@@ -1587,13 +1606,18 @@ class AnalysisPanel(QWidget):
         return self._last_durations.get(analysis_name)
 
     def _is_page_stale(self, page: dict) -> bool:
-        """Return ``True`` if *page* has a completed result that is out of date."""
-        token = page.get("result_token")
+        """Return ``True`` if *page* has a result or request that is out of date."""
+        token = page.get("result_token") or page.get("requested_token")
         if not token:
             return False
-        return (
-            token != self.connector.document_state.token
-            or page.get("result_backend") != BackendConfig.capture()
+        if page.get("result_token") is None and page.get("state") not in (
+            "cancelled",
+            "cancelling",
+        ):
+            return False
+        return token != self.connector.document_state.token or (
+            page.get("result_backend") is not None
+            and page.get("result_backend") != BackendConfig.capture()
         )
 
     def _position_stale_rerun_chip(self) -> None:
@@ -1642,15 +1666,12 @@ class AnalysisPanel(QWidget):
 
     @Slot()
     def _on_stale_rerun_clicked(self) -> None:
-        """Clear stale dimming and rerun the current analysis page."""
-        self.stale_rerun_chip.setVisible(False)
-        content = self._plot_content_widget
-        if content is not None and isValid(content):
-            effect = content.graphicsEffect()
-            if isinstance(effect, QGraphicsOpacityEffect):
-                effect.setOpacity(1.0)
-                content.setGraphicsEffect(None)
+        """Rerun the current analysis page and let overlay sync clear dimming."""
         self._refresh_current_plot_page_slot()
+        if 0 <= self.current_plot_page_index < len(self.analysis_results_pages):
+            self._sync_stale_overlay(
+                self.analysis_results_pages[self.current_plot_page_index]
+            )
 
     def _cancel_in_flight_auto_runs(self) -> None:
         """Cancel any in-flight auto-runs so stale results cannot land."""
@@ -1667,6 +1688,9 @@ class AnalysisPanel(QWidget):
             return False
         threshold = float(prefs.get("compute/auto_refresh_threshold_s"))
         last_duration = self._last_durations.get(page["name"])
+        # If an initial auto-pick was interrupted before completing, rerun it.
+        if page.get("result_token") is None:
+            return self._is_optic_valid_for_analysis(self.connector.get_optic())
         if last_duration is None or last_duration >= threshold:
             return False
         return self._is_optic_valid_for_analysis(self.connector.get_optic())
@@ -1679,6 +1703,8 @@ class AnalysisPanel(QWidget):
             copy.deepcopy(page.get("constructor_args_used", {})),
             copy.deepcopy(page.get("view_args", {})),
             page=page,
+            cancel_on_document_change=True,
+            preserve_draft=True,
         )
         if executed is None:
             return False
@@ -1941,6 +1967,8 @@ class AnalysisPanel(QWidget):
         view_args=None,
         *,
         page=None,
+        cancel_on_document_change=False,
+        preserve_draft=False,
     ):
         """Validate settings and submit detached work without blocking the GUI."""
         optic = self.connector.get_optic()
@@ -1976,19 +2004,24 @@ class AnalysisPanel(QWidget):
                 target=page["page_id"],
                 view_args=view_args or {},
                 theme=self.current_theme,
+                cancel_on_document_change=cancel_on_document_change,
             )
         except Exception as exc:
             self._notify_analysis_error(str(exc))
             return None
-        page.update(
-            constructor_args_used=copy.deepcopy(request.parameters["constructor_args"]),
-            view_args=copy.deepcopy(view_args or {}),
-            state="queued",
-            error="",
-            requested_token=request.document,
-            settings_dirty=False,
-            draft_settings=None,
-        )
+        updates = {
+            "constructor_args_used": copy.deepcopy(
+                request.parameters["constructor_args"]
+            ),
+            "view_args": copy.deepcopy(view_args or {}),
+            "state": "queued",
+            "error": "",
+            "requested_token": request.document,
+        }
+        if not preserve_draft:
+            updates["settings_dirty"] = False
+            updates["draft_settings"] = None
+        page.update(updates)
         if new_page:
             self.analysis_results_pages.append(page)
         self._run_start_times[page["page_id"]] = time.monotonic()

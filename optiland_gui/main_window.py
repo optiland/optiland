@@ -402,9 +402,11 @@ class MainWindow(FramelessWindow):
 
     def _setup_layout(self):
         """Set up a dock-only workspace with one separator beside navigation."""
+        from .panel_manager import DEFAULT_WORKSPACE
+
         # An empty central widget creates two adjacent dock-area separators.
         self.setDockNestingEnabled(True)
-        self._apply_revised_default_dock_layout()
+        self.panel_manager.activate_workspace(DEFAULT_WORKSPACE, use_saved=True)
         # First-launch presentation is separate from layout recovery commands.
         viewer_panel = self.panel_manager.viewer_panel
         if viewer_panel.viewer2D and hasattr(viewer_panel.viewer2D, "plot_optic"):
@@ -492,19 +494,21 @@ class MainWindow(FramelessWindow):
     @Slot(dict)
     def _on_health_issue_clicked(self, issue: dict) -> None:
         """Select the affected surface in Lens Editor when an issue is clicked."""
+        surfaces = issue.get("surfaces") or []
+        if not surfaces:
+            return
         self._show_workspace("design")
         dock = getattr(self.panel_manager, "lens_editor_dock", None)
         if dock is not None:
             dock.show()
             dock.raise_()
-        surfaces = issue.get("surfaces") or []
-        if not surfaces:
-            return
         editor = getattr(self.panel_manager, "lens_editor", None)
         table = getattr(editor, "tableWidget", None)
         if table is not None:
-            row = int(surfaces[0])
-            if 0 <= row < table.rowCount():
+            surface_idx = int(surfaces[0])
+            mapper = getattr(editor, "map_surface_index_to_ui_row", None)
+            row = mapper(surface_idx) if callable(mapper) else surface_idx
+            if row is not None and 0 <= row < table.rowCount():
                 table.selectRow(row)
                 item = table.item(row, 0)
                 if item is not None:
@@ -983,6 +987,7 @@ class MainWindow(FramelessWindow):
     def reset_windows_action(self) -> None:
         """Reset the dock layout to the application default."""
         logger.debug("Reset Windows action triggered.")
+        self.panel_manager.clear_saved_auto_layouts()
         self._apply_revised_default_dock_layout()
 
     @Slot()

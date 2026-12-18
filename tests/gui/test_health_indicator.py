@@ -237,3 +237,23 @@ def test_health_indicator_states_reduce_motion_and_popover(qapp) -> None:
         indicator.close_popover()
         indicator.deleteLater()
         engine.set_reduce_motion(orig_reduce)
+
+
+def test_calculation_jobs_dispatches_normal_before_low_priority(qapp):
+    from optiland_gui.services.calculation_jobs import CalculationJobs
+    from optiland_gui.services.document_changes import DocumentChangeState
+
+    doc = DocumentChangeState()
+    jobs = CalculationJobs(doc)
+    try:
+        # Prevent worker launch; inspect pending queue selection order.
+        jobs._closed = False
+        low = jobs.submit("health", "h:fn", None, {}, priority="low")
+        normal = jobs.submit("analysis", "a:fn", None, {}, priority="normal")
+        assert [r.target for r in jobs._pending] == ["health", "analysis"]
+        assert low.priority == "low"
+        assert normal.priority == "normal"
+        assert jobs.has_target("health")
+        assert not jobs.has_target("dash")
+    finally:
+        jobs.shutdown()

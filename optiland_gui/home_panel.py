@@ -394,13 +394,13 @@ class HomePanel(QWidget):
         self._scroll.setWidget(content)
         row = QHBoxLayout(content)
         row.setContentsMargins(24, 24, 24, 32)
-        row.addStretch(1)
+        row.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         column = QWidget()
         column.setObjectName("HomeContent")
         column.setMaximumWidth(MAX_CONTENT_WIDTH)
-        column.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        row.addWidget(column, 100)
-        row.addStretch(1)
+        column.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._column = column
+        row.addWidget(column)
         body = QVBoxLayout(column)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(12)
@@ -665,14 +665,24 @@ class HomePanel(QWidget):
             heading.setVisible(visible)
             grid.setVisible(visible)
 
+    def _sync_column_width(self) -> None:
+        column = getattr(self, "_column", None)
+        if column is None:
+            return
+        viewport_w = self._scroll.viewport().width()
+        target_w = min(MAX_CONTENT_WIDTH, max(THUMB_WIDTH, viewport_w - 48))
+        column.setFixedWidth(target_w)
+
     def showEvent(self, event) -> None:  # noqa: N802
         """Request thumbnails when the page becomes visible."""
         super().showEvent(event)
+        self._sync_column_width()
         self.request_visible()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         """More cards may be on screen after a resize."""
         super().resizeEvent(event)
+        self._sync_column_width()
         self.request_visible()
 
     # -- theme and menus -----------------------------------------------

@@ -110,3 +110,7 @@ def test_auto_layout_saves_and_restores_per_size_class(qapp, workspace):
     manager.set_size_class("regular")
     qapp.processEvents()
     assert manager.size_class == "regular"
+
+    # Clearing all saved auto layouts removes both classes.
+    manager.clear_saved_auto_layouts()
+    assert not workspace.settings.contains("layouts/auto/design/regular/state")
