@@ -180,3 +180,80 @@ def test_pickup_between_coordinate_breaks_warns(set_test_backend, tmp_path):
             ["TYPE COORDBRK", "CURV 0", "PARM 3 45", "PPAR 3 2 1 0 0", "DISZ -10"],
         )
     assert len(optic.pickups) == 0
+
+
+def test_radius_pickup_with_zero_scale_is_flat(set_test_backend, tmp_path):
+    optic = _load(
+        tmp_path,
+        ["STOP", "CURV 0.02", "DISZ 5", "GLAS N-BK7"],
+        ['CURV 0 4 1 0 0 ""', "DISZ 50"],
+    )
+    assert len(optic.pickups) == 0
+    assert be.isinf(optic.surfaces[2].geometry.radius)
+
+
+def test_conic_pickup_between_toroids(set_test_backend, tmp_path):
+    toroid = ["TYPE TOROIDAL", "PARM 1 50"]
+    optic = _load(
+        tmp_path,
+        ["STOP", *toroid, "CURV 0.02", "CONI -1", "DISZ 5", "GLAS N-BK7"],
+        [*toroid, "CURV -0.02", "CONI 0", "PKUP 1 2 0", "DISZ 50"],
+    )
+    optic.surfaces[1].geometry.k_yz = be.array(-0.5)
+    optic.updater.update()
+    assert_allclose(_value(optic.surfaces[2].geometry.k_yz), -1.0)
+
+
+def test_pickup_from_a_coordinate_break_warns(set_test_backend, tmp_path):
+    with pytest.warns(UserWarning, match="a coordinate break becomes"):
+        optic = _load(
+            tmp_path,
+            ["STOP", "CURV 0.02", "DISZ 5", "GLAS N-BK7"],
+            ["TYPE COORDBRK", "CURV 0", "PARM 3 5", "DISZ 0"],
+            ["CURV -0.02", "DISZ 50", "PZUP 2 1 0 0"],
+        )
+    assert len(optic.pickups) == 0
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "reason"),
+    [
+        (
+            ["TYPE TOROIDAL", "PARM 1 50"],
+            ["CONI 0", "PKUP 1 1 0"],
+            "conic of a toroidal surface separately",
+        ),
+        (
+            ["TYPE EVENASPH"],
+            ["TYPE EVENASPH", "PPAR 9 1 1 0 0"],
+            "no matching value",
+        ),
+        (
+            ["TYPE TOROIDAL", "PARM 1 50"],
+            ["TYPE TOROIDAL", "PARM 1 60", "PPAR 1 1 1 10 0"],
+            "an offset cannot be reproduced",
+        ),
+    ],
+)
+def test_pickups_of_surface_values_that_cannot_be_reproduced_warn(
+    set_test_backend, tmp_path, source, target, reason
+):
+    with pytest.warns(UserWarning, match=reason):
+        optic = _load(
+            tmp_path,
+            ["STOP", *source, "CURV 0.02", "DISZ 5", "GLAS N-BK7"],
+            [*target, "CURV -0.02", "DISZ 50"],
+        )
+    assert len(optic.pickups) == 0
+
+
+def test_radius_of_rotation_pickup_with_zero_scale_is_kept_fixed(
+    set_test_backend, tmp_path
+):
+    optic = _load(
+        tmp_path,
+        ["STOP", "TYPE TOROIDAL", "PARM 1 50", "CURV 0.02", "DISZ 5", "GLAS N-BK7"],
+        ["TYPE TOROIDAL", "PARM 1 0", "PPAR 1 1 0 0 0", "CURV -0.02", "DISZ 50"],
+    )
+    assert len(optic.pickups) == 0
+    assert be.isinf(optic.surfaces[2].geometry.R_rot)
