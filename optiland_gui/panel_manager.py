@@ -376,7 +376,8 @@ class PanelManager:
         self.home_dock = self._create_dock(self.home_panel, "HomeDock", "Home")
         self.register_dock("home", self.home_dock)
         self.register_workspace("home", WorkspaceSpec("Home", "home", focus="home"))
-        self.sidebar_content_widget.set_home_visible(True)
+        if hasattr(self.sidebar_content_widget, "set_home_visible"):
+            self.sidebar_content_widget.set_home_visible(True)
 
     def _create_materials_panels(self) -> None:
         """Create the materials service, its four docks and their workspace."""

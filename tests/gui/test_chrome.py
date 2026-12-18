@@ -32,22 +32,41 @@ def _sample_classes() -> list[type]:
 @pytest.fixture(scope="module")
 def main_window(qapp, tmp_path_factory):
     """One real window shared by the tests in this module."""
-    settings_path = tmp_path_factory.mktemp("chrome") / "settings.ini"
-    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-    QSettings.setPath(
-        QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(settings_path.parent)
-    )
-    window = MainWindow()
-    window.settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
-    window._layout_store = None
-    window.show()
-    qapp.processEvents()
-    yield window
-    window.panel_manager.python_terminal.shutdown_kernel()
-    window._calculation_shutdown_complete = True
-    window.close()
-    window.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    from optiland_gui.services import preferences as prefs
+    from optiland_gui.services import recent_files as recents
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("OPTILAND_GUI_NO_WEBENGINE", "1")
+        settings_path = tmp_path_factory.mktemp("chrome") / "settings.ini"
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(
+            QSettings.Format.IniFormat,
+            QSettings.Scope.UserScope,
+            str(settings_path.parent),
+        )
+        isolated_settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
+        prev_prefs = prefs._instance
+        prev_recents = recents._instance
+        prefs.set_preferences(prefs.Preferences(isolated_settings))
+        recents.set_recent_files(recents.RecentFiles(isolated_settings))
+        window = MainWindow()
+        window.settings = isolated_settings
+        window._layout_store = None
+        window.show()
+        qapp.processEvents()
+        yield window
+        _KEEP.clear()
+        window.panel_manager.python_terminal.shutdown_kernel()
+        window.connector.calculation_jobs.shutdown()
+        tolerancing = getattr(window.connector, "tolerancing_lane", None)
+        if tolerancing is not None:
+            tolerancing.shutdown()
+        window._calculation_shutdown_complete = True
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        prefs.set_preferences(prev_prefs)
+        recents.set_recent_files(prev_recents)
 
 
 # ----------------------------------------------------------------- gallery

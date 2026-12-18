@@ -285,7 +285,7 @@ class RealRays(BaseRays):
 
         sgn = -1 if is_reflective else 1
         self.L, self.M, self.N = self._grating_direction(
-            (nx, ny, nz), (fx, fy, fz), (m, d, n1, n2 * sgn), sgn
+            (nx, ny, nz), (fx, fy, fz), (m, d, n1, n2), sgn
         )
 
         self.normalize()
@@ -302,8 +302,8 @@ class RealRays(BaseRays):
         Args:
             normal: The (nx, ny, nz) aligned surface normal components.
             grating: The (fx, fy, fz) grating vector components.
-            params: The (m, d, n1, n2c) diffraction order, grating spacing,
-                pre-surface IOR and sign-adjusted post-surface IOR.
+            params: The (m, d, n1, n2) diffraction order, grating spacing,
+                pre-surface IOR and post-surface IOR.
             sgn: -1 for the reflective branch, +1 for the refractive branch.
 
         Returns:
@@ -311,7 +311,7 @@ class RealRays(BaseRays):
         """
         nx, ny, nz = normal
         fx, fy, fz = grating
-        m, d, n1, n2c = params
+        m, d, n1, n2 = params
         radicand = (
             -(self.L0**2) * d**2 * n1**2 * ny**2
             - self.L0**2 * d**2 * n1**2 * nz**2
@@ -334,9 +334,9 @@ class RealRays(BaseRays):
             + 2 * self.N0 * d * fy * m * n1 * ny * nz * self.w
             - 2 * self.N0 * d * fz * m * n1 * nx**2 * self.w
             - 2 * self.N0 * d * fz * m * n1 * ny**2 * self.w
-            + d**2 * n2c**2 * nx**2
-            + d**2 * n2c**2 * ny**2
-            + d**2 * n2c**2 * nz**2
+            + d**2 * n2**2 * nx**2
+            + d**2 * n2**2 * ny**2
+            + d**2 * n2**2 * nz**2
             - fx**2 * m**2 * ny**2 * self.w**2
             - fx**2 * m**2 * nz**2 * self.w**2
             + 2 * fx * fy * m**2 * nx * ny * self.w**2
@@ -358,7 +358,7 @@ class RealRays(BaseRays):
             - fy * m * nx * ny * self.w
             - fz * m * nx * nz * self.w
             + sgn * nx * root
-        ) / (d * n2c)
+        ) / (d * n2)
         M = (
             -self.L0 * d * n1 * nx * ny
             + self.M0 * d * n1 * nx**2
@@ -369,8 +369,8 @@ class RealRays(BaseRays):
             + fy * m * nz**2 * self.w
             - fz * m * ny * nz * self.w
             + sgn * ny * root
-        ) / (d * n2c)
-        N = sgn * nz * root / (d * n2c) - (
+        ) / (d * n2)
+        N = sgn * nz * root / (d * n2) - (
             self.L0 * d * n1 * nx * nz
             + self.M0 * d * n1 * ny * nz
             - self.N0 * d * n1 * nx**2
@@ -379,7 +379,7 @@ class RealRays(BaseRays):
             + fy * m * ny * nz * self.w
             - fz * m * nx**2 * self.w
             - fz * m * ny**2 * self.w
-        ) / (d * n2c)
+        ) / (d * n2)
         return L, M, N
 
     def update(self, jones_matrix: BEArray | None = None):

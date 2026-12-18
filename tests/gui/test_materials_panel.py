@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QCoreApplication, QEvent, QSize
 from PySide6.QtWidgets import QDockWidget
 
 from optiland.samples.objectives import CookeTriplet
@@ -24,11 +24,15 @@ def window(qapp):
     window.show()
     qapp.processEvents()
     yield window
-    window.close()
     window.panel_manager.python_terminal.shutdown_kernel()
+    window.connector.calculation_jobs.shutdown()
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline and window.connector.calculation_jobs._process:
         qapp.processEvents()
+    window._calculation_shutdown_complete = True
+    window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture

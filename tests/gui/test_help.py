@@ -33,22 +33,28 @@ BANNED = ("simply", "just ")
 @pytest.fixture(scope="module")
 def main_window(qapp, tmp_path_factory):
     """One real window shared by the tests in this module."""
-    path = tmp_path_factory.mktemp("help") / "settings.ini"
-    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-    QSettings.setPath(
-        QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(path.parent)
-    )
-    window = MainWindow()
-    window.settings = QSettings(str(path), QSettings.Format.IniFormat)
-    window._layout_store = None
-    window.show()
-    qapp.processEvents()
-    yield window
-    window.panel_manager.python_terminal.shutdown_kernel()
-    window._calculation_shutdown_complete = True
-    window.close()
-    window.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("OPTILAND_GUI_NO_WEBENGINE", "1")
+        path = tmp_path_factory.mktemp("help") / "settings.ini"
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(
+            QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(path.parent)
+        )
+        window = MainWindow()
+        window.settings = QSettings(str(path), QSettings.Format.IniFormat)
+        window._layout_store = None
+        window.show()
+        qapp.processEvents()
+        yield window
+        window.panel_manager.python_terminal.shutdown_kernel()
+        window.connector.calculation_jobs.shutdown()
+        tolerancing = getattr(window.connector, "tolerancing_lane", None)
+        if tolerancing is not None:
+            tolerancing.shutdown()
+        window._calculation_shutdown_complete = True
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 # ------------------------------------------------------------- registry

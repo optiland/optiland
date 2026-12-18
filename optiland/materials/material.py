@@ -38,10 +38,11 @@ class Material(MaterialFile):
         filenames of the materials.
 
     Args:
-        name (str): The name of the material to search for.
+        name (str): The name of the material to search for. It is compared as
+            plain text (case-insensitive), not as a regular expression.
         reference (str, optional): The reference for the material, typically
             the manufacturer or author name. This helps disambiguate materials
-            with similar names. Defaults to None.
+            with similar names. Compared as plain text. Defaults to None.
         robust_search (bool | None, optional): Deprecated. Use ``match_policy``
             instead.  ``True`` maps to ``MatchPolicy.BEST``; ``False`` maps to
             ``MatchPolicy.STRICT``.  Passing this argument emits a
@@ -171,20 +172,22 @@ class Material(MaterialFile):
 
         # Filter rows where input string is substring of category_name or name
         dfi = df[
-            df["category_name"].str.lower().str.contains(name)
-            | df["name"].str.lower().str.contains(name)
-            | df["filename_no_ext"].str.lower().str.contains(name)
+            df["category_name"].str.lower().str.contains(name, regex=False)
+            | df["name"].str.lower().str.contains(name, regex=False)
+            | df["filename_no_ext"].str.lower().str.contains(name, regex=False)
         ].copy()
 
         # If reference given, filter rows non-matching rows
         if self.reference:
             reference = self.reference.lower()
             dfi = dfi[
-                dfi["category_name"].str.lower().str.contains(reference)
-                | dfi["category_name_full"].str.lower().str.contains(reference)
-                | dfi["reference"].str.lower().str.contains(reference)
-                | dfi["name"].str.lower().str.contains(reference)
-                | dfi["filename"].str.lower().str.contains(reference)
+                dfi["category_name"].str.lower().str.contains(reference, regex=False)
+                | dfi["category_name_full"]
+                .str.lower()
+                .str.contains(reference, regex=False)
+                | dfi["reference"].str.lower().str.contains(reference, regex=False)
+                | dfi["name"].str.lower().str.contains(reference, regex=False)
+                | dfi["filename"].str.lower().str.contains(reference, regex=False)
             ]
 
         # Filter rows based on wavelength range
@@ -291,12 +294,17 @@ class Material(MaterialFile):
     def to_dict(self):
         """Converts the material to a dictionary.
 
+        The dictionary holds what is needed to look the material up again
+        (name, catalog, reference, ...). It does not hold the path of the
+        database file, because that path differs from machine to machine.
+
         Returns:
             dict: A dictionary representation of the Material instance's
             configuration, not the material data itself.
 
         """
         material_dict = super().to_dict()
+        material_dict.pop("filename", None)
         material_dict.update(
             {
                 "name": self.name,

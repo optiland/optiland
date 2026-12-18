@@ -323,7 +323,7 @@ class ZemaxFileEncoder:
             key = f"PARM_{i}"
             if key in raw:
                 val = float(raw[key])
-                if abs(val) > 1e-16:
+                if val != 0.0:
                     lines.append(f"  PARM {i} {_fmt(val)}")
 
     def _encode_glas(self, glas: dict[str, Any]) -> str:

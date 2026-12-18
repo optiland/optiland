@@ -412,6 +412,7 @@ class SurfaceInspector(QWidget):
         self._empty.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
+        self._empty.setWordWrap(True)
         self._empty.setContentsMargins(12, 4, 12, 4)
         self._stack.addWidget(self._empty)
 

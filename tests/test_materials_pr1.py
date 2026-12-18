@@ -1,6 +1,7 @@
 """Tests for PR1 material system foundation:
 - catalog= kwarg on Material
 - MatchPolicy enum
+- names and references are plain text, not regular expressions
 - robust_search deprecation
 - MaterialSpec dataclass
 - MaterialFactory extensions (MaterialSpec, 3-tuple, dict)
@@ -18,6 +19,7 @@ from optiland.materials import (
     MatchPolicy,
     OptilandMaterialWarning,
 )
+from optiland.materials.registry import MaterialRegistry
 from optiland.surfaces.factories.material_factory import MaterialFactory
 
 
@@ -167,6 +169,135 @@ class TestMatchPolicy:
         """Passing catalog= disambiguates and yields the correct glass data."""
         mat = Material("F5", catalog="cdgm")
         assert pytest.approx(mat.n(0.5876), abs=1e-3) == 1.6243
+
+
+# ---------------------------------------------------------------------------
+# Names and references are plain text, not regular expressions
+# ---------------------------------------------------------------------------
+
+_REGEX_CHARACTERS = frozenset("^$.|?*+()[]{}")
+
+
+class TestNameIsPlainText:
+    @pytest.mark.parametrize(
+        "policy", [MatchPolicy.STRICT, MatchPolicy.WARN, MatchPolicy.BEST]
+    )
+    def test_name_with_brackets_resolves_to_itself(self, policy):
+        """A catalog name ending in '(M)' is found by its own name."""
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            mat = Material("K-PSK11(M)", catalog="sumita", match_policy=policy)
+        assert mat.material_data["filename_no_ext"] == "K-PSK11(M)"
+        assert mat.filename.endswith("K-PSK11(M).yml")
+        # pandas used to warn that the name was read as a regex with a group
+        assert not [x for x in w if "regular expression" in str(x.message)]
+
+    def test_name_with_brackets_resolves_without_catalog(self):
+        """The same glass is found when no catalog is given."""
+        mat = Material("K-PSK11(M)", match_policy=MatchPolicy.STRICT)
+        assert mat.material_data["filename_no_ext"] == "K-PSK11(M)"
+        assert mat.material_data["catalog_dir"] == "sumita"
+
+    def test_plain_name_is_not_taken_as_the_bracket_name(self):
+        """'K-PSK11' and 'K-PSK11(M)' are two different glasses."""
+        plain = Material("K-PSK11", catalog="sumita", match_policy=MatchPolicy.STRICT)
+        assert plain.material_data["filename_no_ext"] == "K-PSK11"
+        assert plain.filename.endswith("K-PSK11.yml")
+
+    @pytest.mark.parametrize("policy", [MatchPolicy.STRICT, MatchPolicy.BEST])
+    def test_name_with_brackets_and_reference_resolves(self, policy):
+        """A polymer name with brackets is found when a reference is given."""
+        mat = Material(
+            "poly(methyl_methacrylate)", reference="Sultanova", match_policy=policy
+        )
+        assert mat.material_data["category_name"] == "poly(methyl_methacrylate)"
+        assert mat.material_data["reference"] == "Sultanova"
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"name": "K-PSK11(M", "catalog": "sumita"},
+            {"name": "K-PSK11(M"},
+            {"name": "no such glass (", "catalog": "schott"},
+            {"name": "N-BK7", "reference": "schott("},
+        ],
+    )
+    def test_unbalanced_bracket_gives_value_error(self, kwargs):
+        """A stray bracket is an ordinary lookup failure, not a re.error."""
+        with pytest.raises(ValueError):
+            Material(match_policy=MatchPolicy.STRICT, **kwargs)
+
+    def test_unbalanced_bracket_reports_no_match(self):
+        """A stray bracket that matches nothing gives the usual message."""
+        with pytest.raises(ValueError, match="No matches found for material"):
+            Material("no such glass (", catalog="schott")
+
+    def test_regex_pattern_is_not_a_pattern(self):
+        """A regular expression does not match several glasses at once."""
+        with pytest.raises(ValueError, match="No matches found for material"):
+            Material("N-BK7|N-SK16", catalog="schott")
+        with pytest.raises(ValueError, match="No matches found for material"):
+            Material("^N-BK7$", catalog="schott")
+
+    def test_every_catalog_name_with_regex_characters_resolves_to_itself(self):
+        """Each bundled name that contains a regex character is found by its
+        own name in its own catalog (no hard-coded list, so new entries are
+        covered as well)."""
+        registry = MaterialRegistry.instance()
+        checked, wrong = 0, []
+        for catalog in registry.list_catalogs():
+            for name in registry.list_materials(catalog):
+                if not _REGEX_CHARACTERS.intersection(name):
+                    continue
+                checked += 1
+                try:
+                    mat = Material(
+                        name, catalog=catalog, match_policy=MatchPolicy.STRICT
+                    )
+                    found = mat.material_data["filename_no_ext"]
+                except Exception as err:  # noqa: BLE001 - reported below
+                    found = f"{type(err).__name__}: {err}"
+                if found != name:
+                    wrong.append((catalog, name, found))
+        assert checked > 0
+        assert not wrong, f"{len(wrong)} of {checked} names not found: {wrong[:5]}"
+
+    @pytest.mark.parametrize(
+        "name, catalog, filename",
+        [
+            ("N-BK7", "schott", "N-BK7.yml"),
+            ("SF11", "schott", "SF11.yml"),
+            ("F2", "schott", "F2.yml"),
+            ("S-BSL7", "ohara", "S-BSL7.yml"),
+        ],
+    )
+    def test_plain_names_resolve_as_before(self, name, catalog, filename):
+        """Names without special characters give the same glass as before."""
+        mat = Material(name, catalog=catalog, match_policy=MatchPolicy.STRICT)
+        assert mat.material_data["filename_no_ext"] == name
+        assert mat.material_data["catalog_dir"] == catalog
+        assert mat.filename.endswith(filename)
+
+    def test_find_material_matches_uses_plain_text(self):
+        """Material._find_material_matches also reads name and reference as
+        plain text."""
+        mat = Material("N-BK7", catalog="schott")
+        df = mat._load_dataframe()
+
+        mat.name = "K-PSK11(M)"
+        found = mat._find_material_matches(df)
+        assert not found.empty
+        assert "K-PSK11(M)" in set(found["name"])
+
+        mat.name = "poly(methyl_methacrylate)"
+        mat.reference = "Sultanova"
+        found = mat._find_material_matches(df)
+        assert not found.empty
+        assert "poly(methyl_methacrylate)" in set(found["category_name"])
+
+        mat.name = "N-BK7"
+        mat.reference = "schott("
+        assert mat._find_material_matches(df).empty
 
 
 # ---------------------------------------------------------------------------

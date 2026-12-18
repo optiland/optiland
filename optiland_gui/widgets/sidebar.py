@@ -170,8 +170,8 @@ class SidebarWidget(QWidget):
         self._button_group.setExclusive(True)
 
         self._main_layout = QVBoxLayout(self)
-        self._main_layout.setContentsMargins(4, 8, 4, 8)
-        self._main_layout.setSpacing(2)
+        self._main_layout.setContentsMargins(4, 4, 4, 4)
+        self._main_layout.setSpacing(1)
 
         self._buttons_list: list[dict] = []
         self.current_theme = "dark"
