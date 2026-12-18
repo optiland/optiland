@@ -8,8 +8,14 @@ import optiland.backend as be
 
 
 @pytest.fixture(autouse=True)
-def _isolate_gui_state(tmp_path, monkeypatch):
-    """Keep GUI tests from reading or writing real user settings, recovery or cache."""
+def _isolate_gui_state(tmp_path):
+    """Keep GUI tests from reading or writing real user settings, recovery or cache.
+
+    Uses a private ``MonkeyPatch``, not the shared ``monkeypatch`` fixture: an
+    autouse request would create the shared instance before every widget fixture,
+    so its undo would run after the widgets are destroyed and segfault on tests
+    that patch Qt objects.
+    """
     from PySide6.QtCore import QSettings
 
     from optiland_gui.services import preferences as prefs
@@ -32,11 +38,13 @@ def _isolate_gui_state(tmp_path, monkeypatch):
 
     rec_dir = str(tmp_path / "recovery")
     thumb_dir = tmp_path / "thumbnails"
-    monkeypatch.setattr(recovery, "recovery_dir", lambda: rec_dir)
-    monkeypatch.setattr(thumbnails, "default_cache_dir", lambda: thumb_dir)
+    patch = pytest.MonkeyPatch()
+    patch.setattr(recovery, "recovery_dir", lambda: rec_dir)
+    patch.setattr(thumbnails, "default_cache_dir", lambda: thumb_dir)
     try:
         yield
     finally:
+        patch.undo()
         prefs.set_preferences(prev_prefs)
         recents.set_recent_files(prev_recents)
         QSettings.setDefaultFormat(prev_format)

@@ -13,7 +13,9 @@ from optiland_gui.help.tooltip import (
     HELP_ROLE,
     HelpPopover,
     HelpTooltipFilter,
+    active_help_filter,
     install_help_tooltips,
+    release_help_tooltips,
 )
 
 __all__ = [
@@ -23,10 +25,12 @@ __all__ = [
     "HelpTooltipFilter",
     "ShortcutKeyFilter",
     "ShortcutSheet",
+    "active_help_filter",
     "analysis_key",
     "apply_help_keys",
     "collect_shortcuts",
     "get_help",
     "install_help_tooltips",
     "lde_key",
+    "release_help_tooltips",
 ]

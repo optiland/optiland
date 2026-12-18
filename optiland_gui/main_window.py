@@ -76,6 +76,7 @@ from .help import (
     apply_help_keys,
     collect_shortcuts,
     install_help_tooltips,
+    release_help_tooltips,
 )
 from .layout_store import LayoutStore, clean_layout_name
 from .optiland_connector import OptilandConnector
@@ -482,7 +483,10 @@ class MainWindow(FramelessWindow):
             shortcuts_action.setEnabled(True)
             shortcuts_action.triggered.connect(self.show_shortcut_sheet)
         self._shortcut_key_filter = ShortcutKeyFilter(self.show_shortcut_sheet, self)
-        QApplication.instance().installEventFilter(self._shortcut_key_filter)
+        # On the window, not the application: unhandled key presses propagate
+        # up to it, and an application-wide Python filter crashes PySide6 on
+        # C++-internal objects (QtWebEngine children) under construction.
+        self.installEventFilter(self._shortcut_key_filter)
         apply_help_keys(self)
 
         self._initial_narrow_check_done = False
@@ -1337,15 +1341,12 @@ class MainWindow(FramelessWindow):
         logger.debug("Closing application.")
         if hasattr(self, "panel_manager"):
             self.panel_manager.save_current_auto_layout()
-        app = QApplication.instance()
         help_filter = getattr(self, "_help_filter", None)
         if help_filter is not None:
-            help_filter.popover.hide_now()
-            if app is not None:
-                app.removeEventFilter(help_filter)
+            release_help_tooltips(help_filter)
         shortcut_filter = getattr(self, "_shortcut_key_filter", None)
-        if shortcut_filter is not None and app is not None:
-            app.removeEventFilter(shortcut_filter)
+        if shortcut_filter is not None:
+            self.removeEventFilter(shortcut_filter)
         home_controller = getattr(self, "home_controller", None)
         if home_controller is not None:
             home_controller.shutdown()
