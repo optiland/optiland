@@ -279,6 +279,9 @@ def test_window_close_keeps_qt_owners_until_worker_is_reaped(qapp):
         closeEvent = MainWindow.closeEvent
         _calculations_stopped = MainWindow._calculations_stopped
 
+        def _confirm_discard_changes(self):
+            return True
+
     window = Window()
     window.connector = SimpleNamespace(calculation_jobs=service)
     window.panel_manager = SimpleNamespace(
