@@ -239,7 +239,7 @@ def test_newer_edit_cancels_in_flight_auto_run(panel, qapp, monkeypatch):
 def test_interrupted_pick_auto_run_reruns_and_auto_refresh_preserves_draft(
     panel, qapp, monkeypatch
 ):
-    clock = iter([10.0, 10.1, 20.0, 20.1])
+    clock = iter([10.0, 10.1, 10.2, 20.0, 20.1])
     monkeypatch.setattr(
         "optiland_gui.analysis_panel.time.monotonic", lambda: next(clock)
     )

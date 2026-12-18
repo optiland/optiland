@@ -41,6 +41,7 @@ class _FakeJobs(QObject):
         *,
         replace: bool = True,
         cancel_on_document_change: bool = True,
+        priority: str = "normal",
     ) -> JobRequest:
         self._serial += 1
         req = JobRequest(
@@ -53,6 +54,7 @@ class _FakeJobs(QObject):
             parameters,
             cancel_on_document_change,
             None,
+            priority=priority,
         )
         self.submitted.append(req)
         return req
@@ -241,10 +243,9 @@ def test_health_indicator_states_reduce_motion_and_popover(qapp) -> None:
 
 def test_calculation_jobs_dispatches_normal_before_low_priority(qapp):
     from optiland_gui.services.calculation_jobs import CalculationJobs
-    from optiland_gui.services.document_changes import DocumentChangeState
 
-    doc = DocumentChangeState()
-    jobs = CalculationJobs(doc)
+    fake = _FakeJobs()
+    jobs = CalculationJobs(fake.document)
     try:
         # Prevent worker launch; inspect pending queue selection order.
         jobs._closed = False
