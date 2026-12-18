@@ -42,6 +42,9 @@ gui = [
 ]
 torch = ["torch"]
 mcp = ["mcp>=2,<3"]
+# Enable once protolens 1.0 is published on PyPI. pip/uv resolve the
+# protolens <-> optiland dependency cycle through an extra without trouble.
+# design = ["protolens>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/optiland/optiland"
