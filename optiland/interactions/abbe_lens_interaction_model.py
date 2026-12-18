@@ -8,11 +8,6 @@ Notes:
     the local z-axis, so "front" is always the side the ray comes from.
 - Rays whose outgoing direction would be evanescent (``k_z < 0``)
     are left untouched and have their intensity set to zero.
-
-Made with reference to the Python-based ray tracing library Raylearn (https://github.com/IvoVellekoop/raylearn),
-developed by Ivo Vellekoop and Daniël Cox.
-
-Mirthe Bronkhorst 2026
 """
 
 from __future__ import annotations
@@ -82,12 +77,12 @@ class AbbeLensInteractionModel(BaseInteractionModel):
             r_back = k_front * f
             k_back = r_front / f
 
-        With r=(x,y) and k=(kx,ky) the lateral position and lateral wave vector.
-        _back and _front indicate the back and front focal planes, respectively.
+        With r=(x,y) and k=(kx,ky) (where |k|=k_0) the lateral position and lateral wave 
+        vector. _back and _front indicate the back and front focal planes, respectively.
         And s is the sine of propagation angle, i.e.:
 
-            L_front = k_x_front / n_front
-            M_front = k_y_front / n_front
+            L_front = k_x_front / k_0_front
+            M_front = k_y_front / k_0_front
             N_front = sqrt(1 - L_front^2 - M_front^2)
 
         The ray interaction is implemented in three steps:
@@ -103,6 +98,12 @@ class AbbeLensInteractionModel(BaseInteractionModel):
             where the path lengths should be equal.
         2.  when the plane wave is rotated, with the on-axis focal point in FP1 as the
             center, the path length to the focal point in FP2 should remain constant.
+        3. The parent surface should have planar geometry. The lens axis is te local z-axis of the
+            surface, and the lens plane is the local z=0 plane.
+        4. Rays travelling in -z (e.g. after a fold mirror) are handled by mirroring
+            the local z-axis, so "front" is always the side the ray comes from.
+        5. Rays whose outgoing direction would be evanescent (``k_z < 0``)
+            are left untouched and have their intensity set to zero.
 
         Args:
             rays: The incoming rays, in surface-local coordinates.
