@@ -438,7 +438,6 @@ SIZE_CLASS = Pref(
         ("wide", "Wide"),
     ),
     description="Which layout set to use for the window size.",
-    unavailable_reason=lambda: "Adaptive layouts arrive in a later release.",
 )
 BACKEND = Pref(
     "compute/backend",

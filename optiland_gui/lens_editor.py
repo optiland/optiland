@@ -734,23 +734,23 @@ class LensEditor(QWidget):
 
     def setup_table(self):
         self.tableWidget.blockSignals(True)
+        self._updating_column_widths = False
+        self._user_resized_columns = False
         self.tableWidget.setColumnCount(len(self.connector.get_column_headers()))
         self.tableWidget.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
         # Prevent excessive column resizing
-        self.tableWidget.horizontalHeader().setMinimumSectionSize(60)
         header = self.tableWidget.horizontalHeader()
+        header.setMinimumSectionSize(40)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         # The last column absorbs spare width so a wide dock has no empty strip
-        # beside the columns. It may therefore exceed the 200 px cap that keeps
-        # the other columns compact.
+        # beside the columns.
         header.setMaximumSectionSize(100000)
         header.setStretchLastSection(True)
-        # "Standard" needs more than the default 100 px beside the combo arrow.
-        header.setDefaultSectionSize(110)
-        # The Type column holds labels such as "Stop (Even Asphere)".
-        header.resizeSection(0, 160)
+        header.setDefaultSectionSize(80)
+        self._fit_columns_to_viewport()
+        header.sectionResized.connect(self._on_header_section_resized)
 
         # Prevent excessive row resizing
         self.tableWidget.verticalHeader().setMinimumSectionSize(30)
@@ -760,6 +760,69 @@ class LensEditor(QWidget):
         )
         self.tableWidget.verticalHeader().setDefaultSectionSize(30)
         self.tableWidget.blockSignals(False)
+
+    def _default_column_specs(self) -> list[tuple[int, int, bool]]:
+        """Return ``(default_width, min_width, shrink_first)`` per column."""
+        c = self.connector
+        specs = {
+            c.COL_TYPE: (125, 105, False),
+            c.COL_COMMENT: (75, 40, True),
+            c.COL_RADIUS: (80, 65, False),
+            c.COL_THICKNESS: (80, 65, False),
+            c.COL_MATERIAL: (85, 70, False),
+            c.COL_CONIC: (65, 40, True),
+            c.COL_SEMI_DIAMETER: (80, 65, False),
+        }
+        return [
+            specs.get(col, (80, 50, False))
+            for col in range(self.tableWidget.columnCount())
+        ]
+
+    def _fit_columns_to_viewport(self) -> None:
+        """Fit columns into the viewport, shrinking Comment and Conic first."""
+        specs = self._default_column_specs()
+        if not specs:
+            return
+        widths = [default for default, _, _ in specs]
+        avail = self.tableWidget.viewport().width()
+        if avail > 0 and avail < sum(widths):
+            deficit = sum(widths) - avail
+            for phase_shrink_first in (True, False):
+                if deficit <= 0:
+                    break
+                indices = [
+                    i
+                    for i, (_, _, shrink_first) in enumerate(specs)
+                    if shrink_first == phase_shrink_first
+                ]
+                room = sum(widths[i] - specs[i][1] for i in indices)
+                if room <= 0:
+                    continue
+                take = min(deficit, room)
+                for i in indices:
+                    col_room = widths[i] - specs[i][1]
+                    cut = min(col_room, round(take * col_room / room))
+                    widths[i] -= cut
+                    deficit -= cut
+        header = self.tableWidget.horizontalHeader()
+        self._updating_column_widths = True
+        try:
+            for col, width in enumerate(widths):
+                header.resizeSection(col, width)
+        finally:
+            self._updating_column_widths = False
+
+    def _on_header_section_resized(self, *_args) -> None:
+        if (
+            not getattr(self, "_updating_column_widths", False)
+            and QApplication.mouseButtons() != Qt.MouseButton.NoButton
+        ):
+            self._user_resized_columns = True
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not getattr(self, "_user_resized_columns", False):
+            self._fit_columns_to_viewport()
 
     def eventFilter(self, source, event):
         if source is self.tableWidget and event.type() == QEvent.KeyPress:

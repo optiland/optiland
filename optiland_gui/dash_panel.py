@@ -521,6 +521,9 @@ class _Metrics(QWidget):
 class _Flow(QWidget):
     """Lay out cards in as many equal columns as the width allows."""
 
+    # LCM of 1, 2 and 3 columns so a partial last row can span evenly.
+    _GRID_UNITS = 6
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("DashCards")
@@ -531,6 +534,7 @@ class _Flow(QWidget):
         self._grid.setSizeConstraint(QGridLayout.SizeConstraint.SetNoConstraint)
         self._cards: list[DashCard] = []
         self._columns = 0
+        self._visible_count = -1
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """Allow shrinking to a single column."""
@@ -549,22 +553,31 @@ class _Flow(QWidget):
     def reflow(self, force: bool = False) -> None:
         """Place the visible cards into the grid for the current width."""
         columns = self.columns_for(self.width())
-        if columns == self._columns and not force:
+        visible = [
+            card
+            for card in self._cards
+            if not (card.isHidden() and not getattr(card, "wanted", True))
+        ]
+        if (
+            columns == self._columns
+            and len(visible) == self._visible_count
+            and not force
+        ):
             return
         self._columns = columns
+        self._visible_count = len(visible)
         for card in self._cards:
             self._grid.removeWidget(card)
-        row = column = 0
-        for card in self._cards:
-            if card.isHidden() and not getattr(card, "wanted", True):
-                continue
-            self._grid.addWidget(card, row, column)
-            column += 1
-            if column == columns:
-                row, column = row + 1, 0
-        for index in range(max(columns, 3)):
-            self._grid.setColumnStretch(index, 1 if index < columns else 0)
-        rows = row + (1 if column else 0)
+        rows = (len(visible) + columns - 1) // columns if visible else 0
+        for index, card in enumerate(visible):
+            row = index // columns
+            col_in_row = index % columns
+            is_last_row = row == rows - 1
+            cards_in_row = len(visible) - row * columns if is_last_row else columns
+            span = self._GRID_UNITS // cards_in_row
+            self._grid.addWidget(card, row, col_in_row * span, 1, span)
+        for index in range(self._GRID_UNITS):
+            self._grid.setColumnStretch(index, 1)
         for index in range(len(self._cards) + 1):
             self._grid.setRowStretch(index, 1 if index < rows else 0)
 

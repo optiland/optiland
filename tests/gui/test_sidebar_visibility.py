@@ -24,7 +24,11 @@ from optiland_gui.main_window import MainWindow
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.panel_manager import PanelManager
 from optiland_gui.theme.icons import icon
-from optiland_gui.widgets.sidebar import SidebarDockWidget, SidebarWidget
+from optiland_gui.widgets.sidebar import (
+    RAIL_WIDTH,
+    SidebarDockWidget,
+    SidebarWidget,
+)
 
 
 class ResizableRail(QWidget):
@@ -169,10 +173,10 @@ def test_leftmost_toolbar_sidebar_action_syncs_menu_keyboard_and_native_state(
 
 def test_rail_has_fixed_width_visible_labels_and_bottom_buttons(qapp):
     sidebar = SidebarWidget()
-    sidebar.resize(64, 700)
+    sidebar.resize(RAIL_WIDTH, 700)
     sidebar.show()
     qapp.processEvents()
-    assert sidebar.minimumWidth() == sidebar.maximumWidth() == 64
+    assert sidebar.minimumWidth() == sidebar.maximumWidth() == RAIL_WIDTH
     items = [i for i in sidebar._buttons_list if i["widget"].isVisible()]
     assert [i["name"] for i in items] == [
         "dash",
@@ -192,7 +196,8 @@ def test_rail_has_fixed_width_visible_labels_and_bottom_buttons(qapp):
         assert button.toolButtonStyle() == Qt.ToolButtonTextUnderIcon
         assert button.iconSize().width() == 20
         assert not button.icon().isNull()
-        assert button.width() <= 64
+        assert button.width() <= RAIL_WIDTH
+        assert button.fontMetrics().horizontalAdvance(button.text()) < button.width()
     first = items[0]["widget"]
     assert first.y() == sidebar.layout().contentsMargins().top()
     assert sidebar.layout_button.text() == "Layout"

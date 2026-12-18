@@ -13,7 +13,7 @@ import pickle
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QByteArray, QPoint, QRect, Qt
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -37,6 +37,7 @@ from .widgets.sidebar import SidebarDockWidget, SidebarWidget
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+    from .services.size_class import SizeClass
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,10 @@ _DEFAULT_THEME = "dark"
 
 # Name of the workspace shown on first launch and by "Reset Window Layout".
 DEFAULT_WORKSPACE = "design"
+
+# Matches MainWindow.LAYOUT_VERSION for auto-saved per-class layouts.
+_AUTO_LAYOUT_VERSION = 3
+_AUTO_LAYOUT_PREFIX = "layouts/auto"
 
 # Fraction of the screen's available area used for a freshly created window.
 _SCREEN_FILL = 0.88
@@ -143,6 +148,68 @@ DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
     ),
 }
 
+DEFAULT_WORKSPACE_VARIANTS: dict[str, dict[SizeClass, WorkspaceSpec]] = {
+    "design": {
+        "compact": WorkspaceSpec(
+            "Design",
+            _row(
+                (66, _column((46, "viewer"), (54, "lens"))),
+                (34, _column((52, "properties"), (48, "inspector"))),
+            ),
+            focus="lens",
+        ),
+        "regular": DEFAULT_WORKSPACES["design"],
+        "wide": WorkspaceSpec(
+            "Design",
+            _row(
+                (38, "lens"),
+                (40, "viewer"),
+                (22, _column((55, "properties"), (45, "inspector"))),
+            ),
+            focus="lens",
+        ),
+    },
+    "analysis": {
+        "compact": WorkspaceSpec(
+            "Analysis",
+            _row((30, _CONTEXT_COLUMN), (70, "analysis")),
+            focus="analysis",
+        ),
+        "regular": DEFAULT_WORKSPACES["analysis"],
+        "wide": WorkspaceSpec(
+            "Analysis",
+            _row((26, _CONTEXT_COLUMN), (54, "analysis"), (20, "properties")),
+            focus="analysis",
+        ),
+    },
+    "optimization": {
+        "compact": WorkspaceSpec(
+            "Optimization",
+            _row((30, _CONTEXT_COLUMN), (70, "optimization")),
+            focus="optimization",
+        ),
+        "regular": DEFAULT_WORKSPACES["optimization"],
+        "wide": WorkspaceSpec(
+            "Optimization",
+            _row((26, _CONTEXT_COLUMN), (54, "optimization"), (20, "properties")),
+            focus="optimization",
+        ),
+    },
+    "scripts": {
+        "compact": WorkspaceSpec(
+            "Scripts",
+            _row((30, _CONTEXT_COLUMN), (70, "terminal")),
+            focus="terminal",
+        ),
+        "regular": DEFAULT_WORKSPACES["scripts"],
+        "wide": WorkspaceSpec(
+            "Scripts",
+            _row((26, _CONTEXT_COLUMN), (54, "terminal"), (20, "properties")),
+            focus="terminal",
+        ),
+    },
+}
+
 
 def _scroll_wrapped(widget: QWidget) -> QScrollArea:
     """Return a frameless scroll area that resizes ``widget`` to fill it.
@@ -194,8 +261,15 @@ class PanelManager:
         self.all_docks: list[QDockWidget] = []
         self.sidebar: QDockWidget | None = None
         self.workspaces: dict[str, WorkspaceSpec] = dict(DEFAULT_WORKSPACES)
+        self._workspace_variants: dict[str, dict[SizeClass, WorkspaceSpec]] = {
+            name: dict(variants)
+            for name, variants in DEFAULT_WORKSPACE_VARIANTS.items()
+        }
+        self.size_class: SizeClass = "regular"
         self.current_workspace: str | None = None
         self._extra_docks: dict[str, QDockWidget] = {}
+        self._applied_state: QByteArray | None = None
+        self._restoring_auto_layout = False
 
     def create_all_panels(self, parent_for_iface: QWidget) -> None:
         """Create instances of all panels and their containing dock widgets.
@@ -233,7 +307,10 @@ class PanelManager:
             self.connector, interaction_state=self.surface_interaction
         )
         self.surface_inspector_dock = self._create_dock(
-            self.surface_inspector, "SurfaceInspectorDock", "Surface Inspector"
+            self.surface_inspector,
+            "SurfaceInspectorDock",
+            "Surface Inspector",
+            scrollable=True,
         )
         self.lens_editor.inspectorRequested.connect(self.show_surface_inspector)
         self._inspector_height = 0
@@ -330,17 +407,39 @@ class PanelManager:
             dock = self._create_dock(widgets[key], name, title, scrollable=True)
             setattr(self, f"{key}_dock", dock)
             self.register_dock(key, dock)
+        materials_regular = WorkspaceSpec(
+            "Materials",
+            _row(
+                (24, "materials_design"),
+                (46, _column((78, "materials_map"), (22, "materials_strip"))),
+                (30, "materials_card"),
+            ),
+            focus="materials_map",
+        )
         self.register_workspace(
             "materials",
-            WorkspaceSpec(
-                "Materials",
-                _row(
-                    (24, "materials_design"),
-                    (46, _column((78, "materials_map"), (22, "materials_strip"))),
-                    (30, "materials_card"),
+            materials_regular,
+            variants={
+                "compact": WorkspaceSpec(
+                    "Materials",
+                    _row(
+                        (24, "materials_design"),
+                        (48, _column((76, "materials_map"), (24, "materials_strip"))),
+                        (28, "materials_card"),
+                    ),
+                    focus="materials_map",
                 ),
-                focus="materials_map",
-            ),
+                "regular": materials_regular,
+                "wide": WorkspaceSpec(
+                    "Materials",
+                    _row(
+                        (22, "materials_design"),
+                        (50, _column((78, "materials_map"), (22, "materials_strip"))),
+                        (28, "materials_card"),
+                    ),
+                    focus="materials_map",
+                ),
+            },
         )
 
     def _create_tolerancing_panels(self) -> None:
@@ -393,16 +492,37 @@ class PanelManager:
             dock = self._create_dock(widget, name, title, scrollable=True)
             setattr(self, f"{key}_dock", dock)
             self.register_dock(key, dock)
+        tolerancing_regular = WorkspaceSpec(
+            "Tolerancing",
+            _row(
+                (34, _CONTEXT_COLUMN),
+                (66, _column((56, "tolerancing"), (44, "tolerancing_results"))),
+            ),
+            focus="tolerancing",
+        )
         self.register_workspace(
             "tolerancing",
-            WorkspaceSpec(
-                "Tolerancing",
-                _row(
-                    (34, _CONTEXT_COLUMN),
-                    (66, _column((56, "tolerancing"), (44, "tolerancing_results"))),
+            tolerancing_regular,
+            variants={
+                "compact": WorkspaceSpec(
+                    "Tolerancing",
+                    _row(
+                        (30, _CONTEXT_COLUMN),
+                        (70, _column((54, "tolerancing"), (46, "tolerancing_results"))),
+                    ),
+                    focus="tolerancing",
                 ),
-                focus="tolerancing",
-            ),
+                "regular": tolerancing_regular,
+                "wide": WorkspaceSpec(
+                    "Tolerancing",
+                    _row(
+                        (25, _CONTEXT_COLUMN),
+                        (39, "tolerancing"),
+                        (36, "tolerancing_results"),
+                    ),
+                    focus="tolerancing",
+                ),
+            },
         )
 
     #: Dash card key -> (workspace, analysis display name or ``None``).
@@ -527,7 +647,8 @@ class PanelManager:
 
     def setup_default_layout(self) -> None:
         """Arrange the dock widgets into the application's default layout."""
-        self.activate_workspace(DEFAULT_WORKSPACE)
+        self.clear_saved_auto_layouts(DEFAULT_WORKSPACE, self.size_class)
+        self.activate_workspace(DEFAULT_WORKSPACE, use_saved=False)
 
     # ------------------------------------------------------------------
     # Workspaces
@@ -560,7 +681,13 @@ class PanelManager:
         if dock not in self.all_docks:
             self.all_docks.append(dock)
 
-    def register_workspace(self, name: str, spec: WorkspaceSpec) -> None:
+    def register_workspace(
+        self,
+        name: str,
+        spec: WorkspaceSpec,
+        *,
+        variants: dict[SizeClass, WorkspaceSpec] | None = None,
+    ) -> None:
         """Add or replace a workspace that :meth:`activate_workspace` can open.
 
         The name should match the sidebar button name that activates it, as
@@ -572,9 +699,109 @@ class PanelManager:
 
         Args:
             name: Workspace name, equal to the sidebar button name.
-            spec: The arrangement.
+            spec: The default (``"regular"``) arrangement.
+            variants: Optional per-size-class overrides.
         """
         self.workspaces[name] = spec
+        if variants is not None:
+            self._workspace_variants[name] = dict(variants)
+
+    def spec_for(self, name: str, size_class: SizeClass | None = None) -> WorkspaceSpec:
+        """Return the :class:`WorkspaceSpec` for *name* and *size_class*."""
+        sc = size_class or self.size_class
+        variants = self._workspace_variants.get(name)
+        if variants and sc in variants:
+            return variants[sc]
+        return self.workspaces[name]
+
+    def _window_settings(self):
+        return getattr(self.main_window, "settings", None)
+
+    @staticmethod
+    def _auto_layout_key(workspace: str, size_class: SizeClass, field: str) -> str:
+        return f"{_AUTO_LAYOUT_PREFIX}/{workspace}/{size_class}/{field}"
+
+    def save_current_auto_layout(self, *, force: bool = False) -> None:
+        """Persist the active workspace's dock state under its size class."""
+        if self.current_workspace is None or self._restoring_auto_layout:
+            return
+        settings = self._window_settings()
+        if settings is None:
+            return
+        current_state = self.main_window.saveState()
+        if (
+            not force
+            and self._applied_state is not None
+            and current_state == self._applied_state
+        ):
+            return
+        ws = self.current_workspace
+        sc = self.size_class
+        settings.setValue(self._auto_layout_key(ws, sc, "state"), current_state)
+        terminal = getattr(self, "python_terminal", None)
+        if terminal is not None and hasattr(terminal, "dock_area"):
+            settings.setValue(
+                self._auto_layout_key(ws, sc, "terminal_state"),
+                terminal.dock_area.saveState(),
+            )
+        settings.setValue(
+            self._auto_layout_key(ws, sc, "version"), _AUTO_LAYOUT_VERSION
+        )
+
+    def restore_auto_layout(self, name: str, size_class: SizeClass) -> bool:
+        """Restore a saved per-class layout for *name*, if valid."""
+        settings = self._window_settings()
+        if settings is None:
+            return False
+        ver_key = self._auto_layout_key(name, size_class, "version")
+        if not settings.contains(ver_key):
+            return False
+        if settings.value(ver_key, None, type=int) != _AUTO_LAYOUT_VERSION:
+            return False
+        state = settings.value(self._auto_layout_key(name, size_class, "state"))
+        if not isinstance(state, (QByteArray, bytes, bytearray)):
+            return False
+        self._restoring_auto_layout = True
+        try:
+            if not self.main_window.restoreState(state):
+                return False
+            term_state = settings.value(
+                self._auto_layout_key(name, size_class, "terminal_state")
+            )
+            terminal = getattr(self, "python_terminal", None)
+            if (
+                terminal is not None
+                and hasattr(terminal, "dock_area")
+                and isinstance(term_state, (QByteArray, bytes, bytearray))
+            ):
+                terminal.dock_area.restoreState(term_state)
+        finally:
+            self._restoring_auto_layout = False
+        return True
+
+    def clear_saved_auto_layouts(
+        self, workspace: str | None = None, size_class: SizeClass | None = None
+    ) -> None:
+        """Delete saved per-class auto layouts."""
+        settings = self._window_settings()
+        if settings is None:
+            return
+        if workspace is not None and size_class is not None:
+            settings.remove(f"{_AUTO_LAYOUT_PREFIX}/{workspace}/{size_class}")
+        else:
+            settings.remove(_AUTO_LAYOUT_PREFIX)
+
+    def set_size_class(self, size_class: SizeClass) -> bool:
+        """Switch to *size_class*, saving the old layout and applying the new."""
+        if size_class == self.size_class:
+            return False
+        self.save_current_auto_layout()
+        self.size_class = size_class
+        if self.current_workspace is not None:
+            self.activate_workspace(
+                self.current_workspace, use_saved=True, _save_current=False
+            )
+        return True
 
     @staticmethod
     def _prune(node: LayoutNode, docks: dict[str, QDockWidget]) -> LayoutNode | None:
@@ -678,9 +905,9 @@ class PanelManager:
         show) so that dock sizes follow the screen rather than the size the
         window had when the layout was built.
         """
-        spec = self.workspaces.get(self.current_workspace or "")
-        if spec is None:
+        if not self.current_workspace or self.current_workspace not in self.workspaces:
             return
+        spec = self.spec_for(self.current_workspace)
         docks = self.dock_registry()
         window = self.main_window
         window.layout().activate()
@@ -695,8 +922,11 @@ class PanelManager:
             height or window.height() - 140,
         )
         window.layout().activate()
+        self._applied_state = window.saveState()
 
-    def activate_workspace(self, name: str) -> None:
+    def activate_workspace(
+        self, name: str, *, use_saved: bool = True, _save_current: bool = True
+    ) -> None:
         """Dock, show and size the panels of a named workspace.
 
         Panels outside the workspace are hidden, not destroyed, so their
@@ -705,13 +935,17 @@ class PanelManager:
 
         Args:
             name: A key of :attr:`workspaces`.
+            use_saved: If ``True``, restore a saved per-class layout when
+                present instead of rebuilding from the default spec.
 
         Raises:
             ValueError: If ``name`` is not a registered workspace.
         """
         if name not in self.workspaces:
             raise ValueError(f"Unknown workspace: {name}")
-        spec = self.workspaces[name]
+        if _save_current:
+            self.save_current_auto_layout()
+        spec = self.spec_for(name)
         docks = self.dock_registry()
         layout = self._layout_of(spec, docks)
         if layout is None or spec.focus not in docks:
@@ -725,20 +959,25 @@ class PanelManager:
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
         try:
-            self._detach_all_docks()
-            window.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar)
-            window.addDockWidget(Qt.RightDockWidgetArea, docks[self._leaf(layout)])
-            self._subdivide(layout, docks)
-            self.sidebar.show()
-            for key in self._keys(layout):
-                docks[key].show()
-            self._raise_tabs(layout, docks)
-            docks[spec.focus].raise_()
-            self._park_unused_docks(layout, spec.focus, docks)
-            self._reset_terminal_docks()
+            restored = use_saved and self.restore_auto_layout(name, self.size_class)
+            if not restored:
+                self._detach_all_docks()
+                window.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar)
+                window.addDockWidget(Qt.RightDockWidgetArea, docks[self._leaf(layout)])
+                self._subdivide(layout, docks)
+                self.sidebar.show()
+                for key in self._keys(layout):
+                    docks[key].show()
+                self._raise_tabs(layout, docks)
+                docks[spec.focus].raise_()
+                self._park_unused_docks(layout, spec.focus, docks)
+                self._reset_terminal_docks()
             self.current_workspace = name
             self._remember_workspace(name)
-            self.apply_workspace_sizes()
+            if not restored:
+                self.apply_workspace_sizes()
+            else:
+                self._applied_state = window.saveState()
             if name == "materials" and getattr(self, "materials_panel", None):
                 self.materials_panel.activate()
                 remembered = getattr(self, "_materials_strip_remembered", None)

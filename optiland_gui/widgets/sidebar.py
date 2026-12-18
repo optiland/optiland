@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QHideEvent
 
 #: The rail has one fixed width.
-RAIL_WIDTH = 64
+RAIL_WIDTH = 86
 SIDEBAR_MIN_WIDTH = RAIL_WIDTH
 SIDEBAR_MAX_WIDTH = RAIL_WIDTH
 ICON_PX = 20
@@ -147,14 +147,13 @@ class SidebarWidget(QWidget):
         ("analysis", "Analysis", "analysis", True),
         ("optimization", "Optimize", "optimization", True),
         ("materials", "Materials", "materials", True),
-        ("tolerancing", "Tolerance", "tolerancing", True),
+        ("tolerancing", "Tolerancing", "tolerancing", True),
         ("scripts", "Scripts", "scripts", True),
     )
 
-    #: Full names for tooltips where the 64 px label is abbreviated.
+    #: Full names for tooltips where the rail label is abbreviated.
     TITLES: dict[str, str] = {
         "optimization": "Optimization",
-        "tolerancing": "Tolerancing",
     }
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -222,7 +221,7 @@ class SidebarWidget(QWidget):
         button.setIconSize(QSize(ICON_PX, ICON_PX))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        button.setFixedHeight(50)
+        button.setFixedHeight(47)
 
     def _bottom_button(
         self, key: str, text: str, glyph: str, tooltip: str
