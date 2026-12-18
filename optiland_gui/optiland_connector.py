@@ -133,6 +133,7 @@ class OptilandConnector(QObject):
 
         self._initialize_optic_structure(self._optic, is_specific_new_system=True)
         self._is_modified = False
+        self._saved_undo_depth = 0
 
         self._undo_redo_manager.undoStackAvailabilityChanged.connect(
             self.undoStackAvailabilityChanged
@@ -205,9 +206,25 @@ class OptilandConnector(QObject):
         Args:
             modified: New modified state.
         """
+        if not modified:
+            self._saved_undo_depth = len(self._undo_redo_manager._undo_stack)
         if self._is_modified != modified:
             self._is_modified = modified
             self.modifiedStateChanged.emit(self._is_modified)
+
+    def edits_since_save(self) -> int:
+        """Return how many edits happened since the last save, load or new.
+
+        Counted from the undo stack, so it is a lower bound after undo steps;
+        a modified document always reports at least 1.
+
+        Returns:
+            The edit count (0 for a clean document).
+        """
+        if not self._is_modified:
+            return 0
+        depth = len(self._undo_redo_manager._undo_stack)
+        return max(1, depth - self._saved_undo_depth)
 
     def is_modified(self) -> bool:
         """Return whether the current design has unsaved changes.

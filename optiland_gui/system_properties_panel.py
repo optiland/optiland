@@ -15,7 +15,16 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetrics,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -60,8 +69,8 @@ from .property_summaries import (
     polarization_summary,
     wavelengths_summary,
 )
+from .services.history_service import same_state
 from .theme.engine import current_theme
-from .utils.variants import set_variant
 from .widgets.field_map import FieldMap
 from .widgets.spectrum_strip import SpectrumStrip, wavelength_swatch
 from .widgets.spinbox_hit_areas import DoubleSpinBox
@@ -477,6 +486,10 @@ class SystemPropertiesPanel(QWidget):
         self.refresh_summaries()
 
 
+BURST_MS = 350
+"""Quiet time after the last wheel/arrow step before an edit is committed."""
+
+
 class PropertyEditorBase(QWidget):
     """
     Abstract base class for property editor widgets.
@@ -503,11 +516,96 @@ class PropertyEditorBase(QWidget):
         self.connector = connector
         self.is_loading = False
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        # One commit per burst of wheel/arrow steps: the timer restarts on each
+        # step and fires BURST_MS after the last one.
+        self._burst_timer = QTimer(self)
+        self._burst_timer.setSingleShot(True)
+        self._burst_timer.setInterval(BURST_MS)
+        self._burst_timer.timeout.connect(self.commit_pending)
         self.init_ui()
 
     def _notify_optical_edit(self):
         self.connector.set_modified(True)
         self.connector.notify_change("optical")
+
+    def _commit(self, mutate) -> None:
+        """Run ``mutate(optic)`` as one undoable edit and publish it once.
+
+        The optic is restored if ``mutate`` raises, so a failed edit never
+        leaves a half-applied system or an undo entry behind.
+
+        Args:
+            mutate: Callable taking the active optic and changing it.
+        """
+        connector = self.connector
+        old = connector._capture_optic_state()
+        with connector.change_transaction():
+            try:
+                mutate(connector.get_optic())
+            except Exception:
+                # A rejected value usually fails before touching anything;
+                # only roll back when the system really changed.
+                if not same_state(connector._capture_optic_state(), old):
+                    connector._restore_optic_state(old)
+                raise
+            connector._undo_redo_manager.add_state(old)
+            self._notify_optical_edit()
+
+    @staticmethod
+    def _set_invalid(widget: QWidget, reason: str | None, tip: str = "") -> None:
+        """Show or clear the inline danger ring of an input.
+
+        Args:
+            widget: The input to mark.
+            reason: Why the value is rejected, or None to clear the ring.
+            tip: The tooltip restored when the ring is cleared.
+        """
+        invalid = reason is not None
+        widget.setProperty("invalid", invalid)
+        widget.setToolTip(reason if invalid else tip)
+        style = widget.style()
+        style.unpolish(widget)
+        style.polish(widget)
+        widget.update()
+
+    def _mark_cell(self, item: QTableWidgetItem, reason: str | None) -> None:
+        """Tint a table cell with the danger token and give the reason."""
+        if reason is None:
+            item.setData(Qt.ItemDataRole.BackgroundRole, None)
+            item.setToolTip("")
+            return
+        tint = current_theme().color("danger")
+        tint.setAlpha(70)
+        item.setBackground(QBrush(tint))
+        item.setToolTip(reason)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """Esc anywhere on the page restores the last applied values."""
+        if event.key() == Qt.Key.Key_Escape:
+            self.restore_last_good()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    @Slot()
+    def commit_pending(self) -> None:
+        """Apply the edit that is waiting for the end of a burst (if any)."""
+        self._burst_timer.stop()
+        self._apply_pending()
+
+    def _apply_pending(self) -> None:
+        """Apply the editor's current draft; subclasses with spinboxes override."""
+
+    def _step_made(self) -> None:
+        """Restart the burst timer after a wheel or arrow step."""
+        if not self.is_loading:
+            self._burst_timer.start()
+
+    @Slot()
+    def restore_last_good(self) -> None:
+        """Esc: drop the draft and show the last applied values again."""
+        self._burst_timer.stop()
+        self.load_data()
 
     @staticmethod
     def _make_header(title: str, hint: str) -> QWidget:
@@ -598,12 +696,10 @@ class ApertureEditor(PropertyEditorBase):
         self.spnApertureValue.setDecimals(4)
         self.spnApertureValue.setRange(-1e9, 1e9)
         self.spnApertureValue.setSingleStep(0.1)
+        # Typing commits on Enter / focus-out; wheel and arrow steps commit
+        # once, BURST_MS after the last step.
+        self.spnApertureValue.setKeyboardTracking(False)
         layout.addRow("Value:", self.spnApertureValue)
-
-        self.btnApplyAperture = QPushButton("Apply Aperture Changes")
-        set_variant(self.btnApplyAperture, "primary")
-        self.btnApplyAperture.setMaximumWidth(FIELD_MAX_WIDTH)
-        layout.addRow("", self.btnApplyAperture)
 
         caption = QLabel("DERIVED")
         caption.setObjectName("SysPropCaption")
@@ -640,10 +736,36 @@ class ApertureEditor(PropertyEditorBase):
         outer.addRow(self.lblDerivedNote)
 
         self.cmbApertureType.currentTextChanged.connect(self._update_value_format)
-        self.cmbApertureType.currentTextChanged.connect(self.apply_aperture_changes)
-        self.spnApertureValue.valueChanged.connect(self.apply_aperture_changes)
-        self.btnApplyAperture.clicked.connect(self.apply_aperture_changes)
+        self.cmbApertureType.currentTextChanged.connect(self._on_type_changed)
+        self.spnApertureValue.valueChanged.connect(self._on_value_stepped)
+        self.spnApertureValue.editingFinished.connect(self.commit_pending)
         self._update_value_format(self.cmbApertureType.currentText())
+
+    @Slot(str)
+    def _on_type_changed(self, _text: str) -> None:
+        """A combo change commits at once."""
+        if not self.is_loading:
+            self.commit_pending()
+
+    @Slot(float)
+    def _on_value_stepped(self, _value: float) -> None:
+        """Validate the draft as it changes; commit after the burst ends."""
+        if self.is_loading:
+            return
+        self._set_invalid(self.spnApertureValue, self._aperture_problem())
+        self._step_made()
+
+    def _aperture_problem(self) -> str | None:
+        """Return why the current draft cannot be applied, or None."""
+        if self.spnApertureValue.value() <= 0:
+            what = (
+                "F/#" if self.cmbApertureType.currentText() == "imageFNO" else "value"
+            )
+            return f"The aperture {what} must be greater than 0."
+        return None
+
+    def _apply_pending(self) -> None:
+        self.apply_aperture_changes()
 
     @Slot(str)
     def _update_value_format(self, ap_type: str) -> None:
@@ -701,12 +823,20 @@ class ApertureEditor(PropertyEditorBase):
             self.cmbApertureType.setCurrentIndex(0)
             self.spnApertureValue.setValue(10.0)
         self.is_loading = False
+        self._set_invalid(self.spnApertureValue, None)
         self.refresh_derived()
 
     @Slot()
     def apply_aperture_changes(self):
-        """Applies the UI settings to the optical system's aperture."""
+        """Commit the aperture draft as one undoable edit.
+
+        An invalid draft (value of 0 or less) is flagged and never applied.
+        """
         if self.is_loading:
+            return
+        problem = self._aperture_problem()
+        self._set_invalid(self.spnApertureValue, problem)
+        if problem:
             return
         optic = self.connector.get_optic()
         if optic:
@@ -719,12 +849,9 @@ class ApertureEditor(PropertyEditorBase):
             ):
                 return
             try:
-                optic.set_aperture(ap_type, ap_value)
-                self._notify_optical_edit()
-                print(f"Aperture updated: {ap_type}, {ap_value}")
+                self._commit(lambda o: o.set_aperture(ap_type, ap_value))
             except ValueError as e:
-                print(f"Aperture Error: {e}")
-                self.load_data()
+                self._set_invalid(self.spnApertureValue, str(e))
 
 
 class FieldsEditor(PropertyEditorBase):
@@ -749,10 +876,13 @@ class FieldsEditor(PropertyEditorBase):
         self._create_fields_table(main_layout)
         self._create_control_buttons(main_layout)
 
+        self._defer_commit = QTimer(self)
+        self._defer_commit.setSingleShot(True)
+        self._defer_commit.setInterval(0)
+        self._defer_commit.timeout.connect(self.apply_table_field_changes)
         self.cmbFieldType.currentTextChanged.connect(self.apply_field_type_change)
         self.btnAddField.clicked.connect(self.add_field)
         self.btnRemoveField.clicked.connect(self.remove_field)
-        self.btnApplyFields.clicked.connect(self.apply_table_field_changes)
         self.btnPresets.menu().triggered.connect(self._on_preset_chosen)
         self.tableFields.itemChanged.connect(self._on_item_edited)
 
@@ -817,9 +947,7 @@ class FieldsEditor(PropertyEditorBase):
         column.addStretch()
         self.btnAddField = QPushButton("Add Field")
         self.btnRemoveField = QPushButton("Remove Field")
-        self.btnApplyFields = QPushButton("Apply Field Changes")
-        set_variant(self.btnApplyFields, "primary")
-        for button in (self.btnAddField, self.btnRemoveField, self.btnApplyFields):
+        for button in (self.btnAddField, self.btnRemoveField):
             column.addWidget(button)
         row.addLayout(column, 1)
         parent_layout.addLayout(row)
@@ -867,9 +995,12 @@ class FieldsEditor(PropertyEditorBase):
 
     @Slot(QTableWidgetItem)
     def _on_item_edited(self, item: QTableWidgetItem) -> None:
-        """Keep the field map in step with edits that are not applied yet."""
-        if not self.is_loading:
-            self._update_map()
+        """Commit a cell edit; the map follows the draft either way."""
+        if self.is_loading:
+            return
+        self._update_map()
+        # Publishing rebuilds the table; let this cell edit finish first.
+        self._defer_commit.start()
 
     @Slot()
     def load_data(self):
@@ -927,12 +1058,9 @@ class FieldsEditor(PropertyEditorBase):
             ):
                 return
             try:
-                optic.fields.set_type(new_type)
-                self._notify_optical_edit()
-                print(f"Field type changed to: {new_type}")
+                self._commit(lambda o: o.fields.set_type(new_type))
             except ValueError as e:
-                print(f"Field Type Error: {e}")
-                # Revert UI to match model state
+                self._set_invalid(self.cmbFieldType, str(e))
                 self.load_data()
 
     @Slot()
@@ -948,9 +1076,7 @@ class FieldsEditor(PropertyEditorBase):
                 else 0.0
             )
 
-            optic.fields.add(y=y_val)
-            self._notify_optical_edit()
-            print("Field added.")
+            self._commit(lambda o: o.fields.add(y=y_val))
 
     @Slot()
     def remove_field(self):
@@ -958,9 +1084,7 @@ class FieldsEditor(PropertyEditorBase):
         optic = self.connector.get_optic()
         current_row = self.tableFields.currentRow()
         if optic and current_row != -1 and optic.fields.num_fields > current_row:
-            del optic.fields.fields[current_row]
-            self._notify_optical_edit()
-            print(f"Field at row {current_row} removed.")
+            self._commit(lambda o: o.fields.fields.pop(current_row))
 
     def apply_preset(self, name: str) -> None:
         """Replace the fields with a preset set of Y fields.
@@ -982,36 +1106,70 @@ class FieldsEditor(PropertyEditorBase):
         )
         if extent <= 0:
             extent = 10.0 if field_unit(optic) == "°" else 1.0
-        optic.fields.fields.clear()
-        for fraction in fractions:
-            optic.fields.add(y=round(extent * fraction, 6))
-        self._notify_optical_edit()
+
+        def replace(o) -> None:
+            o.fields.fields.clear()
+            for fraction in fractions:
+                o.fields.add(y=round(extent * fraction, 6))
+
+        self._commit(replace)
 
     def _on_preset_chosen(self, action) -> None:
         self.apply_preset(action.data())
+
+    def _field_cell_problem(self, row: int, column: int) -> str | None:
+        """Return why one table cell cannot be applied, or None."""
+        item = self.tableFields.item(row, column)
+        try:
+            value = float(item.text())
+        except (ValueError, AttributeError):
+            return "Enter a number."
+        if not math.isfinite(value):
+            return "The value must be finite."
+        if column == 4 and value < 0:
+            return "The weight must not be negative."
+        return None
 
     def _field_values_from_row(self, row_index):
         """Validate one draft row without mutating the live prescription.
 
         Cells left as loaded keep the model's exact value, so applying never
         rounds numbers that were only displayed rounded.
+
+        Raises:
+            ValueError: If a cell of the row is not applicable.
         """
+        values = []
+        for column in range(self._COLUMNS):
+            problem = self._field_cell_problem(row_index, column)
+            if problem:
+                raise ValueError(f"Invalid data in row {row_index + 1}: {problem}")
+            values.append(float(self.tableFields.item(row_index, column).text()))
+        return tuple(values)
+
+    def _flag_invalid_cells(self) -> bool:
+        """Mark every bad cell with the danger tint; True if any is bad."""
+        any_bad = False
+        self.is_loading = True
         try:
-            values = []
-            for column in range(self._COLUMNS):
-                item = self.tableFields.item(row_index, column)
-                values.append(float(item.text()))
-            if not all(math.isfinite(value) for value in values):
-                raise ValueError("Field values must be finite")
-            if values[4] < 0:
-                raise ValueError("Field weight must be non-negative")
-            return tuple(values)
-        except (ValueError, AttributeError) as exc:
-            raise ValueError(f"Invalid data in row {row_index + 1}") from exc
+            for row in range(self.tableFields.rowCount()):
+                for column in range(self._COLUMNS):
+                    problem = self._field_cell_problem(row, column)
+                    item = self.tableFields.item(row, column)
+                    if item is not None:
+                        self._mark_cell(item, problem)
+                    any_bad = any_bad or problem is not None
+        finally:
+            self.is_loading = False
+        return any_bad
 
     @Slot()
     def apply_table_field_changes(self):
-        """Applies changes from the fields table to the optical system."""
+        """Commit the fields table as one undoable edit.
+
+        Invalid cells get a danger tint with the reason and nothing is applied
+        until they are corrected (or Esc restores the last good values).
+        """
         optic = self.connector.get_optic()
         if not (optic and optic.fields):
             return
@@ -1020,14 +1178,11 @@ class FieldsEditor(PropertyEditorBase):
             self.load_data()  # Mismatch, so reload to be safe
             return
 
-        try:
-            rows = [
-                self._field_values_from_row(i)
-                for i in range(self.tableFields.rowCount())
-            ]
-        except ValueError:
-            self.load_data()
+        if self._flag_invalid_cells():
             return
+        rows = [
+            self._field_values_from_row(i) for i in range(self.tableFields.rowCount())
+        ]
         fields = optic.fields.fields
         merged: list[tuple[float, ...]] = []
         for row, field in enumerate(fields):
@@ -1046,9 +1201,12 @@ class FieldsEditor(PropertyEditorBase):
             for field, values in zip(fields, merged, strict=True)
         ):
             return
-        for field, values in zip(fields, merged, strict=True):
-            field.x, field.y, field.vx, field.vy, field.weight = values
-        self._notify_optical_edit()
+
+        def write(o) -> None:
+            for field, values in zip(o.fields.fields, merged, strict=True):
+                field.x, field.y, field.vx, field.vy, field.weight = values
+
+        self._commit(write)
 
 
 class WavelengthsEditor(PropertyEditorBase):
@@ -1058,6 +1216,8 @@ class WavelengthsEditor(PropertyEditorBase):
     on the primary wavelength; a strip below the table marks the chosen
     wavelengths on the spectrum.
     """
+
+    _REMOVE_TIP = "Remove the selected wavelength"
 
     def init_ui(self):
         """Initializes the UI for the wavelengths editor."""
@@ -1071,10 +1231,13 @@ class WavelengthsEditor(PropertyEditorBase):
         main_layout.addWidget(self.spectrumStrip)
         self._create_control_buttons(main_layout)
 
+        self._defer_commit = QTimer(self)
+        self._defer_commit.setSingleShot(True)
+        self._defer_commit.setInterval(0)
+        self._defer_commit.timeout.connect(self.apply_table_wavelength_changes)
         self.btnAddWavelength.clicked.connect(self.add_wavelength)
         self.btnRemoveWavelength.clicked.connect(self.remove_wavelength)
         self.btnSetPrimary.clicked.connect(self.set_primary_wavelength)
-        self.btnApplyWavelengths.clicked.connect(self.apply_table_wavelength_changes)
         self.btnPresets.menu().triggered.connect(self._on_preset_chosen)
         self.tableWavelengths.itemChanged.connect(self._on_item_edited)
 
@@ -1122,16 +1285,12 @@ class WavelengthsEditor(PropertyEditorBase):
         self.btnAddWavelength = QPushButton("Add")
         self.btnAddWavelength.setToolTip("Add a wavelength")
         self.btnRemoveWavelength = QPushButton("Remove")
-        self.btnRemoveWavelength.setToolTip("Remove the selected wavelength")
+        self.btnRemoveWavelength.setToolTip(self._REMOVE_TIP)
         self.btnSetPrimary = QPushButton("Set Primary")
         self.btnSetPrimary.setToolTip("Set the selected wavelength as primary")
-        self.btnApplyWavelengths = QPushButton("Apply Changes")
-        self.btnApplyWavelengths.setToolTip("Apply edits made in the table")
-        set_variant(self.btnApplyWavelengths, "primary")
         button_layout.addWidget(self.btnAddWavelength, 0, 0)
         button_layout.addWidget(self.btnRemoveWavelength, 0, 1)
         button_layout.addWidget(self.btnSetPrimary, 1, 0)
-        button_layout.addWidget(self.btnApplyWavelengths, 1, 1)
         parent_layout.addLayout(button_layout)
 
     def _star_icon(self, filled: bool) -> QIcon:
@@ -1182,7 +1341,10 @@ class WavelengthsEditor(PropertyEditorBase):
     @Slot(QTableWidgetItem)
     def _on_item_edited(self, item: QTableWidgetItem) -> None:
         """Recolour a row's swatch and the strip as its value is edited."""
-        if self.is_loading or item.column() != 0:
+        if self.is_loading or item.column() not in (0, 3):
+            return
+        if item.column() == 3:
+            self._defer_commit.start()
             return
         icon = self._swatch_for_text(item.text())
         self.is_loading = True
@@ -1191,11 +1353,13 @@ class WavelengthsEditor(PropertyEditorBase):
         finally:
             self.is_loading = False
         self._update_strip()
+        self._defer_commit.start()
 
     @Slot()
     def load_data(self):
         """Loads wavelength data from the current optical system into the table."""
         self.is_loading = True
+        self._set_invalid(self.btnRemoveWavelength, None, self._REMOVE_TIP)
         self.tableWavelengths.setRowCount(0)
         optic = self.connector.get_optic()
         if optic and optic.wavelengths:
@@ -1240,9 +1404,11 @@ class WavelengthsEditor(PropertyEditorBase):
         optic = self.connector.get_optic()
         if optic:
             is_new_primary = optic.wavelengths.num_wavelengths == 0
-            optic.wavelengths.add(0.6328, is_primary=is_new_primary, unit="um")
-            self._notify_optical_edit()
-            print("Wavelength added.")
+            self._commit(
+                lambda o: o.wavelengths.add(
+                    0.6328, is_primary=is_new_primary, unit="um"
+                )
+            )
 
     @Slot()
     def remove_wavelength(self):
@@ -1254,18 +1420,20 @@ class WavelengthsEditor(PropertyEditorBase):
             and current_row != -1
             and optic.wavelengths.num_wavelengths > current_row
         ):
-            if optic.wavelengths.num_wavelengths == 1:
-                print("Cannot remove the last wavelength.")
+            reason = self._removal_problem(optic, current_row)
+            self._set_invalid(self.btnRemoveWavelength, reason, self._REMOVE_TIP)
+            if reason:
                 return
+            self._commit(lambda o: o.wavelengths.wavelengths.pop(current_row))
 
-            was_primary = optic.wavelengths.wavelengths[current_row].is_primary
-            del optic.wavelengths.wavelengths[current_row]
-
-            if was_primary and optic.wavelengths.num_wavelengths > 0:
-                optic.wavelengths.wavelengths[0].is_primary = True
-
-            self._notify_optical_edit()
-            print(f"Wavelength at row {current_row} removed.")
+    @staticmethod
+    def _removal_problem(optic, row: int) -> str | None:
+        """Return why ``row`` cannot be removed, or None."""
+        if optic.wavelengths.num_wavelengths == 1:
+            return "A system needs at least one wavelength."
+        if optic.wavelengths.wavelengths[row].is_primary:
+            return "This is the primary wavelength; set another as primary first."
+        return None
 
     @Slot()
     def set_primary_wavelength(self):
@@ -1279,10 +1447,12 @@ class WavelengthsEditor(PropertyEditorBase):
         ):
             if optic.wavelengths.primary_index == current_row:
                 return
-            for i, wl_obj in enumerate(optic.wavelengths.wavelengths):
-                wl_obj.is_primary = i == current_row
-            self._notify_optical_edit()
-            print(f"Wavelength at row {current_row} set as primary.")
+
+            def promote(o) -> None:
+                for i, wl_obj in enumerate(o.wavelengths.wavelengths):
+                    wl_obj.is_primary = i == current_row
+
+            self._commit(promote)
 
     def apply_preset(self, name: str) -> None:
         """Replace the wavelengths with a named preset.
@@ -1294,10 +1464,13 @@ class WavelengthsEditor(PropertyEditorBase):
         preset = next((p for p in WAVELENGTH_PRESETS if p.name == name), None)
         if not (optic and optic.wavelengths and preset):
             return
-        optic.wavelengths.wavelengths.clear()
-        for index, value in enumerate(preset.values):
-            optic.wavelengths.add(value, is_primary=index == preset.primary, unit="um")
-        self._notify_optical_edit()
+
+        def replace(o) -> None:
+            o.wavelengths.wavelengths.clear()
+            for index, value in enumerate(preset.values):
+                o.wavelengths.add(value, is_primary=index == preset.primary, unit="um")
+
+        self._commit(replace)
 
     def _on_preset_chosen(self, action) -> None:
         self.apply_preset(action.data())
@@ -1313,23 +1486,52 @@ class WavelengthsEditor(PropertyEditorBase):
             self.load_data()
             return
         wavelengths = optic.wavelengths.wavelengths
-        try:
-            drafts = self._read_wavelength_drafts(wavelengths)
-        except (ValueError, AttributeError):
-            self.load_data()
+        if self._flag_invalid_cells(wavelengths):
             return
+        drafts = self._read_wavelength_drafts(wavelengths)
         if all(
             wavelength.value == value and wavelength.weight == weight
             for wavelength, (value, weight) in zip(wavelengths, drafts, strict=True)
         ):
             return
-        for wavelength, (value, weight) in zip(wavelengths, drafts, strict=True):
-            if wavelength.value != value:
-                wavelength._value = value
-                wavelength._unit = "um"
-                wavelength._value_in_um = value
-            wavelength.weight = weight
-        self._notify_optical_edit()
+
+        def write(o) -> None:
+            for wavelength, (value, weight) in zip(
+                o.wavelengths.wavelengths, drafts, strict=True
+            ):
+                if wavelength.value != value:
+                    wavelength._value = value
+                    wavelength._unit = "um"
+                    wavelength._value_in_um = value
+                wavelength.weight = weight
+
+        self._commit(write)
+
+    def _wavelength_cell_problem(self, row: int, column: int, current) -> str | None:
+        """Return why one table cell cannot be applied, or None."""
+        try:
+            value = self._draft_cell(self.tableWavelengths.item(row, column), current)
+        except (ValueError, AttributeError):
+            return "Enter a number."
+        if column == 0 and not (math.isfinite(value) and value > 0):
+            return "A wavelength must be finite and greater than 0."
+        if column == 3 and not (math.isfinite(value) and value >= 0):
+            return "The weight must be finite and not negative."
+        return None
+
+    def _flag_invalid_cells(self, wavelengths) -> bool:
+        """Mark every bad cell with the danger tint; True if any is bad."""
+        any_bad = False
+        self.is_loading = True
+        try:
+            for row, wavelength in enumerate(wavelengths):
+                for column, current in ((0, wavelength.value), (3, wavelength.weight)):
+                    problem = self._wavelength_cell_problem(row, column, current)
+                    self._mark_cell(self.tableWavelengths.item(row, column), problem)
+                    any_bad = any_bad or problem is not None
+        finally:
+            self.is_loading = False
+        return any_bad
 
     def _read_wavelength_drafts(self, wavelengths) -> list[tuple[float, float]]:
         """Read and validate the (value, weight) pair of every table row.
@@ -1409,19 +1611,17 @@ class PolarizationEditor(PropertyEditorBase):
         self.lblError.hide()
         main_layout.addWidget(self.lblError)
 
-        self.btnApply = QPushButton("Apply Polarization")
-        set_variant(self.btnApply, "primary")
-        main_layout.addWidget(self.btnApply)
         self.lblApplied = QLabel()
         self.lblApplied.setWordWrap(True)
         main_layout.addWidget(self.lblApplied)
         main_layout.addStretch()
 
         self.cmbMode.currentIndexChanged.connect(self._on_mode_changed)
-        self.btnApply.clicked.connect(self.apply_polarization)
-        self.cmbMode.currentIndexChanged.connect(self.lblApplied.clear)
-        for control in (self.spnEx, self.spnEy, self.spnPhaseX, self.spnPhaseY):
-            control.valueChanged.connect(self.lblApplied.clear)
+        self.cmbMode.currentIndexChanged.connect(self._on_mode_picked)
+        for control in self._spinboxes():
+            control.setKeyboardTracking(False)
+            control.valueChanged.connect(self._on_value_stepped)
+            control.editingFinished.connect(self.commit_pending)
 
         self._set_inputs_enabled(False)
 
@@ -1448,6 +1648,44 @@ class PolarizationEditor(PropertyEditorBase):
         spn.setSuffix(" °")
         return spn
 
+    def _spinboxes(self) -> tuple[QDoubleSpinBox, ...]:
+        return (self.spnEx, self.spnEy, self.spnPhaseX, self.spnPhaseY)
+
+    @Slot(int)
+    def _on_mode_picked(self, _index: int) -> None:
+        """A mode change commits at once."""
+        if not self.is_loading:
+            self.lblApplied.clear()
+            self.commit_pending()
+
+    @Slot(float)
+    def _on_value_stepped(self, _value: float) -> None:
+        """Validate the draft as it changes; commit after the burst ends."""
+        if self.is_loading:
+            return
+        self.lblApplied.clear()
+        self._show_problem(self._polarization_problem())
+        self._step_made()
+
+    def _polarization_problem(self) -> str | None:
+        """Return why the current draft cannot be applied, or None."""
+        if (
+            self.cmbMode.currentIndex() == 2
+            and self.spnEx.value() == self.spnEy.value() == 0
+        ):
+            return "Polarized light requires a nonzero field amplitude."
+        return None
+
+    def _show_problem(self, reason: str | None) -> None:
+        """Ring Ex and Ey and show ``reason`` under the form (None clears)."""
+        for spn in (self.spnEx, self.spnEy):
+            self._set_invalid(spn, reason)
+        self.lblError.setText(reason or "")
+        self.lblError.setVisible(reason is not None)
+
+    def _apply_pending(self) -> None:
+        self.apply_polarization()
+
     def _set_inputs_enabled(self, enabled: bool) -> None:
         """Enable or disable the four numeric spin boxes."""
         for spn in (self.spnEx, self.spnEy, self.spnPhaseX, self.spnPhaseY):
@@ -1461,14 +1699,14 @@ class PolarizationEditor(PropertyEditorBase):
     def _on_mode_changed(self, index: int) -> None:
         """Enable/disable numeric inputs when the combo box changes."""
         self._set_inputs_enabled(index == 2)
-        self.lblError.hide()
+        self._show_problem(None)
 
     @Slot()
     def load_data(self) -> None:
         """Load the current polarization state from the optic into the UI."""
         self.is_loading = True
         optic = self.connector.get_optic()
-        self.lblError.hide()
+        self._show_problem(None)
 
         if optic is None:
             self.cmbMode.setCurrentIndex(0)
@@ -1515,7 +1753,10 @@ class PolarizationEditor(PropertyEditorBase):
         """Read the form and apply the polarization state to the optic."""
         if self.is_loading:
             return
-        self.lblError.hide()
+        problem = self._polarization_problem()
+        self._show_problem(problem)
+        if problem:
+            return
 
         mode_idx = self.cmbMode.currentIndex()
         if mode_idx == 0:
@@ -1543,5 +1784,4 @@ class PolarizationEditor(PropertyEditorBase):
                 "Polarization applied. View updates are shown in the System Viewer."
             )
         except ValueError as exc:
-            self.lblError.setText(str(exc))
-            self.lblError.show()
+            self._show_problem(str(exc))

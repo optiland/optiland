@@ -60,9 +60,13 @@ def test_later_invalid_row_cannot_silently_mutate_earlier_rows(
         assert read() == before
         assert connector.document_state.edit_token == token
         assert not connector.is_modified()
+        assert table.item(1, 0).toolTip()  # the bad cell says why
+        editor.restore_last_good()  # Esc drops the draft
+        assert read() == before
         table.item(0, 0).setText(valid)
         commits = []
         connector.document_state.committed.connect(commits.append)
+        editor._defer_commit.stop()  # the cell edit queued its own commit
         apply()
         assert read() != before
         assert connector.document_state.edit_token.revision == token.revision + 1
@@ -135,6 +139,7 @@ def test_aperture_and_field_type_commit_once_and_repeated_apply_is_noop(qapp):
         fields.load_data()
         token = connector.document_state.token
         aperture.spnApertureValue.setValue(12)
+        aperture.commit_pending()
         assert connector.get_optic().aperture.value == 12
         assert len(commits) == 1 and commits[0].affects_optics
         aperture.apply_aperture_changes()

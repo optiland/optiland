@@ -37,6 +37,7 @@ def file_window(qapp):
             request_load=Mock(), request_output=Mock(), resolve_candidate=Mock()
         ),
         is_modified=lambda: True,
+        edits_since_save=lambda: 3,
         get_current_filepath=lambda: None,
         document_state=SimpleNamespace(edit_token="original edit"),
         new_system=Mock(),
@@ -70,7 +71,7 @@ def test_open_controls_preserve_discard_choice_and_submit_worker(
     monkeypatch.setattr(
         QMessageBox,
         "question",
-        lambda *a: reply.Cancel if choice == "keep" else reply.Yes,
+        lambda *a: reply.Cancel if choice == "keep" else reply.Discard,
     )
     picker = Mock(return_value=("" if choice == "no file" else "input.dat", ""))
     monkeypatch.setattr(QFileDialog, "getOpenFileName", picker)
@@ -150,6 +151,10 @@ def test_main_window_finalization_connects_file_status_and_confirmation(
     window.load_stylesheets = Mock()
     window._connect_dock_animations = Mock()
     window._register_palette_commands = Mock()
+    window.pref_applier = Mock()
+    window._start_home = Mock()
+    window.show_shortcut_sheet = Mock()
+    window.action_manager = SimpleNamespace(get_action=lambda name: None, actions={})
     window._update_project_name_in_title_bar = Mock()
     window._resolve_file_candidate = lambda identifier, path: (
         MainWindow._resolve_file_candidate(window, identifier, path)

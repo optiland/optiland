@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 )
 
 import optiland.samples
+from optiland._deprecation import deprecated
 from optiland.optic import Optic
 from optiland_gui.theme.icons import icon
 
@@ -67,9 +68,18 @@ from .config import (
     ORGANIZATION_NAME,
     THEME_DARK_PATH,
 )
+from .help import (
+    ShortcutKeyFilter,
+    ShortcutSheet,
+    apply_help_keys,
+    collect_shortcuts,
+    install_help_tooltips,
+    release_help_tooltips,
+)
 from .layout_store import LayoutStore, clean_layout_name
 from .optiland_connector import OptilandConnector
 from .panel_manager import PanelManager, default_window_size
+from .services.preference_apply import PreferenceApplier
 from .theme import ThemeEngine, register_theme, unregister_theme
 from .tolerancing_extras import TolerancingExtras
 from .utils import logging_handler as _log_handler
@@ -327,6 +337,7 @@ class MainWindow(FramelessWindow):
         self._ensure_theme_engine()
         self.analysis_panels = []
         self.settings = QSettings(ORGANIZATION_NAME, APPLICATION_NAME)
+        self.pref_applier = PreferenceApplier(self)
         self.next_save_slot_index = self.settings.value(
             "Layouts/NextSaveSlot", 1, type=int
         )
@@ -355,7 +366,7 @@ class MainWindow(FramelessWindow):
             self._handle_maximize_restore
         )
         self.custom_title_bar_widget.close_requested.connect(self.close)
-        self.custom_title_bar_widget.settings_requested.connect(self.show_settings_wip)
+        self.custom_title_bar_widget.settings_requested.connect(self.show_settings)
         self.custom_title_bar_widget.set_file_actions(
             self.action_manager.get_action("open"),
             self.action_manager.get_action("save"),
@@ -376,7 +387,7 @@ class MainWindow(FramelessWindow):
         sidebar = self.panel_manager.sidebar_content_widget
         sidebar.selectionChanged.connect(self.context_bar.set_workspace)
         sidebar.layoutRequested.connect(self.show_layout_popover)
-        sidebar.settingsRequested.connect(self.show_settings_wip)
+        sidebar.settingsRequested.connect(self.show_settings)
         self.layout_popover = LayoutPopover(self, self)
 
     def _setup_layout(self):
@@ -393,6 +404,7 @@ class MainWindow(FramelessWindow):
 
     def _finalize_setup(self):
         """Applies stylesheets, connects signals, and sets the initial UI state."""
+        self.pref_applier.apply_startup()
         self.load_stylesheets()
         dark_theme_action = self.action_manager.get_action("dark_theme")
         light_theme_action = self.action_manager.get_action("light_theme")
@@ -438,8 +450,39 @@ class MainWindow(FramelessWindow):
         # Register commands
         self._register_palette_commands()
 
+        # Help: rich tooltips, keyboard shortcut sheet and its ``?`` key
+        self._shortcut_sheet: ShortcutSheet | None = None
+        self._help_filter = install_help_tooltips()
+        shortcuts_action = self.action_manager.get_action("shortcuts")
+        if shortcuts_action is not None:
+            shortcuts_action.setToolTip("")
+            shortcuts_action.setEnabled(True)
+            shortcuts_action.triggered.connect(self.show_shortcut_sheet)
+        self._shortcut_key_filter = ShortcutKeyFilter(self.show_shortcut_sheet, self)
+        # On the window, not the application: unhandled key presses propagate
+        # up to it, and an application-wide Python filter crashes PySide6 on
+        # C++-internal objects (QtWebEngine children) under construction.
+        self.installEventFilter(self._shortcut_key_filter)
+        apply_help_keys(self)
+
         self._initial_narrow_check_done = False
         self._update_project_name_in_title_bar()
+        self._start_home()
+
+    def _start_home(self) -> None:
+        """Wire the Home page and open the start-up workspace."""
+        from .home_controller import HomeController
+
+        self.home_controller = HomeController(
+            self, self.panel_manager.home_panel, recent_menu=self._recent_menu
+        )
+        from .services.recovery import RecoveryService
+
+        self.recovery = RecoveryService(self.connector, parent=self)
+        self.home_controller.attach_recovery(self.recovery)
+        launch = self.home_controller.launch_workspace()
+        if launch is not None:
+            self.panel_manager.activate_workspace(launch)
 
     def _apply_revised_default_dock_layout(self):
         """Applies the default docking layout to the main window.
@@ -485,8 +528,6 @@ class MainWindow(FramelessWindow):
         file_menu.addActions(am.get_actions("new", "open"))
         self._populate_sample_menu(file_menu.addMenu("Open &sample"))
         recent_menu = file_menu.addMenu("Open &recent")
-        recent_menu.setEnabled(False)
-        recent_menu.setToolTip("Recent files arrive with the start screen")
         self._recent_menu = recent_menu
         file_menu.addActions(am.get_actions("save", "save_as"))
         file_menu.addSeparator()
@@ -649,22 +690,19 @@ class MainWindow(FramelessWindow):
             light_theme_action.setChecked(not is_dark)
 
     def _update_project_name_in_title_bar(self) -> None:
-        """Update the project name displayed in the custom title bar."""
+        """Show ``name •`` (dirty) or ``name`` in the title bar.
+
+        A design without a file is called *Untitled*; the tooltip carries the
+        full path.
+        """
         if hasattr(self, "custom_title_bar_widget") and self.custom_title_bar_widget:
-            display_name = "UnnamedProject.json"
             current_file = self.connector.get_current_filepath()
-            is_modified = self.connector.is_modified()
-
-            if current_file:
-                display_name = os.path.basename(current_file)
-
-            if not current_file:
-                is_modified = True
-
-            if is_modified:
-                display_name += "*"
-
-            self.custom_title_bar_widget.set_project_name(display_name)
+            name = os.path.basename(current_file) if current_file else "Untitled"
+            if self.connector.is_modified():
+                name += " \u2022"
+            self.custom_title_bar_widget.set_project_name(
+                name, os.path.abspath(current_file) if current_file else "Not saved yet"
+            )
 
     def animate_dock_toggle(
         self, dock_widget: QDockWidget, show_state_after_toggle: bool
@@ -707,6 +745,8 @@ class MainWindow(FramelessWindow):
     @Slot()
     def new_system_action(self) -> None:
         """Slot for the *New System* action."""
+        if not self._confirm_discard_changes():
+            return
         self.connector.new_system()
         self._update_project_name_in_title_bar()
         logger.debug("New System action triggered")
@@ -733,6 +773,7 @@ class MainWindow(FramelessWindow):
         current_path = self.connector.get_current_filepath()
         if current_path:
             self.connector.save_optic_to_file(current_path)
+            self.home_controller.after_save(current_path)
             self._update_project_name_in_title_bar()
             logger.debug("Save System action triggered: %s", current_path)
         else:
@@ -754,27 +795,35 @@ class MainWindow(FramelessWindow):
             ):
                 filepath += ".json"
             self.connector.save_optic_to_file(filepath)
+            self.home_controller.after_save(filepath)
             self._update_project_name_in_title_bar()
             logger.debug("Save System As action triggered: %s", filepath)
 
     def _confirm_discard_changes(self) -> bool:
-        """Prompt the user to confirm discarding unsaved changes.
+        """Offer to save unsaved changes before they are replaced or closed.
 
         Returns:
-            ``True`` if the user confirms (or there are no unsaved changes),
-            ``False`` if the user cancels.
+            ``True`` if the caller may go on (saved, discarded or nothing to
+            save), ``False`` if the user cancelled or the save did not finish.
         """
         if not self.connector.is_modified():
             return True
+        path = self.connector.get_current_filepath()
+        name = os.path.basename(path) if path else "Untitled"
+        edits = self.connector.edits_since_save()
+        buttons = QMessageBox.StandardButton
         reply = QMessageBox.question(
             self,
-            "Unsaved Changes",
-            "The current system has unsaved changes. "
-            "Importing will replace it. Continue?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
+            "Unsaved changes",
+            f"Save changes to {name}?\n\n"
+            f"{edits} edit{'s' if edits != 1 else ''} since last save",
+            buttons.Save | buttons.Discard | buttons.Cancel,
+            buttons.Save,
         )
-        return reply == QMessageBox.StandardButton.Yes
+        if reply == buttons.Save:
+            self.save_system_action()
+            return not self.connector.is_modified()
+        return reply == buttons.Discard
 
     @Slot()
     def import_zemax_action(self):
@@ -841,6 +890,14 @@ class MainWindow(FramelessWindow):
             self.tolerancing_extras.export_report()
 
     @Slot()
+    def show_shortcut_sheet(self) -> None:
+        """Open the keyboard shortcut cheat sheet (regenerated on each open)."""
+        if self._shortcut_sheet is not None:
+            self._shortcut_sheet.close()
+            self._shortcut_sheet.deleteLater()
+        self._shortcut_sheet = ShortcutSheet(collect_shortcuts(self), self)
+        self._shortcut_sheet.show()
+
     def about_action(self):
         if not self.about_dialog:
             self.about_dialog = QDialog(self)
@@ -1214,7 +1271,10 @@ class MainWindow(FramelessWindow):
         """Revoke calculations and wait asynchronously before destroying Qt owners."""
         if not getattr(self, "_calculation_shutdown_complete", False):
             event.ignore()
-            if not getattr(self, "_calculation_shutdown_requested", False):
+            if (
+                not getattr(self, "_calculation_shutdown_requested", False)
+                and self._confirm_discard_changes()
+            ):
                 self._calculation_shutdown_requested = True
                 lanes = [self.connector.calculation_jobs]
                 tolerancing = getattr(self.connector, "tolerancing_lane", None)
@@ -1226,6 +1286,18 @@ class MainWindow(FramelessWindow):
                     lane.shutdown()
             return
         logger.debug("Closing application.")
+        help_filter = getattr(self, "_help_filter", None)
+        if help_filter is not None:
+            release_help_tooltips(help_filter)
+        shortcut_filter = getattr(self, "_shortcut_key_filter", None)
+        if shortcut_filter is not None:
+            self.removeEventFilter(shortcut_filter)
+        home_controller = getattr(self, "home_controller", None)
+        if home_controller is not None:
+            home_controller.shutdown()
+        recovery = getattr(self, "recovery", None)
+        if recovery is not None:
+            recovery.shutdown()
         if hasattr(self, "panel_manager") and self.panel_manager.python_terminal:
             self.panel_manager.python_terminal.shutdown_kernel()
         event.accept()
@@ -1239,12 +1311,27 @@ class MainWindow(FramelessWindow):
         QTimer.singleShot(0, self.close)
 
     @Slot()
-    def show_settings_wip(self):
-        """Shows a 'Work in Progress' message for the settings panel."""
-        if self.toast_manager:
-            self.toast_manager.notify(
-                "The settings panel is currently under development.", "info"
+    def show_settings(self) -> None:
+        """Open the Settings dialog (created once, then reused)."""
+        dialog = getattr(self, "settings_dialog", None)
+        if dialog is None:
+            from .settings_dialog import SettingsDialog
+
+            dialog = SettingsDialog(
+                handlers={"reset_all_layouts": self.pref_applier.reset_all_layouts},
+                parent=self,
             )
+            dialog.restartRequested.connect(self.pref_applier.restart_application)
+            self.settings_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    @Slot()
+    @deprecated("MainWindow.show_settings()")
+    def show_settings_wip(self) -> None:
+        """Open the Settings dialog (deprecated alias for :meth:`show_settings`)."""
+        self.show_settings()
 
     def _populate_sample_menu(self, samples_menu: QMenu) -> None:
         """Fill *samples_menu* (File > Open sample) from the samples package."""
@@ -1457,16 +1544,22 @@ class MainWindow(FramelessWindow):
         if self.command_palette and self.command_palette._visible:
             self.command_palette._reposition()
 
-    def _load_sample_action(self, optic_class: type[Optic]) -> None:
+    def _load_sample_action(self, optic_class: type[Optic]) -> bool:
         """Instantiate and load the selected sample class.
 
         Args:
             optic_class: The sample :class:`~optiland.optic.Optic` subclass to load.
+
+        Returns:
+            ``True`` if the sample was loaded, ``False`` if cancelled or failed.
         """
+        if not self._confirm_discard_changes():
+            return False
         try:
             optic_instance = optic_class()
             self.connector.load_optic_from_object(optic_instance)
             print(f"Loaded sample: {optic_class.__name__}")
+            return True
 
         except Exception as e:
             msg = f"Could not load sample '{optic_class.__name__}': {e}"
@@ -1474,6 +1567,7 @@ class MainWindow(FramelessWindow):
                 self.toast_manager.notify(msg, "error")
             else:
                 QMessageBox.critical(self, "Sample Load Error", msg)
+            return False
 
     @Slot(str, str)
     def _resolve_file_candidate(self, identifier, path):

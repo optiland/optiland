@@ -57,7 +57,6 @@ def wavelength_buttons(editor):
         editor.btnAddWavelength,
         editor.btnRemoveWavelength,
         editor.btnSetPrimary,
-        editor.btnApplyWavelengths,
     )
 
 
@@ -104,13 +103,19 @@ def test_wavelength_actions_follow_keyboard_order_and_edit_the_model_once(qapp, 
     QTest.keyClick(buttons[2], Qt.Key_Space)
     assert connector.get_optic().wavelengths.primary_index == 1
     editor.tableWavelengths.item(1, 0).setText("0.6100")
-    QTest.keyClick(buttons[3], Qt.Key_Space)
+    qapp.processEvents()  # a cell edit commits on its own, no Apply button
     assert connector.get_optic().wavelengths[1].value == pytest.approx(0.6100)
+    editor.tableWavelengths.setCurrentCell(1, 0)
+    QTest.keyClick(buttons[1], Qt.Key_Space)  # the primary cannot be removed
+    assert editor.tableWavelengths.rowCount() == 2
+    assert buttons[1].property("invalid") is True and buttons[1].toolTip()
+    editor.tableWavelengths.setCurrentCell(0, 0)
+    QTest.keyClick(buttons[2], Qt.Key_Space)
     editor.tableWavelengths.setCurrentCell(1, 0)
     QTest.keyClick(buttons[1], Qt.Key_Space)
     assert editor.tableWavelengths.rowCount() == 1
     assert connector.get_optic().wavelengths.primary_index == 0
-    assert len(changes) == 4
+    assert len(changes) == 5
     assert all(change.affects_optics for change in changes)
 
 
