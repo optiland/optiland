@@ -56,13 +56,13 @@ def test_validation_and_clamping(service):
 
 
 def test_register_is_idempotent_and_late_rows_appear(service, qapp):
-    pref = prefs.Pref("viewer/test_rays", int, 7, "Rays", "", "Viewer", minimum=1)
+    pref = prefs.Pref("viewer/test_rays", int, 7, "Rays", "", "Testing", minimum=1)
     try:
         dialog = SettingsDialog(service)
-        assert "Viewer" not in dialog.section_names()
+        assert "Testing" not in dialog.section_names()
         prefs.register_pref(pref)
         prefs.register_pref(pref)
-        assert dialog.section_names().count("Viewer") == 1
+        assert dialog.section_names().count("Testing") == 1
         spin = dialog.control("viewer/test_rays")
         assert isinstance(spin, QSpinBox)
         assert service.get("viewer/test_rays") == 7
@@ -106,7 +106,13 @@ def test_read_interface_zoom_without_app(service):
 def test_dialog_built_from_registry(service, qapp):
     dialog = SettingsDialog(service)
     names = dialog.section_names()
-    assert names == ["Appearance", "Layout", "Compute", "Feedback"]
+    # "Viewer" appears once the viewer panel has registered its settings.
+    assert [n for n in names if n != "Viewer"] == [
+        "Appearance",
+        "Layout",
+        "Compute",
+        "Feedback",
+    ]
     assert isinstance(dialog.control("appearance/theme"), QComboBox)
     assert isinstance(dialog.control("appearance/reduce_motion"), QCheckBox)
     # Controls write through and reflect external changes.

@@ -285,7 +285,8 @@ def test_window_close_keeps_qt_owners_until_worker_is_reaped(qapp):
     window = Window()
     window.connector = SimpleNamespace(calculation_jobs=service)
     window.panel_manager = SimpleNamespace(
-        python_terminal=SimpleNamespace(shutdown_kernel=lambda: closed.append(True))
+        python_terminal=SimpleNamespace(shutdown_kernel=lambda: closed.append(True)),
+        save_current_auto_layout=lambda: None,
     )
     window.show()
     service.submit("layout", "unused", None, {"delay": 10})

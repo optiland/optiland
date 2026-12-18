@@ -955,11 +955,11 @@ class PanelManager:
         if (
             self.current_workspace == "materials"
             and hasattr(self, "materials_strip_dock")
-            and getattr(self, "_materials_strip_auto_shown", None) is not None
+            and getattr(self, "_materials_strip_applied", None) is not None
         ):
             visible_now = not self.materials_strip_dock.isHidden()
-            # Only remember explicit user toggles, not height-based auto-hiding.
-            if visible_now != self._materials_strip_auto_shown:
+            # Only remember explicit user toggles: a change from what was applied.
+            if visible_now != self._materials_strip_applied:
                 self._materials_strip_remembered = visible_now
         updates_enabled = window.updatesEnabled()
         window.setUpdatesEnabled(False)
@@ -989,8 +989,8 @@ class PanelManager:
                 auto_show = self.materials_panel.strip_should_show(
                     self.main_window.height()
                 )
-                self._materials_strip_auto_shown = auto_show
                 show_strip = auto_show if remembered is None else remembered
+                self._materials_strip_applied = show_strip
                 self.materials_strip_dock.setVisible(show_strip)
             sidebar_widget = getattr(self, "sidebar_content_widget", None)
             if sidebar_widget is not None:
