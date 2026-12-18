@@ -203,8 +203,8 @@ def test_settings_draft_survives_switch_and_closing_another_page(panel):
     panel.current_settings_widgets["num_points"].setValue(64)
     panel._remove_analysis_page(1)
     assert panel.current_settings_widgets["num_points"].value() == 64
-    panel.analysisTypeCombo.setCurrentText("Spot Diagram")
-    panel.analysisTypeCombo.setCurrentText("Ray Fan")
+    panel.on_analysis_type_changed("Spot Diagram", auto_run=False)
+    panel.on_analysis_type_changed("Ray Fan", auto_run=False)
     assert panel.current_settings_widgets["num_points"].value() == 64
     assert first["settings_dirty"]
     assert first["constructor_args_used"]["num_points"] == 16
