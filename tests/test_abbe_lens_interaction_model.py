@@ -344,6 +344,12 @@ def test_lens_law_positive(n1: float, n2: float):
     - the rays converge to a single point on the distance from the lens equation
     - the optical path lengths are equal for all rays at that point
     - the direction cosines of the rays sum to 1
+
+    Note:
+    The equation for the image distance s2 is derived for a ray starting at a distance s1
+    on the optical axis (x1=0). Using ray matrices and the paraxial approximation, the image 
+    height x4 can be expressed in terms of f, s1, s2, n1, n2 and then equated to zero to 
+    find the image distance s2.
     """
     objective_f = 3
     magnification = 1.0
@@ -358,6 +364,7 @@ def test_lens_law_positive(n1: float, n2: float):
 
     # Object and predicted image distances
     s1 = 2.6 * f_objective
+
     s2 = f_objective + (n1 * n2 * f_objective**2) / (s1 - f_objective)
 
     system = optic.Optic()
