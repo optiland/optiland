@@ -83,11 +83,15 @@ def test_invalid_aperture_is_never_applied_and_esc_restores(connector, bad):
 def test_esc_shortcut_restores_the_last_good_value(connector, qapp):
     editor = ApertureEditor(connector)
     editor.show()
-    editor.load_data()
-    editor.spnApertureValue.setFocus()
-    editor.spnApertureValue.setValue(-1.0)
-    QTest.keyClick(editor.spnApertureValue, Qt.Key_Escape)
-    assert editor.spnApertureValue.value() == 10.0
+    try:
+        editor.load_data()
+        editor.spnApertureValue.setFocus()
+        editor.spnApertureValue.setValue(-1.0)
+        QTest.keyClick(editor.spnApertureValue, Qt.Key_Escape)
+        assert editor.spnApertureValue.value() == 10.0
+    finally:
+        editor.close()
+        editor.deleteLater()
 
 
 def test_fields_cell_edit_commits_and_undoes(connector, qapp):
@@ -206,15 +210,19 @@ def test_surface_kind_mapping():
 def test_inspector_hint_strip_shrinks_and_restores(connector, qapp):
     inspector = SurfaceInspector(connector)
     inspector.show()
-    inspector.set_surface(None)
-    assert inspector.is_empty()
-    assert inspector.maximumHeight() < 60
-    seen = []
-    inspector.emptyChanged.connect(seen.append)
-    inspector.set_surface(1)
-    assert not inspector.is_empty()
-    assert inspector.maximumHeight() > 1000
-    assert seen == [False]
+    try:
+        inspector.set_surface(None)
+        assert inspector.is_empty()
+        assert inspector.maximumHeight() < 60
+        seen = []
+        inspector.emptyChanged.connect(seen.append)
+        inspector.set_surface(1)
+        assert not inspector.is_empty()
+        assert inspector.maximumHeight() > 1000
+        assert seen == [False]
+    finally:
+        inspector.close()
+        inspector.deleteLater()
 
 
 def test_surface_type_widget_properties_icon_clicked_alias(connector, qapp):
