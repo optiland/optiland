@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from optiland_gui.config import THEME_DARK_PATH, THEME_LIGHT_PATH
 from optiland_gui.resources import resources_rc  # noqa: F401
 from optiland_gui.theme import ThemeEngine, render_mode_qss
-from optiland_gui.widgets.sidebar import SidebarWidget
+from optiland_gui.widgets.sidebar import RAIL_WIDTH, SidebarWidget
 
 
 class PaintObserver(QObject):
@@ -99,7 +99,7 @@ def hover_paths(button):
     }
 
 
-@pytest.mark.parametrize("width", [64])
+@pytest.mark.parametrize("width", [RAIL_WIDTH])
 @pytest.mark.parametrize("selected", [False, True])
 def test_icon_paths_repaint_without_forced_grabs(qapp, sidebar_frame, width, selected):
     window, dock, sidebar, theme = sidebar_frame
@@ -151,7 +151,7 @@ def test_icon_paths_repaint_without_forced_grabs(qapp, sidebar_frame, width, sel
         assert navigation == [] and wip == []
 
 
-@pytest.mark.parametrize("width", [64])
+@pytest.mark.parametrize("width", [RAIL_WIDTH])
 @pytest.mark.parametrize("selected", [False, True])
 def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
     qapp, sidebar_frame, width, selected
@@ -224,7 +224,7 @@ def test_hover_move_without_enter_covers_icon_and_clears_on_exit_and_hide(
     assert nav_buttons(sidebar)[1].isChecked()
 
 
-@pytest.mark.parametrize("width", [64])
+@pytest.mark.parametrize("width", [RAIL_WIDTH])
 def test_sidebar_hover_crossings_work_for_selected_and_unselected_buttons(
     qapp, sidebar_frame, width
 ):

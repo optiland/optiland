@@ -10,6 +10,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import logging
 import os
@@ -40,6 +41,7 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDockWidget,
     QFileDialog,
@@ -79,7 +81,9 @@ from .help import (
 from .layout_store import LayoutStore, clean_layout_name
 from .optiland_connector import OptilandConnector
 from .panel_manager import PanelManager, default_window_size
+from .services import preferences as prefs
 from .services.preference_apply import PreferenceApplier
+from .services.size_class import SizeClass, available_geometry_for, resolve_size_class
 from .theme import ThemeEngine, register_theme, unregister_theme
 from .tolerancing_extras import TolerancingExtras
 from .utils import logging_handler as _log_handler
@@ -344,6 +348,13 @@ class MainWindow(FramelessWindow):
         self.connector = OptilandConnector()
         self.iface = self.OptilandInterface(self)
         self.panel_manager = PanelManager(self, self.connector)
+        self._reclassify_timer = QTimer(self)
+        self._reclassify_timer.setSingleShot(True)
+        self._reclassify_timer.setInterval(150)
+        self._reclassify_timer.timeout.connect(self._on_reclassify_timeout)
+        self._connected_screen = None
+        self._screen_signals_connected = False
+        self.panel_manager.size_class = self._resolve_window_size_class()
         self.action_manager = ActionManager(self, self.connector)
         self.about_dialog = None
         # These are initialised after the window is shown (needs parent geometry)
@@ -392,9 +403,11 @@ class MainWindow(FramelessWindow):
 
     def _setup_layout(self):
         """Set up a dock-only workspace with one separator beside navigation."""
+        from .panel_manager import DEFAULT_WORKSPACE
+
         # An empty central widget creates two adjacent dock-area separators.
         self.setDockNestingEnabled(True)
-        self._apply_revised_default_dock_layout()
+        self.panel_manager.activate_workspace(DEFAULT_WORKSPACE, use_saved=True)
         # First-launch presentation is separate from layout recovery commands.
         viewer_panel = self.panel_manager.viewer_panel
         if viewer_panel.viewer2D and hasattr(viewer_panel.viewer2D, "plot_optic"):
@@ -430,6 +443,17 @@ class MainWindow(FramelessWindow):
             self.connector.file_operations, self
         )
         self.statusBar().addWidget(self.file_operation_status, 1)
+
+        from optiland_gui.services.health_service import HealthService
+        from optiland_gui.widgets.health_indicator import HealthIndicator
+
+        self.health_service = HealthService(self.connector, self)
+        self.panel_manager.dash_panel.set_health_service(self.health_service)
+        self.health_indicator = HealthIndicator(self)
+        self.statusBar().addPermanentWidget(self.health_indicator)
+        self.health_service.updated.connect(self.health_indicator.set_checks)
+        self.health_service.computing.connect(self.health_indicator.set_computing)
+        self.health_indicator.issueClicked.connect(self._on_health_issue_clicked)
         self.connector.file_operations.completed.connect(
             self._update_project_name_in_title_bar
         )
@@ -468,6 +492,31 @@ class MainWindow(FramelessWindow):
         self._initial_narrow_check_done = False
         self._update_project_name_in_title_bar()
         self._start_home()
+        if self.connector.get_optic() is not None:
+            self.health_service.schedule()
+
+    @Slot(dict)
+    def _on_health_issue_clicked(self, issue: dict) -> None:
+        """Select the affected surface in Lens Editor when an issue is clicked."""
+        surfaces = issue.get("surfaces") or []
+        if not surfaces:
+            return
+        self._show_workspace("design")
+        dock = getattr(self.panel_manager, "lens_editor_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
+        editor = getattr(self.panel_manager, "lens_editor", None)
+        table = getattr(editor, "tableWidget", None)
+        if table is not None:
+            surface_idx = int(surfaces[0])
+            mapper = getattr(editor, "map_surface_index_to_ui_row", None)
+            row = mapper(surface_idx) if callable(mapper) else surface_idx
+            if row is not None and 0 <= row < table.rowCount():
+                table.selectRow(row)
+                item = table.item(row, 0)
+                if item is not None:
+                    table.scrollToItem(item)
 
     def _start_home(self) -> None:
         """Wire the Home page and open the start-up workspace."""
@@ -506,9 +555,12 @@ class MainWindow(FramelessWindow):
         super().showEvent(event)
         if not self._initial_narrow_check_done:
             self._initial_narrow_check_done = True
+            self._connect_screen_signals()
             self._fit_to_screen()
-            # The window now has its real size; make dock proportions follow it.
-            self.panel_manager.apply_workspace_sizes()
+            # The window now has its real size; re-classify if needed and
+            # make dock proportions follow it.
+            if not self.panel_manager.set_size_class(self._resolve_window_size_class()):
+                self.panel_manager.apply_workspace_sizes()
 
         dark_theme_action = self.action_manager.get_action("dark_theme")
         light_theme_action = self.action_manager.get_action("light_theme")
@@ -939,6 +991,7 @@ class MainWindow(FramelessWindow):
     def reset_windows_action(self) -> None:
         """Reset the dock layout to the application default."""
         logger.debug("Reset Windows action triggered.")
+        self.panel_manager.clear_saved_auto_layouts()
         self._apply_revised_default_dock_layout()
 
     @Slot()
@@ -1286,6 +1339,8 @@ class MainWindow(FramelessWindow):
                     lane.shutdown()
             return
         logger.debug("Closing application.")
+        if hasattr(self, "panel_manager"):
+            self.panel_manager.save_current_auto_layout()
         help_filter = getattr(self, "_help_filter", None)
         if help_filter is not None:
             release_help_tooltips(help_filter)
@@ -1537,12 +1592,64 @@ class MainWindow(FramelessWindow):
             ap.run_analysis_slot()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
-        """Reposition toasts when the window resizes."""
+        """Reposition toasts and schedule size-class reclassification on resize."""
         super().resizeEvent(event)
         if self.toast_manager:
             self.toast_manager.reposition()
         if self.command_palette and self.command_palette._visible:
             self.command_palette._reposition()
+        self._schedule_reclassify()
+
+    def _resolve_window_size_class(self) -> SizeClass:
+        """Compute the effective size class from preference and window geometry."""
+        pref_value = prefs.preferences().get(prefs.SIZE_CLASS.key)
+        rect = (
+            self.rect()
+            if self.width() > 0 and self.height() > 0
+            else available_geometry_for(self)
+        )
+        return resolve_size_class(pref_value, rect)
+
+    def reapply_size_class(self) -> None:
+        """Re-evaluate the active size class and update workspace layout if changed."""
+        if hasattr(self, "panel_manager"):
+            self.panel_manager.set_size_class(self._resolve_window_size_class())
+
+    def _connect_screen_signals(self) -> None:
+        if self._screen_signals_connected:
+            return
+        self._screen_signals_connected = True
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.screenChanged.connect(self._on_screen_changed)
+        self._watch_screen(self.screen())
+
+    def _watch_screen(self, screen) -> None:
+        if self._connected_screen is screen:
+            return
+        if self._connected_screen is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                self._connected_screen.availableGeometryChanged.disconnect(
+                    self._schedule_reclassify
+                )
+        self._connected_screen = screen
+        if screen is not None:
+            screen.availableGeometryChanged.connect(self._schedule_reclassify)
+
+    def _on_screen_changed(self, screen) -> None:
+        self._watch_screen(screen)
+        self._schedule_reclassify()
+
+    def _schedule_reclassify(self, *_args) -> None:
+        timer = getattr(self, "_reclassify_timer", None)
+        if timer is not None:
+            timer.start()
+
+    def _on_reclassify_timeout(self) -> None:
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._reclassify_timer.start()
+            return
+        self.reapply_size_class()
 
     def _load_sample_action(self, optic_class: type[Optic]) -> bool:
         """Instantiate and load the selected sample class.

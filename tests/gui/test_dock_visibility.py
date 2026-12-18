@@ -178,9 +178,12 @@ def test_final_setup_keeps_native_actions_and_existing_listeners(
     window.current_theme_path = ""
     window.action_manager = SimpleNamespace(get_action=lambda _: None, actions={})
     window._start_home = lambda: None
+    window._on_health_issue_clicked = lambda *_: None
     window.show_shortcut_sheet = lambda: None
     window.panel_manager = SimpleNamespace(
-        get_all_docks=lambda: [dock], connect_signals=lambda: None
+        get_all_docks=lambda: [dock],
+        connect_signals=lambda: None,
+        dash_panel=SimpleNamespace(set_health_service=lambda _: None),
     )
     window.connector = file_operations[0]
     window.settings = object()

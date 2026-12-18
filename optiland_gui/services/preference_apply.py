@@ -109,6 +109,10 @@ class PreferenceApplier(QObject):
         elif key == prefs.REDUCE_MOTION.key:
             win.theme_engine.set_reduce_motion(self._prefs.get(key))
             win.load_stylesheets()
+        elif key == prefs.SIZE_CLASS.key:
+            reapply = getattr(win, "reapply_size_class", None)
+            if callable(reapply):
+                reapply()
 
     def _apply_theme(self) -> None:
         mode = resolve_theme_mode(self._prefs.get(prefs.THEME.key))
@@ -152,6 +156,10 @@ class PreferenceApplier(QObject):
         store = win.layout_store
         for name in store.names():
             store.delete(name)
+        pm = getattr(win, "panel_manager", None)
+        clear_auto = getattr(pm, "clear_saved_auto_layouts", None)
+        if callable(clear_auto):
+            clear_auto()
         win.reset_windows_action()
         self._notify("All layouts reset", "success")
 

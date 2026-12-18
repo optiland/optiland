@@ -25,8 +25,9 @@ def _surface_indices(component, indices):
 
 def _ray_primitives(paths: list[dict]) -> list[dict]:
     """Return one line primitive per traced ray path."""
-    return [
-        {
+    primitives = []
+    for path in paths:
+        item = {
             "kind": "line",
             "xy": path["xyz"][:, [2, 1]],
             "role": "ray",
@@ -34,11 +35,13 @@ def _ray_primitives(paths: list[dict]) -> list[dict]:
             "chief": path["chief"],
             "color_index": path["color_index"],
             "linewidth": 1.0,
-            "linestyle": "-",
+            "linestyle": path.get("linestyle", "-"),
             "label": "Chief ray" if path["chief"] else "_nolegend_",
         }
-        for path in paths
-    ]
+        if path.get("color") is not None:
+            item["color"] = path["color"]
+        primitives.append(item)
+    return primitives
 
 
 def _surface_views_2d(system) -> dict:
@@ -167,7 +170,12 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
     rays = Rays2D(optic)
     progress("Tracing layout rays")
     paths = trace_layout_rays(
-        rays, parameters["num_rays"], parameters["distribution"], progress, cancelled
+        rays,
+        parameters["num_rays"],
+        parameters["distribution"],
+        progress,
+        cancelled,
+        color_mode=parameters.get("color_mode", "field"),
     )
     check_cancelled(cancelled)
     progress("Preparing optical outlines")
@@ -218,13 +226,19 @@ class _Scene3D:
         self.groups = []
         self.surface_views = {}
         self.surface_faces = {}
+        self.ray_color_overrides: set = set()
 
     def add_rays(self, paths) -> None:
         """Add each traced path as ordinary VTK ray actors."""
         for path in paths:
+            before = len(self.collector.actors)
             self.rays._plot_single_line(
                 self.collector, *path["xyz"].T, path["color_index"], path["field"]
             )
+            if path.get("color") is not None:
+                for actor in self.collector.actors[before:]:
+                    actor.GetProperty().SetColor(*path["color"])
+                    self.ray_color_overrides.add(actor)
         self.groups.extend((actor, "ray", ()) for actor in self.collector.actors)
 
     def add_components(self, system) -> None:
@@ -316,7 +330,15 @@ def _polydata_arrays(data) -> dict:
     }
 
 
-def _mesh_record(actor, role: str, surfaces: tuple, rays, geometry_cache: dict):
+def _mesh_record(
+    actor,
+    role: str,
+    surfaces: tuple,
+    rays,
+    geometry_cache: dict,
+    *,
+    color_override: bool = False,
+):
     """Return the plain mesh payload of one actor, or ``None`` if it is empty."""
     mapper = actor.GetMapper()
     mapper.Update()
@@ -340,6 +362,7 @@ def _mesh_record(actor, role: str, surfaces: tuple, rays, geometry_cache: dict):
         ),
         "color": color,
         "color_index": color_index,
+        "color_override": color_override,
         "opacity": prop.GetOpacity(),
         "ambient": prop.GetAmbient(),
         "diffuse": prop.GetDiffuse(),
@@ -363,7 +386,16 @@ def prepare_3d(snapshot, parameters, progress, cancelled):
     progress("Tracing 3D rays")
     # Keep the existing 24 rim rays and include the chief with ordinary VTK
     # ray styling and depth. There is no foreground/overlay actor.
-    scene.add_rays(trace_layout_rays(rays, 25, "ring", progress, cancelled))
+    scene.add_rays(
+        trace_layout_rays(
+            rays,
+            25,
+            "ring",
+            progress,
+            cancelled,
+            color_mode=parameters.get("color_mode", "field"),
+        )
+    )
     system = OpticalSystem(optic, rays, projection="3d")
     system._identify_components()
     scene.add_components(system)
@@ -372,7 +404,14 @@ def prepare_3d(snapshot, parameters, progress, cancelled):
     geometry_cache = {}
     for index, (actor, role, surfaces) in enumerate(scene.groups):
         progress("Preparing display arrays", index, len(scene.groups))
-        mesh = _mesh_record(actor, role, surfaces, rays, geometry_cache)
+        mesh = _mesh_record(
+            actor,
+            role,
+            surfaces,
+            rays,
+            geometry_cache,
+            color_override=actor in scene.ray_color_overrides,
+        )
         if mesh is not None:
             meshes.append(mesh)
     check_cancelled(cancelled)
@@ -417,10 +456,11 @@ def _batch_ray_meshes(meshes):
             result.append(mesh)
             continue
         key = tuple(
-            mesh[name]
+            mesh.get(name)
             for name in (
                 "color",
                 "color_index",
+                "color_override",
                 "opacity",
                 "ambient",
                 "diffuse",

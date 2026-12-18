@@ -10,6 +10,8 @@ Author: Manuel Fragata Mendes / Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import math
+import time
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
@@ -43,6 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.services.preferences import preferences
 from optiland_gui.theme.engine import current_theme
 from optiland_gui.theme.icons import icon
 from optiland_gui.utils.variants import set_variant
@@ -787,7 +790,9 @@ class OptimizationPanel(QWidget):
         self.setWindowTitle("Optimization")
 
         self._iteration_count = 0
+        self._initial_merit: float | None = None
         self._final_merit: float | None = None
+        self._opt_start_time: float | None = None
         self.current_theme = "dark"
         # Table row -> operand index (identity unless sorted by contribution).
         self._order: list[int] = []
@@ -1841,8 +1846,12 @@ class OptimizationPanel(QWidget):
         if self.connector.is_optimization_running():
             return
         self._restore_splitter()
-        self.monitor.finish(self._run_status(summary), self._final_merit)
+        status = self._run_status(summary)
+        self.monitor.finish(status, self._final_merit)
+        self._maybe_show_reward_toast(status)
+        self._initial_merit = None
         self._final_merit = None
+        self._opt_start_time = None
         self.run_action.setEnabled(True)
         self.stop_action.setEnabled(False)
         self.stop_action.setText("Stop")
@@ -1861,6 +1870,9 @@ class OptimizationPanel(QWidget):
 
     def _begin_monitor(self) -> None:
         """Reset the monitor for a run that starts now."""
+        self._opt_start_time = time.monotonic()
+        self._initial_merit = None
+        self._final_merit = None
         variables = self.connector.get_optimization_variables()
         self.monitor.begin_run(
             [self._variable_label(vd) for vd in variables],
@@ -1906,7 +1918,49 @@ class OptimizationPanel(QWidget):
             self.connector._optimization_service.can_undo_applied
         )
         if outcome.get("state") != "none":
+            if outcome.get("initial_merit") is not None:
+                self._initial_merit = outcome.get("initial_merit")
             self._final_merit = outcome.get("final_merit")
+
+    def _maybe_show_reward_toast(self, status: str) -> None:
+        """Show a reward toast with Undo when optimization improves merit > 1%."""
+        if status != "finished":
+            return
+        try:
+            enabled = bool(preferences().get("feedback/reward_toast"))
+        except KeyError:
+            enabled = True
+        if not enabled:
+            return
+        initial = self._initial_merit
+        final = self._final_merit
+        if initial is None or final is None:
+            return
+        if not (math.isfinite(initial) and math.isfinite(final)):
+            return
+        if initial <= 0 or (initial - final) / initial <= 0.01:
+            return
+        tm = getattr(self.connector, "toast_manager", None)
+        if tm is None:
+            return
+        pct = 100.0 * (initial - final) / initial
+        elapsed = (
+            max(0.0, time.monotonic() - self._opt_start_time)
+            if self._opt_start_time is not None
+            else 0.0
+        )
+        message = f"Merit {initial:.4g} → {final:.4g} (−{pct:.0f} %) in {elapsed:.1f} s"
+        service = getattr(self.connector, "_optimization_service", None)
+        can_undo = getattr(service, "can_undo_applied", True)
+        if can_undo:
+            tm.notify(
+                message,
+                "success",
+                action_text="Undo",
+                action_callback=self._on_undo_applied,
+            )
+        else:
+            tm.notify(message, "success")
 
     @Slot()
     def _on_apply_clicked(self) -> None:

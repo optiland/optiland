@@ -47,23 +47,60 @@ You can launch the Optiland GUI in a couple of ways:
 Main Interface Components
 -------------------------
 
-The navigation sidebar and workspace share one draggable separator. Drag it to
-adjust the sidebar width; the panels use the remaining workspace width.
+Home Page
+~~~~~~~~~
 
-The leftmost toolbar button shows or hides the navigation sidebar. Showing it
-restores its previous width, including an intermediate width set by dragging.
+When you launch the GUI without an open file, it opens on the **Home** page:
 
-When you first open the Optiland GUI, you'll see a main window containing several panels. Here's a brief overview:
+.. image:: _static/gui_home.png
+   :alt: Optiland GUI Home Page
+   :align: center
+
+*   **Start & Templates**: Click **New design** to start from a template
+    (**Blank**, **Singlet**, **Achromatic doublet**, or **Cooke triplet**), or
+    click **Open...** to load an existing ``.json`` system.
+*   **Recent**: Displays recently opened or saved designs with preview
+    thumbnails so you can reopen them in one click.
+*   **Gallery**: Browse built-in sample optical systems by category and filter
+    them using the **Filter samples** search box.
+
+Navigation Rail, Context Bar, and Layout Popover
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Along the left edge, the **navigation rail** switches between workspaces
+(**Home**, **Dash**, **Design**, **Analysis**, **Optimize**, **Materials**,
+**Tolerancing**, and **Scripts**). At the bottom of the rail:
+
+*   **Layout** opens the **Layout popover**, where you can switch between
+    arranged presets, save or restore custom window layouts, and reset the
+    workspace layout.
+*   **Settings** opens the **Settings** dialog.
+
+Directly below the title bar sits a slim **per-workspace context bar** whose
+actions swap automatically to match the active workspace (for example, surface
+add/insert/remove and undo/redo in **Design**, or run controls in **Analysis**
+and **Optimize**).
+
+In the bottom-right corner of the status bar, a **health indicator** ring
+summarizes optical system checks (such as failed rays, vignetting, or thin
+edges). Click the ring to open a popover listing any active warnings or errors.
+
+Design Workspace Overview
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Opening a system or switching to **Design** displays the main editing workspace:
 
 .. image:: _static/gui_overview.png
    :alt: Optiland GUI Overview
    :align: center
 
-*   **Main Window**: Contains the main menu bar (File, Edit, View, Tools, Help), toolbars for quick actions, and manages the different panels.
+*   **Main Window**: Contains the menu bar (**File**, **Edit**, **View**,
+    **Run**, **Help**), the per-workspace context bar, the navigation rail,
+    dockable panels, and the status-bar health indicator.
 *   **Lens Data Editor**: This is where you view and modify the surface-by-surface data of your optical system, such as radius, thickness, material, conic constants, and semi-diameters. Changes made here are reflected in other panels.
 
     .. image:: _static/gui_lens_data_editor.png
-       :alt: Viewer Panel (2D/3D)
+       :alt: Lens Data Editor
        :align: center
        :width: 600px
 
@@ -92,7 +129,12 @@ When you first open the Optiland GUI, you'll see a main window containing severa
        :align: center
        :width: 600px
 
-*   **Analysis Panel**: Allows you to select, configure, and run various optical analyses. Results are typically displayed as plots within this panel. Note that you can run several analyses, each of which can be accessed using the numbered tabs on the right sidebar.
+*   **Analysis Panel**: Allows you to select, configure, and run various optical analyses. Results are displayed as plots within this panel, and you can keep multiple analysis pages open using the numbered tabs on the right.
+
+    Selecting an analysis type automatically runs it when the optical system is
+    valid. When you edit the lens, fast analyses refresh automatically while
+    heavier ones dim their plot and display an **Out of date · Rerun** chip in
+    the top-right corner so you can refresh on demand.
 
     Plot navigation controls follow the light or dark theme. Selected tools
     have an outlined border; keyboard focus uses a dashed border.
@@ -108,11 +150,12 @@ When you first open the Optiland GUI, you'll see a main window containing severa
        :align: center
        :width: 600px
 
-*   **System Properties Panel**: Manage system-wide settings that are not tied to individual surfaces. This includes:
+*   **System Properties Panel**: Manage system-wide settings that are not tied to individual surfaces. Edits in **System Properties** (and in the **Surface Inspector**) apply **live** as you type or step values—there is no separate Apply button:
 
-    *   **Aperture**: Define the system aperture (e.g., Entrance Pupil Diameter, F-number).
-    *   **Fields**: Set up field points for analysis.
-    *   **Wavelengths**: Define the wavelengths and their weights for calculations.
+    *   **Aperture**: Define the system aperture (e.g., Entrance Pupil Diameter, F-number) with live derived metrics (EPD, F/#, NA, EFL).
+    *   **Fields**: Set up field points and presets for analysis.
+    *   **Wavelengths**: Define wavelengths, weights, and the primary wavelength.
+    *   **Polarization**: Configure the polarization state.
 
     .. image:: _static/gui_system_properties.png
        :alt: System Properties Panel
@@ -261,15 +304,28 @@ Error notifications stay visible until dismissed or replaced by newer
 notifications when the three-card stack is full. Information, success, and
 warning notifications disappear automatically after seven seconds.
 
-Light theme and Dark theme
---------------------------
+Settings, Light Theme, and Dark Theme
+-------------------------------------
 
-The examples above show the default dark theme. If you prefer a light theme, you can easily switch to it under the **View > Theme** menu:
+Open **Settings** from the bottom of the navigation rail to configure
+**Appearance** (Theme, Density, Interface zoom, Reduce motion), **Layout**,
+**Viewer**, **Compute**, and **Feedback** preferences. Most changes take
+effect immediately; options that require a restart show an **Applies after
+restart** note.
+
+.. image:: _static/gui_settings.png
+   :alt: Optiland Settings Dialog
+   :align: center
+   :width: 600px
+
+The examples above show the default dark theme. You can switch between dark,
+light, or system-following themes in **Settings > Appearance** or under the
+**View > Theme** menu:
 
 .. image:: _static/gui_switch_theme.png
-   :alt: Theme Switch
+   :alt: Optiland GUI in Light Theme
    :align: center
-   :width: 400px
+   :width: 600px
 
 Getting Started: Basic Actions
 ------------------------------
@@ -298,9 +354,9 @@ With the Cooke Triplet loaded:
 *   Switch to the **3D View** tab in the Viewer Panel to see the lens and rays in 3D. You can rotate, pan, and zoom this view.
 
 Open **Viewer Settings** with the gear button in **2D Layout** to choose the
-ray count and distribution. **Num Rays is the total number of rays per field,
-including the chief ray**, at the primary wavelength. A count of **1** displays
-only the chief for each field.
+ray count, distribution, and **Color by** mode (**Field** or **Wavelength**).
+**Num Rays is the total number of rays per field, including the chief ray**, at
+the primary wavelength. A count of **1** displays only the chief for each field.
 
 The **chief ray** follows the center of the beam through the entrance pupil,
 using the design's configured ray aiming. It can leave the source at an angle
@@ -347,9 +403,9 @@ Let's modify a surface and see the update:
 4. Running an Analysis
 ~~~~~~~~~~~~~~~~~~~~~~
 
-*   In the **Analysis Panel**, select **RMS Spot Size vs Field** from the list of available analyses. Or, choose another analysis if you prefer.
-*   Click the triangular "Run" button to execute the analysis.
-*   The results will be displayed in the Analysis Panel, showing a plot of RMS spot size against field angle.
+*   Switch to the **Analysis** workspace in the navigation rail and select **RMS Spot Size vs Field** from the **Analysis Type** dropdown.
+*   The analysis runs automatically for valid systems, or you can click the **Run** button in the toolbar to re-execute it.
+*   The results will be displayed in the Analysis Panel, showing a plot of RMS spot size against field coordinate. If you edit the lens afterward, click the **Out of date · Rerun** chip to refresh.
 
 Explore Further
 ---------------

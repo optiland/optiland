@@ -43,6 +43,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.engine import current_theme
+from optiland_gui.theme.motion import NumberTween, is_reduce_motion, motion_duration
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -377,11 +380,13 @@ class MetricTile(QFrame):
         footer.addWidget(self.spark, 1)
         layout.addLayout(footer)
 
-        self._animation = QVariantAnimation(self)
-        self._animation.setDuration(COUNT_MS)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._animation.valueChanged.connect(self._on_step)
-        self._animation.finished.connect(self._on_finished)
+        self._tween = NumberTween(self)
+        self._flash_color: QColor | None = None
+        self._flash_alpha = 0.0
+        self._flash_anim = QVariantAnimation(self)
+        self._flash_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._flash_anim.valueChanged.connect(self._on_flash_step)
+        self._flash_anim.finished.connect(self._on_flash_finished)
 
     # ------------------------------------------------------------------
     def text(self) -> str:
@@ -396,7 +401,12 @@ class MetricTile(QFrame):
     @property
     def animating(self) -> bool:
         """Whether the number is currently counting."""
-        return self._animation.state() == QVariantAnimation.State.Running
+        return self._tween.running
+
+    @property
+    def flashing(self) -> bool:
+        """Whether the background delta flash is currently active."""
+        return self._flash_anim.state() == QVariantAnimation.State.Running
 
     def set_theme(self, theme: str) -> None:
         """Switch the custom-painted parts to ``"dark"`` or ``"light"``."""
@@ -428,6 +438,7 @@ class MetricTile(QFrame):
             The delta that is displayed, if any.
         """
         previous = self.displayed
+        previous_value = self.value
         self.value = value
         delta = delta_info(value, baseline, self.spec.better)
         self.chip.set_delta(delta)
@@ -442,7 +453,7 @@ class MetricTile(QFrame):
             )
         self.setToolTip("\n".join(tip).strip())
 
-        self._animation.stop()
+        self._tween.stop()
         if value is None:
             self.displayed = None
             self.number.setText("—")
@@ -452,27 +463,85 @@ class MetricTile(QFrame):
             and self.isVisible()
             and abs(previous - value) > 0.5 * 10**-self.spec.digits
         ):
-            self._animation.setStartValue(float(previous))
-            self._animation.setEndValue(float(value))
-            self._animation.start()
+            self._tween.start(
+                float(previous),
+                float(value),
+                lambda v: format_value(v, self.spec.digits),
+                self.number.setText,
+                on_step=self._on_step,
+                on_finished=self._on_finished,
+            )
         else:
             self.displayed = value
             self.number.setText(format_value(value, self.spec.digits))
+
+        self._maybe_flash(previous_value, value, animate)
         return delta
 
     def finish_animation(self) -> None:
         """Jump to the end of a running count animation."""
-        if self.animating:
-            self._animation.stop()
-            self._on_finished()
+        self._tween.finish()
 
-    def _on_step(self, current) -> None:
+    def _on_step(self, current: float) -> None:
         self.displayed = float(current)
-        self.number.setText(format_value(self.displayed, self.spec.digits))
 
     def _on_finished(self) -> None:
         self.displayed = self.value
         self.number.setText(self.target_text)
+
+    def _maybe_flash(
+        self,
+        previous_value: float | None,
+        new_value: float | None,
+        animate: bool,
+    ) -> None:
+        """Flash the tile background when an edited metric improves or worsens."""
+        if (
+            not animate
+            or not self.isVisible()
+            or self.spec.better is None
+            or previous_value is None
+            or new_value is None
+            or is_reduce_motion()
+        ):
+            return
+        dur = motion_duration("dur-slow")
+        if dur <= 0:
+            return
+        step = delta_info(new_value, previous_value, self.spec.better)
+        if step is None or step.verdict in ("flat", "neutral"):
+            return
+        token_name = "success-bg" if step.verdict == "good" else "warning-bg"
+        self._flash_anim.stop()
+        self._flash_color = current_theme().color(token_name)
+        self._flash_alpha = 1.0
+        self._flash_anim.setDuration(dur)
+        self._flash_anim.setStartValue(1.0)
+        self._flash_anim.setEndValue(0.0)
+        self._flash_anim.start()
+        self.update()
+
+    def _on_flash_step(self, alpha: object) -> None:
+        self._flash_alpha = float(alpha)  # type: ignore[arg-type]
+        self.update()
+
+    def _on_flash_finished(self) -> None:
+        self._flash_color = None
+        self._flash_alpha = 0.0
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self._flash_color is not None and self._flash_alpha > 0.0:
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            color = QColor(self._flash_color)
+            color.setAlpha(round(color.alpha() * self._flash_alpha))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            painter.drawRoundedRect(rect, 6, 6)
+            painter.end()
 
 
 class HealthChip(QWidget):
@@ -576,7 +645,10 @@ class SkeletonWidget(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        self._timer.start()
+        if is_reduce_motion():
+            self._timer.stop()
+        else:
+            self._timer.start()
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
