@@ -174,6 +174,8 @@ def test_enter_and_double_click_on_type_cell_open_the_surface_inspector(editor):
     assert requested == [1]
     QTest.mouseDClick(widget.type_edit, Qt.LeftButton)
     assert requested == [1, 1]
+    # The filter consumes the double click; release so no button stays pressed.
+    QTest.mouseRelease(widget.type_edit, Qt.LeftButton)
     assert not editor.open_prop_source_rows
 
 
