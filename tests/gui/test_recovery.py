@@ -153,6 +153,7 @@ def test_restore_loads_content_without_a_path(connector):
 # -------------------------------------------------------------- window
 @pytest.fixture
 def window_env(qapp, tmp_path, isolated, monkeypatch):
+    monkeypatch.setenv("OPTILAND_GUI_NO_WEBENGINE", "1")
     directory = str(tmp_path / "recovery")
     monkeypatch.setattr(rec, "recovery_dir", lambda: directory)
     settings_dir = tmp_path / "settings"
@@ -174,6 +175,10 @@ def window_env(qapp, tmp_path, isolated, monkeypatch):
     yield make
     for window in windows:
         window.panel_manager.python_terminal.shutdown_kernel()
+        window.connector.calculation_jobs.shutdown()
+        tolerancing = getattr(window.connector, "tolerancing_lane", None)
+        if tolerancing is not None:
+            tolerancing.shutdown()
         window._calculation_shutdown_complete = True
         window.close()
         window.deleteLater()

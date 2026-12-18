@@ -221,11 +221,12 @@ def test_main_window_switch_theme_round_trip(qapp, minimal_optic):
         assert window.theme_engine.mode == "dark"
         assert current_theme() is window.theme_engine
         dark_qss = window.styleSheet()
-        assert dark_qss == render_mode_qss("dark")
+        density = window.theme_engine.density
+        assert dark_qss == render_mode_qss("dark", density=density)
 
         window.switch_theme(THEME_LIGHT_PATH)
         assert window.theme_engine.mode == "light"
-        assert window.styleSheet() == render_mode_qss("light")
+        assert window.styleSheet() == render_mode_qss("light", density=density)
 
         window.switch_theme(THEME_DARK_PATH)
         assert window.theme_engine.mode == "dark"
