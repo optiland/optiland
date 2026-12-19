@@ -466,6 +466,12 @@ def optic_at_temperature(
     updater = thermal.updater
     surfaces = list(thermal.surfaces)
 
+    # Thickness and quick-focus solves move the surfaces by changing their
+    # geometry.cs.z without updating ``surface.thickness``. Read the actual
+    # vertex spacing so the thermal copy is built from the solved geometry.
+    for index in range(len(surfaces) - 1):
+        surfaces[index].thickness = thermal.surfaces.get_thickness(index)
+
     if any(surface.semi_aperture is None for surface in surfaces):
         updater.update_paraxial()
 
