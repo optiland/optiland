@@ -361,7 +361,7 @@ def _create_grid_sag(cs: CoordinateSystem, config: GridSagConfig):
 
 def _create_abbe_lens(cs: CoordinateSystem, config: AbbeLensConfig):
     """
-    Create a paraxial geometry, which is simply a planar surface.
+    Create a geometry for the Abbe lens, which is simply a planar surface.
 
     Args:
         cs (CoordinateSystem): coordinate system of the geometry.
