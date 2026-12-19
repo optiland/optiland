@@ -8,6 +8,7 @@ from copy import deepcopy
 import pytest
 
 import optiland.backend as be
+from optiland.analysis import ThermalFocusShift
 from optiland.environment import optic_at_temperature
 from optiland.environment.thermal import _thermal_scale_factors
 from optiland.materials import IdealMaterial, MaterialAtConditions
@@ -360,3 +361,52 @@ def test_helper_has_no_side_effects_and_keeps_infinite_thickness(set_test_backen
     assert math.isinf(new_thicknesses[0])
     assert new_thicknesses[-1] is None
     assert all(factor > 1.0 for factor in factors)
+
+
+@pytest.mark.parametrize(
+    ("solve", "spacing"),
+    [
+        (("marginal_ray_height", 3, 0.0), 85.9211),
+        (("quick_focus",), 84.9433),
+    ],
+    ids=["marginal_ray_height", "quick_focus"],
+)
+def test_solved_spacing_is_preserved_at_reference_temperature(
+    set_test_backend, solve, spacing
+):
+    """The thermal copy must use the spacing left by a thickness/quick-focus solve.
+
+    Those solves move the image surface through ``geometry.cs.z`` only, so the
+    stored ``surface.thickness`` keeps the pre-solve value. At the reference
+    temperature the copy must still have the solved spacing and image position.
+    """
+    lens = _bk7_singlet()
+    lens.updater.set_radius(80.0, 1)
+    lens.solves.add(*solve)
+
+    # The solve moved the surfaces but left the stored thickness stale.
+    assert _scalar(lens.surfaces[2].thickness) == pytest.approx(98.0208, abs=1e-4)
+    assert _scalar(lens.surfaces.get_thickness(2)) == pytest.approx(spacing, abs=1e-4)
+    image_z = _scalar(lens.surfaces[3].geometry.cs.z)
+
+    copy = optic_at_temperature(lens, REFERENCE)
+
+    assert _scalar(copy.surfaces[2].thickness) == pytest.approx(spacing, abs=1e-4)
+    assert _scalar(copy.surfaces.get_thickness(2)) == pytest.approx(spacing, abs=1e-4)
+    assert _scalar(copy.surfaces[3].geometry.cs.z) == pytest.approx(image_z, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [("marginal_ray_height", 3, 0.0), ("quick_focus",)],
+    ids=["marginal_ray_height", "quick_focus"],
+)
+def test_thermal_defocus_uses_the_solved_spacing(set_test_backend, solve):
+    """The reported 60 °C defocus is -0.076 mm, not the stale-spacing -0.088 mm."""
+    lens = _bk7_singlet()
+    lens.updater.set_radius(80.0, 1)
+    lens.solves.add(*solve)
+
+    shift = ThermalFocusShift(lens, temperatures=[60.0], mount_cte=23.6e-6)
+
+    assert _scalar(shift.data["defocus"]) == pytest.approx(-0.076, abs=1e-3)
