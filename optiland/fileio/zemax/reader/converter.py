@@ -95,6 +95,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
         self._configure_fields()
         self._configure_wavelengths()
         self._configure_apodization()
+        self._configure_ray_aiming()
         return self.optic
 
     # ------------------------------------------------------------------
@@ -369,6 +370,11 @@ class ZemaxToOpticConverter(BaseOpticReader):
                 "the pupil is uniform.",
                 stacklevel=2,
             )
+
+    def _configure_ray_aiming(self) -> None:
+        """Use real ray aiming (Optiland's robust aimer) where the file asks for it."""
+        if self.data.get("ray_aiming") == "real":
+            self.optic.ray_tracer.set_aiming("robust")
 
     def _configure_fields(self) -> None:
         """Configure the field group on the optic."""
