@@ -43,6 +43,7 @@ from optiland.nonsequential.ir.interpreter import (
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.ir.medium_ir import MediumIR
 from optiland.nonsequential.ir.scene_ir import (
+    IR_SCHEMA_VERSION,
     EmitterIR,
     PrimitiveIR,
     RngContract,
@@ -55,6 +56,7 @@ from optiland.nonsequential.ir.scene_ir import (
 )
 
 __all__ = [
+    "IR_SCHEMA_VERSION",
     "BsdfIR",
     "EmitterIR",
     "MediumIR",

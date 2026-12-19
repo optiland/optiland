@@ -87,6 +87,28 @@ against surface count, ray count, and trace depth for both backends, as a
 baseline for future acceleration work (BVH / batched traversal) — run it with
 ``python -m benchmarks.nonsequential.run``.
 
+**Selecting and extending backends.** ``backend=`` accepts a backend instance, a
+name (``"numpy"``, ``"torch"``, or a plugin registered under the
+``optiland.nsq_backends`` entry-point group), or ``"auto"``.
+``optiland.nonsequential.backends.available_backends()`` lists the names.
+``"auto"`` uses the highest-``priority`` plugin whose ``unsupported()`` is empty
+for the scene, else the reference engine (``torch`` if the IR carries
+gradients or the torch backend is active, else ``numpy``);
+``result.report()`` states which engine ran and why others were skipped. A
+*named* plugin that cannot trace the scene raises ``UnsupportedSceneError``
+before any ray is traced, listing every unsupported IR node. A plugin that
+fails to import is skipped with one warning. Each backend declares
+``supported_ir_versions`` and refuses IR outside that range.
+
+.. _nsq_ir_changelog:
+
+**IR schema changelog.** ``IR_SCHEMA_VERSION`` is bumped on any change to the IR
+dataclass fields, with one line here per bump. The IR may change between minor
+versions while NSQ is pre-release.
+
+- **2**: ``SceneIR.schema_version`` introduced (version 1 is the implicit,
+  unversioned shape before it).
+
 .. _nsq_megakernel:
 
 3. Wavefront megakernel

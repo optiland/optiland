@@ -30,6 +30,15 @@ EmitterKind = Literal["point", "collimated", "extended"]
 SensorKind = Literal["irradiance", "spectral", "far_field", "ray_database"]
 
 
+IR_SCHEMA_VERSION: int = 2
+"""Current :class:`SceneIR` schema version.
+
+Bumped on any field change to the IR dataclasses; each bump gets a line in
+the IR changelog (``docs/developers_guide/nonsequential_raytracing.rst``).
+Version 1 is the implicit shape before versioning existed.
+"""
+
+
 @dataclass(frozen=True)
 class PrimitiveIR:
     """One surface, as plain data.
@@ -246,6 +255,9 @@ class SceneIR:
         sensors: All detectors, in ``scene.detectors`` order.
         rng: RNG algorithm contract (see :class:`RngContract`).
         sampling: Rare-path sampling policy (see :class:`SamplingPolicy`).
+        schema_version: IR schema version this scene was lowered to; a backend
+            declares the range it accepts via
+            :attr:`~optiland.nonsequential.backends.base.TracerBackend.supported_ir_versions`.
     """
 
     primitives: tuple[PrimitiveIR, ...]
@@ -255,6 +267,7 @@ class SceneIR:
     sensors: tuple[SensorIR, ...]
     rng: RngContract = field(default_factory=RngContract)
     sampling: SamplingPolicy = field(default_factory=SamplingPolicy)
+    schema_version: int = IR_SCHEMA_VERSION
 
 
 # ---------------------------------------------------------------------------

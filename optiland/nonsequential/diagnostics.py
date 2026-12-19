@@ -123,6 +123,9 @@ class Diagnostics:
             hit its ``split_budget`` cap during this trace, meaning some
             spawned ghost-path rays were roulette-terminated rather than
             all being kept. NumPy backend only; always False otherwise.
+        engine: Which backend traced the scene and, for ``backend="auto"``,
+            why other backends were skipped. Empty if the backend was passed
+            directly to a backend's own ``trace``.
     """
 
     depth_truncated_flux_fraction: float = 0.0
@@ -133,6 +136,7 @@ class Diagnostics:
     detectors: tuple[DetectorDiagnostic, ...] = field(default_factory=tuple)
     medium_stack_underflows: int = 0
     split_budget_saturated: bool = False
+    engine: str = ""
 
     def warnings(self) -> list[str]:
         """Human-readable warnings for every diagnostic past its threshold.
@@ -203,6 +207,7 @@ class Diagnostics:
         """
         lines = [
             "NSQ trace diagnostics:",
+            *([f"  engine: {self.engine}"] if self.engine else []),
             f"  depth_truncated_flux_fraction: "
             f"{self.depth_truncated_flux_fraction:.4%}",
             f"  rr_killed_flux_fraction:       {self.rr_killed_flux_fraction:.4%}",

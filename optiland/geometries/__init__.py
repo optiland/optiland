@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from .base import BaseGeometry
 from .biconic import BiconicGeometry
+from .bspline_sag import BSplineSagGeometry
 from .chebyshev import ChebyshevPolynomialGeometry
 from .even_asphere import EvenAsphere
 from .forbes import (
@@ -33,6 +34,8 @@ __all__ = [
     "BaseGeometry",
     # From biconic.py
     "BiconicGeometry",
+    # From bspline_sag.py
+    "BSplineSagGeometry",
     # From chebyshev.py
     "ChebyshevPolynomialGeometry",
     # From even_asphere.py
