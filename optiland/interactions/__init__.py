@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .abbe_lens_interaction_model import AbbeLensInteractionModel
 from .base import BaseInteractionModel
 from .diffractive_model import DiffractiveInteractionModel
 from .refractive_reflective_model import RefractiveReflectiveModel
@@ -10,4 +11,5 @@ __all__ = [
     "RefractiveReflectiveModel",
     "ThinLensInteractionModel",
     "DiffractiveInteractionModel",
+    "AbbeLensInteractionModel",
 ]

@@ -246,6 +246,7 @@ class OPD(Wavefront):
         y = y[mask]
         z = z[mask]
 
+        # Original version
         x_interp, y_interp = np.meshgrid(
             np.linspace(-1, 1, num_points),
             np.linspace(-1, 1, num_points),
