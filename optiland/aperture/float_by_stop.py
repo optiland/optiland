@@ -75,7 +75,10 @@ class FloatByStopAperture(BaseSystemAperture):
         if paraxial.optic.object_surface.is_infinite:
             stop_index = paraxial.surfaces.stop_index
             y, _ = paraxial.trace_generic(1.0, 0.0, -1, wavelength)
-            return self._projected_stop_diameter(paraxial) / y[stop_index]
+            # y[stop_index] has shape (1,); [0] gives the scalar the other
+            # aperture types return.
+            epd = self._projected_stop_diameter(paraxial) / y[stop_index]
+            return epd[0]
         else:
             obj_z = paraxial.optic.object_surface.geometry.cs.z
             epl_global = paraxial.entrance_pupil_axial_position()
@@ -130,7 +133,8 @@ class FloatByStopAperture(BaseSystemAperture):
         stop_index = paraxial.surfaces.stop_index
         obj_z = paraxial.optic.object_surface.geometry.cs.z
         y, _ = paraxial.trace_generic(0.0, 0.1, obj_z, wavelength)
-        return 0.05 * self._projected_stop_diameter(paraxial) / y[stop_index]
+        slope = 0.05 * self._projected_stop_diameter(paraxial) / y[stop_index]
+        return slope[0]
 
     def scale(self, factor: float) -> FloatByStopAperture:
         """Return a new :class:`FloatByStopAperture` with value scaled by *factor*.

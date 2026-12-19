@@ -194,6 +194,42 @@ def test_confirm_stop_size_floating_stop(set_test_backend):
     assert_allclose(lens.surfaces.y[stop_idx], stop_diam / 2)
 
 
+def _floating_stop_singlet(object_distance):
+    """An f = 50 mm singlet with a 10 mm floating stop on its first surface."""
+    lens = Optic()
+    lens.surfaces.add(index=0, radius=be.inf, thickness=object_distance)
+    lens.surfaces.add(
+        index=1, radius=50.0, thickness=4.0, material="N-BK7", is_stop=True
+    )
+    lens.surfaces.add(index=2, radius=-50.0, thickness=90.0)
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="float_by_stop_size", value=10.0)
+    field_type = "angle" if be.isinf(be.array(object_distance)) else "object_height"
+    lens.fields.set_type(field_type=field_type)
+    lens.fields.add(y=0.0)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("object_distance", [be.inf, 200.0])
+def test_floating_stop_first_order_values_are_scalars(
+    set_test_backend, object_distance
+):
+    """EPD and FNO are scalars, as for the other aperture types.
+
+    Previously they had shape (1,) for a floating stop only, so
+    float(optic.paraxial.FNO()) gave a DeprecationWarning, and from NumPy
+    2.4 a TypeError.
+    """
+    paraxial = _floating_stop_singlet(object_distance).paraxial
+    assert be.to_numpy(paraxial.EPD()).shape == ()
+    assert be.to_numpy(paraxial.FNO()).shape == ()
+    # With the object at infinity and the stop on the first surface, the
+    # entrance pupil is the stop itself.
+    if be.isinf(be.array(object_distance)):
+        assert_allclose(paraxial.EPD(), 10.0)
+
+
 # ── Integration: objectNA needs a finite object ──────────────────────────────
 
 
