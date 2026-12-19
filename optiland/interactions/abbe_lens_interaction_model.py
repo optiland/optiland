@@ -142,11 +142,11 @@ class AbbeLensInteractionModel(BaseInteractionModel):
         y_new = y_FP2 - f * M_FP2 / N_new_fwd
 
         # Optical path correction to ensure every ray has the same total optical path
-        # if rays are focusd to a single point
+        # if rays are focused to a single point
         d_opd = (
             f * (n1 + n2)  # OPL on-axis through center of lens
             - n1 * (x_FP1 * L + y_FP1 * M)  # Correction for off-axis + angled rays
-            - f * n1 / N_fwd  # Correction for anlged rays
+            - f * n1 / N_fwd  # Correction for angled rays
             - f * n2 / N_new_fwd  # Correction for off-axis rays
         )
 
