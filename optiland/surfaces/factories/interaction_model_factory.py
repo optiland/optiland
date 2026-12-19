@@ -11,11 +11,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from optiland._suggest import options_hint
+from optiland.interactions.abbe_lens_interaction_model import AbbeLensInteractionModel
 from optiland.interactions.diffractive_model import DiffractiveInteractionModel
 from optiland.interactions.phase_interaction_model import PhaseInteractionModel
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
 from optiland.interactions.thin_lens_interaction_model import ThinLensInteractionModel
-from optiland.interactions.abbe_lens_interaction_model import AbbeLensInteractionModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable  # pragma: no cover

@@ -36,6 +36,7 @@ from optiland.geometries import (
     ZernikePolynomialGeometry,
 )
 from optiland.surfaces.factories.geometry_configs import (
+    AbbeLensConfig,
     BiconicConfig,
     ChebyshevConfig,
     EvenAsphereConfig,
@@ -50,7 +51,6 @@ from optiland.surfaces.factories.geometry_configs import (
     StandardConfig,
     ToroidalConfig,
     ZernikeConfig,
-    AbbeLensConfig,
     config_registry,
 )
 
