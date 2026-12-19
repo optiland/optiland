@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from optiland import backend as be
 from optiland.sources.base import BaseSource
+from optiland.utils import machine_eps
 
 if TYPE_CHECKING:
     from optiland.rays import RealRays
@@ -141,6 +142,12 @@ class SMFSource(BaseSource):
 
         # 4-D Sobol: dim 0,1 → spatial (x, y), dim 2,3 → angular (θx, θy)
         u = be.sobol_sampler(dim=4, num_samples=num_samples, scramble=True)
+
+        # Scrambled Sobol samples can be exactly 0 or 1 (on torch the float32
+        # draw can round a value near 1 to 1.0). erfinv is infinite at both
+        # endpoints, so clamp to the largest representable interior values.
+        eps = machine_eps(u)
+        u = be.clip(u, eps, 1.0 - eps)
 
         sqrt2 = be.sqrt(be.array(2.0))
 
