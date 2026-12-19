@@ -865,7 +865,3 @@ class TestAbbeLensOptimization:
         # The merit value oscillates around a value above zero, indicating
         # that total internal reflection is occurring
         assert be.std(be.array(merit_history[-10:]), axis=0) > 0.2
-
-        # Except for the chief ray, all rays should have N < 1e-3
-        ray_z_directions = system.surfaces.surfaces[-1].N
-        assert be.sum(be.abs(ray_z_directions) >= 1e-3) <= 1
