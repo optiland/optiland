@@ -2,8 +2,8 @@
 Interaction model for a perfect lens satisfying the Abbe sine condition.
 
 Notes:
-- The parent surface should have planar geometry. The lens axis is te local z-axis of the
-    surface, and the lens plane is the local z=0 plane.
+- The parent surface should have planar geometry. The lens axis is the local z-axis
+    of the surface, and the lens plane is the local z=0 plane.
 - Rays travelling in -z (e.g. after a fold mirror) are handled by mirroring
     the local z-axis, so "front" is always the side the ray comes from.
 - Rays whose outgoing direction would be evanescent (``k_z < 0``)
@@ -31,7 +31,8 @@ class AbbeLensInteractionModel(BaseInteractionModel):
     """
 
     interaction_type = "abbe_lens"
-    clip_after_interaction = True  # Since rays obtain a discontinuity with the Abbe lens, rays are clipped after tracing
+    # Rays obtain a discontinuity with the Abbe lens, so clip them after tracing.
+    clip_after_interaction = True
 
     def __init__(
         self,
@@ -77,8 +78,9 @@ class AbbeLensInteractionModel(BaseInteractionModel):
             r_back = k_front * f
             k_back = r_front / f
 
-        With r=(x,y) and k=(kx,ky) (where |k|=k_0) the lateral position and lateral wave 
-        vector. _back and _front indicate the back and front focal planes, respectively.
+        With r=(x,y) and k=(kx,ky) (where |k|=k_0) the lateral position and lateral
+        wave vector. _back and _front indicate the back and front focal planes,
+        respectively.
         And s is the sine of propagation angle, i.e.:
 
             L_front = k_x_front / k_0_front
@@ -98,8 +100,8 @@ class AbbeLensInteractionModel(BaseInteractionModel):
             where the path lengths should be equal.
         2.  when the plane wave is rotated, with the on-axis focal point in FP1 as the
             center, the path length to the focal point in FP2 should remain constant.
-        3. The parent surface should have planar geometry. The lens axis is te local z-axis of the
-            surface, and the lens plane is the local z=0 plane.
+        3. The parent surface should have planar geometry. The lens axis is the local
+            z-axis of the surface, and the lens plane is the local z=0 plane.
         4. Rays travelling in -z (e.g. after a fold mirror) are handled by mirroring
             the local z-axis, so "front" is always the side the ray comes from.
         5. Rays whose outgoing direction would be evanescent (``k_z < 0``)
