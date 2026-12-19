@@ -25,6 +25,11 @@ from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
 from optiland.rays.ray_aiming.registry import register_aimer
 from optiland.utils import machine_eps, solve_2x2
 
+try:
+    import torch
+except (ImportError, ModuleNotFoundError):
+    torch = None
+
 if TYPE_CHECKING:
     from optiland.optic import Optic
 
@@ -191,6 +196,36 @@ class IterativeRayAimer(BaseRayAimer):
         return x, y, z, L, M, N
 
     def _solve_core(
+        self,
+        x: Any,
+        y: Any,
+        z: Any,
+        L: Any,
+        M: Any,
+        N: Any,
+        wavelengths: Any,
+        stop_idx: int,
+        is_inf: bool,
+        tx: Any,
+        ty: Any,
+        param: LaunchParameterization | None = None,
+    ) -> tuple:
+        """Run :meth:`_solve_loop` and give its result the derivative.
+
+        With torch gradients enabled the loop runs without a graph, and
+        :meth:`_implicit_correction` supplies the derivative of the solution.
+        For the arguments and the result see :meth:`_solve_loop`.
+        """
+        seed = (x, y, z, L, M, N)
+        args = (wavelengths, stop_idx, is_inf, tx, ty, param)
+        if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
+            return self._solve_loop(*seed, *args)
+        with torch.no_grad():
+            *launch, converged, had_initial_nan, report = self._solve_loop(*seed, *args)
+        launch = self._implicit_correction(seed, launch, converged, *args)
+        return *launch, converged, had_initial_nan, report
+
+    def _solve_loop(
         self,
         x: Any,
         y: Any,
@@ -513,6 +548,66 @@ class IterativeRayAimer(BaseRayAimer):
             jacobian_refreshes=jacobian_refreshes,
         )
         return x, y, z, L, M, N, converged, had_initial_nan, report
+
+    def _implicit_correction(
+        self,
+        seed: tuple,
+        launch: tuple,
+        converged: Any,
+        wavelengths: Any,
+        stop_idx: int,
+        is_inf: bool,
+        tx: Any,
+        ty: Any,
+        param: LaunchParameterization | None,
+    ) -> tuple:
+        """Give a solved launch state the derivative of the solution.
+
+        Implicit differentiation (see the developer guide): one Newton step
+        at the solution, with its graph and a detached Jacobian, has the
+        derivative of the exact solution. Only this derivative is added, so
+        the values do not change. Rays that did not converge get none.
+
+        Args:
+            seed: Seed state ``(x, y, z, L, M, N)`` of the solve, with its graph.
+            launch: Solved launch state, without a graph.
+            converged: Per-ray mask of the rays that met the tolerance.
+            wavelengths, stop_idx, is_inf, tx, ty, param: See
+                :meth:`_solve_loop`.
+
+        Returns:
+            tuple: The launch state with the same values and the derivative.
+        """
+        idx = be.arange_indices(len(converged))[converged]
+        if len(idx) == 0:
+            return launch
+        if getattr(wavelengths, "shape", None) and len(wavelengths) == len(converged):
+            wavelengths = wavelengths[idx]
+        if param is None:
+            param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
+        bound = param.bind(*(v[idx] for v in seed))
+
+        with torch.no_grad():
+            xi, eta = bound.project(*(v[idx] for v in launch))
+            scale = self._fd_step_scale(is_inf, tx, ty)
+            J = self._finite_difference_jacobian(
+                bound, xi, eta, wavelengths, stop_idx, is_inf, None, None, scale
+            )
+        # A new wavelength array: within one trace, a material reuses the index it
+        # gave for the same array, and above that index was made without a graph.
+        wavelengths = be.copy(be.as_array_1d(wavelengths))
+        rays = self._trace_subset(*bound.launch(xi, eta), wavelengths, stop_idx, is_inf)
+        lx, ly = self._get_local_stop_coords(rays, stop_idx)
+        step = solve_2x2(*J, lx - tx[idx], ly - ty[idx])
+
+        corrected = []
+        for value, new in zip(
+            launch, bound.launch(xi - step.x1, eta - step.x2), strict=True
+        ):
+            value = value.detach().clone()
+            value[idx] = value[idx] + (new - new.detach())
+            corrected.append(value)
+        return tuple(corrected)
 
     def _fd_step_scale(self, is_inf: bool, tx: Any, ty: Any) -> float:
         """Characteristic parameter scale ``S`` for finite-difference steps.

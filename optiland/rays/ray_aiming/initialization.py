@@ -12,15 +12,25 @@ from __future__ import annotations
 import abc
 import math
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.aperture import FloatByStopAperture
+from optiland.geometries._derivatives import derivative_requested
 from optiland.rays import RealRays
 from optiland.rays.ray_aiming.pupil_map import to_float
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
+
+
+def _scalar(value: Any) -> Any:
+    """Return ``value`` as a float, or as a scalar tensor if a derivative of it
+    can be requested (torch), so that the derivative is not lost.
+    """
+    if derivative_requested(value):
+        return value.reshape(-1)[0]
+    return to_float(value)
 
 
 class StopSizeStrategy(abc.ABC):
@@ -31,7 +41,11 @@ class StopSizeStrategy(abc.ABC):
 
     @abc.abstractmethod
     def calculate_stop_radius(self) -> float:
-        """Calculate the radius of the stop surface."""
+        """Calculate the radius of the stop surface.
+
+        The radius is a float. On the torch backend it is a scalar tensor if
+        a derivative of it can be requested.
+        """
         pass
 
 
@@ -75,7 +89,7 @@ class FloatByStopStrategy(StopSizeStrategy):
 
         # Half the stop diameter (the aperture value). Unlike
         # surface.semi_aperture it is always set and follows set_aperture().
-        radius = to_float(self.optic.aperture.value) / 2.0
+        radius = _scalar(self.optic.aperture.value) / 2.0
 
         # Another kind of physical aperture (e.g. elliptical): use its extent
         # as update_paraxial() does, i.e. the larger of the two, but only if the
@@ -100,7 +114,7 @@ class ParaxialReferenceStrategy(StopSizeStrategy):
 
         # Determine marginal ray height at the stop surface
         y_marginal, _ = para.marginal_ray()
-        return float(be.abs(y_marginal[stop_index].item()))
+        return _scalar(be.abs(y_marginal[stop_index]))
 
 
 class RealReferenceStrategy(StopSizeStrategy):
@@ -124,8 +138,8 @@ class RealReferenceStrategy(StopSizeStrategy):
 
     def _trace_real_marginal_ray(self) -> float:
         wavelength = self.optic.primary_wavelength
-        EPL = float(self.optic.paraxial.entrance_pupil_axial_position())
-        EPD = float(self.optic.paraxial.EPD())
+        EPL = _scalar(self.optic.paraxial.entrance_pupil_axial_position())
+        EPD = _scalar(self.optic.paraxial.EPD())
 
         stop_index = self.optic.surfaces.stop_index
         obj_surf = self.optic.object_surface
@@ -158,7 +172,7 @@ class RealReferenceStrategy(StopSizeStrategy):
                 dx = target_x - cx
                 dy = target_y - cy
                 dz = EPL - cz
-                mag = float(be.sqrt(be.array(dx**2 + dy**2 + dz**2)))
+                mag = _scalar(be.sqrt(be.array(dx**2 + dy**2 + dz**2)))
                 origin = (cx, cy, cz)
                 direction = (dx / mag, dy / mag, dz / mag)
         else:
@@ -187,7 +201,7 @@ class RealReferenceStrategy(StopSizeStrategy):
                     c_pos[i] + t * c_dir[i] + EPD / 2.0 * v0[i] for i in range(3)
                 )
                 delta = tuple(target[i] - c_pos[i] for i in range(3))
-                mag = float(be.sqrt(be.array(sum(d**2 for d in delta))))
+                mag = _scalar(be.sqrt(be.array(sum(d**2 for d in delta))))
                 origin = c_pos
                 direction = tuple(d / mag for d in delta)
 
@@ -226,7 +240,7 @@ class RealReferenceStrategy(StopSizeStrategy):
         stop_cs.localize(local_rays)
 
         # Return intersection radial height at Stop in local coords
-        return float(be.sqrt(local_rays.x[0] ** 2 + local_rays.y[0] ** 2))
+        return _scalar(be.sqrt(local_rays.x[0] ** 2 + local_rays.y[0] ** 2))
 
     def _entry_frame_floats(self) -> tuple | None:
         """The optic's entry frame with components as plain floats.
@@ -348,12 +362,12 @@ class RealReferenceStrategy(StopSizeStrategy):
             raise ValueError("Could not solve for the entrance pupil center.")
 
         return (
-            to_float(x),
-            to_float(y),
-            to_float(z),
-            to_float(L),
-            to_float(M),
-            to_float(N),
+            _scalar(x),
+            _scalar(y),
+            _scalar(z),
+            _scalar(L),
+            _scalar(M),
+            _scalar(N),
         )
 
     def _pupil_magnification(self) -> float:

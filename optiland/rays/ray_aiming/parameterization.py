@@ -23,9 +23,8 @@ degrees of freedom ``(xi, eta)``:
 For the canonical +z entry the infinite-conjugate map reduces exactly to
 the historical ``(x, y)`` offsets (``u = +x``, ``v = +y``).
 
-The bases are stored as plain Python floats. Ray aiming is an iterative
-solve whose result is polished against real traces, so it never carries
-gradient information (same design as ``pupil_map.py``).
+The bases are stored as plain Python floats. They only choose the coordinates
+of the solve, not the solution, so no derivative of the launch is lost.
 
 Kramer Harrison, 2026
 """

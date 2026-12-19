@@ -29,7 +29,7 @@ from optiland.samples.objectives import (
 )
 from optiland.samples.simple import Edmund_49_847, SingletStopSurf2
 
-from .utils import assert_allclose
+from .utils import assert_allclose, assert_bits_equal
 
 
 def test_iterative_aimer_infinite(set_test_backend):
@@ -1227,3 +1227,92 @@ def test_decentered_stop_fills_pupil_issue654(set_test_backend):
     assert r_local.max() > 0.9
     assert not np.any(np.isnan(be.to_numpy(rays.y).ravel()))
     assert np.all(be.to_numpy(rays.i).ravel() > 0.0)
+
+
+def _singlet_behind_flat_stop() -> Optic:
+    """A flat stop in air, then a singlet (infinite object)."""
+    optic = Optic()
+    surfaces = [
+        (be.inf, be.inf, "air"),
+        (be.inf, 2.0, "air"),
+        (50.0, 4.0, "N-BK7"),
+        (-50.0, 45.0, "air"),
+        (be.inf, 0.0, "air"),
+    ]
+    for i, (radius, thickness, material) in enumerate(surfaces):
+        optic.surfaces.add(
+            index=i,
+            radius=radius,
+            thickness=thickness,
+            material=material,
+            is_stop=(i == 1),
+        )
+    optic.set_aperture("EPD", 10.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=5)
+    optic.wavelengths.add(value=0.55, is_primary=True)
+    return optic
+
+
+def _cooke_thickness_before_stop(p):
+    optic = CookeTriplet()
+    optic.updater.set_thickness(optic.surfaces[1].thickness + p, 1)
+    return optic
+
+
+def _cooke_index_before_stop(p):
+    optic = CookeTriplet()
+    glass = IdealMaterial(n=1.6)
+    glass.index = 1.6 + be.atleast_1d(p)
+    optic.surfaces[1].material_post = glass
+    return optic
+
+
+def _cooke_stop_diameter(p):
+    optic = CookeTriplet()
+    optic.set_aperture("float_by_stop_size", 7.0 + p)
+    return optic
+
+
+def _singlet_stop_decenter(p):
+    optic = _singlet_behind_flat_stop()
+    optic.surfaces[1].geometry.cs.y = p
+    return optic
+
+
+@pytest.mark.parametrize("aiming", ["iterative", "robust"])
+@pytest.mark.parametrize(
+    "build",
+    [
+        _cooke_thickness_before_stop,
+        _cooke_index_before_stop,
+        _cooke_stop_diameter,
+        _singlet_stop_decenter,
+    ],
+)
+def test_aimed_ray_gradient_matches_finite_difference(set_test_backend, build, aiming):
+    """The gradient must follow the stop radius (the aiming target), and a
+    decenter of the stop of exactly zero, where the first guess is accepted.
+    Asking for it must not move the rays."""
+    if be.get_backend() != "torch":
+        pytest.skip("Autograd check only applies to the torch backend.")
+    import torch
+
+    # A wavelength tensor of length 1 is reused by all traces of the aiming.
+    wavelength = torch.tensor([0.55], dtype=torch.float64)
+
+    def trace_y(p):
+        optic = build(p)
+        optic.ray_tracer.set_aiming(aiming, tol=1e-12, max_iter=50)
+        rays = optic.trace(0.0, 1.0, wavelength, num_rays=6, distribution="hexapolar")
+        return rays.y
+
+    p = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+    y = trace_y(p)
+    (autograd,) = torch.autograd.grad(y.mean(), p)
+    h = 1e-4
+    with torch.no_grad():
+        fd = (trace_y(p + h).mean() - trace_y(p - h).mean()) / (2 * h)
+        assert_bits_equal(y, trace_y(p))
+    assert_allclose(autograd, fd, rtol=1e-4)

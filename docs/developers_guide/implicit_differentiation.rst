@@ -3,7 +3,7 @@
 Implicit Differentiation
 ========================
 
-Optiland solves two problems iteratively that sit in the middle of the
+Optiland solves three problems iteratively that sit in the middle of the
 differentiable ray-tracing path:
 
 1. **Ray-surface intersection** — finding the propagation distance ``t`` at
@@ -11,14 +11,18 @@ differentiable ray-tracing path:
 2. **Real image height fields** — finding the object-space field parameters
    whose traced chief ray lands on a requested image height
    (:class:`RealImageHeightField`).
+3. **Ray aiming** — finding the launch point or direction of a ray that lands
+   on a requested point of the stop (:class:`IterativeRayAimer`, which the
+   robust aimer also uses for its final solve).
 
-Both are root-finding problems. Differentiating them naively — by letting
+All three are root-finding problems. Differentiating them naively — by letting
 autograd record every Newton iteration — makes the graph grow linearly with
 the iteration count. With ``max_iter=100`` and a large ray batch, that
 dominates memory and dwarfs the cost of the actual optics (issue #335).
 
-Instead, both use **implicit differentiation**: the iteration runs without a
-graph, and a single grad-attached correction supplies the derivative.
+Instead, all three use **implicit differentiation**: the iteration runs
+without a graph, and a single grad-attached correction supplies the
+derivative.
 
 The construction
 ----------------
@@ -96,6 +100,12 @@ raw-determinant overflow and underflow. In the implicit correction the solve
 is *strict*: a singular or non-convergent field solve raises rather than
 returning an implicitly differentiated result, and the determinant is never
 clipped to fabricate a step.
+
+The aiming solve uses the same construction with the position of the ray on
+the stop minus its target as the residual. The target, the stop radius times
+the pupil coordinate, keeps its graph too. Every converged ray is corrected,
+also one that was accepted at its first guess, and only the derivative of the
+correction is added, so the launch values do not change.
 
 Chief-ray and coordinate conventions of the field solve
 -------------------------------------------------------
