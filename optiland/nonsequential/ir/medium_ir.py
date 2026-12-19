@@ -6,7 +6,10 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from optiland.nonsequential.ir.tables import SpectralTable
 
 
 @dataclass(frozen=True)
@@ -33,20 +36,27 @@ class MediumIR:
     and raises at lowering time (see :func:`~optiland.nonsequential.ir.lower.lower`)
     rather than silently dropping to a constant approximation.
 
-    Note that ``k_model`` here is descriptive only, matching the existing
-    ``n_model`` precedent: the interpreter's Beer-Lambert absorption (D-13,
-    see ``optiland.nonsequential.backends.array_backend.ArrayBackend.trace``)
-    reads ``k(wavelength)`` from the live ``NSQMaterial`` on
-    ``rays.k_current``, never from this IR.
+    ``n_model``/``k_model`` are descriptive. What a table-based backend
+    evaluates is ``n_table``/``k_table``: the medium sampled over the span of
+    every emitter spectrum, checked at grid midpoints at lowering time (see
+    :mod:`optiland.nonsequential.ir.tables`). The NumPy and Torch reference
+    engines read neither: they evaluate the live ``NSQMaterial`` exactly, so
+    material gradients keep working in core Torch.
 
     Attributes:
         id: Index into ``SceneIR.media``.
         name: Human-readable label (glass name, or ``"vacuum"``).
         n_model: Refractive-index model descriptor, as above.
         k_model: Extinction-coefficient model descriptor, as above.
+        n_table: Refractive index vs wavelength, or ``None`` when the IR was
+            lowered without tables (``lower(..., tables=False)``) or the
+            scene has no emitters.
+        k_table: Extinction coefficient vs wavelength; ``None`` as above.
     """
 
     id: int
     name: str
     n_model: dict[str, Any]
     k_model: dict[str, Any] | None = field(default=None)
+    n_table: SpectralTable | None = None
+    k_table: SpectralTable | None = None

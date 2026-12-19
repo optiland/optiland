@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.base import BaseComponent
+    from optiland.nonsequential.components.volume import Volume
 
 
 class CompoundComponent(ABC):
@@ -45,3 +46,11 @@ class CompoundComponent(ABC):
     @abstractmethod
     def coordinate_system(self) -> CoordinateSystem:
         """Primary coordinate system (front vertex for lenses, surface for mirrors)."""
+
+    @property
+    def volumes(self) -> list[Volume]:
+        """Validated solids this element forms; empty if it forms none.
+
+        Lowered to :class:`~optiland.nonsequential.ir.scene_ir.VolumeIR`.
+        """
+        return []

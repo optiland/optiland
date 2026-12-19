@@ -103,6 +103,7 @@ class SpectralDetector(BaseDetector):
         self._flux_map = np.zeros(
             (num_pixels_y, num_pixels_x, n_lambda), dtype=np.float64
         )
+        self._flux_sq = np.zeros_like(self._flux_map)
         self._num_rays_hit = 0
 
         self._x_edges = np.linspace(
@@ -174,6 +175,7 @@ class SpectralDetector(BaseDetector):
         ix = np.clip(np.searchsorted(self._x_edges, hx_l, side="right") - 1, 0, nx - 1)
         iy = np.clip(np.searchsorted(self._y_edges, hy_l, side="right") - 1, 0, ny - 1)
         np.add.at(self._flux_map, (iy, ix, iwl), flux_hit)
+        np.add.at(self._flux_sq, (iy, ix, iwl), flux_hit**2)
 
     def _record_bilinear(self, hx_l, hy_l, flux_hit, iwl, nx, ny, dx, dy) -> None:
         """Bilinear spatial splat (see ``IrradianceDetector._record_bilinear``)."""
@@ -195,6 +197,7 @@ class SpectralDetector(BaseDetector):
             ix = np.clip(ix0 + dix, 0, nx - 1)
             iy = np.clip(iy0 + diy, 0, ny - 1)
             np.add.at(self._flux_map, (iy, ix, iwl), flux_hit * wx * wy)
+            np.add.at(self._flux_sq, (iy, ix, iwl), (flux_hit * wx * wy) ** 2)
 
     def _record_gaussian(self, hx_l, hy_l, flux_hit, iwl, nx, ny, dx, dy) -> None:
         """Gaussian spatial splat, truncated and renormalised per ray so
@@ -224,6 +227,7 @@ class SpectralDetector(BaseDetector):
                 iy = np.clip(iy0 + diy, 0, ny - 1)
                 weight = (gx[dix] * gy[diy]) / norm
                 np.add.at(self._flux_map, (iy, ix, iwl), flux_hit * weight)
+                np.add.at(self._flux_sq, (iy, ix, iwl), (flux_hit * weight) ** 2)
 
     def get_result(self) -> SpectralResult:
         """Return accumulated spectral result.
@@ -248,9 +252,12 @@ class SpectralDetector(BaseDetector):
             wavelengths=wl_centres,
             total_flux=float(self._flux_map.sum()),
             num_rays_hit=self._num_rays_hit,
+            flux=self._flux_map.copy(),
+            flux_sq=self._flux_sq.copy(),
         )
 
     def reset(self) -> None:
         """Clear accumulated data."""
         self._flux_map[:] = 0.0
+        self._flux_sq[:] = 0.0
         self._num_rays_hit = 0
