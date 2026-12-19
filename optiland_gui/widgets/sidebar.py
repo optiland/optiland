@@ -182,7 +182,8 @@ class SidebarWidget(QWidget):
             button.setText(text)
             button.setCheckable(True)
             self._style_button(button)
-            button.setVisible(visible)
+            if not visible:
+                button.hide()
             self._main_layout.addWidget(button)
             self._button_group.addButton(button)
             self._buttons_list.append(

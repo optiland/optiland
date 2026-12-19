@@ -190,7 +190,8 @@ class TolerancingPanel(QWidget):
         self.presetButtons = {}
         for key, (text, operand) in PRESETS.items():
             button = self._button(text, f"btnPreset_{key}")
-            button.setVisible(operand in METRIC_DICT)
+            if operand not in METRIC_DICT:
+                button.hide()
             button.clicked.connect(lambda _=False, k=key: self.add_preset(k))
             self.presetButtons[key] = button
             bar.addWidget(button)
