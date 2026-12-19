@@ -166,3 +166,19 @@ def test_from_dict_rejects_bad_data():
         MultiConfiguration.from_dict({**data, "links": [[0, 0, 3]]})
     with pytest.raises(ValueError, match="pickup outside"):
         MultiConfiguration.from_dict({**data, "links": [[0, 0, 0]]})
+
+
+def test_single_optic_to_dict_warns_about_foreign_pickup(set_test_backend):
+    mc = _zoom()
+    derived = next(
+        optic
+        for optic in mc.configurations
+        if any(p.source_optic is not optic for p in optic.pickups.pickups)
+    )
+    with pytest.warns(UserWarning, match="takes its value from another optic"):
+        derived.to_dict()
+
+
+def test_multiconfiguration_to_dict_does_not_warn(set_test_backend, recwarn):
+    _zoom().to_dict()
+    assert not [w for w in recwarn if "another optic" in str(w.message)]

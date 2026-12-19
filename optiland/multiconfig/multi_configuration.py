@@ -9,6 +9,7 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import copy
+import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
 import matplotlib.pyplot as plt
@@ -445,11 +446,14 @@ class MultiConfiguration:
                     )
                 links.append([config_idx, pickup_idx, source_idx])
 
-        return {
-            "version": 1,
-            "configurations": [optic.to_dict() for optic in self.configurations],
-            "links": links,
-        }
+        with warnings.catch_warnings():
+            # The links are saved separately, so the warning of Optic.to_dict
+            # about pickups from another optic does not apply here.
+            warnings.filterwarnings(
+                "ignore", message="A pickup of this optic takes its value"
+            )
+            configurations = [optic.to_dict() for optic in self.configurations]
+        return {"version": 1, "configurations": configurations, "links": links}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MultiConfiguration:

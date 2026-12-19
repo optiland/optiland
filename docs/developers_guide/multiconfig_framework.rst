@@ -57,7 +57,8 @@ Saving and Loading
 ------------------
 
 A single configuration's ``Optic.to_dict()`` can not record a pickup that takes its value
-from another optic, so it would load as an unlinked optic. Save the whole system instead:
+from another optic. The pickup is saved without its source, so it loads as a pickup on the
+optic itself, and ``Optic.to_dict()`` warns about it. Save the whole system instead:
 :meth:`~optiland.multiconfig.multi_configuration.MultiConfiguration.to_dict` stores every
 configuration with ``Optic.to_dict()`` and lists the cross-configuration pickups
 separately:
