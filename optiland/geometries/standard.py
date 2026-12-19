@@ -204,8 +204,13 @@ class StandardGeometry(BaseGeometry):
         return _conic_intersection_distance(rays, self.radius, self.k, aperture)
 
     def _normal_components(self, x, y):
-        """Compute the normalized surface normal at local (x, y) points on
-        the surface.
+        """Compute the normalized surface normal of the sag sheet at local
+        (x, y) points.
+
+        This is the normal of the half of the surface next to the vertex, where
+        z is the sag. It is for callers that add slopes of a sag, which only
+        exists there (``SagErrorGeometry``). ``surface_normal`` uses the z of
+        the rays, and is right on the whole surface.
 
         Args:
             x (be.ndarray): Local x-coordinate(s) on the surface.
@@ -235,16 +240,27 @@ class StandardGeometry(BaseGeometry):
     def surface_normal(self, rays):
         """Calculate the surface normal of the geometry at the given points.
 
+        The normal is that of ``_normal_components``, except for its sign in z:
+        past the widest point of a sphere or an ellipsoid, where
+        ``(1 + k) z / R > 1``, the sag sheet has ended and the normal of the
+        surface there has a positive z component. Before it the result is
+        identical to ``_normal_components``. A point exactly on the equator
+        (``(1 + k) z / R = 1``) is undefined, as in ``_normal_components``. A
+        NaN z keeps the sign of the sag sheet. It needs z on the surface.
+
         Args:
-            rays (RealRays): The rays, positioned at the surface, for which to
-                calculate the surface normals.
+            rays (RealRays): The rays, positioned at the surface, in the local
+                coordinates of the geometry, for which to calculate the surface
+                normals.
 
         Returns:
             tuple[be.ndarray, be.ndarray, be.ndarray]: The x, y, and z
             components of the surface normal vectors.
 
         """
-        return self._normal_components(rays.x, rays.y)
+        nx, ny, nz = self._normal_components(rays.x, rays.y)
+        past_equator = (1 + self.k) * rays.z / self.radius > 1
+        return nx, ny, be.where(past_equator, -nz, nz)
 
     def to_dict(self):
         """Convert the geometry to a dictionary.
