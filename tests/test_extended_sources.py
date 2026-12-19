@@ -220,6 +220,40 @@ class TestSMFSource:
         assert float(be.max(be.abs(rays.x))) > 0
         assert float(be.max(be.abs(rays.y))) > 0
 
+    def test_sobol_endpoint_samples_stay_finite(self, monkeypatch):
+        """Samples of exactly 0 or 1 must not make erfinv infinite (#1375)."""
+        endpoints = be.array(
+            [
+                [0.0, 0.0, 0.0, 0.0],
+                [1.0, 1.0, 1.0, 1.0],
+                [0.0, 1.0, 0.0, 1.0],
+                [0.5, 0.5, 0.5, 0.5],
+            ]
+        )
+        backend_class = type(be.sobol_sampler.__self__)
+        monkeypatch.setattr(
+            backend_class, "sobol_sampler", lambda *args, **kwargs: endpoints
+        )
+
+        rays = _default_source().generate_rays(4)
+
+        for name in ("x", "y", "L", "M", "N"):
+            assert np.all(np.isfinite(be.to_numpy(getattr(rays, name))))
+
+    @pytest.mark.parametrize("seed", (274, 325))
+    def test_torch_sobol_endpoint_seed_stays_finite(self, seed):
+        """The torch seeds from #1375 used to put an endpoint into erfinv."""
+        if be.get_backend() != "torch":
+            pytest.skip("torch-specific Sobol draw")
+        torch = pytest.importorskip("torch")
+        torch.manual_seed(seed)
+
+        src = SMFSource(mfd_um=10.0, wavelength_um=0.55)
+        rays = src.generate_rays(65536)
+
+        for name in ("x", "y", "L", "M", "N"):
+            assert np.all(np.isfinite(be.to_numpy(getattr(rays, name))))
+
     def test_position_offset_applied(self):
         """Rays from an offset source should have shifted coordinates."""
         src_origin = SMFSource(mfd_um=10.0, wavelength_um=0.55, is_point_source=True)
