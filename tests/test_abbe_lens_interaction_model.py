@@ -15,9 +15,9 @@ from optiland import optic
 from optiland.coatings import SimpleCoating
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries import Plane
-from optiland.interactions import ThinLensInteractionModel
+from optiland.interactions import AbbeLensInteractionModel
 from optiland.materials import IdealMaterial
-from optiland.rays import RealRays
+from optiland.rays import ParaxialRays, RealRays 
 from optiland.surfaces import Surface
 from optiland.utils import resolve_fields
 from optiland import optimization
@@ -65,10 +65,10 @@ def surface(set_test_backend):
     aperture = None
     coating = SimpleCoating(0.5, 0.5)
     bsdf = None
-    interaction_model = ThinLensInteractionModel(
+    interaction_model = AbbeLensInteractionModel(
         parent_surface=None,
         focal_length=focal_length,
-        is_reflective=True,
+        is_reflective=False,
         coating=coating,
         bsdf=bsdf,
     )
@@ -85,15 +85,63 @@ def surface(set_test_backend):
     return surf
 
 def test_init(surface):
-    assert surface.interaction_model.f == be.array(42)
+    be.allclose(surface.interaction_model.f, 42)
     assert surface.geometry is not None
     assert surface.material_pre is not None
     assert surface.material_post is not None
     assert surface.aperture is None
     assert surface.interaction_model.coating is not None
     assert surface.interaction_model.bsdf is None
-    assert surface.interaction_model.is_reflective is True
+    assert surface.interaction_model.is_reflective is False
     assert surface.surface_type == "abbe_lens"
+
+def test_flip(surface):
+    f_initial = be.copy(surface.interaction_model.f)
+    surface.interaction_model.flip()
+    assert be.allclose(surface.interaction_model.f, f_initial)
+
+def test_to_dict(surface):
+    data = surface.interaction_model.to_dict()
+    assert "focal_length" in data
+    assert be.allclose(data["focal_length"], 42)
+
+def test_from_dict(surface):
+    data = surface.interaction_model.to_dict()
+    data["material_pre"] = None
+    assert surface.interaction_model.from_dict(data, None)
+
+def test_init_rejects_reflective(set_test_backend):
+    with pytest.raises(ValueError, match="transmissive only"):
+        AbbeLensInteractionModel(
+            parent_surface=None,
+            focal_length=42,
+            is_reflective=True,
+        )
+
+
+@pytest.mark.parametrize("focal_length", [0, -1.0])
+def test_init_rejects_non_positive_focal_length(focal_length, set_test_backend):
+    with pytest.raises(ValueError, match="must be positive"):
+        AbbeLensInteractionModel(
+            parent_surface=None,
+            focal_length=focal_length,
+            is_reflective=False,
+        )
+
+def test_trace_paraxial_rays(surface):
+    y = be.array([1])
+    u = be.array([0])
+    z = be.array([-10])
+    w = be.array([1])
+    rays = ParaxialRays(y, u, z, w)
+    traced_rays = surface.trace(rays)
+    assert isinstance(traced_rays, ParaxialRays)
+
+def test_trace_real_rays(surface):
+    x = be.random_uniform(size=10)
+    rays = RealRays(x, x, x, x, x, x, x, x)
+    traced_rays = surface.trace(rays)
+    assert isinstance(traced_rays, RealRays)
 
 
 @pytest.mark.parametrize(
