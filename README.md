@@ -98,6 +98,7 @@ Optiland is developed in the open by optical engineers, researchers and students
   </tr>
 </table>
 
+- **Starting points:** generate ranked lens starting points from F/#, field and focal length with [protolens](https://github.com/optiland/protolens) (`optiland[design]`).
 - **Modeling:** spherical, conic, aspheric, freeform, grating and phase surfaces, refractive or reflective.
 - **Ray tracing:** paraxial and real rays, with polarization, birefringence and thin-film coatings.
 - **Non-sequential (pre-release):** differentiable illumination, stray-light and ghost analysis.
@@ -176,6 +177,7 @@ pip install optiland            # core package (NumPy backend)
 pip install optiland[gui]       # + the desktop GUI
 pip install optiland[torch]     # + CPU-only PyTorch for the differentiable backend
 pip install optiland[mcp]       # + experimental MCP server for AI assistants
+pip install optiland[design]    # + generated lens starting points (protolens)
 ```
 
 **GPU support.** Install Optiland, then a CUDA build of PyTorch that matches your driver. For example, for CUDA 12.6:
@@ -197,6 +199,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 - [x] **Agent skill and llms.txt** for AI coding assistants ([#1291](https://github.com/optiland/optiland/issues/1291))
 - [ ] **Command-line interface**, `python -m optiland` ([#1292](https://github.com/optiland/optiland/issues/1292), in progress)
 - [x] **MCP server** for AI assistants, experimental ([#1307](https://github.com/optiland/optiland/issues/1307); [setup](https://www.optiland.org/docs/ai_assistants.html#mcp-server))
+- [x] **Generated lens starting points** with [protolens](https://github.com/optiland/protolens) ([docs](https://www.optiland.org/docs/api/api_design.html))
 - [ ] **Machine-readable analysis results** ([#1308](https://github.com/optiland/optiland/issues/1308))
 - [ ] **Agent benchmark** of graded lens-design tasks
 
