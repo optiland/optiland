@@ -341,7 +341,7 @@ class AbbeMaterial(_AbbeMaterialParameters, BaseMaterial):
         if model is None:
             warnings.warn(
                 "The default model for AbbeMaterial will change from 'polynomial' "
-                "to 'buchdahl' in v0.7.0. The 'buchdahl' model offers improved "
+                "to 'buchdahl' in v0.8.0. The 'buchdahl' model offers improved "
                 "accuracy. To silence this warning, specify `model='polynomial'` "
                 "explicitly if you intended to use the legacy model, or switch to "
                 "`model='buchdahl'`.",
