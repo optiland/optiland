@@ -42,8 +42,7 @@ gui = [
 ]
 torch = ["torch"]
 mcp = ["mcp>=2,<3"]
-# pip/uv resolve the protolens <-> optiland dependency cycle through an
-# extra without trouble.
+# protolens depends on optiland; see [tool.uv] override-dependencies.
 design = ["protolens>=1.0,<2"]
 
 [project.urls]
@@ -178,6 +177,27 @@ dev = [
     "mypy>=1.13",
     "ruff==0.17.3", # pinned: keep in sync with .pre-commit-config.yaml
     "vulture>=2.13", # dead-code audits (see CONTRIBUTING.md); not run in CI
+]
+
+# protolens (the `design` extra) requires optiland>=0.6.3. uv resolves that
+# requirement against this project, whose version comes from git tags (and is
+# 0.0.0+unknown in a shallow checkout), so the lock is unsatisfiable. This
+# entry restates protolens's dependencies without the optiland bound, for uv's
+# lock only; pip and the published metadata are unaffected. Keep it in sync
+# with protolens's own requirements when the `design` bound moves.
+[[tool.uv.dependency-metadata]]
+name = "protolens"
+version = "1.0.0"
+requires-python = ">=3.11"
+requires-dist = [
+    "huggingface-hub>=0.24",
+    "numpy",
+    "optiland",
+    "platformdirs>=3.0",
+    "pyyaml>=6.0",
+    "safetensors",
+    "scipy",
+    "torch>=2.3",
 ]
 
 [tool.pytest.ini_options]
