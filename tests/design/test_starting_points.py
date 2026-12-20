@@ -106,6 +106,32 @@ def test_zero_valid_raises(fake_protolens):
         starting_points(*ARGS)
 
 
+def test_protolens_error_reraised_as_optiland_error(fake_protolens):
+    def no_design(*a):
+        raise fake_protolens.StartingPointError("no valid design for F/4")
+
+    fake_protolens.result = no_design
+    with pytest.raises(StartingPointError, match="no valid design") as info:
+        starting_points(*ARGS)
+    assert isinstance(info.value.__cause__, fake_protolens.StartingPointError)
+
+
+def test_other_protolens_errors_pass_through(fake_protolens):
+    def offline(*a):
+        raise RuntimeError("run protolens download")
+
+    fake_protolens.result = offline
+    with pytest.raises(RuntimeError, match="download") as info:
+        starting_points(*ARGS)
+    assert not isinstance(info.value, StartingPointError)
+
+
+def test_non_glass_catalog_rejected(fake_protolens):
+    with pytest.raises(ValueError, match="glass catalog"):
+        starting_points(*ARGS, catalogs=["Ag"])
+    assert fake_protolens.calls == []
+
+
 def test_out_of_domain_warns_and_flags(fake_protolens):
     fake_protolens.result = lambda *a: [
         make_candidate(CookeTriplet(), 3, out_of_domain=True)
