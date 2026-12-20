@@ -14,8 +14,8 @@ identifiers:
 repository-code: 'https://github.com/optiland/optiland'
 url: 'https://docs.optiland.org/'
 license: MIT
-version: 0.6.3
-date-released: '2026-10-11'
+version: 0.7.0
+date-released: '2026-12-20'
 preferred-citation:
   type: article
   title: 'Optiland: Open-Source Optical Design Software in Python'
