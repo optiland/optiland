@@ -24,6 +24,7 @@ The following sections provide detailed information about the various modules an
    api_prescription
    api_backend
    api_coatings
+   api_design
    api_colorimetry
    api_core
    api_diagnostics
