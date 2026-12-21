@@ -255,6 +255,7 @@ Examples
    nonsequential/10_advanced_topics
    nonsequential/11_differentiable_optimization
    nonsequential/caustic_freeform
+   nonsequential/ghost_analysis
 
 .. toctree::
    :hidden:

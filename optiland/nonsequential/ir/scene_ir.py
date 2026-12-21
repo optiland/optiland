@@ -233,7 +233,8 @@ class SensorIR:
             matches this expression; ``None`` accumulates every ray. A
             non-matching ray still ends at an absorbing sensor. Sensors with
             equal ``to_world`` and extent each see every ray arriving there
-            if at least one of them has a filter.
+            if at least one of them has a filter, and every ray ends there
+            if any of them absorbs.
     """
 
     id: int

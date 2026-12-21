@@ -12,8 +12,8 @@ the matching rays::
         width=20, height=20, path_filter=ghost_order(2) & reflected_at("L1")))
 
 Detectors that share one plane (same placement and extent) each see every ray
-arriving there, provided at least one of them has a filter. A ray that reaches
-an absorbing filtered detector ends there whether or not it matches.
+arriving there, provided at least one of them has a filter. If any of them
+absorbs, every ray ends at that plane, whether or not a filter matches it.
 
 :class:`PathTable`, returned by ``result.paths.rank(detector)`` after a trace
 with ``paths=True``, lists the paths that reached a detector by flux.

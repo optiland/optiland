@@ -379,6 +379,20 @@ def test_rejected_rays_end_at_an_absorbing_detector(set_test_backend, absorb):
         assert_allclose(result.total_flux_tapped, result.total_flux_detected, rtol=1e-6)
 
 
+def test_one_absorbing_detector_ends_every_ray_of_its_plane(set_test_backend):
+    """A see-through ghost detector in front of an absorbing one changes nothing."""
+    plain = window_scene().trace(4000, seed=9)
+    scene = window_scene(detectors={"ghosts": ghost_order(2)}, absorb=False)
+    scene.add_detector(
+        "D", CoordinateSystem(z=60.0), IrradianceDetectorConfig(width=80, height=80)
+    )
+    result = scene.trace(4000, seed=9)
+    assert result.num_rays_escaped == plain.num_rays_escaped
+    assert result.detectors["ghosts"].num_rays_hit > 0
+    assert result.detectors["D"].num_rays_hit == plain.detectors["D"].num_rays_hit
+    assert_allclose(ledger_total(result), ledger_total(plain), rtol=1e-6)
+
+
 def test_unfiltered_detectors_on_one_plane_behave_as_before():
     be.set_backend("numpy")
     scene = window_scene(detectors={"first": None, "second": None})
