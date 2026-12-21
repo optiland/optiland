@@ -266,9 +266,7 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         t = be.where(hit_mask, t, be.zeros_like(t))
 
         # Advance hit rays to intersection point
-        rays.x = be.where(hit_mask, rays.x + t * rays.L, rays.x)
-        rays.y = be.where(hit_mask, rays.y + t * rays.M, rays.y)
-        rays.z = be.where(hit_mask, rays.z + t * rays.N, rays.z)
+        rays.advance_hits(t, hit_mask)
 
     def _resolve_interface(self, rays: NSQRayBundle, normals, n_geom) -> _Interface:
         """Resolve the media on each side of the hit and the Fresnel R/T.

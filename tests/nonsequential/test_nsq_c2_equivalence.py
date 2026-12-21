@@ -6,6 +6,12 @@ float64 on the NumPy backend at fixed seeds. Every scene in
 :func:`tests.nonsequential._c2_scenes.equivalence_scenes` must reproduce
 them within 1e-12 relative. Integer counters must match exactly.
 
+That engine used a self-intersection threshold (25 ulps of the ray's
+coordinates) that let some rays hit the surface they had just reached again.
+In ``ir/scattering_lens`` 4 of 20 000 rays do so. The threshold has been fixed
+since, so these tests trace with the old one: they compare the intersection
+engines, not the threshold.
+
 Regenerate (only from a pre-change engine)::
 
     python -m tests.nonsequential.test_nsq_c2_equivalence --regenerate
@@ -24,7 +30,9 @@ import pytest
 
 import optiland.backend as be
 from optiland.backend.utils import to_numpy
+from optiland.nonsequential import _tol
 from optiland.nonsequential.backends.numpy_backend import NumpyBackend
+from optiland.nonsequential.ray_bundle import NSQRayBundle
 from tests.nonsequential._c2_scenes import EquivalenceScene, equivalence_scenes
 
 DATA_PATH = Path(__file__).parent / "data" / "c2_pre_change_totals.json"
@@ -72,6 +80,17 @@ def _detector_totals(det_result: object) -> dict[str, float]:
     return out
 
 
+def _use_pre_change_threshold(patch: pytest.MonkeyPatch) -> None:
+    """Restore the self-intersection threshold of the pre-change engine."""
+
+    def coordinate_scale(rays: NSQRayBundle) -> np.ndarray:
+        largest = be.maximum(be.abs(rays.x), be.abs(rays.y))
+        return be.maximum(largest, be.abs(rays.z))
+
+    patch.setattr(NSQRayBundle, "coordinate_scale", coordinate_scale)
+    patch.setattr(_tol, "DEFAULT_ACCEPT_K_FLOAT64", 25)
+
+
 def trace_totals(spec: EquivalenceScene) -> dict[str, object]:
     """Trace one scene on the NumPy backend in float64 and fingerprint it.
 
@@ -83,12 +102,14 @@ def trace_totals(spec: EquivalenceScene) -> dict[str, object]:
     """
     be.set_backend("numpy")
     be.set_precision("float64")
-    result = spec.build().trace(
-        num_rays=spec.num_rays,
-        seed=spec.seed,
-        max_depth=spec.max_depth,
-        backend=NumpyBackend(seed=spec.seed),
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        _use_pre_change_threshold(patch)
+        result = spec.build().trace(
+            num_rays=spec.num_rays,
+            seed=spec.seed,
+            max_depth=spec.max_depth,
+            backend=NumpyBackend(seed=spec.seed),
+        )
     totals: dict[str, object] = {
         key: float(getattr(result, key)) for key in _LEDGER_FLOATS
     }
@@ -176,7 +197,9 @@ def _report() -> None:
         _max_rel_dev(trace_totals(spec), stored[spec.name], spec.name, devs)
     worst = max(devs, key=lambda d: d[1])
     nonzero = sum(1 for _, d in devs if d > 0.0)
-    print(f"{len(devs)} values, {nonzero} differ; max rel dev {worst[1]:.3e} at {worst[0]}")
+    print(
+        f"{len(devs)} values, {nonzero} differ; max rel dev {worst[1]:.3e} at {worst[0]}"
+    )
 
 
 if __name__ == "__main__":

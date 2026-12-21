@@ -29,12 +29,20 @@ from optiland.nonsequential._utils import is_tensor
 if TYPE_CHECKING:
     from optiland._types import ScalarOrArrayT
 
-# Default k for accept_t_min. At float32 (torch CPU, 200k rays) the detected
+# Default k for accept_t_min, by dtype. At float32 (torch CPU, 200k rays) the detected
 # flux of the quick-start singlet stops changing from k = 4 on, and that of a
 # lens-and-mirror scene from k = 8 on; 25 leaves a margin above both while
 # staying far below any genuine second hit (25 ulps at 50 mm is 1e-4 mm in
 # float32).
+#
+# Float64 has room for a far wider margin, and needs it. The conic solver's
+# quadratic has terms of size c * d^2 for a hit at distance d on a surface of
+# curvature c, so its rounding error outgrows any fixed multiple of ulp(d).
+# Measured on an r = 8 mm face hit at 30 degrees: 25 lets 1 % of rays hit twice
+# from 0.2 m and 84 % from 10 m, 4096 none up to 10 m. 4096 ulps stay below the
+# old absolute 1e-9 mm up to lengths of 1 m.
 DEFAULT_ACCEPT_K = 25
+DEFAULT_ACCEPT_K_FLOAT64 = 4096
 
 # Coordinate-magnitude floor [mm] for accept_t_min: a ray at (or very near) the
 # coordinate origin still gets a non-zero minimum accepted t.
@@ -65,7 +73,7 @@ def ulp(x: ScalarOrArrayT) -> ScalarOrArrayT:
 
 
 def accept_t_min(
-    origin_magnitude: ScalarOrArrayT, k: int = DEFAULT_ACCEPT_K
+    origin_magnitude: ScalarOrArrayT, k: int | None = None
 ) -> ScalarOrArrayT:
     """Minimum accepted ray parameter ``t``, ``k`` ulps of a coordinate scale.
 
@@ -75,11 +83,12 @@ def accept_t_min(
 
     Args:
         origin_magnitude: Coordinate magnitude(s) in the working backend and
-            dtype, for example each ray's largest absolute global coordinate,
-            shape (N,), which gives one threshold per ray. A plain Python float
+            dtype. The tracer passes ``NSQRayBundle.coordinate_scale()``, shape
+            (N,), which gives one threshold per ray. A plain Python float
             is accepted (treated as float64). Floored at 1.0 mm so a ray at
             the origin still gets a non-zero threshold.
-        k: Multiple of the ulp. Default 25.
+        k: Multiple of the ulp. Defaults to ``DEFAULT_ACCEPT_K_FLOAT64`` for
+            float64 and to ``DEFAULT_ACCEPT_K`` for anything narrower.
 
     Returns:
         The threshold, same backend, dtype and shape as ``origin_magnitude``.
@@ -90,4 +99,7 @@ def accept_t_min(
         mag = torch.clamp(torch.abs(origin_magnitude).detach(), min=_MAGNITUDE_FLOOR)
     else:
         mag = np.maximum(np.abs(np.asarray(origin_magnitude)), _MAGNITUDE_FLOOR)
+    if k is None:
+        double = str(mag.dtype).endswith("float64")
+        k = DEFAULT_ACCEPT_K_FLOAT64 if double else DEFAULT_ACCEPT_K
     return k * ulp(mag)
