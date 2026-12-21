@@ -144,7 +144,11 @@ def test_viewer_registers_its_ray_settings(qapp, minimal_optic):
         viewer = MatplotlibViewer(connector)
         viewer.num_rays_spinbox.setValue(5)
         provider = connector._optimization_service.layout_options_provider
-        assert provider() == {"num_rays": 5, "distribution": "line_y"}
+        assert provider() == {
+            "num_rays": 5,
+            "distribution": "line_y",
+            "color_mode": "field",
+        }
         viewer.dist_combo.setCurrentText("line_x")
         assert provider()["distribution"] == "line_x"
         viewer.deleteLater()

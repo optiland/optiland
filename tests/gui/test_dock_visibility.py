@@ -176,12 +176,18 @@ def test_final_setup_keeps_native_actions_and_existing_listeners(
 
     # Keep the real connector's service contract; isolate unrelated UI overlays.
     window.current_theme_path = ""
-    window.action_manager = SimpleNamespace(get_action=lambda _: None)
+    window.action_manager = SimpleNamespace(get_action=lambda _: None, actions={})
+    window._start_home = lambda: None
+    window._on_health_issue_clicked = lambda *_: None
+    window.show_shortcut_sheet = lambda: None
     window.panel_manager = SimpleNamespace(
-        get_all_docks=lambda: [dock], connect_signals=lambda: None
+        get_all_docks=lambda: [dock],
+        connect_signals=lambda: None,
+        dash_panel=SimpleNamespace(set_health_service=lambda _: None),
     )
     window.connector = file_operations[0]
     window.settings = object()
+    window.pref_applier = SimpleNamespace(apply_startup=lambda: None)
     window.command_registry = object()
     window.load_stylesheets = lambda: None
     window._register_palette_commands = lambda: None

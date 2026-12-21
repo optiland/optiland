@@ -116,6 +116,7 @@ def test_derived_values_follow_the_aperture(panel):
     assert editor.lblDerivedNote.text().startswith("Paraxial values")
 
     editor.spnApertureValue.setValue(12.5)
+    editor.commit_pending()  # the 350 ms burst timer, fired now
     assert len(commits) == 1
     assert editor._tiles["epd"].text() == "12.5"
     assert nav_summaries(widget)[0] == "EPD 12.5 mm"

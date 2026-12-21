@@ -269,6 +269,72 @@ Styling and Resources
     Review orientation-dependent theme borders and the surface-properties
     close-button corner before offering other tab positions.
 
+Design System and Services
+--------------------------
+
+Design Tokens
+~~~~~~~~~~~~~
+
+All colours, typography, spacing, and motion durations are defined as pure-Python
+design tokens in ``optiland_gui/theme/tokens.py`` (the only module where raw
+colour literals are allowed). ``ThemeEngine`` resolves tokens for the active
+mode (``"dark"`` or ``"light"``), density, and reduce-motion setting, and renders
+``optiland_gui/resources/styles/app.qss.tmpl`` by substituting ``${token}``
+placeholders (with ``/*@if dark*/`` / ``/*@if light*/`` blocks for mode-specific
+rules). Python widgets read token values at runtime via
+``current_theme().color("token-name")`` and refresh cached values on
+``themeChanged``.
+
+Icons
+~~~~~
+
+Themed SVG icons live in ``optiland_gui/resources/icons/{optics,ui,lucide}`` and
+are loaded through ``icon(name, role="text-secondary")`` in
+``optiland_gui/theme/icons.py``. ``icon()`` recolours ``currentColor`` using
+the requested semantic colour token for the normal state (``accent`` for active
+and selected states, ``text-disabled`` for disabled) and caches rendered pixmaps
+per theme state, clearing automatically on ``themeChanged``.
+
+Button Variants
+~~~~~~~~~~~~~~~
+
+Button hierarchy is driven by the ``variant`` dynamic property via
+``set_variant(widget, variant)`` in ``optiland_gui/utils/variants.py``, which
+accepts ``"primary"``, ``"secondary"`` (default), ``"ghost"``, or ``"danger"``
+and repolishes the widget. Each panel should expose at most one ``"primary"``
+button (a workspace context bar's primary action counts toward that limit),
+keeping secondary and destructive actions visually distinct.
+
+Help Keys and Rich Tooltips
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Controls opt into rich help popovers by setting the ``helpKey`` dynamic
+property (or ``helpPrefix`` / ``HELP_ROLE`` on headers and table models) to a
+stable dotted key registered in ``optiland_gui/help/registry.py`` (for example
+``"lde.radius"`` or ``"sysprops.aperture.epd"``). Each ``HelpEntry`` provides a
+title, concise body, optional units, optional formula, and documentation link,
+rendered in a styled popover without modifying ``setToolTip()`` strings.
+
+Preferences
+~~~~~~~~~~~
+
+User preferences are declared as typed ``Pref`` dataclasses and registered via
+``register_pref(pref)`` in ``optiland_gui/services/preferences.py``. Values are
+persisted under ``preferences/<key>`` in ``QSettings``, and ``SettingsDialog``
+builds its section pages directly from the registry. Changes apply live via the
+preferences service's ``changed`` signal, with ``restart=True`` rows raising a
+restart banner automatically.
+
+Size Classes
+~~~~~~~~~~~~
+
+Viewport size-class classification lives in ``optiland_gui/services/size_class.py``.
+``classify(available_geometry)`` maps logical window dimensions to
+``"compact"`` (width < 1440 or height < 860), ``"regular"``, or ``"wide"``
+(width >= 2400), resolved against the ``layout/size_class`` preference.
+``PanelManager`` uses ``DEFAULT_WORKSPACE_VARIANTS`` to pick the matching
+declarative ``WorkspaceSpec`` for each workspace and size class.
+
 Running the GUI
 ---------------
 

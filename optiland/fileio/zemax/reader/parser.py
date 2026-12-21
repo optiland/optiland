@@ -22,6 +22,10 @@ from optiland.fileio.zemax.reader._glass import (
     load_glass_catalogs,
     model_glass_values,
 )
+from optiland.fileio.zemax.reader._pickups import (
+    ZemaxPickup,
+    renumber_pickup_sources,
+)
 from optiland.materials import (
     AbbeMaterial,
     BaseMaterial,
@@ -74,12 +78,16 @@ class ZemaxDataParser:
             "CURV": self._read_radius,
             "DISZ": self._read_thickness,
             "CONI": self._read_conic,
+            "PZUP": self._read_thickness_pickup,
+            "PKUP": self._read_conic_pickup,
+            "PPAR": self._read_parameter_pickup,
             "GLAS": self._read_glass,
             "STOP": self._read_stop,
             "HIDE": self._read_hide,
             "DIAM": self._read_diameter,
             "MODE": self._read_mode,
             "GCAT": self._read_glass_catalog,
+            "RAIM": self._read_ray_aiming,
             "FWGN": self._read_field_weights,
             "VDXN": self._read_vignette_decenter_x,
             "VDYN": self._read_vignette_decenter_y,
@@ -163,6 +171,7 @@ class ZemaxDataParser:
         self._resolve_glasses()
         # Ignored surfaces leave gaps in the numbering; close them after the
         # glass warnings, which name surfaces as the file numbers them.
+        renumber_pickup_sources(self.data_model.surfaces)
         self.data_model.surfaces = dict(enumerate(self.data_model.surfaces.values()))
         return self.data_model
 
@@ -349,6 +358,11 @@ class ZemaxDataParser:
             self._current_surf_data["radius"] = 1.0 / float(data[1])
         except ZeroDivisionError:
             self._current_surf_data["radius"] = be.inf
+        # CURV <c> 4 <source> <scale> <column>: solve type 4 is a pickup. It
+        # scales the source curvature and has no offset.
+        if len(data) > 5 and data[2] == "4":
+            source, scale, column = (float(v) for v in data[3:6])
+            self._add_pickup("radius", source, scale, 0.0, column)
 
     def _read_thickness(self, data: list[str]) -> None:
         if data[1] == "INFINITY":
@@ -359,14 +373,57 @@ class ZemaxDataParser:
     def _read_conic(self, data: list[str]) -> None:
         self._current_surf_data["conic"] = float(data[1])
 
+    def _read_thickness_pickup(self, data: list[str]) -> None:
+        # PZUP <source> <scale> <offset> <column>
+        source, scale, offset, column = (float(v) for v in data[1:5])
+        self._add_pickup("thickness", source, scale, offset, column)
+
+    def _read_conic_pickup(self, data: list[str]) -> None:
+        # PKUP <source> <scale> <column>: there is no offset.
+        source, scale, column = (float(v) for v in data[1:4])
+        self._add_pickup("conic", source, scale, 0.0, column)
+
+    def _read_parameter_pickup(self, data: list[str]) -> None:
+        # PPAR <parameter> <source> <scale> <offset> <column>
+        parameter = int(data[1])
+        source, scale, offset, column = (float(v) for v in data[2:6])
+        self._add_pickup(f"param_{parameter - 1}", source, scale, offset, column)
+
+    def _add_pickup(
+        self, key: str, source: float, scale: float, offset: float, column: float
+    ) -> None:
+        """Record a pickup of a value of the in-progress surface.
+
+        Args:
+            key: The surface value picked up: ``radius``, ``thickness``,
+                ``conic``, ``glass`` or ``param_<n>``.
+            source: The number of the source surface in the file.
+            scale: The factor applied to the source value.
+            offset: The value added after scaling.
+            column: The source column; 0 picks up the same value.
+        """
+        self._current_surf_data.setdefault("pickups", []).append(
+            ZemaxPickup(
+                key=key,
+                target=self._current_surf,
+                source=int(source),
+                scale=scale,
+                offset=offset,
+                column=int(column),
+            )
+        )
+
     def _read_glass(self, data: list[str]) -> None:
-        # GLAS <name> <solve> <?> <nd> <vd> ...: solve 1 marks a model glass.
-        # The name is resolved once the whole file is read, so the result does
+        # GLAS <name> <solve> <?> <nd> <vd> ...: solve 1 marks a model glass,
+        # and solve 2 a pickup, whose third field is the source surface. The
+        # name is resolved once the whole file is read, so the result does
         # not depend on where GCAT appears.
         material_name = data[1]
         if material_name.upper() == "MIRROR":
             self._current_surf_data["material"] = "mirror"
             return
+        if len(data) > 3 and data[2] == "2":
+            self._add_pickup("glass", float(data[3]), 1.0, 0.0, 0.0)
 
         self._current_surf_data["material"] = material_name
         self._current_surf_data["model_glass"] = (
@@ -455,6 +512,13 @@ class ZemaxDataParser:
     def _read_mode(self, data: list[str]) -> None:
         if data[1] != "SEQ":
             raise ValueError("Only sequential mode is supported.")
+
+    def _read_ray_aiming(self, data: list[str]) -> None:
+        # RAIM 0 <mode> ...: OpticStudio writes 0 first; the mode is 0 (off),
+        # 1 (paraxial) or 2 (real ray aiming).
+        modes = {"0": "off", "1": "paraxial", "2": "real"}
+        if len(data) > 2 and data[2] in modes:
+            self.data_model.ray_aiming = modes[data[2]]
 
     def _read_glass_catalog(self, data: list[str]) -> None:
         self.data_model.glass_catalogs = data[1:]

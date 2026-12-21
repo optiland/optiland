@@ -18,6 +18,7 @@ from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax.model import ZemaxDataModel
+from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
 from optiland.fileio.zemax.reader.source import ZemaxFileSourceHandler
 from optiland.optic import Optic
@@ -94,6 +95,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
         self._configure_fields()
         self._configure_wavelengths()
         self._configure_apodization()
+        self._configure_ray_aiming()
         return self.optic
 
     # ------------------------------------------------------------------
@@ -101,7 +103,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
     # ------------------------------------------------------------------
 
     def _configure_surfaces(self) -> None:
-        """Configure all surfaces on the optic."""
+        """Configure all surfaces on the optic, then the pickups between them."""
         has_cb = any(
             sd.get("type") == "coordinate_break"
             or "tilt_decenter_before" in sd
@@ -112,10 +114,21 @@ class ZemaxToOpticConverter(BaseOpticReader):
         if not has_cb:
             for idx, surf_data in self.data["surfaces"].items():
                 self._configure_surface(idx, surf_data)
-            return
+            optic_index = {idx: idx for idx in self.data["surfaces"]}
+        else:
+            optic_index = self._configure_tilted_surfaces()
+        add_pickups(self.optic, self.data["surfaces"], optic_index, tilted=has_cb)
 
+    def _configure_tilted_surfaces(self) -> dict[int, int]:
+        """Configure the surfaces of a system with coordinate breaks.
+
+        Returns:
+            The optic surface index of each surface that is not a coordinate
+            break.
+        """
         # Coordinate-break path: accumulate a running CoordinateSystem and
         # apply it as the geometry CS for each non-CB surface.
+        optic_index = {}
         surf_idx = 0
         for idx in sorted(self.data["surfaces"].keys(), key=int):
             surf = self.data["surfaces"][idx]
@@ -123,6 +136,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
             if surf.get("type") == "coordinate_break":
                 self._consume_coordinate_break(surf)
                 continue
+            optic_index[idx] = surf_idx
 
             # A tilt and decenter attached to the surface (SCBD) is a
             # coordinate break in front of it, and one at its vertex that
@@ -138,6 +152,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
             else:
                 self._add_surface_with_current_cs(surf, surf_idx)
             surf_idx += 1
+        return optic_index
 
     def _consume_coordinate_break(self, surf: dict[str, Any]) -> None:
         """Fold a COORDBRK surface's transform into the running CoordinateSystem."""
@@ -355,6 +370,11 @@ class ZemaxToOpticConverter(BaseOpticReader):
                 "the pupil is uniform.",
                 stacklevel=2,
             )
+
+    def _configure_ray_aiming(self) -> None:
+        """Use real ray aiming (Optiland's robust aimer) where the file asks for it."""
+        if self.data.get("ray_aiming") == "real":
+            self.optic.ray_tracer.set_aiming("robust")
 
     def _configure_fields(self) -> None:
         """Configure the field group on the optic."""

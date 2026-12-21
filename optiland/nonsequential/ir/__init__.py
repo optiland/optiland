@@ -54,6 +54,11 @@ from optiland.nonsequential.ir.scene_ir import (
     scene_ir_from_dict,
     scene_ir_to_dict,
 )
+from optiland.nonsequential.ir.tables import (
+    AngularSpectralTable,
+    SpectralTable,
+    TableRefinementError,
+)
 
 __all__ = [
     "IR_SCHEMA_VERSION",
@@ -65,6 +70,8 @@ __all__ = [
     "SamplingPolicy",
     "SceneIR",
     "SensorIR",
+    "SpectralTable",
+    "TableRefinementError",
     "VolumeIR",
     "apply_primitive_interactions",
     "assert_bsdf_matches",

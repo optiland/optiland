@@ -9,6 +9,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from optiland.nonsequential.results._variance import (
+    relative_error_of_sum,
+    variance_of_sum,
+)
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -30,6 +35,10 @@ class IrradianceMap:
             propagates a gradient. Use :attr:`total_flux_float` for
             printing or any consumer that expects a plain Python float.
         num_rays_hit: Number of rays recorded on this detector.
+        flux_sq: Per-pixel sum of squared per-ray contributions [W^2], shape
+            (ny, nx), or ``None`` if not recorded.
+        num_rays_launched: Rays launched in the trace (set after the trace;
+            0 if unknown).
     """
 
     def __init__(
@@ -40,6 +49,8 @@ class IrradianceMap:
         total_flux,
         num_rays_hit: int,
         data=None,
+        flux_sq: np.ndarray | None = None,
+        num_rays_launched: int = 0,
     ) -> None:
         """Initialize IrradianceMap.
 
@@ -53,6 +64,9 @@ class IrradianceMap:
             data: Flat accumulated flux be-array (shape ny*nx), optional.
                 When provided, this is the attached differentiable buffer
                 from which irradiance was computed. Defaults to None.
+            flux_sq: Per-pixel sum of squared ray contributions, shape
+                (ny, nx). Defaults to None.
+            num_rays_launched: Rays launched in the trace. Defaults to 0.
         """
         self.data = data  # attached tensor or numpy array (flat, ny*nx)
         self.irradiance = irradiance
@@ -60,6 +74,41 @@ class IrradianceMap:
         self.y_coords = y_coords
         self.total_flux = total_flux
         self.num_rays_hit = int(num_rays_hit)
+        self.flux_sq = flux_sq
+        self.num_rays_launched = int(num_rays_launched)
+
+    @property
+    def flux(self) -> np.ndarray | None:
+        """Per-pixel flux [W], shape (ny, nx), detached; ``None`` without data."""
+        if self.data is None:
+            return None
+        from optiland.backend.utils import to_numpy  # noqa: PLC0415
+
+        return np.asarray(to_numpy(self.data), dtype=np.float64).reshape(
+            self.irradiance.shape
+        )
+
+    @property
+    def variance(self) -> np.ndarray | None:
+        """Per-bin variance of the flux estimate [W^2], or ``None``.
+
+        ``max(flux_sq - flux**2 / N, 0)`` with ``N = num_rays_launched``
+        (fixed-N estimator of the variance of a sum of N iid ray
+        contributions). With several sources ``N`` is the total ray count,
+        which overestimates the variance (conservative). If ``N`` is unknown
+        (0) the estimate falls back to ``flux_sq``.
+        """
+        if self.flux_sq is None or self.flux is None:
+            return None
+        return variance_of_sum(self.flux, self.flux_sq, self.num_rays_launched)
+
+    @property
+    def relative_error(self) -> np.ndarray | None:
+        """Per-bin ``sqrt(variance) / flux``; NaN on unlit bins (flux <= 0)."""
+        var = self.variance
+        if var is None:
+            return None
+        return relative_error_of_sum(self.flux, var)
 
     @property
     def total_flux_float(self) -> float:

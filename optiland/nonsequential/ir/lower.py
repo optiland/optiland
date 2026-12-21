@@ -5,11 +5,13 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from optiland.nonsequential.components.base import _get_transform
+from optiland.nonsequential.ir import _tabulate
 from optiland.nonsequential.ir.bsdf_ir import BsdfIR
 from optiland.nonsequential.ir.medium_ir import MediumIR
 from optiland.nonsequential.ir.scene_ir import (
@@ -19,11 +21,13 @@ from optiland.nonsequential.ir.scene_ir import (
     SamplingPolicy,
     SceneIR,
     SensorIR,
+    VolumeIR,
 )
 
 if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.base import BaseComponent
+    from optiland.nonsequential.components.volume import Volume
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.scene import NSQScene
 
@@ -53,6 +57,9 @@ class _MediumRegistry:
     def __init__(self) -> None:
         self._index: dict[tuple, int] = {}
         self.media: list[MediumIR] = []
+        # The live material behind each id, so tables can be sampled once
+        # the wavelength span of every emitter is known.
+        self.materials: list[NSQMaterial | None] = []
 
     def get_id(self, material: NSQMaterial | None, *, strict: bool = True) -> int:
         """Return the ``MediumIR`` id for ``material``, adding it if new.
@@ -68,10 +75,9 @@ class _MediumRegistry:
                 round-trip through JSON), such a material is still assigned
                 a distinct id -- keyed by Python object identity, tagged
                 ``n_model={"kind": "opaque"}`` -- rather than blocking the
-                trace. Its ``n(wavelength)`` is never evaluated from the IR
-                (the interpreter reads it from the live component instead;
-                see :mod:`optiland.nonsequential.ir.interpreter`), so this
-                only affects introspection/serialization, never physics.
+                trace. Its tables (when lowered with ``tables=True``) are
+                still sampled from the live material, so a table-based
+                backend can trace it; only the descriptor is opaque.
 
         Returns:
             Index into ``self.media``.
@@ -124,6 +130,7 @@ class _MediumRegistry:
                     k_model={"kind": "catalog", "name": key[1]},
                 )
             self.media.append(medium)
+            self.materials.append(material)
             self._index[key] = idx
         return self._index[key]
 
@@ -454,22 +461,64 @@ def _lower_detector(idx: int, detector: object) -> SensorIR:
     )
 
 
-def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
+def _scene_volumes(scene: NSQScene) -> list[tuple[Volume, tuple[int, ...]]]:
+    """Every validated ``Volume`` of the scene, with its boundary primitive ids.
+
+    Args:
+        scene: The scene being lowered.
+
+    Returns:
+        ``(volume, boundary_primitive_ids)`` pairs, in registration order.
+    """
+    index_of = {id(component): i for i, component in enumerate(scene.surfaces)}
+    return [
+        (volume, tuple(index_of[id(c)] for c in volume.boundary))
+        for compound in scene.component_registry.compounds
+        for volume in getattr(compound, "volumes", [])
+    ]
+
+
+def _surface_tables(
+    component: BaseComponent, kind: str, span: tuple[float, float] | None
+) -> dict[str, Any]:
+    """Coating and mirror-reflectance fields of one primitive.
+
+    Args:
+        component: The live surface.
+        kind: Its :data:`~optiland.nonsequential.ir.scene_ir.ComponentKind`.
+        span: Emitter wavelength span [um], or ``None`` to skip tables.
+
+    Returns:
+        Keyword arguments for :class:`PrimitiveIR`.
+    """
+    if span is None:
+        return {}
+    if kind == "refractive":
+        front, back = _tabulate.coating_tables(component, span)
+        return {"coating_front": front, "coating_back": back}
+    if kind == "reflective":
+        return {"mirror_reflectance": _tabulate.mirror_reflectance(component, span)}
+    return {}
+
+
+def lower(scene: NSQScene, *, strict: bool = True, tables: bool = True) -> SceneIR:
     """Lower a live :class:`NSQScene` to a data-only :class:`SceneIR`.
 
     Args:
         scene: The scene to lower. Not mutated.
         strict: Forwarded to :meth:`_MediumRegistry.get_id` for every
-            material referenced by a surface or a source. Defaults to True
-            (every ``MediumIR`` must be losslessly identifiable -- vacuum or
-            catalog-backed), which is what JSON export and the
-            translatability checklist require. The backends pass
-            ``strict=False`` for the ``lower()`` call they make before every
-            ``trace()``: that IR only needs to drive dispatch (D-1
-            sidedness is resolved from geometry, not from a medium id --
-            see :mod:`optiland.nonsequential.components.refractive`), so a
-            custom, non-catalog material must not block tracing the way it
-            would block serialization.
+            material referenced by a surface, a volume or a source. Defaults
+            to True (every ``MediumIR`` descriptor must be losslessly
+            identifiable -- vacuum or catalog-backed), which is what JSON
+            export and the translatability checklist require.
+            ``strict=False`` keeps a custom, non-catalog material traceable
+            under an ``"opaque"`` descriptor instead of raising.
+        tables: If True (the default), sample ``n``/``k`` of every medium,
+            every coating and every mirror reflectance onto tables over the
+            span of the emitter spectra, each checked at its grid midpoints
+            (see :mod:`optiland.nonsequential.ir.tables`). The reference
+            engines pass False: they evaluate the live objects exactly and
+            never read the tables.
 
     Returns:
         The scene, described as plain data.
@@ -480,12 +529,24 @@ def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
         ValueError: If ``strict`` and a material cannot be losslessly
             identified (mirrors :meth:`NSQScene.to_json`'s existing
             limitation).
+        TableRefinementError: If ``tables`` and a table cannot meet its
+            midpoint tolerance within the point cap.
+        NotImplementedError: If a surface carries a polarized coating.
     """
     media = _MediumRegistry()
+    span = _tabulate.emitter_span(scene) if tables else None
+    scene_volumes = _scene_volumes(scene)
+    first_volume: dict[int, int] = {}
+    for vid, (_, boundary) in enumerate(scene_volumes):
+        for pid in boundary:
+            first_volume.setdefault(pid, vid)
 
     primitives = []
     for i, component in enumerate(scene.surfaces):
         kind, params = _lower_geometry(component.geometry)
+        component_kind = _component_kind(component)
+        front_id = media.get_id(component.material_front, strict=strict)
+        back_id = media.get_id(component.material_back, strict=strict)
         primitives.append(
             PrimitiveIR(
                 id=i,
@@ -493,21 +554,27 @@ def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
                 to_world=_to_world_matrix(component.cs),
                 params=params,
                 bsdf=_lower_bsdf(component.bsdf),
-                # Descriptive metadata only -- not consumed by the
-                # interpreter. The actual D-1 fix (geometric sidedness) is
-                # in each geometry's n_geom, not in these ids; see
-                # RefractiveComponent.interact().
-                exterior_medium_id=media.get_id(
-                    component.material_front, strict=strict
-                ),
-                interior_medium_id=media.get_id(component.material_back, strict=strict),
-                volume_id=None,
-                component_kind=_component_kind(component),
+                exterior_medium_id=front_id,
+                interior_medium_id=back_id,
+                volume_id=first_volume.get(i),
+                component_kind=component_kind,
                 scatter_fraction=component.scatter_fraction,
                 name=component.name or f"component_{i}",
+                front_medium_id=front_id,
+                back_medium_id=back_id,
+                **_surface_tables(component, component_kind, span),
             )
         )
 
+    volumes = [
+        VolumeIR(
+            id=vid,
+            name=volume.name,
+            boundary_primitive_ids=boundary,
+            interior_medium_id=media.get_id(volume.interior, strict=strict),
+        )
+        for vid, (volume, boundary) in enumerate(scene_volumes)
+    ]
     emitters = [
         _lower_source(i, source, media, strict=strict)
         for i, source in enumerate(scene.sources)
@@ -516,10 +583,26 @@ def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
         _lower_detector(i, detector) for i, detector in enumerate(scene.detectors)
     ]
 
+    medium_list = media.media
+    if span is not None:
+        medium_list = [
+            dataclasses.replace(
+                medium,
+                **dict(
+                    zip(
+                        ("n_table", "k_table"),
+                        _tabulate.medium_tables(material, span, medium.name),
+                        strict=True,
+                    )
+                ),
+            )
+            for medium, material in zip(media.media, media.materials, strict=True)
+        ]
+
     return SceneIR(
         primitives=tuple(primitives),
-        volumes=(),
-        media=tuple(media.media),
+        volumes=tuple(volumes),
+        media=tuple(medium_list),
         emitters=tuple(emitters),
         sensors=tuple(sensors),
         rng=RngContract(),

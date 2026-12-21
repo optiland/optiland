@@ -206,3 +206,49 @@ def test_theme_stylesheets_have_balanced_braces(theme):
     """An unclosed rule makes Qt discard the whole style sheet."""
     text = render_mode_qss(theme)
     assert text.count("{") == text.count("}")
+
+
+def test_dash_grid_has_no_empty_slot_with_five_cards(qapp, highlighting_connector):
+    from optiland_gui.dash_panel import DashPanel
+
+    panel = DashPanel(highlighting_connector)
+    panel.resize(1200, 800)
+    panel.show()
+    qapp.processEvents()
+    flow = panel.flow
+    assert flow.columns_for(flow.width()) == 3
+    # 5 cards (merit hidden): row 0 has 3 cards (span 2 each), row 1 has 2 cards
+    # (span 3 each) -> both rows sum to 6 grid units with no blank slot.
+    positions = [flow._grid.getItemPosition(i) for i in range(flow._grid.count())]
+    assert len(positions) == 5
+    row_spans: dict[int, int] = {}
+    for row, _col, _rspan, cspan in positions:
+        row_spans[row] = row_spans.get(row, 0) + cspan
+    assert row_spans == {0: 6, 1: 6}
+    panel.close()
+
+
+def test_lens_editor_compact_widths_and_shrink_order(qapp, highlighting_connector):
+    from optiland_gui.lens_editor import LensEditor
+
+    editor = LensEditor(highlighting_connector)
+    # In compact Design at 1280 wide, the editor has ~780 px; all columns fit
+    # without horizontal scrolling.
+    editor.resize(780, 500)
+    editor.show()
+    qapp.processEvents()
+    assert editor.tableWidget.horizontalScrollBar().maximum() == 0
+
+    # When narrowed to 530 px, Comment and Conic shrink first while core
+    # columns keep their readable widths.
+    editor.resize(530, 500)
+    qapp.processEvents()
+    c = highlighting_connector
+    table = editor.tableWidget
+    assert table.columnWidth(c.COL_COMMENT) < 75
+    assert table.columnWidth(c.COL_CONIC) < 65
+    assert table.columnWidth(c.COL_TYPE) >= 105
+    assert table.columnWidth(c.COL_RADIUS) >= 65
+    assert table.columnWidth(c.COL_THICKNESS) >= 65
+    assert table.columnWidth(c.COL_MATERIAL) >= 70
+    editor.close()

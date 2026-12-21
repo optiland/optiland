@@ -34,6 +34,8 @@ class ZemaxDataModel:
         apodization: Pupil apodization from the GFAC operand, as
             ``{"type": int, "factor": float}`` (0 uniform, 1 Gaussian,
             2 cosine cubed), or None if the file has no GFAC line.
+        ray_aiming: Ray aiming mode of the file (RAIM operand): ``"off"``,
+            ``"paraxial"`` or ``"real"``; ``None`` if the file has none.
         mode: Optical mode string; always ``"Sequential"`` for v1.
     """
 
@@ -46,6 +48,7 @@ class ZemaxDataModel:
     surfaces: dict[int, dict[str, Any]] = field(default_factory=dict)
     glass_catalogs: list[str] | None = None
     apodization: dict[str, Any] | None = None
+    ray_aiming: str | None = None
     mode: str = "Sequential"
 
     def to_dict(self) -> dict[str, Any]:
@@ -66,4 +69,6 @@ class ZemaxDataModel:
             result["glass_catalogs"] = self.glass_catalogs
         if self.apodization is not None:
             result["apodization"] = self.apodization
+        if self.ray_aiming is not None:
+            result["ray_aiming"] = self.ray_aiming
         return result

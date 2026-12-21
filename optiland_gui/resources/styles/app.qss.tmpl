@@ -1440,7 +1440,7 @@ QLabel#InspectorFieldLabel {
 
 QLabel#InspectorEmptyState {
     color: ${text-muted};
-    padding: 24px;
+    padding: 2px 12px;
 }
 
 QWidget#InspectorBody {
@@ -2397,7 +2397,7 @@ QToolButton[variant="danger"]:disabled {
 
 /* == W1.3 chrome == */
 
-/* Rail: 64 px, 20 px icon over an always-visible label. */
+/* Rail: 86 px, 20 px icon over an always-visible label. */
 #SidebarWidget {
     background-color: ${surface-1};
     border-right: 1px solid ${border};
@@ -2796,4 +2796,78 @@ QToolButton#PropertiesButton {
 
 QToolButton#PropertiesButton:hover {
     background-color: ${fill-ghost};
+}
+
+/* === Settings dialog === */
+QDialog#SettingsDialog {
+    background-color: ${surface-1};
+}
+
+QListWidget#SettingsSections {
+    background-color: ${surface-0};
+    border: none;
+    border-right: 1px solid ${border};
+    padding: ${pad-md} ${pad-sm};
+    outline: none;
+}
+
+QListWidget#SettingsSections::item {
+    padding: ${pad-md} ${pad-lg};
+    border-radius: ${radius-md};
+    color: ${text-secondary};
+}
+
+QListWidget#SettingsSections::item:hover {
+    background-color: ${fill-ghost};
+}
+
+QListWidget#SettingsSections::item:selected,
+QListWidget#SettingsSections::item:selected:!active {
+    background-color: ${accent-muted};
+    color: ${text-primary};
+}
+
+QLabel#SettingsSectionTitle {
+    font-size: ${font-size-xl};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#SettingsDescription {
+    color: ${text-secondary};
+    font-size: ${font-size-sm};
+}
+
+QLabel#SettingsRestartTag {
+    color: ${warning-text};
+    font-size: ${font-size-sm};
+}
+
+QLabel#SettingsReason {
+    color: ${text-muted};
+    font-size: ${font-size-sm};
+}
+
+QFrame#SettingsRestartBanner {
+    background-color: ${warning-bg};
+    border-radius: ${radius-md};
+}
+
+QScrollArea#SettingsScroll,
+QScrollArea#SettingsScroll > QWidget#qt_scrollarea_viewport,
+QWidget#SettingsPage {
+    background: transparent;
+    border: none;
+}
+
+/* Rejected input (WP2.4): inline danger ring; the tooltip carries the reason. */
+QDoubleSpinBox[invalid="true"],
+QDoubleSpinBox[invalid="true"]:focus,
+QComboBox[invalid="true"],
+QComboBox[invalid="true"]:focus {
+    border: 1px solid ${danger};
+}
+
+QPushButton[invalid="true"] {
+    border: 1px solid ${danger};
 }

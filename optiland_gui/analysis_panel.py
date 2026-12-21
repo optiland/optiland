@@ -15,6 +15,7 @@ import contextlib
 import copy
 import inspect
 import json
+import time
 import uuid
 from enum import Enum
 from functools import partial
@@ -25,6 +26,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QPropertyAnimation,
     QRegularExpression,
     Qt,
@@ -88,10 +90,12 @@ from . import gui_plot_utils
 from ._analysis_params import apply_param_overrides, resolve_annotation
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
+from .services.preferences import Pref, preferences, register_pref
 from .utils.plot_theme import style_figure
 from .utils.variants import set_variant
 from .widgets.analysis_canvas_viewport import AnalysisCanvasViewport
 from .widgets.retained_analysis_canvas import RetainedAnalysisCanvas
+from .widgets.ring_spinner import RingSpinner
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
@@ -106,6 +110,33 @@ _NAV_GLYPHS = {
     "subplots": "settings",
     "save": "save",
 }
+
+register_pref(
+    Pref(
+        key="compute/auto_refresh_analyses",
+        type=bool,
+        default=True,
+        label="Auto-refresh analyses",
+        help_key="settings.auto_refresh_analyses",
+        section="Compute",
+        description="Automatically rerun fast analyses when the design changes.",
+    )
+)
+register_pref(
+    Pref(
+        key="compute/auto_refresh_threshold_s",
+        type=float,
+        default=1.0,
+        label="Auto-refresh threshold",
+        help_key="settings.auto_refresh_threshold_s",
+        section="Compute",
+        minimum=0.1,
+        maximum=30.0,
+        suffix=" s",
+        enabled_by="compute/auto_refresh_analyses",
+        description="Analyses faster than this threshold rerun automatically.",
+    )
+)
 
 
 class CustomMatplotlibToolbar(PlotNavigationToolbar):
@@ -288,6 +319,12 @@ class AnalysisPanel(QWidget):
         self.runner = connector._analysis_runner
         self._page_limit = 16
         self._result_budget = 128 * 1024 * 1024
+        self._last_durations: dict[str, float] = {}
+        self._run_start_times: dict[str, float] = {}
+        self._in_flight_auto_runs: set[str] = set()
+        self._plot_content_widget: QWidget | None = None
+        self.running_spinner: RingSpinner | None = None
+        self.running_state_label: QLabel | None = None
 
     def _setup_main_layout(self):
         """Sets up the main QVBoxLayout for the panel."""
@@ -479,6 +516,14 @@ class AnalysisPanel(QWidget):
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
         )
 
+        self.stale_rerun_chip = QPushButton(
+            "Out of date \u00b7 Rerun", self.plot_container_widget
+        )
+        self.stale_rerun_chip.setObjectName("StaleRerunChip")
+        self.stale_rerun_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stale_rerun_chip.setVisible(False)
+        self.plot_container_widget.installEventFilter(self)
+
         self.dataInfoLabel = QLabel("Data Analysis info will appear here.")
         self.dataInfoLabel.setObjectName("DataInfoLabel")
         plot_and_info_layout.addWidget(self.dataInfoLabel)
@@ -563,6 +608,7 @@ class AnalysisPanel(QWidget):
         self.analysisTypeCombo.currentTextChanged.connect(self.on_analysis_type_changed)
         self.toggleSettingsButton.clicked.connect(self.toggle_settings_panel_slot)
         self.btnRefreshPlot.clicked.connect(self._refresh_current_plot_page_slot)
+        self.stale_rerun_chip.clicked.connect(self._on_stale_rerun_clicked)
         self.btnApplySettings.clicked.connect(
             self._apply_settings_and_rerun_analysis_slot
         )
@@ -572,7 +618,9 @@ class AnalysisPanel(QWidget):
     def _set_initial_state(self):
         """Sets the initial visibility and state of widgets."""
         self.update_theme()
-        self.on_analysis_type_changed(self.analysisTypeCombo.currentText())
+        self.on_analysis_type_changed(
+            self.analysisTypeCombo.currentText(), auto_run=False
+        )
         self.update_pagination_ui()
         self.display_plot_page(self.current_plot_page_index)
         self.settings_area_widget.setVisible(False)
@@ -963,7 +1011,7 @@ class AnalysisPanel(QWidget):
             handler(widget, value, param_name)
 
     @Slot(str)
-    def on_analysis_type_changed(self, analysis_name: str):
+    def on_analysis_type_changed(self, analysis_name: str, *, auto_run: bool = True):
         """Handles the change of the selected analysis type.
 
         This slot is connected to the ``currentTextChanged`` signal of the
@@ -973,6 +1021,8 @@ class AnalysisPanel(QWidget):
 
         Args:
             analysis_name: The new analysis name selected in the combo box.
+            auto_run: When ``True`` and the optical system is valid, immediately
+                run the picked analysis in the cancellable lane.
         """
         if analysis_name not in self._analysis_class_map:
             return  # category header or unrecognised item — skip
@@ -983,6 +1033,16 @@ class AnalysisPanel(QWidget):
                 self._populate_settings_from_page_data(page)
         if self.current_plot_page_index == -1 or not self.analysis_results_pages:
             self._set_empty_state_text(analysis_name)
+        if auto_run and self._is_optic_valid_for_analysis(self.connector.get_optic()):
+            self._cancel_in_flight_auto_runs()
+            page = self._execute_analysis(
+                self._analysis_class_map[analysis_name],
+                analysis_name,
+                cancel_on_document_change=True,
+            )
+            if page is not None:
+                self._in_flight_auto_runs.add(page["page_id"])
+                self.switch_plot_page(len(self.analysis_results_pages) - 1)
 
     def update_theme(self, theme="dark"):
         """Updates themes for icons AND all plots in the analysis panel."""
@@ -998,9 +1058,28 @@ class AnalysisPanel(QWidget):
         self.btnApplySettings.setIcon(icon("check_apply", mode=theme_name))
         self.btnSaveSettings.setIcon(icon("save_settings", mode=theme_name))
         self.btnLoadSettings.setIcon(icon("load_settings", mode=theme_name))
+        self._style_stale_rerun_chip(theme_name)
 
         # Reinstall detached results only; changing theme never runs optics.
         self.display_plot_page(self.current_plot_page_index, update_settings=False)
+
+    def _style_stale_rerun_chip(self, mode: str) -> None:
+        """Apply theme-token styling to the 'Out of date · Rerun' overlay chip."""
+        toks = _tokens.resolve_tokens(mode, _tokens.DEFAULT_PALETTE)
+        self.stale_rerun_chip.setStyleSheet(
+            f"QPushButton#StaleRerunChip {{"
+            f" background-color: {toks['warning-bg']};"
+            f" color: {toks['warning-text']};"
+            f" border: 1px solid {toks['warning']};"
+            f" border-radius: 12px;"
+            f" padding: 4px 10px;"
+            f" font-weight: 600;"
+            f"}}"
+            f"QPushButton#StaleRerunChip:hover {{"
+            f" background-color: {toks['warning-solid']};"
+            f" color: {toks['on-warning']};"
+            f"}}"
+        )
 
     def update_pagination_ui(self):
         self._clear_layout(self.vertical_page_buttons_layout)
@@ -1139,6 +1218,10 @@ class AnalysisPanel(QWidget):
 
         self.mpl_toolbar_in_titlebar_container.setVisible(False)
         self.cursor_coord_label.setVisible(False)
+        self.stale_rerun_chip.setVisible(False)
+        self._plot_content_widget = None
+        self.running_spinner = None
+        self.running_state_label = None
 
         # Clear the main plot container layout
         plot_content_area_layout = self.plot_container_widget.layout()
@@ -1211,9 +1294,13 @@ class AnalysisPanel(QWidget):
         if analysis_name not in self._analysis_class_map:
             raise ValueError("Settings file must name a supported analysis.")
 
-        self.analysisTypeCombo.setCurrentText(analysis_name)
+        blocked = self.analysisTypeCombo.blockSignals(True)
+        try:
+            self.analysisTypeCombo.setCurrentText(analysis_name)
+        finally:
+            self.analysisTypeCombo.blockSignals(blocked)
         self.on_analysis_type_changed(
-            analysis_name
+            analysis_name, auto_run=False
         )  # Rebuilds the UI for this analysis
 
         all_args = {
@@ -1325,16 +1412,59 @@ class AnalysisPanel(QWidget):
             self._setup_plot_toolbar(self.active_mpl_canvas_widget)
             canvas = self.active_mpl_canvas_widget
             grid = page["prepared"]["subplot_grid"]
-            plot_layout.addWidget(
+            content_widget = (
                 AnalysisCanvasViewport(canvas, grid["rows"], grid["columns"])
                 if grid
                 else canvas
             )
+            self._plot_content_widget = content_widget
+            plot_layout.addWidget(content_widget)
             # The toolbar exports this completed revision even while a rerun is pending.
             self.active_mpl_toolbar_widget.setToolTip(self.dataInfoLabel.text())
+        elif page.get("state") in ("queued", "running", "cancelling"):
+            self._display_running_state(plot_layout, page["name"])
         else:
-            plot_layout.addWidget(QLabel("Waiting for analysis result."))
+            self._display_empty_page_state(plot_layout, page)
+        self._sync_stale_overlay(page)
         self._update_analysis_controls()
+
+    def _display_running_state(self, plot_layout, analysis_name: str) -> None:
+        """Show the ring-motif spinner while an analysis runs with no prior plot."""
+        container = QWidget()
+        container.setObjectName("AnalysisRunningState")
+        box = QVBoxLayout(container)
+        box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.setSpacing(10)
+        self.running_spinner = RingSpinner(size=28, parent=container)
+        self.running_state_label = QLabel(f"Running {analysis_name}\u2026")
+        self.running_state_label.setObjectName("AnalysisRunningLabel")
+        self.running_state_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.addWidget(self.running_spinner, 0, Qt.AlignmentFlag.AlignCenter)
+        box.addWidget(self.running_state_label, 0, Qt.AlignmentFlag.AlignCenter)
+        plot_layout.addWidget(container)
+
+    def _display_empty_page_state(self, plot_layout, page: dict) -> None:
+        """Show a non-spinning message when a page has no plot and is not running."""
+        container = QWidget()
+        container.setObjectName("AnalysisEmptyPageState")
+        box = QVBoxLayout(container)
+        box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.setSpacing(8)
+        msg = (
+            page.get("error").splitlines()[-1]
+            if page.get("error")
+            else f"Run {page['name']} to see results"
+        )
+        label = QLabel(msg)
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setWordWrap(True)
+        rerun_btn = QPushButton(f"Rerun {page['name']}")
+        rerun_btn.setObjectName("AnalysisPageRerunButton")
+        rerun_btn.setIcon(icon("run", mode=self.current_theme))
+        rerun_btn.clicked.connect(self._refresh_current_plot_page_slot)
+        box.addWidget(label)
+        box.addWidget(rerun_btn, 0, Qt.AlignmentFlag.AlignCenter)
+        plot_layout.addWidget(container)
 
     def _update_page_status(self, page):
         state = page.get("state", "idle")
@@ -1387,11 +1517,15 @@ class AnalysisPanel(QWidget):
 
     @Slot(str, str)
     def _analysis_state_changed(self, page_id, state):
+        if state == "running" and page_id in self._run_start_times:
+            self._run_start_times[page_id] = time.monotonic()
         for index, page in enumerate(self.analysis_results_pages):
             if page["page_id"] == page_id:
                 page["state"] = state
                 if index == self.current_plot_page_index:
                     self._update_page_status(page)
+                    if state == "cancelled" and not page.get("prepared"):
+                        self.display_plot_page(index, update_settings=False)
                 break
         self._update_analysis_controls()
 
@@ -1406,14 +1540,37 @@ class AnalysisPanel(QWidget):
 
     @Slot(str, object)
     def _analysis_finished(self, page_id, result):
+        was_auto = page_id in self._in_flight_auto_runs
+        self._in_flight_auto_runs.discard(page_id)
+        start_time = self._run_start_times.pop(page_id, None)
         page = next(
             (p for p in self.analysis_results_pages if p["page_id"] == page_id), None
         )
         if page is None:
             return
+        # Ignore late auto-run completions whose document token is already superseded.
+        is_auto_request = was_auto or getattr(
+            result.request, "cancel_on_document_change", False
+        )
+        if (
+            is_auto_request
+            and result.status == "succeeded"
+            and result.request.document != self.connector.document_state.token
+        ):
+            page["state"] = "cancelled"
+            if self.analysis_results_pages.index(page) == self.current_plot_page_index:
+                self.display_plot_page(
+                    self.current_plot_page_index, update_settings=False
+                )
+            self._update_analysis_controls()
+            return
         page["state"] = result.status
         page["error"] = result.error if result.status == "failed" else ""
         if result.status == "succeeded":
+            if start_time is not None:
+                self._last_durations[page["name"]] = max(
+                    0.0, time.monotonic() - start_time
+                )
             retained = {
                 id(p.get("prepared")): p.get("size_bytes", 0)
                 for p in self.analysis_results_pages
@@ -1444,13 +1601,129 @@ class AnalysisPanel(QWidget):
             self.display_plot_page(self.current_plot_page_index, update_settings=False)
         self._update_analysis_controls()
 
-    @Slot(object)
-    def mark_results_stale(self, token):
-        """Optical revisions invalidate labels, not the retained historical plots."""
+    def get_last_duration(self, analysis_name: str) -> float | None:
+        """Return the last recorded wall-clock duration in seconds, if any."""
+        return self._last_durations.get(analysis_name)
+
+    def _is_page_stale(self, page: dict) -> bool:
+        """Return ``True`` if *page* has a result or request that is out of date."""
+        token = page.get("result_token") or page.get("requested_token")
+        if not token:
+            return False
+        if page.get("result_token") is None and page.get("state") not in (
+            "cancelled",
+            "cancelling",
+        ):
+            return False
+        return token != self.connector.document_state.token or (
+            page.get("result_backend") is not None
+            and page.get("result_backend") != BackendConfig.capture()
+        )
+
+    def _position_stale_rerun_chip(self) -> None:
+        """Keep the 'Out of date · Rerun' chip pinned to top-right of plot area."""
+        if not self.stale_rerun_chip.isVisible():
+            return
+        self.stale_rerun_chip.adjustSize()
+        margin = 12
+        x = max(
+            margin,
+            self.plot_container_widget.width() - self.stale_rerun_chip.width() - margin,
+        )
+        self.stale_rerun_chip.move(x, margin)
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        """Reposition overlay chip when the plot container resizes."""
+        if watched is self.plot_container_widget and event.type() == QEvent.Type.Resize:
+            self._position_stale_rerun_chip()
+        return super().eventFilter(watched, event)
+
+    def _sync_stale_overlay(self, page: dict | None) -> None:
+        """Show or hide the 'Out of date · Rerun' chip and 60% plot dimming."""
+        is_stale = (
+            page is not None
+            and bool(page.get("prepared"))
+            and self._is_page_stale(page)
+            and page.get("state") not in ("queued", "running", "cancelling")
+        )
+        content = self._plot_content_widget
+        if content is not None and isValid(content):
+            effect = content.graphicsEffect()
+            if is_stale:
+                if not isinstance(effect, QGraphicsOpacityEffect):
+                    effect = QGraphicsOpacityEffect(content)
+                    content.setGraphicsEffect(effect)
+                effect.setOpacity(0.6)
+            elif isinstance(effect, QGraphicsOpacityEffect):
+                effect.setOpacity(1.0)
+                content.setGraphicsEffect(None)
+        if is_stale:
+            self.stale_rerun_chip.setVisible(True)
+            self._position_stale_rerun_chip()
+            self.stale_rerun_chip.raise_()
+        else:
+            self.stale_rerun_chip.setVisible(False)
+
+    @Slot()
+    def _on_stale_rerun_clicked(self) -> None:
+        """Rerun the current analysis page and let overlay sync clear dimming."""
+        self._refresh_current_plot_page_slot()
         if 0 <= self.current_plot_page_index < len(self.analysis_results_pages):
-            self._update_page_status(
+            self._sync_stale_overlay(
                 self.analysis_results_pages[self.current_plot_page_index]
             )
+
+    def _cancel_in_flight_auto_runs(self) -> None:
+        """Cancel any in-flight auto-runs so stale results cannot land."""
+        for page_id in list(self._in_flight_auto_runs):
+            self.runner.cancel(page_id)
+        self._in_flight_auto_runs.clear()
+
+    def _should_auto_refresh(self, page: dict) -> bool:
+        """Return ``True`` when *page* should rerun automatically after an edit."""
+        prefs = preferences()
+        if not bool(prefs.get("compute/auto_refresh_analyses")):
+            return False
+        if not self._is_page_stale(page):
+            return False
+        threshold = float(prefs.get("compute/auto_refresh_threshold_s"))
+        last_duration = self._last_durations.get(page["name"])
+        # If an initial auto-pick was interrupted before completing, rerun it.
+        if page.get("result_token") is None:
+            return self._is_optic_valid_for_analysis(self.connector.get_optic())
+        if last_duration is None or last_duration >= threshold:
+            return False
+        return self._is_optic_valid_for_analysis(self.connector.get_optic())
+
+    def _auto_refresh_page(self, page: dict) -> bool:
+        """Submit an auto-refresh run for *page*, keeping its retained plot."""
+        executed = self._execute_analysis(
+            self._analysis_class_map.get(page["name"]),
+            page["name"],
+            copy.deepcopy(page.get("constructor_args_used", {})),
+            copy.deepcopy(page.get("view_args", {})),
+            page=page,
+            cancel_on_document_change=True,
+            preserve_draft=True,
+        )
+        if executed is None:
+            return False
+        self._in_flight_auto_runs.add(page["page_id"])
+        self._update_page_status(page)
+        self._sync_stale_overlay(page)
+        return True
+
+    @Slot(object)
+    def mark_results_stale(self, token):
+        """Auto-refresh fast analyses on document change, or mark stale."""
+        self._cancel_in_flight_auto_runs()
+        if not (0 <= self.current_plot_page_index < len(self.analysis_results_pages)):
+            return
+        page = self.analysis_results_pages[self.current_plot_page_index]
+        if self._should_auto_refresh(page) and self._auto_refresh_page(page):
+            return
+        self._update_page_status(page)
+        self._sync_stale_overlay(page)
 
     def _notify_analysis_error(self, message):
         self.logArea.append(message)
@@ -1609,6 +1882,15 @@ class AnalysisPanel(QWidget):
                 pass  # Fall through to return the original text
         return text
 
+    @staticmethod
+    def _is_optic_valid_for_analysis(optic) -> bool:
+        """Return ``True`` if *optic* has enough surfaces and wavelengths to run."""
+        return bool(
+            optic
+            and optic.surfaces.num_surfaces >= 2
+            and optic.wavelengths.num_wavelengths > 0
+        )
+
     def _validate_system_for_analysis(self, optic):
         """
         Checks if the optical system is valid for running an analysis.
@@ -1685,6 +1967,8 @@ class AnalysisPanel(QWidget):
         view_args=None,
         *,
         page=None,
+        cancel_on_document_change=False,
+        preserve_draft=False,
     ):
         """Validate settings and submit detached work without blocking the GUI."""
         optic = self.connector.get_optic()
@@ -1720,21 +2004,27 @@ class AnalysisPanel(QWidget):
                 target=page["page_id"],
                 view_args=view_args or {},
                 theme=self.current_theme,
+                cancel_on_document_change=cancel_on_document_change,
             )
         except Exception as exc:
             self._notify_analysis_error(str(exc))
             return None
-        page.update(
-            constructor_args_used=copy.deepcopy(request.parameters["constructor_args"]),
-            view_args=copy.deepcopy(view_args or {}),
-            state="queued",
-            error="",
-            requested_token=request.document,
-            settings_dirty=False,
-            draft_settings=None,
-        )
+        updates = {
+            "constructor_args_used": copy.deepcopy(
+                request.parameters["constructor_args"]
+            ),
+            "view_args": copy.deepcopy(view_args or {}),
+            "state": "queued",
+            "error": "",
+            "requested_token": request.document,
+        }
+        if not preserve_draft:
+            updates["settings_dirty"] = False
+            updates["draft_settings"] = None
+        page.update(updates)
         if new_page:
             self.analysis_results_pages.append(page)
+        self._run_start_times[page["page_id"]] = time.monotonic()
         self._update_analysis_controls()
         return page
 

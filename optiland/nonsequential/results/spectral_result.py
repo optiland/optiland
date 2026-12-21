@@ -9,6 +9,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from optiland.nonsequential.results._variance import (
+    relative_error_of_sum,
+    variance_of_sum,
+)
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -25,6 +30,11 @@ class SpectralResult:
         wavelengths: Wavelength bin centres [µm].
         total_flux: Total flux recorded [W].
         num_rays_hit: Number of rays recorded.
+        flux: Per-bin flux [W], shape (ny, nx, n_lambda), or ``None`` if not recorded.
+        flux_sq: Per-bin sum of squared per-ray contributions [W^2], same
+            shape as ``flux``, or ``None``.
+        num_rays_launched: Rays launched in the trace (set after the trace;
+            0 if unknown).
     """
 
     def __init__(
@@ -35,6 +45,9 @@ class SpectralResult:
         wavelengths: np.ndarray,
         total_flux: float,
         num_rays_hit: int,
+        flux: np.ndarray | None = None,
+        flux_sq: np.ndarray | None = None,
+        num_rays_launched: int = 0,
     ) -> None:
         """Initialize SpectralResult.
 
@@ -45,6 +58,9 @@ class SpectralResult:
             wavelengths: Wavelength bin centres [µm].
             total_flux: Total detected flux [W].
             num_rays_hit: Number of rays that contributed.
+            flux: Per-bin flux [W]. Defaults to None.
+            flux_sq: Per-bin sum of squared ray contributions. Defaults to None.
+            num_rays_launched: Rays launched in the trace. Defaults to 0.
         """
         self.irradiance = irradiance
         self.x_coords = x_coords
@@ -52,6 +68,31 @@ class SpectralResult:
         self.wavelengths = wavelengths
         self.total_flux = float(total_flux)
         self.num_rays_hit = int(num_rays_hit)
+        self.flux = flux
+        self.flux_sq = flux_sq
+        self.num_rays_launched = int(num_rays_launched)
+
+    @property
+    def variance(self) -> np.ndarray | None:
+        """Per-bin variance of the flux estimate [W^2], or ``None``.
+
+        ``max(flux_sq - flux**2 / N, 0)`` with ``N = num_rays_launched``
+        (fixed-N estimator of the variance of a sum of N iid ray
+        contributions). With several sources ``N`` is the total ray count,
+        which overestimates the variance (conservative). If ``N`` is unknown
+        (0) the estimate falls back to ``flux_sq``.
+        """
+        if self.flux_sq is None or self.flux is None:
+            return None
+        return variance_of_sum(self.flux, self.flux_sq, self.num_rays_launched)
+
+    @property
+    def relative_error(self) -> np.ndarray | None:
+        """Per-bin ``sqrt(variance) / flux``; NaN on unlit bins (flux <= 0)."""
+        var = self.variance
+        if var is None:
+            return None
+        return relative_error_of_sum(self.flux, var)
 
     def plot_at_wavelength(self, wl: float, ax=None, **kwargs):
         """Plot the irradiance map at the wavelength closest to wl.

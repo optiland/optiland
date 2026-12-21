@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from optiland_gui.theme.icons import icon
 
+from .opengl_probe import opengl_usable
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 try:
@@ -58,6 +59,7 @@ from .layout_presenter import (
     style_chief_rays,
 )
 from .services.job_records import OpticSnapshot
+from .services.preferences import Pref, preferences, register_pref
 from .utils.plot_theme import style_figure
 from .utils.variants import set_variant
 from .widgets.layout_job_view import LayoutJobView
@@ -65,6 +67,57 @@ from .widgets.ray_count import RayCountSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+PREF_RAY_COLOR_MODE = Pref(
+    "viewer/ray_color_mode",
+    str,
+    "field",
+    "Ray color mode",
+    "",
+    "Viewer",
+    choices=(("field", "Field"), ("wavelength", "Wavelength")),
+)
+PREF_NUM_RAYS = Pref(
+    "viewer/num_rays",
+    int,
+    3,
+    "Number of rays",
+    "",
+    "Viewer",
+    minimum=1,
+    maximum=101,
+)
+PREF_HIGHLIGHT_CHIEF = Pref(
+    "viewer/highlight_chief_ray",
+    bool,
+    True,
+    "Highlight chief ray",
+    "",
+    "Viewer",
+)
+PREF_QUALITY_3D = Pref(
+    "viewer/quality_3d",
+    str,
+    "medium",
+    "3D quality",
+    "",
+    "Viewer",
+    choices=(("low", "Low"), ("medium", "Medium"), ("high", "High")),
+)
+
+
+def _register_viewer_prefs() -> None:
+    """Register Viewer preferences into the global registry."""
+    for pref in (
+        PREF_RAY_COLOR_MODE,
+        PREF_NUM_RAYS,
+        PREF_HIGHLIGHT_CHIEF,
+        PREF_QUALITY_3D,
+    ):
+        register_pref(pref)
+
+
+_register_viewer_prefs()
 
 
 def _create_render_window() -> Any:
@@ -87,6 +140,13 @@ def _create_render_window() -> Any:
     except ImportError:
         return None
     return vtkWin32OpenGLRenderWindow()
+
+
+def _route_vtk_messages_to_stderr() -> None:
+    """Stop VTK from opening its modal output window on warnings and errors."""
+    window = vtk.vtkOutputWindow.GetInstance()
+    if window is not None and hasattr(window, "SetDisplayModeToAlwaysStdErr"):
+        window.SetDisplayModeToAlwaysStdErr()
 
 
 #: Job target of the layout of an inspected tolerancing trial.
@@ -437,8 +497,9 @@ class MatplotlibViewer(QWidget):
         settings_layout = QVBoxLayout(self.settings_area)
         self.settings_form_layout = QFormLayout()
 
+        prefs = preferences()
         self.num_rays_spinbox = RayCountSpinBox()
-        self.num_rays_spinbox.setValue(3)
+        self.num_rays_spinbox.setValue(int(prefs.get(PREF_NUM_RAYS.key)))
         self.settings_form_layout.addRow("Num Rays:", self.num_rays_spinbox)
 
         self.dist_combo = QComboBox()
@@ -447,16 +508,28 @@ class MatplotlibViewer(QWidget):
         self.dist_combo.currentTextChanged.connect(
             self.num_rays_spinbox.set_distribution
         )
+
+        self.color_by_combo = QComboBox()
+        self.color_by_combo.setObjectName("ray_color_mode")
+        self.color_by_combo.addItem("Field", "field")
+        self.color_by_combo.addItem("Wavelength", "wavelength")
+        mode_index = self.color_by_combo.findData(prefs.get(PREF_RAY_COLOR_MODE.key))
+        if mode_index >= 0:
+            self.color_by_combo.setCurrentIndex(mode_index)
+        self.color_by_combo.currentIndexChanged.connect(self.plot_optic)
+        self.settings_form_layout.addRow("Color by:", self.color_by_combo)
+
         self._chief_ray_artists = []
         self.chief_ray_checkbox = QCheckBox("Highlight chief ray")
         self.chief_ray_checkbox.setObjectName("highlight_chief_ray")
-        self.chief_ray_checkbox.setChecked(True)
+        self.chief_ray_checkbox.setChecked(bool(prefs.get(PREF_HIGHLIGHT_CHIEF.key)))
         self.chief_ray_checkbox.setToolTip(
             "Draw each field's pupil-center ray in blue above the other 2D rays. "
             "The chief is included in Num Rays; unchecking restores its normal style."
         )
         self.chief_ray_checkbox.toggled.connect(lambda: style_chief_rays(self))
         self.settings_form_layout.addRow(self.chief_ray_checkbox)
+        prefs.changed.connect(self._on_pref_changed)
 
         apply_button = QPushButton("Apply")
         set_variant(apply_button, "secondary")
@@ -639,7 +712,26 @@ class MatplotlibViewer(QWidget):
         return {
             "num_rays": self.num_rays_spinbox.value(),
             "distribution": self.dist_combo.currentText(),
+            "color_mode": self.color_by_combo.currentData() or "field",
         }
+
+    @Slot(str)
+    def _on_pref_changed(self, key: str) -> None:
+        """Synchronize viewer controls when a Viewer preference changes."""
+        prefs = preferences()
+        if key == PREF_RAY_COLOR_MODE.key:
+            idx = self.color_by_combo.findData(prefs.get(key))
+            if idx >= 0 and idx != self.color_by_combo.currentIndex():
+                self.color_by_combo.setCurrentIndex(idx)
+        elif key == PREF_NUM_RAYS.key:
+            val = int(prefs.get(key))
+            if val != self.num_rays_spinbox.value():
+                self.num_rays_spinbox.setValue(val)
+                self.plot_optic()
+        elif key == PREF_HIGHLIGHT_CHIEF.key:
+            checked = bool(prefs.get(key))
+            if checked != self.chief_ray_checkbox.isChecked():
+                self.chief_ray_checkbox.setChecked(checked)
 
     def _present_layout(self, data, context, restyle=False, *, reset=False):
         if self._preview_active and not self._preview_paused:
@@ -896,11 +988,26 @@ class VTKViewer(QWidget):
         self.interaction_state = None
         self.highlight_controller = None
         self._highlight_context = None
+        self._gl_ok = False
         if not VTK_AVAILABLE:
             self.layout = QVBoxLayout(self)
             self.layout.addWidget(QLabel("VTK is not available."))
             return
+        if not opengl_usable():
+            # VTK would report errors in a pop-up and then hang on the first
+            # render, so never create its window on a machine without OpenGL.
+            self.layout = QVBoxLayout(self)
+            notice = QLabel(
+                "3D layout is unavailable: no working OpenGL driver was found.\n"
+                "Update or reinstall your graphics driver, then restart Optiland."
+            )
+            notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            notice.setWordWrap(True)
+            self.layout.addWidget(notice)
+            return
 
+        self._gl_ok = True
+        _route_vtk_messages_to_stderr()
         self.layout = QVBoxLayout(self)
         self.vtkWidget = QVTKRenderWindowInteractor(self, rw=_create_render_window())
         self.layout.addWidget(self.vtkWidget)
@@ -914,11 +1021,23 @@ class VTKViewer(QWidget):
         self.layout_job = LayoutJobView(
             self, "3d", self.layout, self._layout_parameters, self._present_layout
         )
+        preferences().changed.connect(self._on_pref_changed)
 
     def _layout_parameters(self):
-        return {}
+        prefs = preferences()
+        return {
+            "color_mode": prefs.get(PREF_RAY_COLOR_MODE.key),
+            "quality_3d": prefs.get(PREF_QUALITY_3D.key),
+        }
+
+    @Slot(str)
+    def _on_pref_changed(self, key: str) -> None:
+        if key in {PREF_RAY_COLOR_MODE.key, PREF_QUALITY_3D.key}:
+            self.render_optic()
 
     def set_interaction_state(self, state):
+        if not self._gl_ok:
+            return
         if self.highlight_controller is not None:
             self.interaction_state.changed.disconnect(
                 self.highlight_controller.schedule
@@ -944,7 +1063,7 @@ class VTKViewer(QWidget):
         super().showEvent(event)
         # Context initialization can incur a native driver startup cost. Keep it
         # separate from result installation and never initialize a hidden tab.
-        if VTK_AVAILABLE and not self._initialized:
+        if self._gl_ok and not self._initialized:
             QTimer.singleShot(0, self._initialize_interactor)
 
     @Slot()
@@ -971,10 +1090,10 @@ class VTKViewer(QWidget):
     def update_theme(self, theme="dark"):
         """Restyle retained scene data and defer native rendering for hidden tabs."""
         self.current_theme = theme
-        if VTK_AVAILABLE:
+        if self._gl_ok:
             self.layout_job.redraw()
 
     def render_optic(self):
         """Request 3D geometry only when this viewer is visible."""
-        if VTK_AVAILABLE:
+        if self._gl_ok:
             self.layout_job.request()

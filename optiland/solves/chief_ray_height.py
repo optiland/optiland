@@ -1,6 +1,6 @@
 """ChiefRayHeightSolve Module (Deprecated)
 
-This module is deprecated and will be removed in v0.7.0.
+This module is deprecated and will be removed in v0.8.0.
 Please use `optiland.solves.thickness` instead.
 """
 
@@ -12,7 +12,7 @@ from optiland.solves.thickness import ChiefRayHeightThicknessSolve
 
 warnings.warn(
     "The `optiland.solves.chief_ray_height` module is deprecated and will be "
-    "removed in v0.7.0. Use `optiland.solves.thickness` instead.",
+    "removed in v0.8.0. Use `optiland.solves.thickness` instead.",
     DeprecationWarning,
     stacklevel=2,
 )

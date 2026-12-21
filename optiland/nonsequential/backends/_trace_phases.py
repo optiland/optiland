@@ -189,7 +189,9 @@ def begin_trace(
 
     # The per-bounce interaction loop is driven by this IR, not by iterating
     # scene.surfaces and branching on Python class identity.
-    ir = lower(scene, strict=False)
+    # The reference engines evaluate media and coatings exactly; they never
+    # read the IR tables, so they skip building them.
+    ir = lower(scene, strict=False, tables=False)
     t_start = time.perf_counter()
     # Float-cast for stats / kill-threshold; source.generate() uses the
     # raw total_flux (may be a torch Tensor for autograd).
@@ -275,7 +277,9 @@ def apply_roulette(rays: NSQRayBundle, ctx: TraceContext) -> None:
         ctx.path_recorder.log_deaths(rays, rr_killed_np, "flux_killed")
 
 
-def _collect_detectors(scene: NSQScene) -> tuple[dict[str, object], float, float]:
+def _collect_detectors(
+    scene: NSQScene, num_rays_launched: int = 0
+) -> tuple[dict[str, object], float, float]:
     """Collect detector results and detected / tapped flux.
 
     A transmissive (``absorb=False``) detector samples the beam and lets the
@@ -285,6 +289,8 @@ def _collect_detectors(scene: NSQScene) -> tuple[dict[str, object], float, float
 
     Args:
         scene: Traced scene.
+        num_rays_launched: Rays launched in the trace; stored on each result
+            so its ``variance`` map can use the fixed-N estimator.
 
     Returns:
         ``(detector_results, total_flux_detected, total_flux_tapped)``.
@@ -297,6 +303,8 @@ def _collect_detectors(scene: NSQScene) -> tuple[dict[str, object], float, float
         name = det_names[i] if i < len(det_names) else (det.name or f"detector_{i}")
         result = det.get_result()
         detector_results[name] = result
+        if hasattr(result, "num_rays_launched"):
+            result.num_rays_launched = int(num_rays_launched)
         if hasattr(result, "total_flux"):
             # IrradianceMap.total_flux may be an attached backend array;
             # SimulationResult's aggregate stays a plain float.
@@ -346,7 +354,9 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         comp.coating_loss for comp in scene.surfaces if isinstance(comp, LedgerBooking)
     )
 
-    detector_results, total_flux_detected, total_flux_tapped = _collect_detectors(scene)
+    detector_results, total_flux_detected, total_flux_tapped = _collect_detectors(
+        scene, ctx.num_rays_total
+    )
 
     total_flux_lost = stats.total_flux_depth_killed + stats.total_flux_rr_killed
 

@@ -168,7 +168,7 @@ def test_design_pages_have_at_most_one_primary_each(qapp, minimal_optic):
         editors = panel.findChildren(PropertyEditorBase)
         assert len(editors) >= 4
         for editor in editors:
-            assert len(primaries(editor)) == 1, type(editor).__name__
+            assert len(primaries(editor)) <= 1, type(editor).__name__
     finally:
         panel.deleteLater()
         connector.calculation_jobs.shutdown()

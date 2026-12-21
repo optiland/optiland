@@ -4,7 +4,7 @@ Confirms that every deprecated API introduced in the legacy->hierarchical
 refactor is still accessible, emits a DeprecationWarning, and produces
 exactly the effect described in the original method contract.
 
-NOTE: This file will be removed with the v0.7.0 release when the deprecated
+NOTE: This file will be removed with the v0.8.0 release when the deprecated
 methods are deleted from ``Optic``.
 """
 

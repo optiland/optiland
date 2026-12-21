@@ -107,6 +107,8 @@ def _add_2d_polygon(viewer, item, theme):
 def _line_color(role, item, theme):
     """Theme color of a line primitive from its role."""
     if role == "ray":
+        if item.get("color") is not None:
+            return item["color"]
         cycle = theme.get("ray_cycle", ["C0", "C1", "C2"])
         return cycle[item["color_index"] % len(cycle)]
     if role == "aperture":
@@ -577,10 +579,15 @@ def _install_3d_scene(viewer, actors, data, context):
 def _style_3d_actor(actor, mesh, theme):
     prop = actor.GetProperty()
     if mesh["role"] == "ray":
-        cycle = theme.get("ray_cycle")
-        color = (
-            to_rgb(cycle[mesh["color_index"] % len(cycle)]) if cycle else mesh["color"]
-        )
+        if mesh.get("color_override"):
+            color = mesh["color"]
+        else:
+            cycle = theme.get("ray_cycle")
+            color = (
+                to_rgb(cycle[mesh["color_index"] % len(cycle)])
+                if cycle
+                else mesh["color"]
+            )
     else:
         color = to_rgb(theme.get("lens.color", "white"))
     prop.SetColor(color)

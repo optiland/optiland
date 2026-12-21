@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     from optiland.nonsequential.scene import NSQScene
 
@@ -67,6 +69,9 @@ class DetectorDiagnostic:
             ~5% relative Poisson error, assuming ray count scales linearly
             with hits (true when flux/geometry are unchanged). ``None``
             when ``num_pixels`` is ``None`` or no rays hit at all.
+        median_relative_error: Median of the per-bin relative standard error
+            (``sqrt(variance) / flux``) over lit bins, or ``None`` when the
+            result carries no variance data or no bin is lit.
     """
 
     name: str
@@ -75,6 +80,7 @@ class DetectorDiagnostic:
     mean_hits_per_pixel: float | None
     undersampled: bool
     rays_needed_for_5pct: int | None
+    median_relative_error: float | None = None
 
 
 @dataclass(frozen=True)
@@ -229,6 +235,11 @@ class Diagnostics:
                 lines.append(
                     f"    {det.name}: {det.num_rays_hit} hits, "
                     f"{mh} mean hits/pixel"
+                    + (
+                        f", median rel. error {det.median_relative_error:.2%}"
+                        if det.median_relative_error is not None
+                        else ""
+                    )
                     + (" [undersampled]" if det.undersampled else "")
                 )
         warns = self.warnings()
@@ -263,6 +274,23 @@ def _detector_pixel_count(result: object) -> int | None:
     return None
 
 
+def _median_relative_error(result: object) -> float | None:
+    """Median relative error over lit bins of a detector result.
+
+    Args:
+        result: A detector's ``get_result()`` output.
+
+    Returns:
+        The median of ``result.relative_error`` over finite (lit) bins, or
+        ``None`` if the result has no variance data or no lit bin.
+    """
+    rel = getattr(result, "relative_error", None)
+    if rel is None:
+        return None
+    finite = np.asarray(rel)[np.isfinite(rel)]
+    return float(np.median(finite)) if finite.size else None
+
+
 def _detector_diagnostic(
     name: str, result: object, num_rays_total: int
 ) -> DetectorDiagnostic:
@@ -287,6 +315,7 @@ def _detector_diagnostic(
             mean_hits_per_pixel=None,
             undersampled=False,
             rays_needed_for_5pct=None,
+            median_relative_error=_median_relative_error(result),
         )
     mean_hits = num_rays_hit / num_pixels
     undersampled = mean_hits < _UNDERSAMPLED_HITS_PER_PIXEL
@@ -302,6 +331,7 @@ def _detector_diagnostic(
         mean_hits_per_pixel=mean_hits,
         undersampled=undersampled,
         rays_needed_for_5pct=rays_needed,
+        median_relative_error=_median_relative_error(result),
     )
 
 

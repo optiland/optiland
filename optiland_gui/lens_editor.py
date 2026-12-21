@@ -17,7 +17,9 @@ from PySide6.QtCore import (
     QEvent,
     QItemSelectionModel,
     QModelIndex,
+    QPointF,
     QRect,
+    QRectF,
     QSize,
     Qt,
     QTimer,
@@ -32,6 +34,7 @@ from PySide6.QtGui import (
     QHelpEvent,
     QPainter,
     QPen,
+    QPixmap,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -223,6 +226,80 @@ class SurfacePropertiesWidget(QWidget):
                 widget.setText(f"{value:.6f}")
 
 
+KIND_GLYPH_PX = 14
+SURFACE_KINDS = ("object", "stop", "standard", "asphere", "mirror", "image", "other")
+_KIND_ICONS = {
+    "stop": "stop-surface",
+    "asphere": "asphere",
+    "mirror": "mirror",
+    "image": "image-plane",
+}
+
+
+def surface_kind(display_text: str, is_reflective: bool = False) -> str:
+    """Classify a surface row for its Type-cell glyph.
+
+    Args:
+        display_text: The type text of the row (``"Object"``, ``"Stop (Standard)"``,
+            ``"Even_Asphere"`` ...).
+        is_reflective: Whether the surface reflects.
+
+    Returns:
+        One of ``SURFACE_KINDS``. Object, image and stop rows win over the
+        geometry; a reflective surface is a mirror whatever its shape.
+    """
+    text = display_text.strip().lower()
+    if text == "object":
+        return "object"
+    if text == "image":
+        return "image"
+    if text.startswith("stop"):
+        return "stop"
+    if is_reflective:
+        return "mirror"
+    if "asphere" in text:
+        return "asphere"
+    if text == "standard":
+        return "standard"
+    return "other"
+
+
+def kind_pixmap(kind: str) -> QPixmap:
+    """Return the 14 px glyph of a surface kind in the current theme.
+
+    Kinds with a shipped optics glyph use the theme ``icon()``; the plain
+    object, standard and other glyphs are drawn in the same stroke and colour.
+    """
+    screen = QApplication.primaryScreen()
+    ratio = max(1.0, screen.devicePixelRatio()) if screen is not None else 1.0
+    name = _KIND_ICONS.get(kind)
+    if name is not None:
+        pixmap = icon(name).pixmap(QSize(KIND_GLYPH_PX, KIND_GLYPH_PX))
+        return pixmap
+    side = int(KIND_GLYPH_PX * ratio)
+    pixmap = QPixmap(side, side)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(current_theme().color("text-secondary"), 1.5)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    box = QRectF(2.0, 2.0, KIND_GLYPH_PX - 4.0, KIND_GLYPH_PX - 4.0)
+    if kind == "object":
+        painter.drawEllipse(box)
+        painter.drawPoint(QPointF(KIND_GLYPH_PX / 2, KIND_GLYPH_PX / 2))
+    elif kind == "standard":
+        mid = KIND_GLYPH_PX / 2
+        painter.drawArc(QRectF(-2.0, 1.0, 9.0, 12.0), -60 * 16, 120 * 16)
+        painter.drawLine(QPointF(mid + 2, 2), QPointF(mid + 2, KIND_GLYPH_PX - 2))
+    else:
+        for x in (3.0, 7.0, 11.0):
+            painter.drawPoint(QPointF(x, KIND_GLYPH_PX / 2))
+    painter.end()
+    return pixmap
+
+
 def _type_label(text: str) -> str:
     """Readable label for a surface type key or display text."""
     return text.replace("_", " ").title()
@@ -232,7 +309,10 @@ class SurfaceTypeWidget(QWidget):
     """A custom widget for the 'Type' column, allowing text edit and dropdown."""
 
     surfaceTypeChanged = Signal(str)
+    inspectorRequested = Signal()
+    """The user asked for this surface in the Inspector (Enter / double-click)."""
     propertiesIconClicked = Signal()
+    """Deprecated compatibility alias for :attr:`inspectorRequested`."""
 
     def __init__(self, row, current_type_info, connector, parent=None):
         super().__init__(parent)
@@ -248,23 +328,22 @@ class SurfaceTypeWidget(QWidget):
         self.type_button.setAutoRaise(True)
         self.type_button.setArrowType(Qt.DownArrow)
 
-        # properties button
-        self.props_button = QToolButton()
-        self.props_button.setObjectName("PropertiesButton")
-        self.props_button.setIcon(icon("tool"))
-        current_theme().themeChanged.connect(self._refresh_props_icon)
-        self.props_button.setFixedSize(20, 20)
-        self.props_button.setIconSize(QSize(16, 16))
-        self.props_button.setToolTip("Open in Surface Inspector")
-        self.props_button.clicked.connect(self.propertiesIconClicked.emit)
-        self.layout.addWidget(self.props_button)
-
-        # Every row exposes the properties panel, including its empty state.
+        # Kind glyph: what sort of surface this is, at a glance.
+        self.kind_label = QLabel()
+        self.kind_label.setObjectName("SurfaceKindGlyph")
+        self.kind_label.setFixedSize(KIND_GLYPH_PX, KIND_GLYPH_PX)
+        self.layout.addWidget(self.kind_label)
+        current_theme().themeChanged.connect(self._refresh_kind_glyph)
 
         self.type_edit = QLineEdit()
         self.type_edit.setObjectName("SurfaceTypeLineEdit")
         self._show_type_text(current_type_info["display_text"])
         self.type_edit.editingFinished.connect(self.text_changed)
+        # Enter or a double-click hands the surface to the Inspector.
+        self.type_edit.returnPressed.connect(self.inspectorRequested.emit)
+        self.inspectorRequested.connect(self.propertiesIconClicked.emit)
+        self.type_edit.installEventFilter(self)
+        self.kind_label.installEventFilter(self)
         self.layout.addWidget(self.type_edit, 1)
         self.layout.addWidget(self.type_button)
         self.surface_menu = QMenu(self)
@@ -277,6 +356,38 @@ class SurfaceTypeWidget(QWidget):
         self.type_edit.setReadOnly(not is_editable)
 
         self._free_types: list[str] = []
+        self.kind = "other"
+        self.set_kind(self._detect_kind(current_type_info["display_text"]))
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        """Turn a double-click on the type text or glyph into a request."""
+        if event.type() == QEvent.Type.MouseButtonDblClick and obj in (
+            self.type_edit,
+            self.kind_label,
+        ):
+            self.inspectorRequested.emit()
+            return True
+        return super().eventFilter(obj, event)
+
+    def _detect_kind(self, display_text: str) -> str:
+        """Classify this row, asking the optic whether it is a mirror."""
+        reflective = False
+        try:
+            surface = self.connector.get_optic().surfaces.surfaces[self.row]
+            reflective = bool(getattr(surface, "is_reflective", False))
+        except (AttributeError, IndexError):
+            pass
+        return surface_kind(display_text, reflective)
+
+    def set_kind(self, kind: str) -> None:
+        """Show the glyph of ``kind`` (one of ``SURFACE_KINDS``)."""
+        self.kind = kind
+        self.kind_label.setPixmap(kind_pixmap(kind))
+        self.kind_label.setToolTip(kind.title())
+
+    def _refresh_kind_glyph(self) -> None:
+        """Re-tint the glyph after a theme change."""
+        self.set_kind(self.kind)
 
     def _populate_surface_menu(self):
         if self.surface_menu.actions():
@@ -307,11 +418,7 @@ class SurfaceTypeWidget(QWidget):
         info = self.connector.get_surface_type_info(self.row)
         if not self.type_edit.hasFocus():
             self._show_type_text(info["display_text"])
-        self.props_button.setVisible(True)
-
-    def _refresh_props_icon(self) -> None:
-        """Re-tint the properties wrench after a theme change."""
-        self.props_button.setIcon(icon("tool"))
+        self.set_kind(self._detect_kind(info["display_text"]))
 
     def type_selected(self, new_type):
         self._show_type_text(new_type)
@@ -627,23 +734,23 @@ class LensEditor(QWidget):
 
     def setup_table(self):
         self.tableWidget.blockSignals(True)
+        self._updating_column_widths = False
+        self._user_resized_columns = False
         self.tableWidget.setColumnCount(len(self.connector.get_column_headers()))
         self.tableWidget.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
         # Prevent excessive column resizing
-        self.tableWidget.horizontalHeader().setMinimumSectionSize(60)
         header = self.tableWidget.horizontalHeader()
+        header.setMinimumSectionSize(40)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         # The last column absorbs spare width so a wide dock has no empty strip
-        # beside the columns. It may therefore exceed the 200 px cap that keeps
-        # the other columns compact.
+        # beside the columns.
         header.setMaximumSectionSize(100000)
         header.setStretchLastSection(True)
-        # "Standard" needs more than the default 100 px beside the combo arrow.
-        header.setDefaultSectionSize(110)
-        # The Type column holds labels such as "Stop (Even Asphere)".
-        header.resizeSection(0, 160)
+        header.setDefaultSectionSize(80)
+        self._fit_columns_to_viewport()
+        header.sectionResized.connect(self._on_header_section_resized)
 
         # Prevent excessive row resizing
         self.tableWidget.verticalHeader().setMinimumSectionSize(30)
@@ -653,6 +760,69 @@ class LensEditor(QWidget):
         )
         self.tableWidget.verticalHeader().setDefaultSectionSize(30)
         self.tableWidget.blockSignals(False)
+
+    def _default_column_specs(self) -> list[tuple[int, int, bool]]:
+        """Return ``(default_width, min_width, shrink_first)`` per column."""
+        c = self.connector
+        specs = {
+            c.COL_TYPE: (125, 105, False),
+            c.COL_COMMENT: (75, 40, True),
+            c.COL_RADIUS: (80, 65, False),
+            c.COL_THICKNESS: (80, 65, False),
+            c.COL_MATERIAL: (85, 70, False),
+            c.COL_CONIC: (65, 40, True),
+            c.COL_SEMI_DIAMETER: (80, 65, False),
+        }
+        return [
+            specs.get(col, (80, 50, False))
+            for col in range(self.tableWidget.columnCount())
+        ]
+
+    def _fit_columns_to_viewport(self) -> None:
+        """Fit columns into the viewport, shrinking Comment and Conic first."""
+        specs = self._default_column_specs()
+        if not specs:
+            return
+        widths = [default for default, _, _ in specs]
+        avail = self.tableWidget.viewport().width()
+        if avail > 0 and avail < sum(widths):
+            deficit = sum(widths) - avail
+            for phase_shrink_first in (True, False):
+                if deficit <= 0:
+                    break
+                indices = [
+                    i
+                    for i, (_, _, shrink_first) in enumerate(specs)
+                    if shrink_first == phase_shrink_first
+                ]
+                room = sum(widths[i] - specs[i][1] for i in indices)
+                if room <= 0:
+                    continue
+                take = min(deficit, room)
+                for i in indices:
+                    col_room = widths[i] - specs[i][1]
+                    cut = min(col_room, round(take * col_room / room))
+                    widths[i] -= cut
+                    deficit -= cut
+        header = self.tableWidget.horizontalHeader()
+        self._updating_column_widths = True
+        try:
+            for col, width in enumerate(widths):
+                header.resizeSection(col, width)
+        finally:
+            self._updating_column_widths = False
+
+    def _on_header_section_resized(self, *_args) -> None:
+        if (
+            not getattr(self, "_updating_column_widths", False)
+            and QApplication.mouseButtons() != Qt.MouseButton.NoButton
+        ):
+            self._user_resized_columns = True
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not getattr(self, "_user_resized_columns", False):
+            self._fit_columns_to_viewport()
 
     def eventFilter(self, source, event):
         if source is self.tableWidget and event.type() == QEvent.KeyPress:
@@ -934,11 +1104,9 @@ class LensEditor(QWidget):
         widget.surfaceTypeChanged.connect(
             lambda nt, r=row: self.connector.set_surface_type(r, nt)
         )
-        # The tool button opens the Surface Inspector, which edits every
-        # parameter of the surface; the inline panel stays in the menu.
-        widget.propertiesIconClicked.connect(
-            lambda r=row: self.inspectorRequested.emit(r)
-        )
+        # Enter or a double-click on the type cell opens the Surface Inspector,
+        # which edits every parameter of the surface.
+        widget.inspectorRequested.connect(lambda r=row: self.inspectorRequested.emit(r))
         self.tableWidget.setCellWidget(row, col_idx, widget)
 
         # Badge for non-standard variable types (asphere_coeff, index, …)

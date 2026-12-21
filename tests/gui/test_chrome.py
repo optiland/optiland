@@ -32,6 +32,9 @@ def _sample_classes() -> list[type]:
 @pytest.fixture(scope="module")
 def main_window(qapp, tmp_path_factory):
     """One real window shared by the tests in this module."""
+    from optiland_gui.services import preferences as prefs
+    from optiland_gui.services import recent_files as recents
+
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("OPTILAND_GUI_NO_WEBENGINE", "1")
         settings_path = tmp_path_factory.mktemp("chrome") / "settings.ini"
@@ -41,8 +44,13 @@ def main_window(qapp, tmp_path_factory):
             QSettings.Scope.UserScope,
             str(settings_path.parent),
         )
+        isolated_settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
+        prev_prefs = prefs._instance
+        prev_recents = recents._instance
+        prefs.set_preferences(prefs.Preferences(isolated_settings))
+        recents.set_recent_files(recents.RecentFiles(isolated_settings))
         window = MainWindow()
-        window.settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
+        window.settings = isolated_settings
         window._layout_store = None
         window.show()
         qapp.processEvents()
@@ -57,6 +65,8 @@ def main_window(qapp, tmp_path_factory):
         window.close()
         window.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        prefs.set_preferences(prev_prefs)
+        recents.set_recent_files(prev_recents)
 
 
 # ----------------------------------------------------------------- gallery
@@ -130,7 +140,7 @@ def test_menus_are_filled_and_gallery_moved_under_file(main_window):
         "About Optiland",
     ]
     shortcuts = main_window.action_manager.get_action("shortcuts")
-    assert not shortcuts.isEnabled()
+    assert shortcuts.isEnabled()  # opens the cheat sheet (WP2.3)
 
 
 def test_run_menu_shortcuts_exist_and_do_not_clash(main_window):

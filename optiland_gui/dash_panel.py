@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.services.job_records import OpticSnapshot
+from optiland_gui.theme.motion import is_reduce_motion, motion_duration
 from optiland_gui.theme.tokens import MODES, resolve_tokens
 from optiland_gui.utils.variants import set_variant
 from optiland_gui.widgets.merit_table import operand_display_name
@@ -409,7 +410,8 @@ class DashCard(QFrame):
         self.action.setAutoRaise(True)
         set_variant(self.action, "ghost")
         self.action.clicked.connect(lambda: self.openRequested.emit(self.key))
-        self.action.setVisible(bool(key))
+        if not key:
+            self.action.hide()
         header.addWidget(self.action)
         self.note = QLabel("")
         self.note.setObjectName("DashCardNote")
@@ -451,11 +453,14 @@ class DashCard(QFrame):
             self._fade_in()
 
     def _fade_in(self) -> None:
+        if is_reduce_motion():
+            self.body.setGraphicsEffect(None)
+            return
         effect = QGraphicsOpacityEffect(self.body)
         effect.setOpacity(0.0)
         self.body.setGraphicsEffect(effect)
         animation = QPropertyAnimation(effect, b"opacity", self)
-        animation.setDuration(self.FADE_MS)
+        animation.setDuration(motion_duration("dur-slow") or self.FADE_MS)
         animation.setStartValue(0.0)
         animation.setEndValue(1.0)
         animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -521,6 +526,9 @@ class _Metrics(QWidget):
 class _Flow(QWidget):
     """Lay out cards in as many equal columns as the width allows."""
 
+    # LCM of 1, 2 and 3 columns so a partial last row can span evenly.
+    _GRID_UNITS = 6
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("DashCards")
@@ -531,6 +539,7 @@ class _Flow(QWidget):
         self._grid.setSizeConstraint(QGridLayout.SizeConstraint.SetNoConstraint)
         self._cards: list[DashCard] = []
         self._columns = 0
+        self._visible_count = -1
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """Allow shrinking to a single column."""
@@ -549,22 +558,31 @@ class _Flow(QWidget):
     def reflow(self, force: bool = False) -> None:
         """Place the visible cards into the grid for the current width."""
         columns = self.columns_for(self.width())
-        if columns == self._columns and not force:
+        visible = [
+            card
+            for card in self._cards
+            if not (card.isHidden() and not getattr(card, "wanted", True))
+        ]
+        if (
+            columns == self._columns
+            and len(visible) == self._visible_count
+            and not force
+        ):
             return
         self._columns = columns
+        self._visible_count = len(visible)
         for card in self._cards:
             self._grid.removeWidget(card)
-        row = column = 0
-        for card in self._cards:
-            if card.isHidden() and not getattr(card, "wanted", True):
-                continue
-            self._grid.addWidget(card, row, column)
-            column += 1
-            if column == columns:
-                row, column = row + 1, 0
-        for index in range(max(columns, 3)):
-            self._grid.setColumnStretch(index, 1 if index < columns else 0)
-        rows = row + (1 if column else 0)
+        rows = (len(visible) + columns - 1) // columns if visible else 0
+        for index, card in enumerate(visible):
+            row = index // columns
+            col_in_row = index % columns
+            is_last_row = row == rows - 1
+            cards_in_row = len(visible) - row * columns if is_last_row else columns
+            span = self._GRID_UNITS // cards_in_row
+            self._grid.addWidget(card, row, col_in_row * span, 1, span)
+        for index in range(self._GRID_UNITS):
+            self._grid.setColumnStretch(index, 1)
         for index in range(len(self._cards) + 1):
             self._grid.setRowStretch(index, 1 if index < rows else 0)
 
@@ -749,11 +767,24 @@ class DashPanel(QWidget):
         self._timer.timeout.connect(self._submit)
 
         self.jobs = connector.calculation_jobs
+        self._health_service = None
         self.jobs.finished.connect(self._on_finished)
         connector.document_state.committed.connect(self._on_document_committed)
         connector.opticLoaded.connect(self._on_optic_loaded)
         connector.opticLoaded.connect(self.refresh)
         self.set_theme(self.theme)
+
+    def set_health_service(self, service) -> None:
+        """Attach the shared :class:`HealthService` to sync Dash and status bar."""
+        if self._health_service is service:
+            return
+        if self._health_service is not None:
+            self._health_service.updated.disconnect(self._present_health)
+        self._health_service = service
+        if service is not None:
+            service.updated.connect(self._present_health)
+            if service.checks:
+                self._present_health(service.checks)
 
     # ------------------------------------------------------------------
     # Visibility and refresh scheduling
@@ -860,7 +891,7 @@ class DashPanel(QWidget):
         if not self.jobs.is_current(result.request):
             self.refresh()
             return
-        self.present(result.data)
+        self.present(result.data, document_token=result.request.document)
 
     def _fail(self, message: str) -> None:
         self._set_state("error")
@@ -888,7 +919,7 @@ class DashPanel(QWidget):
     # ------------------------------------------------------------------
     # Presentation
     # ------------------------------------------------------------------
-    def present(self, data: dict) -> None:
+    def present(self, data: dict, document_token=None) -> None:
         """Install a finished calculation into the cards.
 
         Args:
@@ -914,7 +945,11 @@ class DashPanel(QWidget):
         section("mtf", self.mtf_plot.set_data)
         section("system", self._present_system)
         self._present_hero(data.get("hero"), data.get("system"))
-        self._present_health(data.get("health"))
+        health = data.get("health")
+        if health is not None and self._health_service is not None:
+            self._health_service.publish(health, document_token=document_token)
+        else:
+            self._present_health(health)
         merit = data.get("merit")
         merit_card = self.cards["merit"]
         merit_card.wanted = merit is not None or "merit" in errors
