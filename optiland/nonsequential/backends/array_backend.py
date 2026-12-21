@@ -15,7 +15,6 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import (
     DEFAULT_BATCH_SIZE,
-    estimate_bounding_scale,
 )
 from optiland.nonsequential.backends._trace_phases import (
     BounceHits,
@@ -24,6 +23,7 @@ from optiland.nonsequential.backends._trace_phases import (
     apply_roulette,
     begin_trace,
     finalize_trace,
+    nearest_component_hits,
     source_batches,
 )
 from optiland.nonsequential.backends.base import TracerBackend
@@ -229,8 +229,8 @@ class ArrayBackend(TracerBackend):
             The classified hits of this bounce.
         """
         scene = ctx.scene
-        t_min, hit_normals, comp_idx, hit_n_geom = self.intersect_scene(
-            rays, scene.surfaces
+        t_min, hit_normals, comp_idx, hit_n_geom = nearest_component_hits(
+            self, rays, ctx
         )
 
         # Detector intersections (shared with TorchBackend; D-10)
@@ -367,7 +367,7 @@ class ArrayBackend(TracerBackend):
             stats.num_rays_escaped += int(escaped_now.sum())
             stats.total_flux_escaped += float(to_numpy(rays.flux[escaped_now]).sum())
             ctx.path_recorder.log_deaths(rays, escaped_now, "escaped")
-            bounding_scale = estimate_bounding_scale(ctx.scene)
+            bounding_scale = ctx.bounding_scale
             ex = bounding_scale * rays.L
             ey = bounding_scale * rays.M
             ez = bounding_scale * rays.N

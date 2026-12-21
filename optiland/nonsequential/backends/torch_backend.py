@@ -21,8 +21,8 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import (
     DEFAULT_BATCH_SIZE,
-    estimate_bounding_scale,
 )
+from optiland.nonsequential.backends._intersect import SceneIntersector
 from optiland.nonsequential.backends._trace_phases import (
     BounceHits,
     TraceContext,
@@ -30,6 +30,7 @@ from optiland.nonsequential.backends._trace_phases import (
     apply_roulette,
     begin_trace,
     finalize_trace,
+    nearest_component_hits,
     source_batches,
 )
 from optiland.nonsequential.backends.base import TracerBackend
@@ -107,25 +108,11 @@ class TorchBackend(TracerBackend):
         Returns:
             ``(t_min, hit_normals, component_indices, hit_n_geom)``.
         """
-        N = rays.num_rays
-        t_min = be.ones(N) * be.inf
-        hit_normals = be.zeros((N, 3))
-        hit_n_geom = be.zeros((N, 3))
-        comp_indices = np.full(N, -1, dtype=np.int32)
+        return SceneIntersector.from_components(components).intersect(rays)
 
-        for i, comp in enumerate(components):
-            t_c, normals_c, hit_c, n_geom_c = comp.intersect(rays)
-            hit_c_np = to_numpy(hit_c).astype(bool)
-            t_c_np = to_numpy(t_c)
-            better_np = hit_c_np & (t_c_np < to_numpy(t_min))
-            # Update t_min and hit_normals via be.where (stays in graph)
-            better = be.array(better_np)
-            t_min = be.where(better, t_c, t_min)
-            hit_normals = be.where(better[:, None], normals_c, hit_normals)
-            hit_n_geom = be.where(better[:, None], n_geom_c, hit_n_geom)
-            comp_indices = np.where(better_np, i, comp_indices)
-
-        return t_min, hit_normals, comp_indices, hit_n_geom
+    # The trace loop uses its per-trace SceneIntersector in place of this
+    # method; a subclass that overrides it is honoured instead.
+    intersect_scene._uses_scene_intersector = True
 
     def trace(
         self,
@@ -257,8 +244,8 @@ class TorchBackend(TracerBackend):
             The classified hits of this bounce (masks as NumPy arrays).
         """
         scene = ctx.scene
-        t_min, hit_normals, comp_idx, hit_n_geom = self.intersect_scene(
-            rays, scene.surfaces
+        t_min, hit_normals, comp_idx, hit_n_geom = nearest_component_hits(
+            self, rays, ctx
         )
 
         # Detector intersections. Dispatch is numpy; t stays
@@ -408,7 +395,7 @@ class TorchBackend(TracerBackend):
             stats.total_flux_escaped += float(to_numpy(rays.flux)[escaped_np].sum())
             ctx.path_recorder.log_deaths(rays, escaped_np, "escaped")
             escaped = be.array(escaped_np)
-            bs = estimate_bounding_scale(ctx.scene)
+            bs = ctx.bounding_scale
             rays.x = be.where(escaped, rays.x + bs * rays.L, rays.x)
             rays.y = be.where(escaped, rays.y + bs * rays.M, rays.y)
             rays.z = be.where(escaped, rays.z + bs * rays.N, rays.z)

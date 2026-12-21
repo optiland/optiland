@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import numpy as np
-
+from optiland.nonsequential.backends._intersect import SceneIntersector
 from optiland.nonsequential.backends.array_backend import ArrayBackend
 from optiland.nonsequential.rng import NSQRng
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from optiland.nonsequential.components.base import BaseComponent
     from optiland.nonsequential.ray_bundle import NSQRayBundle
 
@@ -48,6 +49,11 @@ class NumpyBackend(ArrayBackend):
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Find nearest intersection of each ray with all scene components.
 
+        The trace loop itself uses the per-trace
+        :class:`~optiland.nonsequential.backends._intersect.SceneIntersector`
+        on its context; this standalone entry point builds one for the given
+        components.
+
         Args:
             rays: Current ray bundle (NumPy arrays).
             components: List of scene components.
@@ -55,21 +61,11 @@ class NumpyBackend(ArrayBackend):
         Returns:
             ``(t_min, hit_normals, component_indices, hit_n_geom)``.
         """
-        N = rays.num_rays
-        t_min = np.full(N, np.inf)
-        hit_normals = np.zeros((N, 3))
-        hit_n_geom = np.zeros((N, 3))
-        comp_indices = np.full(N, -1, dtype=np.int32)
+        return SceneIntersector.from_components(components).intersect(rays)
 
-        for i, comp in enumerate(components):
-            t_c, normals_c, hit_c, n_geom_c = comp.intersect(rays)
-            better = hit_c & (t_c < t_min)
-            t_min = np.where(better, t_c, t_min)
-            hit_normals = np.where(better[:, None], normals_c, hit_normals)
-            hit_n_geom = np.where(better[:, None], n_geom_c, hit_n_geom)
-            comp_indices = np.where(better, i, comp_indices)
-
-        return t_min, hit_normals, comp_indices, hit_n_geom
+    # The trace loop uses its per-trace SceneIntersector in place of this
+    # method; a subclass that overrides it is honoured instead.
+    intersect_scene._uses_scene_intersector = True
 
     def _maybe_compact(self, rays: NSQRayBundle) -> NSQRayBundle:
         """Compact dead rays after every bounce for the NumPy fast path.

@@ -20,8 +20,10 @@ import numpy as np
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import (
     distribute_ray_budget,
+    estimate_bounding_scale,
     get_detector_names,
 )
+from optiland.nonsequential.backends._intersect import SceneIntersector
 from optiland.nonsequential.diagnostics import build_diagnostics
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.path_recording import PathRecorder
@@ -136,6 +138,8 @@ class TraceContext:
         total_flux_in: Total launched flux.
         num_rays_total: Total launched rays.
         t_start: Trace start time.
+        intersector: Batched nearest-hit intersection over the scene's
+            components, with transforms and parameters cached for this trace.
     """
 
     scene: NSQScene
@@ -149,8 +153,43 @@ class TraceContext:
     total_flux_in: float
     num_rays_total: int
     t_start: float
+    intersector: SceneIntersector
     stats: TraceStats = field(default_factory=TraceStats)
     ids: RayIdCounter = field(default_factory=RayIdCounter)
+    _bounding_scale: float | None = None
+
+    @property
+    def bounding_scale(self) -> float:
+        """Scene bounding-box diagonal, computed once per trace.
+
+        Returns:
+            See :func:`~optiland.nonsequential._utils.estimate_bounding_scale`.
+        """
+        if self._bounding_scale is None:
+            self._bounding_scale = estimate_bounding_scale(self.scene)
+        return self._bounding_scale
+
+
+def nearest_component_hits(
+    backend: object, rays: NSQRayBundle, ctx: TraceContext
+) -> tuple[Any, Any, np.ndarray, Any]:
+    """Each ray's nearest component hit for one bounce.
+
+    Uses the per-trace :class:`SceneIntersector` unless ``backend`` is a
+    subclass that overrides ``intersect_scene``, which is then honoured.
+
+    Args:
+        backend: The tracing backend.
+        rays: Current ray bundle.
+        ctx: Trace context.
+
+    Returns:
+        ``(t_min, hit_normals, component_indices, hit_n_geom)``.
+    """
+    impl = getattr(type(backend), "intersect_scene", None)
+    if impl is None or getattr(impl, "_uses_scene_intersector", False):
+        return ctx.intersector.intersect(rays)
+    return backend.intersect_scene(rays, ctx.scene.surfaces)
 
 
 def begin_trace(
@@ -192,6 +231,7 @@ def begin_trace(
     # The reference engines evaluate media and coatings exactly; they never
     # read the IR tables, so they skip building them.
     ir = lower(scene, strict=False, tables=False)
+    intersector = SceneIntersector.from_ir(ir, scene.surfaces)
     t_start = time.perf_counter()
     # Float-cast for stats / kill-threshold; source.generate() uses the
     # raw total_flux (may be a torch Tensor for autograd).
@@ -211,6 +251,7 @@ def begin_trace(
         total_flux_in=total_flux_in,
         num_rays_total=num_rays_total,
         t_start=t_start,
+        intersector=intersector,
     )
 
 

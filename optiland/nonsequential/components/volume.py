@@ -244,6 +244,7 @@ class _DetachedProxy:
         self.geometry = geometry
 
     intersect = BaseComponent.intersect
+    _intersect_with_transform = BaseComponent._intersect_with_transform
 
 
 def _detached_cs(cs: object) -> object:

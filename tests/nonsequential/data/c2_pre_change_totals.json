@@ -1,0 +1,642 @@
+{
+ "conformance/absorbing_slab": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.3190532288309417,
+    "data_weighted": 0.4761904336748709,
+    "num_rays_hit": 40000,
+    "total_flux": 0.3190532288309417
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.6809467711690516,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.3190532288309417,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/ar_coating": {
+  "detectors": {
+   "R": {
+    "data_sum": 0.019450000000000005,
+    "data_weighted": 0.02910156250000001,
+    "num_rays_hit": 778,
+    "total_flux": 0.019450000000000005
+   },
+   "T": {
+    "data_sum": 0.9781216622173721,
+    "data_weighted": 1.4596145631292037,
+    "num_rays_hit": 39222,
+    "total_flux": 0.9781216622173721
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0024283377826210747,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.997571662217372,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/bench_cavity": {
+  "detectors": {
+   "D": {
+    "data_sum": 2.7179406272,
+    "data_weighted": 3.5616025202035977,
+    "num_rays_hit": 55468,
+    "total_flux": 2.7179406272
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 20000,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.1426863250222778,
+  "total_flux_detected": 2.7179406272,
+  "total_flux_escaped": 0.8573136749777223,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 2.7179406272
+ },
+ "conformance/bench_lens": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.923325,
+    "data_weighted": 1.3850107743213214,
+    "num_rays_hit": 36933,
+    "total_flux": 0.923325
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 72,
+  "num_rays_escaped": 2995,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.923325,
+  "total_flux_escaped": 0.07487500000000002,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0017999999999999997,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/bench_surface_count": {
+  "detectors": {
+   "D": {
+    "data_sum": 1.0,
+    "data_weighted": 1.4989776357413196,
+    "num_rays_hit": 40000,
+    "total_flux": 1.0
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 1.0,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/fresnel_sweep": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.9464124957788493,
+    "data_weighted": 1.398581461165207,
+    "num_rays_hit": 37859,
+    "total_flux": 0.9464124957788493
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 2141,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 6.250422113795269e-05,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9464124957788493,
+  "total_flux_escaped": 0.05352500000000002,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/gradient_absorption_k": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.3190532288309487,
+    "data_weighted": 0.4761845053539931,
+    "num_rays_hit": 10000,
+    "total_flux": 0.3190532288309487
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 10000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.6809467711690516,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.3190532288309487,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/gradient_scatter_reflective": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.9998000000000009,
+    "data_weighted": 1.4916992813913392,
+    "num_rays_hit": 9998,
+    "total_flux": 0.9998000000000009
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 2,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 10000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9998000000000009,
+  "total_flux_escaped": 0.0002,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/gradient_scatter_refractive": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.6531600051284308,
+    "data_weighted": 0.9746564877274886,
+    "num_rays_hit": 8267,
+    "total_flux": 0.6531600051284308
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 1733,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 10000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.02083999487157083,
+  "total_flux_coating": 0.2978,
+  "total_flux_detected": 0.6531600051284308,
+  "total_flux_escaped": 0.028200000000000003,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/inverse_square": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.12324999999999996,
+    "data_weighted": 0.18454531249999995,
+    "num_rays_hit": 2465,
+    "total_flux": 0.12324999999999996
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 37535,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.12324999999999996,
+  "total_flux_escaped": 1.8767500000000006,
+  "total_flux_in": 2.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/lambertian_cos4": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.35597499999999915,
+    "data_weighted": 0.5316962499999989,
+    "num_rays_hit": 14239,
+    "total_flux": 0.35597499999999915
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 25761,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.35597499999999915,
+  "total_flux_escaped": 0.6440250000000002,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/thin_lens_focus": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.9154516808830031,
+    "data_weighted": 1.3719570150964469,
+    "num_rays_hit": 36624,
+    "total_flux": 0.9154516808830031
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 52,
+  "num_rays_escaped": 3324,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.000161574997262533,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9154516808830031,
+  "total_flux_escaped": 0.08308737692338597,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.001299367196348565,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/tir_critical_angle": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.7663249999999886,
+    "data_weighted": 1.2061332031249818,
+    "num_rays_hit": 30653,
+    "total_flux": 0.7663249999999886
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 9347,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.7663249999999886,
+  "total_flux_escaped": 0.23367500000000008,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "conformance/window_transmittance": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.9184202364605504,
+    "data_weighted": 1.3719611172266504,
+    "num_rays_hit": 36749,
+    "total_flux": 0.9184202364605504
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 3251,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 40000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0003301459978922582,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9184202364605504,
+  "total_flux_escaped": 0.08124961754156025,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "extra/absorber_lens": {
+  "detectors": {
+   "D1": {
+    "data_sum": 0.02477924099664482,
+    "data_weighted": 0.03743226839890542,
+    "num_rays_hit": 496,
+    "total_flux": 0.02477924099664482
+   }
+  },
+  "num_rays_absorbed": 19483,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 21,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.9741485134180282,
+  "total_flux_bulk_absorbed": 2.2245585327239234e-05,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.02477924099664482,
+  "total_flux_escaped": 0.0010500000000000002,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "extra/baffles": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.07081500000000002,
+    "data_weighted": 0.10619118055555557,
+    "num_rays_hit": 1497,
+    "total_flux": 0.07081500000000002
+   }
+  },
+  "num_rays_absorbed": 18293,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 210,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.748775,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.174345675,
+  "total_flux_detected": 0.07081500000000002,
+  "total_flux_escaped": 0.006064325000000001,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "extra/ball_lens": {
+  "detectors": {
+   "B": {
+    "data_sum": 0.05446220384867889,
+    "data_weighted": 0.08210228685647183,
+    "num_rays_hit": 1092,
+    "total_flux": 0.05446220384867889
+   },
+   "D": {
+    "data_sum": 0.4436443477816818,
+    "data_weighted": 0.6646632749022015,
+    "num_rays_hit": 8887,
+    "total_flux": 0.4436443477816818
+   }
+  },
+  "num_rays_absorbed": 1244,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 8777,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.062102474685396813,
+  "total_flux_bulk_absorbed": 0.0015308288864706546,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.4981065516303607,
+  "total_flux_escaped": 0.43826014479777187,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "extra/curved_mirrors": {
+  "detectors": {
+   "B": {
+    "data_sum": 0.12995999999999955,
+    "data_weighted": 0.15884474999999945,
+    "num_rays_hit": 4275,
+    "total_flux": 0.12995999999999955
+   },
+   "D": {
+    "data_sum": 0.6468502500000078,
+    "data_weighted": 1.1950917617187644,
+    "num_rays_hit": 15131,
+    "total_flux": 0.6468502500000078
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 594,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.20603503,
+  "total_flux_detected": 0.7768102500000074,
+  "total_flux_escaped": 0.01715472,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "extra/rotated_world": {
+  "detectors": {
+   "D1": {
+    "data_sum": 0.9149203695529973,
+    "data_weighted": 1.3734432434355526,
+    "num_rays_hit": 18315,
+    "total_flux": 0.9149203695529973
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 1685,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0009056689754353994,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9149203695529973,
+  "total_flux_escaped": 0.0841739614715673,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "extra/shallow_depth": {
+  "detectors": {
+   "D1": {
+    "data_sum": 0.0,
+    "data_weighted": 0.0,
+    "num_rays_hit": 0,
+    "total_flux": 0.0
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 10000,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 10000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.0,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 1.0000000000000002,
+  "total_flux_tapped": 0.0
+ },
+ "extra/splitting_lens": {
+  "detectors": {
+   "D1": {
+    "data_sum": 0.916240516064738,
+    "data_weighted": 1.3749351563295442,
+    "num_rays_hit": 5010,
+    "total_flux": 0.916240516064738
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 9990,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 5000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0009075681506329685,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.916240516064738,
+  "total_flux_escaped": 0.08285191578462905,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "ir/cemented_doublet": {
+  "detectors": {
+   "B": {
+    "data_sum": 0.09820457619703163,
+    "data_weighted": 0.14717186335346738,
+    "num_rays_hit": 1971,
+    "total_flux": 0.09820457619703163
+   },
+   "D": {
+    "data_sum": 0.8986259298657296,
+    "data_weighted": 1.346543541310767,
+    "num_rays_hit": 18029,
+    "total_flux": 0.8986259298657296
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0031694939372386923,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9968305060627612,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "ir/coated_window": {
+  "detectors": {
+   "R": {
+    "data_sum": 0.058785843864922215,
+    "data_weighted": 0.08806451915049902,
+    "num_rays_hit": 1193,
+    "total_flux": 0.058785843864922215
+   },
+   "T": {
+    "data_sum": 0.9300989267020728,
+    "data_weighted": 1.393234499365338,
+    "num_rays_hit": 18807,
+    "total_flux": 0.9300989267020728
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.000711272700546335,
+  "total_flux_coating": 0.010400796002263632,
+  "total_flux_detected": 0.9888847705669951,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "ir/polychromatic_lens": {
+  "detectors": {
+   "B": {
+    "data_sum": 0.08426437099840639,
+    "data_weighted": 0.12638671059395196,
+    "num_rays_hit": 1687,
+    "total_flux": 0.08426437099840639
+   },
+   "D": {
+    "data_sum": 0.9136584774038641,
+    "data_weighted": 1.3685442979154225,
+    "num_rays_hit": 18292,
+    "total_flux": 0.9136584774038641
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 21,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0010305230772783911,
+  "total_flux_coating": 0.0,
+  "total_flux_detected": 0.9979228484022704,
+  "total_flux_escaped": 0.00104662852045306,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "ir/scattering_lens": {
+  "detectors": {
+   "B": {
+    "data_sum": 0.12598217497643643,
+    "data_weighted": 0.1883562058280942,
+    "num_rays_hit": 2646,
+    "total_flux": 0.12598217497643643
+   },
+   "D": {
+    "data_sum": 0.7692170178161647,
+    "data_weighted": 1.1521571452530195,
+    "num_rays_hit": 15697,
+    "total_flux": 0.7692170178161647
+   }
+  },
+  "num_rays_absorbed": 1390,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 267,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.06224502449731346,
+  "total_flux_bulk_absorbed": 0.0011559162768558094,
+  "total_flux_coating": 0.02943186348249113,
+  "total_flux_detected": 0.8951991927926011,
+  "total_flux_escaped": 0.011968002950737624,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ },
+ "ir/spectral_mirror": {
+  "detectors": {
+   "D": {
+    "data_sum": 0.8179128043113657,
+    "data_weighted": 1.2252633807017261,
+    "num_rays_hit": 20000,
+    "total_flux": 0.8179128043113657
+   }
+  },
+  "num_rays_absorbed": 0,
+  "num_rays_depth_killed": 0,
+  "num_rays_escaped": 0,
+  "num_rays_flux_killed": 0,
+  "num_rays_total": 20000,
+  "total_flux_absorbed": 0.0,
+  "total_flux_bulk_absorbed": 0.0,
+  "total_flux_coating": 0.1820871956886338,
+  "total_flux_detected": 0.8179128043113657,
+  "total_flux_escaped": 0.0,
+  "total_flux_in": 1.0,
+  "total_flux_lost": 0.0,
+  "total_flux_tapped": 0.0
+ }
+}

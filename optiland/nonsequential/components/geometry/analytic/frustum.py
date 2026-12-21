@@ -52,6 +52,22 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         self.z_front = as_param(z_front)
         self.z_back = as_param(z_back)
 
+    @staticmethod
+    def _is_degenerate(h: float) -> bool:
+        """Return True for a zero-height frustum (no lateral surface).
+
+        A hook so the batched intersection kernel, which evaluates many
+        non-degenerate frustums at once with array-valued parameters, can
+        skip this scalar check.
+
+        Args:
+            h: Axial height ``z_back - z_front`` [mm].
+
+        Returns:
+            True if ``|h| < 1e-15``.
+        """
+        return bool(abs(h) < 1e-15)
+
     def ray_intersect(
         self,
         origins: np.ndarray,
@@ -87,7 +103,7 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         dx, dy, dz = directions[:, 0], directions[:, 1], directions[:, 2]
 
         h = self.z_back - self.z_front  # axial height [mm]
-        if abs(h) < 1e-15:
+        if self._is_degenerate(h):
             # Degenerate frustum (zero height) -- no lateral surface to hit
             N = origins.shape[0]
             return (
