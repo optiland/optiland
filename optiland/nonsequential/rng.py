@@ -126,9 +126,10 @@ def _pcg32_advance(
     """Closed-form ``state`` after ``delta`` LCG steps (PCG32 jump-ahead).
 
     Uses the standard doubling identity for ``state_k = mult^k * state_0 +
-    inc * (mult^k - 1) / (mult - 1)`` in O(64) fixed vectorized iterations,
-    so the result is a pure function of ``(state, delta)`` -- no sequential
-    per-step state advance is needed.
+    inc * (mult^k - 1) / (mult - 1)`` in at most 64 vectorized iterations
+    (it stops once every ``delta`` is exhausted, which leaves the result
+    bit-identical), so the result is a pure function of ``(state, delta)``
+    with no sequential per-step state advance.
 
     Args:
         state: uint64 array, the step-0 state.
@@ -151,6 +152,9 @@ def _pcg32_advance(
         cur_plus = (cur_mult + _U64_1) * cur_plus
         cur_mult = cur_mult * cur_mult
         d = d >> _U64_1
+        if not d.any():
+            # Remaining iterations only update cur_*, which no longer feeds acc_*.
+            break
     return acc_mult * state + acc_plus
 
 

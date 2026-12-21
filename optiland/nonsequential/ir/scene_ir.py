@@ -18,7 +18,24 @@ from optiland.nonsequential.ir.tables import AngularSpectralTable, SpectralTable
 # Primitive geometry kinds this revamp's lowering knows how to produce.
 # "mesh" is included for completeness but requires the optional trimesh
 # dependency to round-trip back into a live MeshGeometry.
-PrimitiveKind = Literal["conic", "plane", "annulus", "frustum", "sphere", "mesh"]
+PrimitiveKind = Literal[
+    "conic",
+    "plane",
+    "annulus",
+    "frustum",
+    "sphere",
+    "mesh",
+    "bspline_sag",
+    "sag_newton",
+]
+
+# Kinds only the reference engines can trace. ``"sag_newton"`` carries a live
+# Python object (``params["reference"]``) because its surface is defined by
+# arbitrary Newton-solved sag code, so it has no JSON form and a plugin
+# backend cannot read it; a plugin's ``unsupported()`` reports every
+# primitive whose kind is in this set. The reference engines trace them
+# through the live component, so their ``unsupported()`` stays the default.
+REFERENCE_ONLY_KINDS: frozenset[str] = frozenset({"sag_newton"})
 
 # Which physical interaction a primitive's hit dispatches to, independent of
 # any BsdfIR scatter overlay. A future BSDF-lobe rework could fold
@@ -31,7 +48,7 @@ EmitterKind = Literal["point", "collimated", "extended"]
 SensorKind = Literal["irradiance", "spectral", "far_field", "ray_database"]
 
 
-IR_SCHEMA_VERSION: int = 3
+IR_SCHEMA_VERSION: int = 4
 """Current :class:`SceneIR` schema version.
 
 Bumped on any field change to the IR dataclasses; each bump gets a line in
@@ -62,7 +79,12 @@ class PrimitiveIR:
             may be plain floats or backend arrays (a differentiable
             ``torch.Tensor`` stays attached; the translatability checklist
             only forbids closures and stateful objects, not autograd-carrying
-            arrays).
+            arrays). For ``"bspline_sag"``: ``{"radius", "conic", "domain",
+            "coefficients", "aperture_radius"}``, with ``domain`` the
+            ``(x0, x1, y0, y1)`` rectangle and ``coefficients`` the
+            ``(ny, nx)`` control net. For ``"sag_newton"``: ``{"reference",
+            "aperture_radius"}``, where ``reference`` is the live geometry
+            object: reference engines only, not JSON-serializable.
         bsdf: Attached scatter model, if any (``BsdfIR(kind="none")`` when
             the surface is bare specular/refractive/absorbing).
         interior_medium_id: Deprecated alias of ``back_medium_id``, kept so

@@ -63,6 +63,11 @@ class ConversionReport:
             explicitly set in the sequential system and had to be estimated
             from paraxial ray heights (or, failing that, a fixed 10 mm
             fallback) rather than read directly.
+        freeform_surfaces: Names of surfaces converted through
+            :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`
+            (Zernike, polynomial, Chebyshev, B-spline and grid-sag surfaces).
+            They are traced with the sequential geometry itself; the lens
+            edge stays a cylinder at the mean rim sag.
         polarization_dropped: True if any sequential surface had a
             polarization-sensitive (Jones-matrix) coating -- NSQ rays carry
             no polarization state, so these are dropped entirely, not
@@ -74,6 +79,7 @@ class ConversionReport:
     mirror_reflectance_defaulted: list[str] = _dc_field(default_factory=list)
     estimated_apertures: list[str] = _dc_field(default_factory=list)
     polarization_dropped: bool = False
+    freeform_surfaces: list[str] = _dc_field(default_factory=list)
 
     def summary(self) -> str:
         """Human-readable multi-line summary of everything dropped/approximated.
@@ -105,6 +111,12 @@ class ConversionReport:
                 f"Apertures estimated (not explicitly set) "
                 f"({len(self.estimated_apertures)}): "
                 f"{', '.join(self.estimated_apertures)}"
+            )
+        if self.freeform_surfaces:
+            lines.append(
+                f"Freeform surfaces traced through the sequential geometry "
+                f"({len(self.freeform_surfaces)}): "
+                f"{', '.join(self.freeform_surfaces)}"
             )
         if self.polarization_dropped:
             lines.append(
@@ -185,8 +197,10 @@ def sequential_to_nonsequential(
 
     Raises:
         ConversionError: If any surface has an unsupported geometry type
-            (coordinate breaks, diffraction gratings, NURBS, Zernike freeforms,
-            or lens elements with more than 3 surfaces).
+            (coordinate breaks, diffraction gratings, toroids, or lens
+            elements with more than 3 surfaces). Zernike, polynomial,
+            Chebyshev, B-spline and grid-sag surfaces are converted through
+            :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`.
 
     Warns:
         UserWarning: NSQ surfaces with no carried-over coating apply bare
@@ -345,13 +359,8 @@ def _check_geometry(surf, index: int) -> None:
         "DiffractionGrating",
         "PlaneGrating",
         "StandardGrating",
-        "GridSag",
+        "StandardGratingGeometry",
         "NURBS",
-        "ZernikeStandardSag",
-        "ZernikeStandardPhase",
-        "ZernikeGeometry",
-        "ChebyshevGeometry",
-        "PolynomialGeometry",
         "BionicGeometry",
         "ToroidalGeometry",
     }
@@ -361,6 +370,35 @@ def _check_geometry(surf, index: int) -> None:
             f"Surface {index} has geometry type '{geo_type}' which is not "
             "supported by the sequential-to-NSQ converter."
         )
+
+
+def _freeform_geometry(surf) -> object | None:
+    """Return the surface's sequential geometry if it needs the adapter.
+
+    Args:
+        surf: Sequential Surface object.
+
+    Returns:
+        The geometry for a Zernike, polynomial, Chebyshev, B-spline or
+        grid-sag surface, else ``None`` (the conic path handles it).
+    """
+    from optiland.geometries import (  # noqa: PLC0415
+        BSplineSagGeometry,
+        ChebyshevPolynomialGeometry,
+        GridSagGeometry,
+        PolynomialGeometry,
+        ZernikePolynomialGeometry,
+    )
+
+    geo = surf.geometry
+    adapted = (
+        BSplineSagGeometry,
+        ChebyshevPolynomialGeometry,
+        GridSagGeometry,
+        PolynomialGeometry,
+        ZernikePolynomialGeometry,
+    )
+    return geo if isinstance(geo, adapted) else None
 
 
 def _is_reflective(surf) -> bool:
@@ -441,7 +479,7 @@ def _surface_radius(surf) -> float:
     Returns:
         Radius of curvature [mm]. inf for a plane.
     """
-    r = surf.geometry.radius
+    r = getattr(surf.geometry, "radius", float("inf"))
     try:
         return float(r.item())
     except AttributeError:
@@ -564,9 +602,23 @@ def _add_mirror(scene, optic, surf, elem_idx: int, report: ConversionReport) -> 
         report.estimated_apertures.append(name)
     reflectance = _mirror_reflectance(surf, elem_idx, report)
 
+    geometry = _freeform_geometry(surf)
+    surface_cfg = None
+    if geometry is not None:
+        from optiland.nonsequential.components.configs import (  # noqa: PLC0415
+            SurfaceConfig,
+        )
+
+        surface_cfg = SurfaceConfig(geometry=geometry)
+        report.freeform_surfaces.append(name)
+
     cs = CoordinateSystem(z=z)
     config = MirrorConfig(
-        radius=radius, reflectance=reflectance, conic=conic, aperture_radius=ap_r
+        radius=radius,
+        reflectance=reflectance,
+        conic=conic,
+        aperture_radius=ap_r,
+        surface=surface_cfg,
     )
     scene.add_mirror(name, cs, config)
 
@@ -677,11 +729,16 @@ def _surface_config_with_coating(
     from optiland.nonsequential.components.configs import SurfaceConfig  # noqa: PLC0415
 
     coating = _surface_coating(surf)
+    geometry = _freeform_geometry(surf)
+    if geometry is not None:
+        report.freeform_surfaces.append(name)
     if coating is not None:
         report.coated_surfaces.append(name)
-        return SurfaceConfig(coating=coating)
-    report.uncoated_surfaces.append(name)
-    return None
+    else:
+        report.uncoated_surfaces.append(name)
+    if coating is None and geometry is None:
+        return None
+    return SurfaceConfig(coating=coating, geometry=geometry)
 
 
 def _add_doublet(

@@ -135,6 +135,38 @@ class _MediumRegistry:
         return self._index[key]
 
 
+def _lower_adapter(adapter: object) -> tuple[str, dict[str, Any]]:
+    """Lower a ``SequentialGeometryAdapter`` to ``bspline_sag`` or ``sag_newton``.
+
+    A B-spline sag surface is fully described by its coefficients, so it
+    lowers to data any backend can read. Every other adapted geometry lowers
+    to ``"sag_newton"``, which keeps the adapter itself as an opaque
+    ``reference`` for the reference engines (see
+    :data:`~optiland.nonsequential.ir.scene_ir.REFERENCE_ONLY_KINDS`).
+
+    Args:
+        adapter: The adapter of a scene surface.
+
+    Returns:
+        ``(kind, params)``.
+    """
+    from optiland.geometries.bspline_sag import BSplineSagGeometry  # noqa: PLC0415
+
+    geom = adapter.geometry
+    if isinstance(geom, BSplineSagGeometry):
+        return "bspline_sag", {
+            "radius": geom.radius,
+            "conic": geom.k,
+            "domain": list(geom.domain),
+            "coefficients": geom.coefficients,
+            "aperture_radius": adapter.aperture_radius,
+        }
+    return "sag_newton", {
+        "reference": adapter,
+        "aperture_radius": adapter.aperture_radius,
+    }
+
+
 def _lower_geometry(geometry: object) -> tuple[str, dict[str, Any]]:
     """Map a live ``ComponentGeometry`` to an (IR kind, params) pair.
 
@@ -148,6 +180,9 @@ def _lower_geometry(geometry: object) -> tuple[str, dict[str, Any]]:
     Raises:
         TypeError: If no lowering is registered for this geometry type.
     """
+    from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+        SequentialGeometryAdapter,
+    )
     from optiland.nonsequential.components.geometry.analytic.annulus import (  # noqa: PLC0415
         AnnularPlaneGeometry,
     )
@@ -209,6 +244,8 @@ def _lower_geometry(geometry: object) -> tuple[str, dict[str, Any]]:
             "vertices": np.asarray(mesh.vertices, dtype=np.float64).tolist(),
             "faces": np.asarray(mesh.faces, dtype=np.int64).tolist(),
         }
+    if isinstance(geometry, SequentialGeometryAdapter):
+        return _lower_adapter(geometry)
     raise TypeError(
         f"No scene-IR lowering registered for geometry type {type(geometry).__name__}."
     )

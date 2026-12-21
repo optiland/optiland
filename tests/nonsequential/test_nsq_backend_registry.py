@@ -76,8 +76,8 @@ def plugin(monkeypatch):
 
 def test_schema_version_defaults_and_round_trips():
     ir = lower(_scene())
-    assert ir.schema_version == IR_SCHEMA_VERSION == 3
-    assert scene_ir_from_dict(scene_ir_to_dict(ir)).schema_version == 3
+    assert ir.schema_version == IR_SCHEMA_VERSION == 4
+    assert scene_ir_from_dict(scene_ir_to_dict(ir)).schema_version == 4
     assert replace(ir, schema_version=7).schema_version == 7
     assert isinstance(ir, SceneIR)
 

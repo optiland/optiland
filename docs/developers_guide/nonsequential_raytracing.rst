@@ -108,6 +108,39 @@ versions while NSQ is pre-release.
 
 - **2**: ``SceneIR.schema_version`` introduced (version 1 is the implicit,
   unversioned shape before it).
+- **3**: the IR is self-sufficient for a table-based backend.
+  ``MediumIR.n_table``/``k_table`` (``SpectralTable``);
+  ``PrimitiveIR.coating_front``/``coating_back`` (``AngularSpectralTable``,
+  uniform in cos AOI) and ``mirror_reflectance``, all checked at grid
+  midpoints when lowered. ``PrimitiveIR.front_medium_id``/``back_medium_id``
+  are authoritative (``n_geom`` points from front to back);
+  ``exterior_medium_id``/``interior_medium_id`` remain as aliases.
+  ``SceneIR.volumes`` is populated from validated ``Volume`` objects, and
+  ``PrimitiveIR.volume_id`` is set.
+- **4**: ``PrimitiveIR.kind`` gains ``"bspline_sag"`` (params ``radius``,
+  ``conic``, ``domain``, ``coefficients``, ``aperture_radius``) and
+  ``"sag_newton"`` (params ``reference``, ``aperture_radius``): the opaque
+  kind for any other freeform face adapted from a sequential geometry. It is
+  listed in ``REFERENCE_ONLY_KINDS``: only the reference engines trace it, a
+  plugin's ``unsupported()`` reports it, and it has no JSON form.
+
+**Conformance kit.** ``optiland.nonsequential.testing`` checks a backend
+against the reference engines. ``run_conformance(backend, "forward")`` traces
+every ``conformance_scenes()`` entry with NumPy and with ``backend`` and
+compares the detector maps bin by bin with ``compare_results``: per-bin
+``z = (a - b) / sqrt(var_a + var_b)`` over lit bins, passing when the fraction
+of ``|z| > 4`` is at most ``1e-3`` plus three binomial standard errors, the
+pooled chi-square p-value is at least ``1e-4``, and both energy ledgers close
+within ``1e-9``. ``run_conformance(backend, "gradient")`` compares analytic
+gradients with common-random-numbers finite differences. A plugin calls these
+from its own CI; ``seed_offset != 0`` checks it against independent samples.
+
+The per-bin ``variance`` maps (``IrradianceMap``, ``FarFieldPattern``,
+``SpectralResult``) use ``flux_sq - flux**2 / N``, which assumes each ray
+lands in a bin at most once. A ray that hits the same bin several times (for
+example through a transmissive ``absorb=False`` detector inside a cavity)
+makes its contributions correlated, and the estimate understates the
+variance.
 
 .. _nsq_megakernel:
 
@@ -474,6 +507,46 @@ warning text.
    - **Rotation angles** (``rx``, ``ry``, ``rz``) are in **radians**.
    - The trace loop is **radiometric** (watts); photometric quantities
      (lumens, lux) go through the conversion layer described in the materials/units section above.
+
+.. _nsq_optim:
+
+16. Optimization (C6a)
+------------------------
+
+``optiland.nonsequential.optim`` closes the loop for gradient-based design on
+the Torch backend (``be.set_backend("torch")``):
+
+- **Losses** read the attached detector buffer, so the gradient flows through
+  the detector's ``bilinear`` or ``gaussian`` splat (a ``hard`` detector has no
+  gradient): ``target_irradiance_loss(result, detector, target, metric="mse"|"kl",
+  normalize=True)``, ``uniformity_loss`` (squared coefficient of variation)
+  and ``efficiency`` (detected over launched flux; minimize ``1 - efficiency``).
+  ``target`` may be a callable ``(ny, nx) -> array`` so a coarse-to-fine
+  schedule can change the detector resolution.
+- **NSQOptimizationProblem** rebuilds the scene from ``params`` every step
+  (``scene_fn(params, stage)``), traces, scores, back-propagates and updates.
+  ``seed_schedule="fresh"`` uses ``seed + step``; ``"fixed"`` reuses ``seed``
+  (common random numbers). With a fixed seed the merit is deterministic, and its
+  optimum is only valid for that sample.
+- **ray_schedule** maps step indices to ``num_rays``, ``resolution`` and
+  ``refine``. ``refine`` calls ``BSplineSagGeometry.refine`` on the named
+  coefficient parameter, which is exact, so the loss is continuous across it.
+  The parameter tensor is replaced, so the optimizer is re-created over the
+  new tensors and Adam moments restart at each refinement.
+
+.. code-block:: python
+
+    problem = NSQOptimizationProblem(
+        scene_fn,                      # (params, stage) -> NSQScene
+        {"coeffs": np.zeros((4, 4))},
+        lambda r: target_irradiance_loss(r, "D", target),
+        num_rays=20_000,
+        resolution=16,
+        ray_schedule={
+            20: {"num_rays": 50_000, "resolution": 32, "refine": {"coeffs": 2}},
+        },
+    )
+    history = problem.run(steps=60, lr=0.05)
 
 References
 ----------

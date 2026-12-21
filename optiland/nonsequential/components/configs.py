@@ -57,6 +57,19 @@ class SurfaceConfig:
             degraded to its scalar average. Ignored on absorbing surfaces.
         aperture_radius: Semi-diameter override [mm].  Overrides the aperture
             computed from the compound config.
+        geometry: A freeform face replacing the conic this compound would
+            build for the surface. Either a
+            :class:`~optiland.nonsequential.components.geometry.base.ComponentGeometry`
+            used as given, or a sequential ``optiland.geometries`` geometry
+            (``BSplineSagGeometry``, ``ZernikePolynomialGeometry``, ...), which
+            is wrapped in a
+            :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`
+            clipped to the face's aperture radius. The face's radius and conic
+            fields are then ignored. Lens edges stay cylindrical frustums that
+            meet the face at the aperture radius: a freeform rim is not
+            planar, so the edge uses the mean sag on the rim ring. Used by
+            ``Lens``, ``Doublet`` and ``Mirror`` surfaces that have a face.
+            Default ``None`` keeps the conic.
         interaction: Force a specific interaction type on this surface.
         reflectance: Required when ``interaction`` selects
             ``InteractionType.REFLECTIVE``: a constant in [0, 1], a
@@ -72,6 +85,7 @@ class SurfaceConfig:
     aperture_radius: float | None = None
     interaction: InteractionType | None = None
     reflectance: object | None = None  # float | Callable | BaseCoating
+    geometry: object | None = None  # ComponentGeometry | optiland.geometries geometry
 
 
 @dataclass

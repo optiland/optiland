@@ -96,8 +96,26 @@ class BaseComponent(ABC):
                     surface normal in global frame, shape (N, 3). See
                     :meth:`ComponentGeometry.ray_intersect`.
         """
-        translation, rot = _get_transform(self.cs)
+        return self._intersect_with_transform(rays, *_get_transform(self.cs))
 
+    def _intersect_with_transform(
+        self, rays: NSQRayBundle, translation: np.ndarray, rot: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """:meth:`intersect` with the local-to-global transform given.
+
+        The trace loop caches each component's transform once per trace
+        (it cannot change during a trace) and calls this directly, instead
+        of rebuilding the rotation matrix from the coordinate system on
+        every bounce.
+
+        Args:
+            rays: The ray bundle in global coordinates.
+            translation: Local-to-global translation [mm], shape (3,).
+            rot: Local-to-global rotation matrix, shape (3, 3).
+
+        Returns:
+            Same as :meth:`intersect`.
+        """
         # Global ray data as (N, 3) arrays
         positions_g = be.stack([rays.x, rays.y, rays.z], axis=1)
         directions_g = be.stack([rays.L, rays.M, rays.N], axis=1)

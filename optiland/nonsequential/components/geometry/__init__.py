@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .adapter import SequentialGeometryAdapter
 from .analytic import (
     ConicGeometry,
     FinitePlaneGeometry,
@@ -21,5 +22,6 @@ __all__ = [
     "MeshGeometry",
     "ParaboloidGeometry",
     "PlaneGeometry",
+    "SequentialGeometryAdapter",
     "SphereGeometry",
 ]

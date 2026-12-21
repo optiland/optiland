@@ -18,6 +18,9 @@ from optiland.nonsequential.components.configs import (
     LensConfig,
     SurfaceConfig,
 )
+from optiland.nonsequential.components.geometry.adapter import (
+    SequentialGeometryAdapter,
+)
 from optiland.nonsequential.components.geometry.analytic.annulus import (
     AnnularPlaneGeometry,
 )
@@ -25,6 +28,7 @@ from optiland.nonsequential.components.geometry.analytic.conic import ConicGeome
 from optiland.nonsequential.components.geometry.analytic.frustum import (
     CylindricalFrustumGeometry,
 )
+from optiland.nonsequential.components.geometry.base import ComponentGeometry
 from optiland.nonsequential.components.reflective import ReflectiveComponent
 from optiland.nonsequential.components.refractive import RefractiveComponent
 from optiland.nonsequential.components.volume import Volume
@@ -124,7 +128,9 @@ class Lens(CompoundComponent):
         surfaces: list[BaseComponent] = []
 
         # 1. Front face (refractive by default)
-        front_geom = ConicGeometry(cfg.r1, cfg.conic1, front_r)
+        front_geom = _face_geometry(
+            cfg.front, ConicGeometry(cfg.r1, cfg.conic1, front_r), front_r
+        )
         surfaces.append(
             _make_surface(
                 cs_front,
@@ -138,7 +144,9 @@ class Lens(CompoundComponent):
         )
 
         # 2. Back face (refractive by default)
-        back_geom = ConicGeometry(cfg.r2, cfg.conic2, back_r)
+        back_geom = _face_geometry(
+            cfg.back, ConicGeometry(cfg.r2, cfg.conic2, back_r), back_r
+        )
         surfaces.append(
             _make_surface(
                 cs_back,
@@ -152,8 +160,8 @@ class Lens(CompoundComponent):
         )
 
         # 3. Edge (cylindrical frustum, absorbing by default)
-        sag_front = _sag_at_rim(cfg.r1, cfg.conic1, front_r)
-        sag_back = _sag_at_rim(cfg.r2, cfg.conic2, back_r)
+        sag_front = _face_rim_sag(front_geom, cfg.r1, cfg.conic1, front_r)
+        sag_back = _face_rim_sag(back_geom, cfg.r2, cfg.conic2, back_r)
 
         wider_r = max(as_float(front_r), as_float(back_r))
         narrower_r = min(as_float(front_r), as_float(back_r))
@@ -269,6 +277,67 @@ def _sag_at_rim(radius: float, conic: float, aperture_radius: float) -> float:
     if under_root < 0.0:
         under_root = 0.0
     return r2 / (R * (1.0 + math.sqrt(under_root)))
+
+
+def _face_geometry(
+    cfg: SurfaceConfig | None, default: ConicGeometry, aperture_radius: float
+) -> ConicGeometry | SequentialGeometryAdapter:
+    """Return the geometry of a face, honouring ``SurfaceConfig.geometry``.
+
+    Args:
+        cfg: Optional surface config; its ``geometry`` replaces ``default``.
+        default: The conic the compound builds when no geometry is set.
+        aperture_radius: Semi-aperture of the face [mm]. Used to clip a
+            sequential geometry unless ``cfg.aperture_radius`` overrides it.
+
+    Returns:
+        ``default`` if no geometry is set, else a ``ConicGeometry`` or
+        ``SequentialGeometryAdapter``.
+
+    Raises:
+        TypeError: If ``cfg.geometry`` is an NSQ geometry other than a
+            ``ConicGeometry`` or ``SequentialGeometryAdapter``: a face needs a
+            rim sag to close its edge.
+    """
+    geometry = cfg.geometry if cfg is not None else None
+    if geometry is None:
+        return default
+    if isinstance(geometry, ConicGeometry | SequentialGeometryAdapter):
+        return geometry
+    if isinstance(geometry, ComponentGeometry):
+        raise TypeError(
+            f"SurfaceConfig.geometry: {type(geometry).__name__} cannot be a "
+            "lens face. Use a ConicGeometry, a SequentialGeometryAdapter or an "
+            "optiland.geometries geometry."
+        )
+    if cfg.aperture_radius is not None:
+        aperture_radius = cfg.aperture_radius
+    return SequentialGeometryAdapter(geometry, aperture_radius)
+
+
+def _face_rim_sag(
+    geom: ConicGeometry | SequentialGeometryAdapter,
+    radius: float,
+    conic: float,
+    aperture_radius: float,
+) -> float:
+    """Sag at the rim of a face, for the edge frustum that meets it.
+
+    Args:
+        geom: The face geometry from :func:`_face_geometry`.
+        radius: Vertex radius of the default conic [mm].
+        conic: Conic constant of the default conic.
+        aperture_radius: Semi-aperture of the face [mm].
+
+    Returns:
+        The rim sag [mm]. For a ``SequentialGeometryAdapter`` this is the mean
+        sag on the aperture ring.
+    """
+    if isinstance(geom, SequentialGeometryAdapter):
+        return geom.rim_sag()
+    if isinstance(geom, ConicGeometry):
+        radius, conic = geom.radius, geom.conic
+    return _sag_at_rim(radius, conic, aperture_radius)
 
 
 def _approx_equal(a: float, b: float, tol: float = 1e-9) -> bool:
