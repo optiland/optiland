@@ -84,7 +84,10 @@ class RealRayTracer(BaseRayTracer):
             mode: The aiming mode ("paraxial", "iterative", "robust").
             max_iter: Maximum iterations for iterative solvers.
             tol: Convergence tolerance for iterative solvers.
-            **kwargs: Additional configuration parameters.
+            **kwargs: Additional configuration parameters. With
+                ``aim_at_aperture_center=True``, the "iterative" and "robust"
+                modes center the pupil on the stop's ``OffsetRadialAperture``
+                instead of the stop vertex. Defaults to False.
         """
         self.ray_aiming_config = {
             "mode": mode,

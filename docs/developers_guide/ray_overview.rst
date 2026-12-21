@@ -232,6 +232,13 @@ Ray aiming is configured via the ray tracer on the `Optic` instance:
     # Enable robust ray aiming
     optic.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-6)
 
+By default the pupil is centered on the stop vertex, and a decentered aperture on the stop only clips rays. With ``aim_at_aperture_center=True``, the ``iterative`` and ``robust`` modes aim at the center of an ``OffsetRadialAperture`` on the stop instead. The pupil keeps its size, and other aperture types still only clip.
+
+.. code-block:: python
+
+    # Fill the decentered stop aperture
+    optic.ray_tracer.set_aiming(mode="robust", aim_at_aperture_center=True)
+
 Custom Aimers
 ^^^^^^^^^^^^^
 Users can implement custom strategies by subclassing `BaseRayAimer` and registering them:
