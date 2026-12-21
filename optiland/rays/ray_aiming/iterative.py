@@ -58,6 +58,8 @@ class IterativeRayAimer(BaseRayAimer):
         optic (Optic): The optical system being traced.
         max_iter (int): Maximum number of iterations allowed.
         tol (float): Convergence tolerance for ray aiming error.
+        aim_at_aperture_center (bool): Whether the pupil is centered on the
+            stop's ``OffsetRadialAperture`` instead of the stop vertex.
         _paraxial_aimer (ParaxialRayAimer): Helper to generate initial guesses.
     """
 
@@ -75,8 +77,11 @@ class IterativeRayAimer(BaseRayAimer):
             max_iter (int, optional): Maximum number of iterations. Defaults to 20.
             tol (float, optional): Error tolerance for convergence. Defaults to 1e-8.
             **kwargs: Additional keyword arguments passed to BaseRayAimer.
+                ``aim_at_aperture_center=True`` centers the pupil on the
+                stop's ``OffsetRadialAperture``.
         """
         super().__init__(optic, **kwargs)
+        self.aim_at_aperture_center = bool(kwargs.get("aim_at_aperture_center", False))
         self.max_iter = max_iter
         self.tol = tol
         self._paraxial_aimer = ParaxialRayAimer(optic)
@@ -164,13 +169,16 @@ class IterativeRayAimer(BaseRayAimer):
 
         # Determine target coordinates
         # Use initialization strategy to find the effective stop radius.
-        from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
+        from optiland.rays.ray_aiming.initialization import (
+            get_stop_radius_strategy,
+            get_stop_targets,
+        )
 
         strategy = get_stop_radius_strategy(self.optic, "iterative")
         r_stop = strategy.calculate_stop_radius()
-        rx = ry = r_stop
-
-        tx, ty = Px * rx, Py * ry
+        tx, ty = get_stop_targets(
+            self.optic, Px, Py, r_stop, self.aim_at_aperture_center
+        )
         # Ensure proper broadcasting for indexing later
         tx = tx * be.ones_like(x)
         ty = ty * be.ones_like(y)

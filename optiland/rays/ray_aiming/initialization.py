@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland.aperture import FloatByStopAperture
 from optiland.geometries._derivatives import derivative_requested
+from optiland.physical_apertures import OffsetRadialAperture
 from optiland.rays import RealRays
 from optiland.rays.ray_aiming.pupil_map import to_float
 
@@ -388,6 +389,33 @@ class RealReferenceStrategy(StopSizeStrategy):
         if abs(y_stop) < 1e-12:
             raise ValueError("Paraxial marginal ray height at the stop is zero.")
         return float(para.EPD()) / 2.0 / y_stop
+
+
+def get_stop_targets(
+    optic: Optic, Px: Any, Py: Any, r_stop: Any, aim_at_aperture_center: bool
+) -> tuple[Any, Any]:
+    """Return the stop points that the normalized pupil points aim at.
+
+    Args:
+        optic: The optical system.
+        Px: Normalized pupil x-coordinates.
+        Py: Normalized pupil y-coordinates.
+        r_stop: The stop radius.
+        aim_at_aperture_center: Whether to center the pupil on the stop's
+            ``OffsetRadialAperture`` instead of the stop vertex.
+
+    Returns:
+        The ``(x, y)`` targets in the stop's local frame.
+    """
+    tx, ty = Px * r_stop, Py * r_stop
+    if aim_at_aperture_center:
+        aperture = optic.surfaces[optic.surfaces.stop_index].aperture
+        # An infinite outer radius is an obscuration, not an opening to aim at.
+        if isinstance(aperture, OffsetRadialAperture) and math.isfinite(
+            to_float(aperture.r_max)
+        ):
+            tx, ty = tx + aperture.offset_x, ty + aperture.offset_y
+    return tx, ty
 
 
 def get_stop_radius_strategy(optic: Optic, aiming_mode: str) -> StopSizeStrategy:
