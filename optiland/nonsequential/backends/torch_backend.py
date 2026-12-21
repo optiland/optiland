@@ -27,17 +27,16 @@ from optiland.nonsequential.backends._trace_phases import (
     BounceHits,
     TraceContext,
     TraceStats,
+    absorbed_at_detector,
     apply_roulette,
     begin_trace,
+    detector_record_masks,
     finalize_trace,
     nearest_component_hits,
+    nearest_detector_hits,
     source_batches,
 )
 from optiland.nonsequential.backends.base import TracerBackend
-from optiland.nonsequential.detectors.dispatch import (
-    detector_absorb_mask,
-    intersect_detectors,
-)
 from optiland.nonsequential.ir.interpreter import apply_primitive_interactions
 from optiland.nonsequential.rng import NSQRng
 
@@ -69,6 +68,8 @@ class TorchBackend(TracerBackend):
         rng: Keyed PCG32 RNG for detached sampling decisions (see
             :mod:`optiland.nonsequential.rng`).
     """
+
+    supports_paths = True
 
     def __init__(
         self,
@@ -123,6 +124,7 @@ class TorchBackend(TracerBackend):
         batch_size: int = DEFAULT_BATCH_SIZE,
         seed: int | None = None,
         record_paths: bool | int = False,
+        paths: bool | int = False,
     ) -> SimulationResult:
         """Run the differentiable fixed-depth trace.
 
@@ -145,6 +147,12 @@ class TorchBackend(TracerBackend):
                 an approximately that-many-ray subset selected
                 deterministically by ``ray_id`` hash -- see
                 :mod:`optiland.nonsequential.path_recording`.
+            paths: ``True`` tracks each ray's path signature (its Fresnel
+                reflections, scatters and mirror reflections, in order) and
+                fills ``result.paths``. An ``int`` from 4 to 16 sets how many
+                events are kept per ray (default 8). Detectors with a
+                ``path_filter`` turn tracking on by themselves. See
+                :mod:`optiland.nonsequential.paths`.
 
         Returns:
             SimulationResult with differentiable detector ``data`` tensors.
@@ -158,6 +166,7 @@ class TorchBackend(TracerBackend):
             num_rays,
             record_paths,
             (max_depth, min_flux_fraction, batch_size),
+            paths,
         )
 
         # Bounded splitting is the NumPy forward engine only: it
@@ -219,6 +228,7 @@ class TorchBackend(TracerBackend):
                 hits.comp_first,
                 ctx.rng,
                 log_hit_fn=ctx.path_recorder.log_hits,
+                path_tracker=ctx.path_tracker,
             )
 
             # D1: flush this bounce's medium-stack underflow counts
@@ -243,14 +253,13 @@ class TorchBackend(TracerBackend):
         Returns:
             The classified hits of this bounce (masks as NumPy arrays).
         """
-        scene = ctx.scene
         t_min, hit_normals, comp_idx, hit_n_geom = nearest_component_hits(
             self, rays, ctx
         )
 
         # Detector intersections. Dispatch is numpy; t stays
         # attached (shared with ArrayBackend/NumpyBackend; D-10).
-        det_t_min, _det_normals, det_idx_np = intersect_detectors(rays, scene.detectors)
+        det_t_min, _det_normals, det_idx_np = nearest_detector_hits(rays, ctx)
         det_t_min_np = to_numpy(det_t_min)
         t_min_np = to_numpy(t_min)
 
@@ -331,8 +340,10 @@ class TorchBackend(TracerBackend):
             hits: Hits of this bounce.
             ctx: Trace context.
         """
-        for di, det in enumerate(ctx.scene.detectors):
-            mask_di_np = hits.det_first & (hits.det_idx == di)
+        masks = detector_record_masks(rays, hits, ctx)
+        for di, (det, mask_di_np) in enumerate(
+            zip(ctx.scene.detectors, masks, strict=True)
+        ):
             if not mask_di_np.any():
                 continue
             mask_di = be.array(mask_di_np)
@@ -362,9 +373,7 @@ class TorchBackend(TracerBackend):
         rays.advance_hits(hits.det_t_safe, det_first)
         rays.bounce = be.where(det_first, rays.bounce + 1, rays.bounce)
 
-        absorb_np = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)
-        kill_np = hits.det_first & absorb_np
-        rays.alive = rays.alive & ~be.array(kill_np)
+        rays.alive = rays.alive & ~be.array(absorbed_at_detector(hits, ctx))
 
     def _kill_escaped(
         self,

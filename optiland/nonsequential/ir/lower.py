@@ -6,6 +6,7 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -30,6 +31,9 @@ if TYPE_CHECKING:
     from optiland.nonsequential.components.volume import Volume
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.scene import NSQScene
+
+# Maps a component or surface name to the ids of the primitives it covers.
+NameResolver = Callable[[str], tuple[int, ...]]
 
 
 def _to_world_matrix(cs: CoordinateSystem) -> np.ndarray:
@@ -433,12 +437,43 @@ def _lower_source(
     )
 
 
-def _lower_detector(idx: int, detector: object) -> SensorIR:
+def _name_resolver(scene: NSQScene) -> NameResolver:
+    """Resolver from component and surface names to primitive ids.
+
+    Args:
+        scene: The scene whose ``surfaces`` order defines the ids.
+
+    Returns:
+        A function mapping ``"L1"`` to every surface of the component and
+        ``"L1.front"`` to that surface. It raises ``ValueError`` for an
+        unknown name.
+    """
+    ids: dict[str, list[int]] = {}
+    index_of = {id(s): i for i, s in enumerate(scene.surfaces)}
+    for i, surface in enumerate(scene.surfaces):
+        ids.setdefault(surface.name or f"component_{i}", []).append(i)
+    for name, compound in scene.component_registry._registry.items():
+        ids[name] = [index_of[id(s)] for s in compound.surfaces]
+
+    def resolve(name: str) -> tuple[int, ...]:
+        if name not in ids:
+            raise ValueError(
+                f"Path filter refers to {name!r}, which is not a component or "
+                f"surface of this scene. Known names: {sorted(ids)}."
+            )
+        return tuple(ids[name])
+
+    return resolve
+
+
+def _lower_detector(idx: int, detector: object, resolve_name: NameResolver) -> SensorIR:
     """Map a live detector to a :class:`SensorIR`.
 
     Args:
         idx: Index to assign in ``SceneIR.sensors``.
         detector: A ``BaseDetector`` instance.
+        resolve_name: Maps a component or surface name used by the detector's
+            path filter to primitive ids.
 
     Returns:
         The corresponding :class:`SensorIR`.
@@ -501,6 +536,7 @@ def _lower_detector(idx: int, detector: object) -> SensorIR:
             f"{type(detector).__name__}."
         )
 
+    path_filter = getattr(detector, "path_filter", None)
     return SensorIR(
         id=idx,
         kind=kind,
@@ -509,6 +545,7 @@ def _lower_detector(idx: int, detector: object) -> SensorIR:
         primitive_id=None,  # still not literally in SceneIR.primitives
         absorb=detector.absorb,
         name=getattr(detector, "name", "") or f"detector_{idx}",
+        path_filter=None if path_filter is None else path_filter.lower(resolve_name),
     )
 
 
@@ -630,8 +667,10 @@ def lower(scene: NSQScene, *, strict: bool = True, tables: bool = True) -> Scene
         _lower_source(i, source, media, strict=strict)
         for i, source in enumerate(scene.sources)
     ]
+    resolve_name = _name_resolver(scene)
     sensors = [
-        _lower_detector(i, detector) for i, detector in enumerate(scene.detectors)
+        _lower_detector(i, detector, resolve_name)
+        for i, detector in enumerate(scene.detectors)
     ]
 
     medium_list = media.media

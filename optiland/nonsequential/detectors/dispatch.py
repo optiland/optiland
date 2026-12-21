@@ -27,6 +27,8 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from optiland.nonsequential.detectors.base import BaseDetector
     from optiland.nonsequential.ray_bundle import NSQRayBundle
 
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
 def intersect_detectors(
     rays: NSQRayBundle,
     detectors: list[BaseDetector],
+    active: Sequence[int] | None = None,
 ) -> tuple[object, object, np.ndarray]:
     """Find the nearest detector intersection for every ray.
 
@@ -46,6 +49,8 @@ def intersect_detectors(
     Args:
         rays: Current ray bundle.
         detectors: ``scene.detectors``.
+        active: Indices of the detectors to test; ``None`` tests all. Lets the
+            path tracker test each shared detector plane once.
 
     Returns:
         ``(t_min, hit_normals, detector_indices)`` where ``t_min`` and
@@ -58,8 +63,8 @@ def intersect_detectors(
     hit_normals = be.zeros((N, 3))
     det_indices = np.full(N, -1, dtype=np.int32)
 
-    for i, det in enumerate(detectors):
-        t_d, normals_d, hit_d = det.intersect(rays)
+    for i in range(len(detectors)) if active is None else active:
+        t_d, normals_d, hit_d = detectors[i].intersect(rays)
         t_d_np = to_numpy(t_d).astype(np.float64)
         hit_d_np = to_numpy(hit_d).astype(bool)
         better_np = hit_d_np & (t_d_np < t_min_np)
