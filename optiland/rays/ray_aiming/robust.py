@@ -27,7 +27,10 @@ import optiland.backend as be
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop, FieldGroup
 from optiland.rays.ray_aiming.base import BaseRayAimer
-from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
+from optiland.rays.ray_aiming.initialization import (
+    get_stop_radius_strategy,
+    get_stop_targets,
+)
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.rays.ray_aiming.parameterization import (
     LaunchParameterization,
@@ -311,10 +314,15 @@ class RobustRayAimer(BaseRayAimer):
         optic (Optic): The optical system instance.
         max_iter (int): Maximum number of iterations for the internal solver.
         tol (float): Numerical tolerance for convergence.
+        aim_at_aperture_center (bool): Whether the pupil is centered on the
+            stop's ``OffsetRadialAperture`` instead of the stop vertex.
         scale_fields (bool): Retained for constructor-signature stability;
             the calibration-based algorithm does not use homotopy
             field-scaling, so this is a no-op.
     """
+
+    # Class default for aimers built without ``__init__``.
+    aim_at_aperture_center: bool = False
 
     def __init__(
         self,
@@ -333,12 +341,15 @@ class RobustRayAimer(BaseRayAimer):
             scale_fields (bool, optional): No-op, retained for backward
                 compatibility. Defaults to True.
             **kwargs: Additional keyword arguments passed to BaseRayAimer.
+                ``aim_at_aperture_center=True`` centers the pupil on the
+                stop's ``OffsetRadialAperture``.
         """
         super().__init__(optic, **kwargs)
+        self.aim_at_aperture_center = bool(kwargs.get("aim_at_aperture_center", False))
         self.scale_fields = scale_fields
         self.max_iter = max_iter
         self.tol = tol
-        self._iterative = IterativeRayAimer(optic, max_iter=max_iter, tol=tol)
+        self._iterative = IterativeRayAimer(optic, max_iter=max_iter, tol=tol, **kwargs)
         self._paraxial = self._iterative._paraxial_aimer
         self._cache = PupilMapCache()
         #: Aggregate report of the most recent :meth:`aim_rays` call. Set
@@ -508,13 +519,16 @@ class RobustRayAimer(BaseRayAimer):
                 field in it, is published first.
         """
         Px, Py = call.Px[group.rays], call.Py[group.rays]
+        tx, ty = get_stop_targets(
+            self.optic, Px, Py, stop.radius, self.aim_at_aperture_center
+        )
         x, y, z, L, M, N, converged, _, polish = self._iterative._solve_core(
             *pmap.seed(Px, Py),
             call.wavelengths[group.rays],
             stop.stop_idx,
             stop.is_inf,
-            Px * stop.radius,
-            Py * stop.radius,
+            tx,
+            ty,
             param=stop.param,
         )
         call.num_converged += int(be.to_numpy(converged).reshape(-1).sum())
