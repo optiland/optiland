@@ -62,7 +62,6 @@ from optiland.nonsequential.ir.tables import (
 
 __all__ = [
     "IR_SCHEMA_VERSION",
-    "AngularSpectralTable",
     "BsdfIR",
     "EmitterIR",
     "MediumIR",

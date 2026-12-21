@@ -108,33 +108,6 @@ versions while NSQ is pre-release.
 
 - **2**: ``SceneIR.schema_version`` introduced (version 1 is the implicit,
   unversioned shape before it).
-- **3**: the IR is self-sufficient for a table-based backend.
-  ``MediumIR.n_table``/``k_table`` (``SpectralTable``);
-  ``PrimitiveIR.coating_front``/``coating_back`` (``AngularSpectralTable``,
-  uniform in cos AOI) and ``mirror_reflectance``, all checked at grid
-  midpoints when lowered. ``PrimitiveIR.front_medium_id``/``back_medium_id``
-  are authoritative (``n_geom`` points from front to back);
-  ``exterior_medium_id``/``interior_medium_id`` remain as aliases.
-  ``SceneIR.volumes`` is populated from validated ``Volume`` objects, and
-  ``PrimitiveIR.volume_id`` is set.
-
-**Conformance kit.** ``optiland.nonsequential.testing`` checks a backend
-against the reference engines. ``run_conformance(backend, "forward")`` traces
-every ``conformance_scenes()`` entry with NumPy and with ``backend`` and
-compares the detector maps bin by bin with ``compare_results``: per-bin
-``z = (a - b) / sqrt(var_a + var_b)`` over lit bins, passing when the fraction
-of ``|z| > 4`` is at most ``1e-3`` plus three binomial standard errors, the
-pooled chi-square p-value is at least ``1e-4``, and both energy ledgers close
-within ``1e-9``. ``run_conformance(backend, "gradient")`` compares analytic
-gradients with common-random-numbers finite differences. A plugin calls these
-from its own CI; ``seed_offset != 0`` checks it against independent samples.
-
-The per-bin ``variance`` maps (``IrradianceMap``, ``FarFieldPattern``,
-``SpectralResult``) use ``flux_sq - flux**2 / N``, which assumes each ray
-lands in a bin at most once. A ray that hits the same bin several times (for
-example through a transmissive ``absorb=False`` detector inside a cavity)
-makes its contributions correlated, and the estimate understates the
-variance.
 
 .. _nsq_megakernel:
 
