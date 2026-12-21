@@ -176,6 +176,7 @@ dev = [
     "pytest-xdist>=3.6",
     "mypy>=1.13",
     "ruff==0.17.3", # pinned: keep in sync with .pre-commit-config.yaml
+    "import-linter>=2.5", # package layering contracts, see [tool.importlinter]
     "vulture>=2.13", # dead-code audits (see CONTRIBUTING.md); not run in CI
 ]
 
@@ -203,6 +204,79 @@ requires-dist = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--dist loadfile"
+
+# Architecture boundaries, checked by `lint-imports` in the CI `quality` job.
+# A module imports only from its own layer or a lower one. The ignored_imports
+# lists hold the violations that existed when the contracts were added. Remove
+# entries as they are fixed, and never add one.
+[tool.importlinter]
+root_packages = ["optiland", "optiland_gui"]
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Core layers"
+type = "layers"
+containers = ["optiland"]
+exhaustive = true
+# Highest layer first. " : " lets the modules of one layer import each other.
+layers = [
+    "__main__",
+    "_cli",
+    "visualization : iso10110 : prescription : fileio : samples : ml : design : mcp : nonsequential",
+    "tolerancing",
+    "optimization : thin_film",
+    "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics",
+    "surfaces : raytrace : paraxial : aberrations : optic : pickup : solves : sources : sequences",
+    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment",
+    "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
+]
+ignored_imports = [
+    "optiland.analysis.footprint -> optiland.visualization.system.utils",
+    "optiland.analysis.irradiance -> optiland.visualization.system.utils",
+    "optiland.analysis.lateral_color -> optiland.visualization.system.utils",
+    "optiland.analysis.spot_diagram.core -> optiland.visualization.system.utils",
+    "optiland.analysis.spot_diagram.reference -> optiland.visualization.system.utils",
+    "optiland.coatings -> optiland.thin_film",
+    "optiland.coatings -> optiland.thin_film.core",
+    "optiland.jones -> optiland.thin_film.core",
+    "optiland.multiconfig.multi_configuration -> optiland.visualization",
+    "optiland.multiconfig.multi_configuration -> optiland.visualization.themes",
+    "optiland.optic.extended_source_optic -> optiland.visualization.system.rays",
+    "optiland.optic.extended_source_optic -> optiland.visualization.system.system",
+    "optiland.optic.extended_source_optic -> optiland.visualization.themes",
+    "optiland.optic.optic -> optiland.visualization",
+    "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
+    "optiland.propagation.base -> optiland.surfaces.standard_surface",
+    "optiland.propagation.grin -> optiland.surfaces.standard_surface",
+    "optiland.psf.huygens_fresnel -> optiland.visualization.system.utils",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.asphere_coeff",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.conic",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.index",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.material",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.polynomial_coeff",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.radius",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.reciprocal_radius",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.thickness",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.variable",
+    "optiland.raytrace.partial_trace -> optiland.optimization.variable.zernike_coeff",
+    "optiland.sources.visualization -> optiland.visualization.base",
+    "optiland.thin_film.tolerancing.monte_carlo -> optiland.tolerancing._plotting",
+    "optiland.thin_film.tolerancing.sensitivity_analysis -> optiland.tolerancing._plotting",
+    "optiland.thin_film.tolerancing.sensitivity_analysis -> optiland.tolerancing.perturbation",
+    "optiland.tolerancing.iso10110_bridge -> optiland.iso10110.elements",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core never imports the GUI"
+type = "forbidden"
+source_modules = ["optiland"]
+forbidden_modules = ["optiland_gui"]
+
+[[tool.importlinter.contracts]]
+name = "Nothing outside nonsequential imports it"
+type = "protected"
+protected_modules = ["optiland.nonsequential"]
+allowed_importers = []
 
 [tool.mypy]
 ignore_missing_imports = true
