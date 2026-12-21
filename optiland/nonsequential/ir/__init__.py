@@ -44,6 +44,7 @@ from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.ir.medium_ir import MediumIR
 from optiland.nonsequential.ir.scene_ir import (
     IR_SCHEMA_VERSION,
+    REFERENCE_ONLY_KINDS,
     EmitterIR,
     PrimitiveIR,
     RngContract,
@@ -62,6 +63,8 @@ from optiland.nonsequential.ir.tables import (
 
 __all__ = [
     "IR_SCHEMA_VERSION",
+    "REFERENCE_ONLY_KINDS",
+    "AngularSpectralTable",
     "BsdfIR",
     "EmitterIR",
     "MediumIR",

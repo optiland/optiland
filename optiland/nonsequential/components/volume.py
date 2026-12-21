@@ -114,6 +114,9 @@ def _rim_points(
     Returns:
         (n_samples * num_loops, 3) global-frame points, or ``None``.
     """
+    from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+        SequentialGeometryAdapter,
+    )
     from optiland.nonsequential.components.geometry.analytic.annulus import (  # noqa: PLC0415
         AnnularPlaneGeometry,
     )
@@ -138,6 +141,20 @@ def _rim_points(
         loops.append(
             np.stack(
                 [r * np.cos(theta), r * np.sin(theta), np.full(n_samples, z)], axis=1
+            )
+        )
+    elif isinstance(geom, SequentialGeometryAdapter):
+        # The edge frustum meets a freeform face at the mean rim sag, so the
+        # face's rim is checked as that circle (see SurfaceConfig.geometry).
+        r = as_float(geom.aperture_radius)
+        loops.append(
+            np.stack(
+                [
+                    r * np.cos(theta),
+                    r * np.sin(theta),
+                    np.full(n_samples, geom.rim_sag()),
+                ],
+                axis=1,
             )
         )
     elif isinstance(geom, FinitePlaneGeometry):
@@ -298,6 +315,9 @@ def _detached_geometry(geometry: object) -> object:
         not one of the parametrized analytic geometries (nothing to
         detach).
     """
+    from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+        SequentialGeometryAdapter,
+    )
     from optiland.nonsequential.components.geometry.analytic.annulus import (  # noqa: PLC0415
         AnnularPlaneGeometry,
     )
@@ -314,6 +334,8 @@ def _detached_geometry(geometry: object) -> object:
         SphereGeometry,
     )
 
+    if isinstance(geometry, SequentialGeometryAdapter):
+        return geometry.detached()
     if isinstance(geometry, ConicGeometry):
         return ConicGeometry(
             as_float(geometry.radius),

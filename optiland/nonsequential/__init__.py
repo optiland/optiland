@@ -68,7 +68,7 @@ Public API (selected)::
         Volume, NonWatertightVolumeError,
         # Geometry
         ConicGeometry, FinitePlaneGeometry, MeshGeometry, SphereGeometry,
-        ParaboloidGeometry, PlaneGeometry,
+        ParaboloidGeometry, PlaneGeometry, SequentialGeometryAdapter,
         CylindricalFrustumGeometry, AnnularPlaneGeometry,
         # BSDF
         SpecularBRDF, LambertianBSDF, HarveyShackBSDF, TabulatedBSDF,
@@ -257,6 +257,7 @@ from optiland.nonsequential.components.geometry import (
     MeshGeometry,
     ParaboloidGeometry,
     PlaneGeometry,
+    SequentialGeometryAdapter,
     SphereGeometry,
 )
 from optiland.nonsequential.components.geometry.analytic import (
@@ -364,6 +365,7 @@ __all__ = [
     "MeshGeometry",
     "ParaboloidGeometry",
     "PlaneGeometry",
+    "SequentialGeometryAdapter",
     "SphereGeometry",
     # BSDF
     "HarveyShackBSDF",
