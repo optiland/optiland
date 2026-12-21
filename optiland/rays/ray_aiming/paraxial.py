@@ -9,7 +9,7 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.aperture import ObjectNAAperture
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from optiland._types import BEArray, ScalarOrArray, ScalarOrArrayT
+    from optiland.optic import Optic
 
 # A ray whose aim point is closer to its origin than this distance gets the
 # direction (0, 0, 1). The compiled directions take the same value.
@@ -94,6 +95,25 @@ class ParaxialRayAimer(BaseRayAimer):
     It handles both finite and infinite object distances, as well as
     telecentric object spaces.
     """
+
+    def __init__(self, optic: Optic, **kwargs: Any) -> None:
+        """Initialize the ParaxialRayAimer.
+
+        Args:
+            optic: The optical system to aim rays for.
+            **kwargs: Additional keyword arguments passed to BaseRayAimer.
+
+        Raises:
+            ValueError: If ``aim_at_aperture_center`` is set. The paraxial
+                pupil is centered on the axis, so only the real aimers
+                support it.
+        """
+        if kwargs.get("aim_at_aperture_center", False):
+            raise ValueError(
+                "aim_at_aperture_center needs real ray aiming; use the "
+                "'iterative' or 'robust' mode."
+            )
+        super().__init__(optic, **kwargs)
 
     def aim_rays(
         self,
