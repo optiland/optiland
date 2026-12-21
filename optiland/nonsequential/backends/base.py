@@ -10,13 +10,48 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from optiland.nonsequential._utils import DEFAULT_BATCH_SIZE
+from optiland.nonsequential.ir.scene_ir import IR_SCHEMA_VERSION
 
 if TYPE_CHECKING:
+    from optiland.nonsequential.ir.scene_ir import SceneIR
     from optiland.nonsequential.scene import NSQScene
     from optiland.nonsequential.tracer import SimulationResult
+
+
+@dataclass(frozen=True)
+class Unsupported:
+    """One IR node a backend cannot trace.
+
+    Attributes:
+        node_path: Location of the node in the IR, e.g. ``"primitives[3]"``.
+        reason: Why the backend cannot handle it.
+    """
+
+    node_path: str
+    reason: str
+
+
+class UnsupportedSceneError(ValueError):
+    """Raised before tracing when a named backend cannot handle a scene.
+
+    Attributes:
+        backend: Name of the backend that refused the scene.
+        unsupported: Every unsupported node found; none is omitted.
+    """
+
+    def __init__(self, backend: str, unsupported: list[Unsupported]) -> None:
+        """Build the error; the message lists every unsupported node."""
+        self.backend = backend
+        self.unsupported = list(unsupported)
+        lines = "\n".join(f"  - {u.node_path}: {u.reason}" for u in self.unsupported)
+        super().__init__(
+            f"Backend {backend!r} cannot trace this scene "
+            f"({len(self.unsupported)} unsupported node(s)):\n{lines}"
+        )
 
 
 class TracerBackend(ABC):
@@ -30,7 +65,33 @@ class TracerBackend(ABC):
 
     New backends implement :meth:`trace` and are passed to
     ``NSQScene.trace(backend=...)`` or ``NSQTracer.trace(backend=...)``.
+
+    Class attributes (all optional, with defaults):
+
+    * ``supported_ir_versions``: inclusive ``(min, max)`` range of
+      :attr:`~optiland.nonsequential.ir.scene_ir.SceneIR.schema_version` the
+      backend accepts.
+    * ``priority``: ordering for ``backend="auto"``; higher is tried first.
     """
+
+    supported_ir_versions: tuple[int, int] = (IR_SCHEMA_VERSION, IR_SCHEMA_VERSION)
+    priority: int = 0
+
+    def unsupported(self, ir: SceneIR, *, requires_grad: bool) -> list[Unsupported]:
+        """List every IR node this backend cannot trace.
+
+        Called before tracing by ``backend="auto"`` and by named plugin
+        backends. The default accepts everything, so existing subclasses keep
+        working.
+
+        Args:
+            ir: The lowered scene.
+            requires_grad: True if any IR parameter requires gradients.
+
+        Returns:
+            Unsupported nodes; empty if the backend can trace the whole scene.
+        """
+        return []
 
     @abstractmethod
     def trace(

@@ -17,6 +17,7 @@ Zernike sag error to it. It models a form error of a manufactured surface, and i
 
    geometries.base
    geometries.biconic
+   geometries.bspline_sag
    geometries.chebyshev
    geometries.even_asphere
    geometries.forbes

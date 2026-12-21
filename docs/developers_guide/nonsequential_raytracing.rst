@@ -87,6 +87,55 @@ against surface count, ray count, and trace depth for both backends, as a
 baseline for future acceleration work (BVH / batched traversal) — run it with
 ``python -m benchmarks.nonsequential.run``.
 
+**Selecting and extending backends.** ``backend=`` accepts a backend instance, a
+name (``"numpy"``, ``"torch"``, or a plugin registered under the
+``optiland.nsq_backends`` entry-point group), or ``"auto"``.
+``optiland.nonsequential.backends.available_backends()`` lists the names.
+``"auto"`` uses the highest-``priority`` plugin whose ``unsupported()`` is empty
+for the scene, else the reference engine (``torch`` if the IR carries
+gradients or the torch backend is active, else ``numpy``);
+``result.report()`` states which engine ran and why others were skipped. A
+*named* plugin that cannot trace the scene raises ``UnsupportedSceneError``
+before any ray is traced, listing every unsupported IR node. A plugin that
+fails to import is skipped with one warning. Each backend declares
+``supported_ir_versions`` and refuses IR outside that range.
+
+.. _nsq_ir_changelog:
+
+**IR schema changelog.** ``IR_SCHEMA_VERSION`` is bumped on any change to the IR
+dataclass fields, with one line here per bump. The IR may change between minor
+versions while NSQ is pre-release.
+
+- **2**: ``SceneIR.schema_version`` introduced (version 1 is the implicit,
+  unversioned shape before it).
+- **3**: the IR is self-sufficient for a table-based backend.
+  ``MediumIR.n_table``/``k_table`` (``SpectralTable``);
+  ``PrimitiveIR.coating_front``/``coating_back`` (``AngularSpectralTable``,
+  uniform in cos AOI) and ``mirror_reflectance``, all checked at grid
+  midpoints when lowered. ``PrimitiveIR.front_medium_id``/``back_medium_id``
+  are authoritative (``n_geom`` points from front to back);
+  ``exterior_medium_id``/``interior_medium_id`` remain as aliases.
+  ``SceneIR.volumes`` is populated from validated ``Volume`` objects, and
+  ``PrimitiveIR.volume_id`` is set.
+
+**Conformance kit.** ``optiland.nonsequential.testing`` checks a backend
+against the reference engines. ``run_conformance(backend, "forward")`` traces
+every ``conformance_scenes()`` entry with NumPy and with ``backend`` and
+compares the detector maps bin by bin with ``compare_results``: per-bin
+``z = (a - b) / sqrt(var_a + var_b)`` over lit bins, passing when the fraction
+of ``|z| > 4`` is at most ``1e-3`` plus three binomial standard errors, the
+pooled chi-square p-value is at least ``1e-4``, and both energy ledgers close
+within ``1e-9``. ``run_conformance(backend, "gradient")`` compares analytic
+gradients with common-random-numbers finite differences. A plugin calls these
+from its own CI; ``seed_offset != 0`` checks it against independent samples.
+
+The per-bin ``variance`` maps (``IrradianceMap``, ``FarFieldPattern``,
+``SpectralResult``) use ``flux_sq - flux**2 / N``, which assumes each ray
+lands in a bin at most once. A ray that hits the same bin several times (for
+example through a transmissive ``absorb=False`` detector inside a cavity)
+makes its contributions correlated, and the estimate understates the
+variance.
+
 .. _nsq_megakernel:
 
 3. Wavefront megakernel

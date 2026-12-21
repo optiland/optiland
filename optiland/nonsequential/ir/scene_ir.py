@@ -13,6 +13,7 @@ import numpy as np
 from optiland.backend.utils import is_torch_tensor
 from optiland.nonsequential.ir.bsdf_ir import BsdfIR
 from optiland.nonsequential.ir.medium_ir import MediumIR
+from optiland.nonsequential.ir.tables import AngularSpectralTable, SpectralTable
 
 # Primitive geometry kinds this revamp's lowering knows how to produce.
 # "mesh" is included for completeness but requires the optional trimesh
@@ -30,16 +31,30 @@ EmitterKind = Literal["point", "collimated", "extended"]
 SensorKind = Literal["irradiance", "spectral", "far_field", "ray_database"]
 
 
+IR_SCHEMA_VERSION: int = 3
+"""Current :class:`SceneIR` schema version.
+
+Bumped on any field change to the IR dataclasses; each bump gets a line in
+the IR changelog (``docs/developers_guide/nonsequential_raytracing.rst``).
+Version 1 is the implicit shape before versioning existed.
+"""
+
+
 @dataclass(frozen=True)
 class PrimitiveIR:
     """One surface, as plain data.
 
+    Medium topology: the geometric normal ``n_geom`` at a hit (see
+    ``ComponentGeometry.ray_intersect``) points from the front medium into
+    the back medium. A ray travelling along ``+n_geom`` leaves
+    ``front_medium_id`` and enters ``back_medium_id``; a ray travelling
+    along ``-n_geom`` does the reverse. These two ids are authoritative: the
+    reference engines resolve the same media from the live components, and a
+    test checks that both agree on every hit.
+
     Attributes:
-        id: Index into ``SceneIR.primitives``; also referenced by
-            ``interior_medium_id``/``exterior_medium_id`` of neighbouring
-            volumes once ``Volume`` objects are wired into the IR from
-            these ids (``Volume`` itself already exists in
-            ``components/volume.py``; the IR-level wiring does not yet).
+        id: Index into ``SceneIR.primitives``; referenced by
+            :attr:`VolumeIR.boundary_primitive_ids`.
         kind: Geometry family; ``params`` is interpreted according to it.
         to_world: ``(4, 4)`` homogeneous local -> global transform.
         params: Kind-specific geometry parameters, e.g. for ``"conic"``:
@@ -50,22 +65,33 @@ class PrimitiveIR:
             arrays).
         bsdf: Attached scatter model, if any (``BsdfIR(kind="none")`` when
             the surface is bare specular/refractive/absorbing).
-        interior_medium_id: Index into ``SceneIR.media`` for the medium this
-            surface bounds on its back side. Descriptive metadata only: the
-            authoritative sidedness determination lives in each geometry's
-            ``n_geom`` (see ``ComponentGeometry.ray_intersect`` and
-            ``RefractiveComponent.interact``), not in these ids -- the
-            interpreter still reads the medium directly off the live
-            component. No volume topology is wired through the IR yet.
-        exterior_medium_id: As above, for the front side.
-        volume_id: Index into ``SceneIR.volumes``, or ``None`` when this
-            primitive is not (yet) a volume boundary. Always ``None`` until
-            volumes are wired into the IR.
+        interior_medium_id: Deprecated alias of ``back_medium_id``, kept so
+            IR built before schema version 3 still constructs.
+        exterior_medium_id: Deprecated alias of ``front_medium_id``.
+        volume_id: Index into ``SceneIR.volumes`` of the first volume whose
+            boundary contains this primitive, or ``None``. A cemented
+            interface bounds two volumes; :attr:`VolumeIR.boundary_primitive_ids`
+            lists both.
         component_kind: Which physical interaction this primitive's hit
             dispatches to (see :data:`ComponentKind`).
         scatter_fraction: Probability that a hit ray is routed through
             ``bsdf`` rather than the specular/refractive path.
         name: Human-readable label, for diagnostics.
+        front_medium_id: Index into ``SceneIR.media`` of the medium on the
+            ``-n_geom`` side. Defaults to ``exterior_medium_id``.
+        back_medium_id: Index into ``SceneIR.media`` of the medium on the
+            ``+n_geom`` side. Defaults to ``interior_medium_id``.
+        coating_front: ``R``/``T`` for a ray arriving from the front medium,
+            replacing bare Fresnel; ``None`` means bare Fresnel from the two
+            media's ``n_table``. Refractive primitives only.
+        coating_back: As ``coating_front``, for a ray arriving from the back
+            medium.
+        mirror_reflectance: Reflectance of a reflective primitive: a
+            constant, a :class:`~optiland.nonsequential.ir.tables.SpectralTable`
+            (``kind="R"``) or an
+            :class:`~optiland.nonsequential.ir.tables.AngularSpectralTable`.
+            ``None`` for other component kinds, or when lowered without
+            tables.
     """
 
     id: int
@@ -79,22 +105,41 @@ class PrimitiveIR:
     component_kind: ComponentKind
     scatter_fraction: float
     name: str = ""
+    front_medium_id: int | None = None
+    back_medium_id: int | None = None
+    coating_front: AngularSpectralTable | None = None
+    coating_back: AngularSpectralTable | None = None
+    mirror_reflectance: float | SpectralTable | AngularSpectralTable | None = None
+
+    def __post_init__(self) -> None:
+        """Fill the authoritative medium ids from their aliases, or check them.
+
+        Raises:
+            ValueError: If a medium id and its alias disagree.
+        """
+        for new, old in (
+            ("front_medium_id", "exterior_medium_id"),
+            ("back_medium_id", "interior_medium_id"),
+        ):
+            value = getattr(self, new)
+            if value is None:
+                object.__setattr__(self, new, getattr(self, old))
+            elif value != getattr(self, old):
+                raise ValueError(
+                    f"PrimitiveIR {self.name!r}: {new}={value} disagrees with its "
+                    f"alias {old}={getattr(self, old)}."
+                )
 
 
 @dataclass(frozen=True)
 class VolumeIR:
-    """A closed, outward-oriented set of boundary primitives (reserved).
+    """A closed, outward-oriented set of boundary primitives.
 
-    Not populated by :func:`~optiland.nonsequential.ir.lower.lower` --
-    ``SceneIR.volumes`` is always ``()``. Medium sidedness does not need a
-    ``Volume`` registry to be correct: each geometry's ``n_geom`` fixes the
-    front/back determination directly (see ``RefractiveComponent.interact``).
-    ``Volume`` itself -- watertightness validation, CSG composition, and
-    ``Lens``/``Doublet``/``Mirror`` built on top of it -- already exists in
-    ``optiland.nonsequential.components.volume``; only the IR-level wiring
-    (populating this dataclass from a live scene's volumes) remains. This
-    dataclass is defined now so the IR's shape will not need to change again
-    when that wiring is added.
+    Lowered from each validated
+    :class:`~optiland.nonsequential.components.volume.Volume` in the scene
+    (one per ``Lens``, two per ``Doublet``). Medium sidedness on a hit comes
+    from the primitive's ``front_medium_id``/``back_medium_id``; this record
+    says which primitives close a solid and what fills it.
 
     Attributes:
         id: Index into ``SceneIR.volumes``.
@@ -238,7 +283,8 @@ class SceneIR:
     Attributes:
         primitives: All surfaces (from every compound component's flat
             ``.surfaces`` list), in ``scene.surfaces`` order.
-        volumes: Always ``()`` (see :class:`VolumeIR`).
+        volumes: One entry per validated ``Volume`` in the scene (see
+            :class:`VolumeIR`).
         media: Every distinct medium referenced by a primitive or emitter,
             deduplicated by catalog name (or the single shared vacuum
             entry).
@@ -246,6 +292,9 @@ class SceneIR:
         sensors: All detectors, in ``scene.detectors`` order.
         rng: RNG algorithm contract (see :class:`RngContract`).
         sampling: Rare-path sampling policy (see :class:`SamplingPolicy`).
+        schema_version: IR schema version this scene was lowered to; a backend
+            declares the range it accepts via
+            :attr:`~optiland.nonsequential.backends.base.TracerBackend.supported_ir_versions`.
     """
 
     primitives: tuple[PrimitiveIR, ...]
@@ -255,6 +304,7 @@ class SceneIR:
     sensors: tuple[SensorIR, ...]
     rng: RngContract = field(default_factory=RngContract)
     sampling: SamplingPolicy = field(default_factory=SamplingPolicy)
+    schema_version: int = IR_SCHEMA_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -311,6 +361,8 @@ _IR_TYPES: dict[str, type] = {
     "BsdfIR": BsdfIR,
     "RngContract": RngContract,
     "SamplingPolicy": SamplingPolicy,
+    "SpectralTable": SpectralTable,
+    "AngularSpectralTable": AngularSpectralTable,
 }
 
 # Fields whose JSON-list value must be restored as a numpy array rather than

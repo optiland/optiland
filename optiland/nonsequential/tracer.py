@@ -8,7 +8,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from optiland.nonsequential._utils import DEFAULT_BATCH_SIZE
@@ -131,15 +131,17 @@ class NSQTracer:
     def __init__(
         self,
         scene: NSQScene,
-        backend: TracerBackend | None = None,
+        backend: TracerBackend | str | None = None,
     ) -> None:
         """Initialize NSQTracer.
 
         Args:
             scene: The NSQScene to trace.
-            backend: Backend to use. If None, selected automatically from
-                the active ``optiland.backend`` (numpy → NumpyBackend,
-                torch → TorchBackend).
+            backend: Backend instance, backend name (``"numpy"``,
+                ``"torch"``, or a plugin such as ``"drjit"``), or ``"auto"``.
+                If None, selected automatically from the active
+                ``optiland.backend`` (numpy → NumpyBackend, torch →
+                TorchBackend).
         """
         self.scene = scene
         self.backend = backend
@@ -151,7 +153,7 @@ class NSQTracer:
         min_flux_fraction: float = 1e-6,
         batch_size: int = DEFAULT_BATCH_SIZE,
         seed: int | None = None,
-        backend: TracerBackend | None = None,
+        backend: TracerBackend | str | None = None,
         record_paths: bool | int = False,
     ) -> SimulationResult:
         """Run the simulation and return results.
@@ -165,9 +167,9 @@ class NSQTracer:
             batch_size: Rays per processing batch. Does not change the result,
                 only the speed; see ``DEFAULT_BATCH_SIZE``.
             seed: RNG seed for reproducibility.
-            backend: Backend override. Uses constructor backend if not given.
-                Auto-selects from active ``optiland.backend`` if neither
-                is provided.
+            backend: Backend override (instance, name or ``"auto"``). Uses
+                constructor backend if not given. Auto-selects from active
+                ``optiland.backend`` if neither is provided.
             record_paths: ``False`` records nothing, ``True`` records every
                 ray's path, and a positive ``int`` records an approximately
                 that-many-ray subset selected deterministically by
@@ -177,9 +179,18 @@ class NSQTracer:
         Returns:
             SimulationResult.
         """
-        resolved_backend = backend or self.backend or _default_backend(seed)
+        from optiland.nonsequential.backends.registry import (  # noqa: PLC0415
+            resolve_backend,
+        )
 
-        return resolved_backend.trace(
+        requested = backend or self.backend
+        if requested is None:
+            resolved_backend, engine = _default_backend(seed), ""
+        else:
+            resolved_backend, note = resolve_backend(requested, self.scene, seed)
+            engine = note if isinstance(requested, str) else ""
+
+        result = resolved_backend.trace(
             self.scene,
             num_rays=int(num_rays),
             max_depth=max_depth,
@@ -188,6 +199,9 @@ class NSQTracer:
             seed=seed,
             record_paths=record_paths,
         )
+        if engine:
+            result.diagnostics = replace(result.diagnostics, engine=engine)
+        return result
 
 
 def _default_backend(seed: int | None) -> TracerBackend:

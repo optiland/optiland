@@ -43,6 +43,7 @@ from optiland.nonsequential.ir.interpreter import (
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.ir.medium_ir import MediumIR
 from optiland.nonsequential.ir.scene_ir import (
+    IR_SCHEMA_VERSION,
     EmitterIR,
     PrimitiveIR,
     RngContract,
@@ -53,8 +54,15 @@ from optiland.nonsequential.ir.scene_ir import (
     scene_ir_from_dict,
     scene_ir_to_dict,
 )
+from optiland.nonsequential.ir.tables import (
+    AngularSpectralTable,
+    SpectralTable,
+    TableRefinementError,
+)
 
 __all__ = [
+    "IR_SCHEMA_VERSION",
+    "AngularSpectralTable",
     "BsdfIR",
     "EmitterIR",
     "MediumIR",
@@ -63,6 +71,8 @@ __all__ = [
     "SamplingPolicy",
     "SceneIR",
     "SensorIR",
+    "SpectralTable",
+    "TableRefinementError",
     "VolumeIR",
     "apply_primitive_interactions",
     "assert_bsdf_matches",

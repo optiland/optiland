@@ -253,7 +253,7 @@ class NSQScene:
         min_flux_fraction: float = 1e-6,
         batch_size: int = DEFAULT_BATCH_SIZE,
         seed: int | None = None,
-        backend: TracerBackend | None = None,
+        backend: TracerBackend | str | None = None,
         record_paths: bool | int = False,
     ) -> SimulationResult:
         """Run the Monte Carlo simulation and return results.
@@ -270,8 +270,12 @@ class NSQScene:
             batch_size: Rays per processing batch. Does not change the result,
                 only the speed; see ``DEFAULT_BATCH_SIZE``.
             seed: RNG seed.
-            backend: TracerBackend to use. Defaults to NumpyBackend or
-                TorchBackend based on the active ``optiland.backend``.
+            backend: A TracerBackend instance, a backend name (``"numpy"``,
+                ``"torch"``, or an installed plugin such as ``"drjit"``), or
+                ``"auto"`` (a plugin that supports the whole scene, else the
+                reference engine; ``result.report()`` says which ran).
+                Defaults to NumpyBackend or TorchBackend based on the active
+                ``optiland.backend``.
             record_paths: ``False`` (default) records nothing. ``True``
                 records every ray's full path. A positive ``int`` records
                 an approximately that-many-ray subset, selected

@@ -103,6 +103,11 @@ class Doublet(CompoundComponent):
         return self._surfaces
 
     @property
+    def volumes(self) -> list[Volume]:
+        """The crown and flint elements as two validated volumes."""
+        return list(self._volumes)
+
+    @property
     def coordinate_system(self) -> CoordinateSystem:
         """Front-vertex coordinate system."""
         return self._cs

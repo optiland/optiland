@@ -95,6 +95,11 @@ class Lens(CompoundComponent):
         return self._surfaces
 
     @property
+    def volumes(self) -> list[Volume]:
+        """The lens body as one validated volume."""
+        return [self._volume]
+
+    @property
     def coordinate_system(self) -> CoordinateSystem:
         """Front-vertex coordinate system."""
         return self._cs
