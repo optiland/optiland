@@ -285,6 +285,16 @@ from optiland.nonsequential.detectors import (
 # Materials
 from optiland.nonsequential.materials import VACUUM, NSQMaterial
 
+# Optimization
+from optiland.nonsequential.optim import (
+    NSQOptimizationProblem,
+    ScheduleStage,
+    efficiency,
+    refine_coefficients,
+    target_irradiance_loss,
+    uniformity_loss,
+)
+
 # Results
 from optiland.nonsequential.results import (
     FarFieldPattern,
@@ -409,4 +419,11 @@ __all__ = [
     "lumens_to_watts",
     "to_photometric",
     "v_lambda",
+    # Optimization (C6a)
+    "NSQOptimizationProblem",
+    "ScheduleStage",
+    "efficiency",
+    "refine_coefficients",
+    "target_irradiance_loss",
+    "uniformity_loss",
 ]

@@ -508,6 +508,46 @@ warning text.
    - The trace loop is **radiometric** (watts); photometric quantities
      (lumens, lux) go through the conversion layer described in the materials/units section above.
 
+.. _nsq_optim:
+
+16. Optimization (C6a)
+------------------------
+
+``optiland.nonsequential.optim`` closes the loop for gradient-based design on
+the Torch backend (``be.set_backend("torch")``):
+
+- **Losses** read the attached detector buffer, so the gradient flows through
+  the detector's ``bilinear`` or ``gaussian`` splat (a ``hard`` detector has no
+  gradient): ``target_irradiance_loss(result, detector, target, metric="mse"|"kl",
+  normalize=True)``, ``uniformity_loss`` (squared coefficient of variation)
+  and ``efficiency`` (detected over launched flux; minimize ``1 - efficiency``).
+  ``target`` may be a callable ``(ny, nx) -> array`` so a coarse-to-fine
+  schedule can change the detector resolution.
+- **NSQOptimizationProblem** rebuilds the scene from ``params`` every step
+  (``scene_fn(params, stage)``), traces, scores, back-propagates and updates.
+  ``seed_schedule="fresh"`` uses ``seed + step``; ``"fixed"`` reuses ``seed``
+  (common random numbers). With a fixed seed the merit is deterministic, and its
+  optimum is only valid for that sample.
+- **ray_schedule** maps step indices to ``num_rays``, ``resolution`` and
+  ``refine``. ``refine`` calls ``BSplineSagGeometry.refine`` on the named
+  coefficient parameter, which is exact, so the loss is continuous across it.
+  The parameter tensor is replaced, so the optimizer is re-created over the
+  new tensors and Adam moments restart at each refinement.
+
+.. code-block:: python
+
+    problem = NSQOptimizationProblem(
+        scene_fn,                      # (params, stage) -> NSQScene
+        {"coeffs": np.zeros((4, 4))},
+        lambda r: target_irradiance_loss(r, "D", target),
+        num_rays=20_000,
+        resolution=16,
+        ray_schedule={
+            20: {"num_rays": 50_000, "resolution": 32, "refine": {"coeffs": 2}},
+        },
+    )
+    history = problem.run(steps=60, lr=0.05)
+
 References
 ----------
 
