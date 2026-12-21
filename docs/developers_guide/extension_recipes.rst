@@ -49,17 +49,61 @@ Recipe 1: Add a New Surface Geometry
            # return (nx, ny, nz) unit normal at intersection
            ...
 
-**Step 3:** Register in ``optiland/geometries/__init__.py``:
+**Step 3:** Implement ``to_dict`` and a ``from_dict`` class method, so that a saved file
+loads again. ``BaseGeometry.from_dict`` finds the class by its name and calls its
+``from_dict``.
+
+**Step 4:** Export the class in ``optiland/geometries/__init__.py``:
 
 .. code-block:: python
 
    from .my_geometry import MyGeometry
    __all__ = [..., "MyGeometry"]
 
-**Step 4:** Add the geometry type string to ``optiland/surfaces/factories/geometry_factory.py``
-so it can be created from a string identifier (needed for JSON serialisation).
+**Step 5:** Make it creatable from a ``surface_type`` string:
 
-**Step 5:** Add tests in ``tests/test_geometries/test_my_geometry.py`` using both backends.
+- ``optiland/surfaces/factories/geometry_configs.py``: add a ``GeometryConfig`` dataclass
+  with the accepted arguments and a ``surface_type`` class variable. It registers itself.
+- ``optiland/surfaces/factories/geometry_factory.py``: add a ``_create_my_geometry``
+  function and its ``geometry_mapper`` entry.
+- ``optiland/_types.py``: add the string to the surface type literal.
+
+A geometry in a separate package calls ``GeometryFactory.register`` instead (see
+``optiland/plugins.py``).
+
+**Step 6:** Add tests in ``tests/test_geometries/test_my_geometry.py`` using both backends.
+
+**Step 7:** Decide which of these places must know the new type. Each one lists
+geometry types itself, so a type that it does not know is missing there.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 55 45
+
+   * - Place
+     - Needed for
+   * - ``optiland_gui/services/surface_service.py``:
+       ``AVAILABLE_SURFACE_TYPES``, ``EXTRA_PARAM_MAP`` and the branches on
+       ``surface_type``
+     - Choosing the type and editing its parameters in the GUI
+   * - ``optiland_gui/services/surface_types.py``: the ``_*_kwargs`` builders and
+       ``_GEOMETRY_TYPES``
+     - Changing a surface to or from the type in the GUI
+   * - ``optiland_gui/services/surface_parameters.py``
+     - Parameter rows of the GUI surface inspector
+   * - ``optiland/fileio/zemax/``, ``codev/``, ``oslo/``
+     - Import from and export to these formats
+   * - ``optiland/iso10110/_geometry.py``
+     - ISO 10110 drawings
+   * - ``optiland/visualization/info/lens_info_viewer.py``
+     - The lens data table
+   * - ``optiland/optimization/variable/radius.py``
+     - Only if the type has more than one radius
+   * - ``optiland/aberrations/third_order.py``
+     - Only if the type adds aspheric terms to the third-order aberrations
+   * - ``optiland/surfaces/_trace_plan.py``, ``_chunked_trace.py``,
+       ``optiland/backend/numpy_backend/_trace_kernel.py``
+     - Only for a fast path, see the note below
 
 .. note::
    The NumPy trace has fast paths that check exact types. A new geometry or
