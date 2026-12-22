@@ -157,6 +157,26 @@ class TestNoFuzzyMatch:
             _load(tmp_path, "GLAS NOSUCHGLASS 0 0")
 
 
+class TestPlaceholderIndex:
+    """OpticStudio writes nd = 1.5, vd = 40 beside any catalog glass name."""
+
+    def test_does_not_pick_the_catalog(self, tmp_path, set_test_backend):
+        # Sumita's K-BK7 (1.51633) is closer to 1.5 / 40 than Schott's (1.51680).
+        glas = "GLAS BK7 0 0 1.5 4.0E+1 0 0 0 0 0 0"
+        glass = _glass(_load(tmp_path, glas, "GCAT SCHOTT SUMITA"))
+        assert "schott" in _catalog_file(glass)
+        assert_allclose(_nd(glass), 1.5168, atol=1e-5)
+
+    def test_does_not_model_a_missing_glass(self, tmp_path, set_test_backend):
+        with pytest.raises(ValueError, match="NOSUCHGLASS"):
+            _load(tmp_path, "GLAS NOSUCHGLASS 0 0 1.5 4.0E+1 0 0 0 0 0 0")
+
+    def test_explicit_model_glass_is_kept(self, tmp_path, set_test_backend):
+        glass = _glass(_load(tmp_path, "GLAS ___BLANK 1 0 1.5 4.0E+1 0 0 0 0 0 0"))
+        assert isinstance(glass, AbbeMaterial)
+        assert_allclose(_nd(glass), 1.5, atol=1e-4)
+
+
 class TestModelGlasses:
     def test_explicit_model_glass(self, recwarn, tmp_path, set_test_backend):
         glass = _glass(_load(tmp_path, "GLAS ___BLANK 1 0 1.6 40 0 0 0 0 0 0"))
