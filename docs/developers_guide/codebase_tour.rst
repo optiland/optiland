@@ -20,8 +20,8 @@ The packages
    layer or from a layer below it.
 
 The layers are a contract that CI checks (``[tool.importlinter]`` in
-``pyproject.toml``). The imports that still break it are listed there as
-exceptions, and that list only gets shorter.
+``pyproject.toml``). The few exceptions listed there are methods that draw, such
+as ``Optic.draw``, and they import the viewers from ``visualization``.
 
 Two packages stand apart:
 
