@@ -852,6 +852,7 @@ optiland.coordinate_system.CoordinateSystem.to_dict: (self)
 optiland.coordinate_system.CoordinateSystem.x: property (self) | setter (self, value)
 optiland.coordinate_system.CoordinateSystem.y: property (self) | setter (self, value)
 optiland.coordinate_system.CoordinateSystem.z: property (self) | setter (self, value)
+optiland.coordinate_system.transform: (x, y, z, surface, is_global=True)
 optiland.database.generate_csv_database.generate_database: (output_file)
 optiland.design.StartingPoint: class() dataclass [optic, metrics, flags, n_elements, glasses, rank, specs]
 optiland.design.StartingPoint.draw: (self, *args, **kwargs)

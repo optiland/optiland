@@ -234,11 +234,6 @@ layers = [
     "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
 ]
 ignored_imports = [
-    "optiland.analysis.footprint -> optiland.visualization.system.utils",
-    "optiland.analysis.irradiance -> optiland.visualization.system.utils",
-    "optiland.analysis.lateral_color -> optiland.visualization.system.utils",
-    "optiland.analysis.spot_diagram.core -> optiland.visualization.system.utils",
-    "optiland.analysis.spot_diagram.reference -> optiland.visualization.system.utils",
     "optiland.multiconfig.multi_configuration -> optiland.visualization",
     "optiland.multiconfig.multi_configuration -> optiland.visualization.themes",
     "optiland.optic.extended_source_optic -> optiland.visualization.system.rays",
@@ -248,7 +243,6 @@ ignored_imports = [
     "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
     "optiland.propagation.base -> optiland.surfaces.standard_surface",
     "optiland.propagation.grin -> optiland.surfaces.standard_surface",
-    "optiland.psf.huygens_fresnel -> optiland.visualization.system.utils",
     "optiland.raytrace.partial_trace -> optiland.optimization.variable.asphere_coeff",
     "optiland.raytrace.partial_trace -> optiland.optimization.variable.conic",
     "optiland.raytrace.partial_trace -> optiland.optimization.variable.index",
