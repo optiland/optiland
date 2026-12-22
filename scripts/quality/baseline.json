@@ -1084,10 +1084,10 @@
   "optiland_gui/optiland_connector.py": {
    "PLC0415": 1,
    "SLF001": 2,
-   "lines": 961
+   "lines": 957
   },
   "optiland_gui/optiland_connector.py::OptilandConnector": {
-   "lines": 909
+   "lines": 905
   },
   "optiland_gui/optimization_panel.py": {
    "PLC0415": 3,
@@ -1257,21 +1257,16 @@
    "SLF001": 4
   },
   "optiland_gui/services/surface_parameters.py": {
-   "BLE001": 4,
-   "SLF001": 3,
-   "lines": 1073
+   "BLE001": 4
   },
   "optiland_gui/services/surface_service.py": {
    "BLE001": 7,
    "PLC0415": 8,
-   "SLF001": 64,
-   "lines": 1028
+   "SLF001": 63,
+   "lines": 988
   },
   "optiland_gui/services/surface_service.py::SurfaceService": {
-   "lines": 1001
-  },
-  "optiland_gui/services/surface_types.py": {
-   "BLE001": 1
+   "lines": 933
   },
   "optiland_gui/services/system_service.py": {
    "SLF001": 5
@@ -1310,7 +1305,7 @@
   },
   "optiland_gui/surface_inspector.py": {
    "PLC0415": 1,
-   "lines": 728
+   "lines": 721
   },
   "optiland_gui/system_properties_panel.py": {
    "BLE001": 1,
