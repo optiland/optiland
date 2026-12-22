@@ -25,6 +25,7 @@ import warnings
 import pytest
 
 import optiland.backend as be
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.paraxial_path import (
     ParaxialDomainWarning,
@@ -113,8 +114,8 @@ def straight_paraxial_lens(authoring="canonical", f0=60.0):
     """Ideal thin-lens singlet, canonically or reversed-axis authored.
 
     The reversed authoring describes the same physical element in a local
-    frame rotated by pi about x, so the authored focal length flips sign
-    exactly as a geometric radius does.
+    frame rotated by pi about x. A thin lens has no front or back, so the
+    authored focal length keeps its sign, unlike a geometric radius.
     """
     optic = Optic(name=f"straight-paraxial-{authoring}")
     optic.surfaces.add(index=0, x=0.0, y=0.0, z=-be.inf, radius=be.inf)
@@ -136,7 +137,7 @@ def straight_paraxial_lens(authoring="canonical", f0=60.0):
             z=0.0,
             rx=math.pi,
             surface_type="paraxial",
-            f=-f0,
+            f=f0,
             is_stop=True,
         )
     optic.surfaces.add(index=2, x=0.0, y=0.0, z=f0)
@@ -146,15 +147,14 @@ def straight_paraxial_lens(authoring="canonical", f0=60.0):
 def trombone_paraxial_lens(f0=40.0):
     """Classic z-authored retro chain with an ideal lens on the return leg.
 
-    In the reduced (unfolded) representation, spacings after the mirror are
-    negative and a converging element on the return leg carries a negative
-    reduced focal length -- the same sign bookkeeping as a geometric radius.
+    A converging thin lens is authored with a positive focal length on every
+    leg, whichever way the beam travels.
     """
     optic = Optic(name="trombone-paraxial")
     optic.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
     optic.surfaces.add(index=1, radius=be.inf, is_stop=True, thickness=24.0)
     optic.surfaces.add(index=2, radius=be.inf, material="mirror", thickness=-20.0)
-    optic.surfaces.add(index=3, surface_type="paraxial", f=-f0, thickness=-30.0)
+    optic.surfaces.add(index=3, surface_type="paraxial", f=f0, thickness=-30.0)
     optic.surfaces.add(index=4)
     return _finish(optic)
 
@@ -166,8 +166,7 @@ def folded_paraxial_lens(authoring, f0=40.0):
     optic.surfaces.add(index=1, radius=be.inf, is_stop=True)
     optic.surfaces.add(index=2, x=0.0, y=0.0, z=24.0, rx=math.pi / 4, material="mirror")
     if authoring == "along":
-        # Local +z along the incoming +y beam; converging lens has f = +f0
-        # in its own frame.
+        # Local +z along the incoming +y beam.
         optic.surfaces.add(
             index=3,
             x=0.0,
@@ -178,8 +177,8 @@ def folded_paraxial_lens(authoring, f0=40.0):
             f=f0,
         )
     else:
-        # Local +z against the beam: the same element authored in the
-        # flipped frame carries the opposite focal length.
+        # Local +z against the beam: a thin lens has no front or back, so the
+        # same element keeps its focal length.
         optic.surfaces.add(
             index=3,
             x=0.0,
@@ -187,7 +186,7 @@ def folded_paraxial_lens(authoring, f0=40.0):
             z=24.0,
             rx=math.pi / 2,
             surface_type="paraxial",
-            f=-f0,
+            f=f0,
         )
     optic.surfaces.add(index=4, x=0.0, y=50.0, z=24.0, rx=math.pi / 2)
     return _finish(optic)
@@ -370,6 +369,57 @@ class TestOddParityAuthorings:
         assert_allclose(ya, yb, rtol=RTOL, atol=ATOL)
         assert_allclose(ua, ub, rtol=RTOL, atol=ATOL)
         assert_allclose(along.paraxial.f2(), against.paraxial.f2(), rtol=RTOL)
+
+
+def thin_lens_after_optional_mirror(mirror, rx, f, reflective):
+    """Thin lens 30 mm from the stop, on a +z leg or behind a flat mirror."""
+    optic = Optic(name="thin-lens-orientation")
+    side = -1.0 if mirror else 1.0
+    optic.surfaces.add(index=0, radius=be.inf, z=-be.inf)
+    stop = {"material": "mirror"} if mirror else {}
+    optic.surfaces.add(index=1, radius=be.inf, z=0.0, is_stop=True, **stop)
+    lens = {"material": "mirror"} if reflective else {"material": IdealMaterial(1.5)}
+    optic.surfaces.add(
+        index=2, z=side * 30.0, rx=rx, surface_type="paraxial", f=f, **lens
+    )
+    optic.surfaces.add(index=3, z=side * (10.0 if reflective else 50.0))
+    return _finish(optic)
+
+
+class TestThinLensMatchesRealRay:
+    """First-order results agree with a real ray for every lens orientation."""
+
+    @pytest.mark.parametrize("reflective", [False, True])
+    @pytest.mark.parametrize("mirror", [False, True])
+    @pytest.mark.parametrize("rx", [0.0, math.pi])
+    @pytest.mark.parametrize("f", [20.0, -20.0])
+    def test_trace_matrix_and_real_ray_agree(
+        self, set_test_backend, reflective, mirror, rx, f
+    ):
+        optic = thin_lens_after_optional_mirror(mirror, rx, f, reflective)
+        height = 1e-3
+        _, y, _, _, M, N = trace_probe_rays(optic, offsets=(height,))
+        real = (y[0] / height, M[0] / N[0] / height)
+
+        heights, slopes = optic.paraxial.trace_generic(1.0, 0.0, -10.0, 0.55)
+        assert_allclose(heights[-1, 0], real[0], rtol=1e-6, atol=1e-6)
+        assert_allclose(slopes[-1, 0], real[1], rtol=1e-6, atol=1e-6)
+
+        matrix = matrix_to_rows(optic.paraxial.ray_transfer_matrix(1, 3))
+        assert_allclose(matrix[0][0], real[0], rtol=1e-6, atol=1e-6)
+        assert_allclose(matrix[1][0], real[1], rtol=1e-6, atol=1e-6)
+
+    @pytest.mark.parametrize("mirror", [False, True])
+    @pytest.mark.parametrize("rx", [0.0, math.pi])
+    def test_reverse_trace_inverts_forward_trace(self, set_test_backend, mirror, rx):
+        """A ray sent back from the image retraces the forward ray."""
+        optic = thin_lens_after_optional_mirror(mirror, rx, 20.0, False)
+        heights, slopes = optic.paraxial.trace_generic(1.0, 0.02, 0.0, 0.55)
+        back_y, back_u = optic.paraxial.trace_generic(
+            heights[-1, 0], -slopes[-1, 0], 0.0, 0.55, reverse=True
+        )
+        assert_allclose(back_y[2, 0], heights[1, 0], rtol=RTOL, atol=ATOL)
+        assert_allclose(back_u[2, 0], -0.02, rtol=RTOL, atol=ATOL)
 
 
 class TestMatrixDomainValidation:

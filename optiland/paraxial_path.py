@@ -415,7 +415,7 @@ class ParaxialPath:
         parity_after: Reflection parity after each surface.
         orientation_sign: Per-surface sign ``s_k = parity_before *
             sgn(z_axis . incoming_direction)`` that maps authored radii and
-            focal lengths to paraxial-effective ones.
+            reflective thin-lens focal lengths to paraxial-effective ones.
         entry_direction: Unit beam direction on the entry leg.
         entry_u: First transverse basis vector of the entry frame.
         entry_v: Second transverse basis vector of the entry frame.
@@ -498,6 +498,9 @@ class ParaxialPath:
           to a warning because the values only seed a real-ray solve -- the
           collinear-limit sign is kept, which is the continuous limit of
           the supported geometry as the tilt goes to zero.
+
+        Refracting thin lenses and Abbe lenses have the same power from both
+        sides, so the scalar sequence uses ``parity_before`` for them instead.
         """
         if self.is_folded_or_off_axis or not self.axis_alignments:
             return self.orientation_sign
@@ -649,6 +652,17 @@ def _is_abbe_lens(surface) -> bool:
     """
     model = getattr(surface, "interaction_model", None)
     return getattr(model, "interaction_type", None) == "abbe_lens"
+
+
+def _power_follows_travel_direction(surface) -> bool:
+    """Whether a surface has the same power from both sides.
+
+    True for Abbe lenses and refracting thin lenses. A reflective thin lens is
+    excluded: like a curved mirror, it converges from one side only.
+    """
+    model = getattr(surface, "interaction_model", None)
+    kind = getattr(model, "interaction_type", None)
+    return kind == "abbe_lens" or (kind == "thin_lens" and not model.is_reflective)
 
 
 def _surface_is_powered(surface) -> bool:
