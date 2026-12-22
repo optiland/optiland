@@ -15,7 +15,11 @@ import numpy as np
 import optiland.backend as be
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays import RealRays
-from optiland.rays.ray_aiming._solve_state import StopTarget, max_abs_residual
+from optiland.rays.ray_aiming._solve_state import (
+    SolveState,
+    StopTarget,
+    max_abs_residual,
+)
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.parameterization import (
     BoundLaunch,
@@ -260,156 +264,24 @@ class IterativeRayAimer(BaseRayAimer):
     def _solve_loop(self, seed: tuple, target: StopTarget, extra_steps: int) -> tuple:
         """Newton/Broyden iteration of :meth:`_solve_core`, without derivative."""
         tol_sq = self.tol**2
-
         wavelengths, stop_idx, is_inf = (
             target.wavelengths,
             target.stop_idx,
             target.is_inf,
         )
         tx, ty = target.tx, target.ty
-        bound = target.param.bind(*seed)
 
-        num_rays = len(bound.x0)
-        xi = be.zeros(num_rays)
-        eta = be.zeros(num_rays)
-
-        # Initial trace (all rays); launch(0, 0) reproduces the seed state.
-        x, y, z, L, M, N = bound.launch(xi, eta)
-        rays = self._trace_subset(x, y, z, L, M, N, wavelengths, stop_idx, is_inf)
-        lx, ly = self._get_local_stop_coords(rays, stop_idx)
-        ex, ey = lx - tx, ly - ty
-
-        had_initial_nan = bool(be.any(be.isnan(ex)) or be.any(be.isnan(ey)))
-        seed_residual = max_abs_residual(ex, ey)
-
-        full_indices = be.arange_indices(num_rays)
-
-        # Initialize the per-ray 2x2 Jacobian by central finite differences
-        # on (xi, eta). A paraxial estimate is only a scalar magnitude (equal
-        # on both axes, off-diagonal zero) and cannot represent the sign flip
-        # or cross-coupling a tilted/decentered stop induces -- e.g. a 90 deg
-        # fold makes d(ey)/d(eta) negative, so an assumed-positive diagonal
-        # Jacobian steps the wrong way and Broyden then diverges to NaN
-        # (issue #654). Four extra traces capture the true local response.
-        step_scale = self._fd_step_scale(is_inf, tx, ty)
-        J11, J12, J21, J22 = self._finite_difference_jacobian(
-            bound, xi, eta, wavelengths, stop_idx, is_inf, lx, ly, step_scale
-        )
-        fallback_used = bool(be.any(self._last_jacobian_fallback))
-        jacobian_refreshes = 0
-        # Rays whose Jacobian stayed ill-conditioned even after a refresh
-        # and the paraxial substitution: hold them (zero step) without
-        # re-triggering the refresh ladder every iteration.
-        hopeless = be.zeros(num_rays) > 0.0
-        # Rays whose line search accepted no step. Their state and Jacobian
-        # are then unchanged (the Broyden update is skipped for a zero step),
-        # so every later iteration would repeat the same rejected trial
-        # steps: they are held from here on, which leaves the result
-        # unchanged and saves up to _MAX_BACKTRACK traces per iteration.
-        stalled = be.zeros(num_rays) > 0.0
-
-        converged = ex**2 + ey**2 < tol_sq
+        state = self._start_solve(seed, target)
+        state.extra_steps = extra_steps
         self.last_iterations = 0
-
-        for _iter_idx in range(self.max_iter + extra_steps):
-            # Check convergence
-            error_sq = ex**2 + ey**2
-            converged = error_sq < tol_sq
-
-            if extra_steps > 0 and be.all(converged) and be.any(error_sq > 0.0):
-                # Refine once more: a miss below the tolerance can still
-                # matter, e.g. for a near-axis chief ray. A zero miss cannot
-                # improve and would only cost the rejected line search.
-                extra_steps -= 1
-                converged = be.zeros(num_rays) > 0.0
-
-            if be.all(converged):
+        for iteration in range(self.max_iter + extra_steps):
+            idx = state.start_iteration(tol_sq)
+            if idx is None:
                 break
-
-            stuck = be.logical_or(be.logical_or(converged, be.isnan(error_sq)), stalled)
-            if be.all(stuck):
-                break
-
-            self.last_iterations = _iter_idx + 1
-
-            # Active Set Strategy: only process non-converged, non-stalled
-            # rays
-            active_mask = be.logical_and(~converged, be.logical_not(stalled))
-            # Ensure indices are integers
-            idx = full_indices[active_mask]
-
-            # Extract active data
-            ex_curr = ex[idx]
-            ey_curr = ey[idx]
-
-            # Newton step dp = -J^-1 e via the shared, scale-invariant,
-            # conditioning-aware 2x2 solve: the determinant's sign is
-            # preserved for every valid ray (never clamped to an arbitrary
-            # positive value), so the step direction cannot be silently
-            # reversed.
-            solve = solve_2x2(J11[idx], J12[idx], J21[idx], J22[idx], ex_curr, ey_curr)
-            needs_ladder = be.logical_and(
-                be.logical_not(solve.valid),
-                be.logical_not(hopeless[idx]),
-            )
-            if bool(be.any(needs_ladder)):
-                # Iteration-time conditioning ladder: (1) refresh the
-                # ill-conditioned active rays with a fresh central-difference
-                # Jacobian at the current state and re-evaluate; (2) if still
-                # ill-conditioned, substitute the sign-preserving paraxial
-                # diagonal and report the fallback; (3) if even that is
-                # singular, hold the ray (zero step) and let it surface as
-                # non-converged -- a step is never fabricated.
-                jacobian_refreshes += 1
-                F11, F12, F21, F22 = self._finite_difference_jacobian(
-                    bound,
-                    xi,
-                    eta,
-                    wavelengths,
-                    stop_idx,
-                    is_inf,
-                    None,
-                    None,
-                    step_scale,
-                )
-                fallback_used = fallback_used or bool(
-                    be.any(self._last_jacobian_fallback[idx][needs_ladder])
-                )
-                bad_idx = idx[needs_ladder]
-                J11 = be.copy(J11)
-                J12 = be.copy(J12)
-                J21 = be.copy(J21)
-                J22 = be.copy(J22)
-                J11[bad_idx] = F11[bad_idx]
-                J12[bad_idx] = F12[bad_idx]
-                J21[bad_idx] = F21[bad_idx]
-                J22[bad_idx] = F22[bad_idx]
-                solve = solve_2x2(
-                    J11[idx], J12[idx], J21[idx], J22[idx], ex_curr, ey_curr
-                )
-
-                still_bad = be.logical_and(be.logical_not(solve.valid), needs_ladder)
-                if bool(be.any(still_bad)):
-                    fallback_used = True
-                    j_par = self._mean_paraxial_jacobian(wavelengths, stop_idx, is_inf)
-                    sub_idx = idx[still_bad]
-                    J11[sub_idx] = j_par
-                    J22[sub_idx] = j_par
-                    J12[sub_idx] = 0.0
-                    J21[sub_idx] = 0.0
-                    solve = solve_2x2(
-                        J11[idx], J12[idx], J21[idx], J22[idx], ex_curr, ey_curr
-                    )
-                    # Anything still invalid is genuinely degenerate: mark it
-                    # so later iterations skip the ladder for it.
-                    hopeless = be.copy(hopeless)
-                    hopeless[idx] = be.logical_or(
-                        hopeless[idx],
-                        be.logical_and(be.logical_not(solve.valid), still_bad),
-                    )
-
-            dp1 = -solve.x1
-            dp2 = -solve.x2
+            self.last_iterations = iteration + 1
+            dp1, dp2 = self._newton_step(target, state, idx)
+            ex_curr, ey_curr = state.ex[idx], state.ey[idx]
+            xi, eta = state.xi, state.eta
 
             # --- Damped update with per-ray backtracking line search ---
             # A full Newton/Broyden step can overshoot into a region where a
@@ -436,7 +308,7 @@ class IterativeRayAimer(BaseRayAimer):
                 xi[idx] = p1_base + alpha * dp1
                 eta[idx] = p2_base + alpha * dp2
 
-                x, y, z, L, M, N = bound.launch(xi, eta)
+                x, y, z, L, M, N = state.bound.launch(xi, eta)
                 rays = self._trace_subset(
                     x, y, z, L, M, N, wavelengths, stop_idx, is_inf
                 )
@@ -461,14 +333,15 @@ class IterativeRayAimer(BaseRayAimer):
                     break
                 alpha = alpha * 0.5
 
-            stalled = be.copy(stalled)
-            stalled[idx] = searching
+            state.stalled = be.copy(state.stalled)
+            state.stalled[idx] = searching
 
             # Commit the accepted (possibly zero) step for each active ray.
             xi = be.copy(xi)
             eta = be.copy(eta)
             xi[idx] = p1_base + acc_dp1
             eta[idx] = p2_base + acc_dp2
+            state.xi, state.eta = xi, eta
 
             # --- Broyden Update (using the accepted step) ---
             # J += (y - J*s) * s^T / (s^T * s)
@@ -479,6 +352,7 @@ class IterativeRayAimer(BaseRayAimer):
             dy = acc_dp2
 
             # Calculate J*s (using OLD J)
+            J11, J12, J21, J22 = state.jacobian
             Js_x = J11[idx] * dx + J12[idx] * dy
             Js_y = J21[idx] * dx + J22[idx] * dy
 
@@ -495,7 +369,7 @@ class IterativeRayAimer(BaseRayAimer):
             norm_sq = dx**2 + dy**2
             step_ref = be.maximum(
                 be.maximum(be.abs(p1_base), be.abs(p2_base)),
-                step_scale,
+                state.step_scale,
             )
             floor_sq = (machine_eps(dx) * step_ref) ** 2
             do_update = norm_sq > floor_sq
@@ -512,29 +386,123 @@ class IterativeRayAimer(BaseRayAimer):
             J12[idx] += be.where(do_update, Rx * dy / safe_norm_sq, zero_upd)
             J21[idx] += be.where(do_update, Ry * dx / safe_norm_sq, zero_upd)
             J22[idx] += be.where(do_update, Ry * dy / safe_norm_sq, zero_upd)
+            state.jacobian = (J11, J12, J21, J22)
 
             # Write the accepted errors back for the next iteration.
-            ex = be.copy(ex)
-            ey = be.copy(ey)
+            ex = be.copy(state.ex)
+            ey = be.copy(state.ey)
             ex[idx] = acc_ex
             ey[idx] = acc_ey
+            state.ex, state.ey = ex, ey
 
-        converged = ex**2 + ey**2 < tol_sq
-        x, y, z, L, M, N = bound.launch(xi, eta)
+        converged = state.ex**2 + state.ey**2 < tol_sq
+        x, y, z, L, M, N = state.bound.launch(state.xi, state.eta)
         converged_mask = be.to_numpy(converged).reshape(-1)
         num_converged = int(converged_mask.sum())
         report = SolveReport(
-            seed_residual=seed_residual,
-            final_residual=max_abs_residual(ex, ey),
+            seed_residual=state.seed_residual,
+            final_residual=max_abs_residual(state.ex, state.ey),
             converged=bool(be.all(converged)),
             iterations=self.last_iterations,
-            num_rays=num_rays,
+            num_rays=state.num_rays,
             num_converged=num_converged,
-            fallback_used=fallback_used,
-            jacobian_refreshes=jacobian_refreshes,
+            fallback_used=state.fallback_used,
+            jacobian_refreshes=state.jacobian_refreshes,
             converged_mask=converged_mask,
         )
-        return x, y, z, L, M, N, converged, had_initial_nan, report
+        return x, y, z, L, M, N, converged, state.had_initial_nan, report
+
+    def _start_solve(self, seed: tuple, target: StopTarget) -> SolveState:
+        """Trace the seed and measure its Jacobian.
+
+        The per-ray 2x2 Jacobian comes from central finite differences on
+        ``(xi, eta)``. A paraxial estimate is only a scalar magnitude (equal on
+        both axes, off-diagonal zero) and cannot represent the sign flip or
+        cross-coupling a tilted/decentered stop induces -- e.g. a 90 deg fold
+        makes ``d(ey)/d(eta)`` negative, so an assumed-positive diagonal
+        Jacobian steps the wrong way and Broyden then diverges to NaN (issue
+        #654). Four extra traces capture the true local response.
+        """
+        wavelengths, stop_idx, is_inf = (
+            target.wavelengths,
+            target.stop_idx,
+            target.is_inf,
+        )
+        bound = target.param.bind(*seed)
+        xi = be.zeros(len(bound.x0))
+        eta = be.zeros(len(bound.x0))
+
+        # launch(0, 0) reproduces the seed state.
+        rays = self._trace_subset(*bound.launch(xi, eta), wavelengths, stop_idx, is_inf)
+        lx, ly = self._get_local_stop_coords(rays, stop_idx)
+        step_scale = self._fd_step_scale(is_inf, target.tx, target.ty)
+        jacobian = self._finite_difference_jacobian(
+            bound, xi, eta, wavelengths, stop_idx, is_inf, lx, ly, step_scale
+        )
+        return SolveState(
+            bound=bound,
+            xi=xi,
+            eta=eta,
+            ex=lx - target.tx,
+            ey=ly - target.ty,
+            jacobian=jacobian,
+            step_scale=step_scale,
+            fallback_used=bool(be.any(self._last_jacobian_fallback)),
+        )
+
+    def _newton_step(
+        self, target: StopTarget, state: SolveState, active: Any
+    ) -> tuple[Any, Any]:
+        """Full Newton step ``(d_xi, d_eta)`` of the active rays.
+
+        A ray whose Jacobian is ill-conditioned goes through three stages:
+
+        1. Measure its Jacobian again at the current state.
+        2. If that is still ill-conditioned, use the sign-preserving paraxial
+           diagonal and report the fallback.
+        3. If even that is singular, hold the ray (zero step) and let it
+           surface as non-converged. A step is never fabricated.
+        """
+        solve = state.solve_newton(active)
+        bad = be.logical_and(
+            be.logical_not(solve.valid), be.logical_not(state.hopeless[active])
+        )
+        if not bool(be.any(bad)):
+            return -solve.x1, -solve.x2
+
+        state.jacobian_refreshes += 1
+        fresh = self._finite_difference_jacobian(
+            state.bound,
+            state.xi,
+            state.eta,
+            target.wavelengths,
+            target.stop_idx,
+            target.is_inf,
+            None,
+            None,
+            state.step_scale,
+        )
+        if bool(be.any(self._last_jacobian_fallback[active][bad])):
+            state.fallback_used = True
+        state.replace_jacobian(active[bad], tuple(f[active[bad]] for f in fresh))
+        solve = state.solve_newton(active)
+
+        still_bad = be.logical_and(be.logical_not(solve.valid), bad)
+        if bool(be.any(still_bad)):
+            state.fallback_used = True
+            j_par = self._mean_paraxial_jacobian(
+                target.wavelengths, target.stop_idx, target.is_inf
+            )
+            state.replace_jacobian(active[still_bad], (j_par, 0.0, 0.0, j_par))
+            solve = state.solve_newton(active)
+            # Anything still invalid is genuinely degenerate: mark it so later
+            # iterations do not try to repair it again.
+            state.hopeless = be.copy(state.hopeless)
+            state.hopeless[active] = be.logical_or(
+                state.hopeless[active],
+                be.logical_and(be.logical_not(solve.valid), still_bad),
+            )
+        return -solve.x1, -solve.x2
 
     def _implicit_correction(
         self,

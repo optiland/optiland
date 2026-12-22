@@ -10,15 +10,20 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 import optiland.backend as be
+from optiland.utils import solve_2x2
 
 if TYPE_CHECKING:
-    from optiland.rays.ray_aiming.parameterization import LaunchParameterization
+    from optiland.rays.ray_aiming.parameterization import (
+        BoundLaunch,
+        LaunchParameterization,
+    )
+    from optiland.utils import LinearSolve2x2Result
 
 
 def max_abs_residual(ex: Any, ey: Any) -> float:
@@ -48,3 +53,101 @@ class StopTarget:
     tx: Any
     ty: Any
     param: LaunchParameterization
+
+
+@dataclass
+class SolveState:
+    """The progress of one solve. All arrays have one entry per ray.
+
+    Attributes:
+        bound: The launch parameterization, bound to the seed rays.
+        xi, eta: Current launch parameters. Zero is the seed.
+        ex, ey: Current miss distance at the stop.
+        jacobian: ``(J11, J12, J21, J22)`` of the stop point with respect to
+            ``(xi, eta)``.
+        step_scale: Characteristic size of ``xi`` and ``eta``.
+        fallback_used: Whether a paraxial Jacobian replaced a measured one.
+        had_initial_nan: Whether a seed ray did not reach the stop.
+        seed_residual: Largest miss distance of the seed.
+        jacobian_refreshes: How often a Jacobian was measured again.
+        extra_steps: How many steps may still be taken after all rays have
+            converged.
+        hopeless: Rays whose Jacobian stayed ill-conditioned even after a
+            refresh and the paraxial substitution. They are held (zero step)
+            without another repair in each iteration.
+        stalled: Rays whose line search accepted no step. Their state and
+            Jacobian are then unchanged, so every later iteration would repeat
+            the same rejected trial steps. Holding them does not change the
+            result and saves up to ``_MAX_BACKTRACK`` traces per iteration.
+    """
+
+    bound: BoundLaunch
+    xi: Any
+    eta: Any
+    ex: Any
+    ey: Any
+    jacobian: tuple
+    step_scale: float
+    fallback_used: bool
+    had_initial_nan: bool = field(init=False)
+    seed_residual: float = field(init=False)
+    jacobian_refreshes: int = field(init=False, default=0)
+    extra_steps: int = field(init=False, default=0)
+    hopeless: Any = field(init=False)
+    stalled: Any = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Record how good the seed is; no ray is given up yet."""
+        self.had_initial_nan = bool(
+            be.any(be.isnan(self.ex)) or be.any(be.isnan(self.ey))
+        )
+        self.seed_residual = max_abs_residual(self.ex, self.ey)
+        self.hopeless = be.zeros(self.num_rays) > 0.0
+        self.stalled = be.zeros(self.num_rays) > 0.0
+
+    @property
+    def num_rays(self) -> int:
+        """Number of rays in the solve."""
+        return len(self.bound.x0)
+
+    def start_iteration(self, tol_sq: float) -> Any | None:
+        """Indices of the rays to work on, or None when the solve is over.
+
+        It is over when each ray has converged, is lost (NaN) or has stalled.
+        When all rays have converged and an extra step is left, this uses up
+        that step and gives all rays that have not stalled.
+        """
+        error_sq = self.ex**2 + self.ey**2
+        converged = error_sq < tol_sq
+        if be.all(converged):
+            if self.extra_steps <= 0 or not be.any(error_sq > 0.0):
+                return None
+            # Refine once more: a miss below the tolerance can still
+            # matter, e.g. for a near-axis chief ray. A zero miss cannot
+            # improve and would only cost the rejected line search.
+            self.extra_steps -= 1
+            converged = be.zeros(self.num_rays) > 0.0
+        stuck = be.logical_or(
+            be.logical_or(converged, be.isnan(error_sq)), self.stalled
+        )
+        if be.all(stuck):
+            return None
+        active = be.logical_and(~converged, be.logical_not(self.stalled))
+        return be.arange_indices(self.num_rays)[active]
+
+    def solve_newton(self, active: Any) -> LinearSolve2x2Result:
+        """Solve ``J s = e`` for the active rays. The Newton step is ``-s``.
+
+        The solve is scale-invariant and conditioning-aware. It keeps the sign
+        of the determinant (never clamped to an arbitrary positive value), so
+        the step direction cannot be silently reversed.
+        """
+        J11, J12, J21, J22 = (entry[active] for entry in self.jacobian)
+        return solve_2x2(J11, J12, J21, J22, self.ex[active], self.ey[active])
+
+    def replace_jacobian(self, rays: Any, entries: tuple) -> None:
+        """Set the four Jacobian entries of some rays."""
+        jacobian = tuple(be.copy(entry) for entry in self.jacobian)
+        for entry, new in zip(jacobian, entries, strict=True):
+            entry[rays] = new
+        self.jacobian = jacobian
