@@ -16,12 +16,14 @@ from optiland.materials import IdealMaterial
 from optiland.materials import Material as OptilandMaterial
 from optiland.physical_apertures import RadialAperture
 from optiland.physical_apertures.radial import configure_aperture
+from optiland.surfaces.factories.geometry_descriptors import (
+    _set_biconic_radius_x as set_biconic_radius_x,
+)
 from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
 from optiland_gui.services.materials_model import GlassKind, GlassRef
-from optiland_gui.services.surface_parameters import set_biconic_radius_x
 
 logger = logging.getLogger(__name__)
 

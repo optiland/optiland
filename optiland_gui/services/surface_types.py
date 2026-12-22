@@ -26,12 +26,6 @@ class SurfaceTypeError(ValueError):
     """A surface type change was refused; the message is meant for the user."""
 
 
-def q2d_order(key: tuple[str, int, int]) -> tuple[int, int, int]:
-    """Sort key placing Q-2D terms in canonical order."""
-    kind, m, n = key
-    return (n, m, 0 if kind == "a" else 1)
-
-
 def vertex_radius_and_conic(geometry: Any) -> tuple[float, float]:
     """Read the vertex radius and conic that a geometry carries.
 
