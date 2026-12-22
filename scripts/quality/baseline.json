@@ -1,0 +1,1458 @@
+{
+ "exceptions": [
+  {
+   "path": "optiland/geometries/base.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "Moved unchanged from surfaces/standard_surface.py, which drops by one: _aperture_aware_distance caches its capability check on the surface."
+  },
+  {
+   "path": "optiland/surfaces/_trace_paths.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "Moved unchanged from surfaces/surface_group.py, which drops by one: _host_value_scope asks the material whether the epoch memoizes k."
+  }
+ ],
+ "counts": {
+  "optiland/_cli.py": {
+   "BLE001": 1,
+   "PLC0415": 9
+  },
+  "optiland/_epoch.py": {
+   "PLC0415": 2
+  },
+  "optiland/_host_values.py": {
+   "PLC0415": 1
+  },
+  "optiland/aberrations/chromatic.py": {
+   "SLF001": 10
+  },
+  "optiland/aberrations/seidel.py": {
+   "SLF001": 9
+  },
+  "optiland/analysis/angle_vs_height.py": {
+   "PLR0913": 3
+  },
+  "optiland/analysis/distortion_strategies/model.py": {
+   "SLF001": 3
+  },
+  "optiland/analysis/encircled_energy.py": {
+   "PLR0913": 2,
+   "SLF001": 2
+  },
+  "optiland/analysis/field_map/core.py": {
+   "PLR0913": 1
+  },
+  "optiland/analysis/footprint.py": {
+   "PLR0913": 1
+  },
+  "optiland/analysis/image_simulation/distortion_warper.py": {
+   "PLC0415": 1
+  },
+  "optiland/analysis/image_simulation/engine.py": {
+   "PLC0415": 4
+  },
+  "optiland/analysis/image_simulation/psf_basis_generator.py": {
+   "PLC0415": 3,
+   "PLR0913": 1
+  },
+  "optiland/analysis/intensity.py": {
+   "PLC0415": 2,
+   "PLR0913": 5,
+   "PLR0915": 1,
+   "lines": 720
+  },
+  "optiland/analysis/intensity.py::RadiantIntensity": {
+   "lines": 696
+  },
+  "optiland/analysis/irradiance.py": {
+   "PLC0415": 1,
+   "PLR0913": 4,
+   "lines": 664
+  },
+  "optiland/analysis/irradiance.py::IncoherentIrradiance": {
+   "lines": 630
+  },
+  "optiland/analysis/mtf_vs_field.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/analysis/pupil_aberration.py": {
+   "PLC0415": 1
+  },
+  "optiland/analysis/ray_fan.py": {
+   "PLC0415": 1
+  },
+  "optiland/analysis/rms_vs_field.py": {
+   "SLF001": 2
+  },
+  "optiland/analysis/spot_diagram/core.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/analysis/spot_diagram/core.py::SpotDiagram": {
+   "lines": 526
+  },
+  "optiland/analysis/spot_diagram/plotting.py": {
+   "PLR0913": 1
+  },
+  "optiland/analysis/spot_diagram/reference.py": {
+   "PLC0415": 1,
+   "PLR0913": 3
+  },
+  "optiland/analysis/through_focus.py": {
+   "PLC0415": 2
+  },
+  "optiland/analysis/through_focus_mtf.py": {
+   "PLR0913": 1
+  },
+  "optiland/analysis/through_focus_spot_diagram.py": {
+   "PLR0913": 3
+  },
+  "optiland/analysis/through_focus_spot_diagram.py::ThroughFocusSpotDiagram": {
+   "lines": 420
+  },
+  "optiland/analysis/y_ybar.py": {
+   "BLE001": 1
+  },
+  "optiland/aperture/__init__.py": {
+   "SLF001": 3
+  },
+  "optiland/aperture/base.py": {
+   "SLF001": 1
+  },
+  "optiland/aperture/object_na.py": {
+   "C901": 1
+  },
+  "optiland/backend/_conic.py": {
+   "PLR0913": 1
+  },
+  "optiland/backend/base.py": {
+   "PLR0913": 2,
+   "lines": 716
+  },
+  "optiland/backend/base.py::AbstractBackend": {
+   "lines": 592
+  },
+  "optiland/backend/numpy_backend/_aim.py": {
+   "PLR0913": 2
+  },
+  "optiland/backend/numpy_backend/_trace_kernel.py": {
+   "C901": 1,
+   "PLR0913": 17,
+   "PLR0915": 1,
+   "lines": 1454
+  },
+  "optiland/backend/numpy_backend/conic.py": {
+   "PLR0913": 3
+  },
+  "optiland/backend/numpy_backend/linalg.py": {
+   "PLR0913": 1
+  },
+  "optiland/backend/numpy_backend/random.py": {
+   "PLC0415": 2
+  },
+  "optiland/backend/torch_backend/conic.py": {
+   "PLR0913": 1
+  },
+  "optiland/backend/torch_backend/creation.py": {
+   "BLE001": 1,
+   "PLC0415": 1
+  },
+  "optiland/backend/torch_backend/linalg.py": {
+   "BLE001": 1,
+   "PLR0913": 1
+  },
+  "optiland/backend/utils.py": {
+   "PLC0415": 2
+  },
+  "optiland/coatings.py": {
+   "lines": 705
+  },
+  "optiland/colorimetry/core.py": {
+   "SLF001": 1
+  },
+  "optiland/colorimetry/plotting.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLR0915": 1,
+   "SLF001": 2
+  },
+  "optiland/coordinate_system.py": {
+   "PLR0913": 1,
+   "SLF001": 6
+  },
+  "optiland/design/_problem.py": {
+   "PLR0913": 1
+  },
+  "optiland/design/_results.py": {
+   "PLC0415": 1
+  },
+  "optiland/design/_starting_points.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLC0415": 1,
+   "PLR0913": 2
+  },
+  "optiland/diagnostics/checks.py": {
+   "BLE001": 1
+  },
+  "optiland/distribution.py": {
+   "PLC0415": 1
+  },
+  "optiland/environment/thermal.py": {
+   "PLR0913": 2
+  },
+  "optiland/fields/field_types/angle.py": {
+   "PLR0913": 1,
+   "PLR0915": 1,
+   "SLF001": 1
+  },
+  "optiland/fields/field_types/base.py": {
+   "PLC0415": 3,
+   "PLR0913": 1
+  },
+  "optiland/fields/field_types/object_height.py": {
+   "PLR0913": 1
+  },
+  "optiland/fields/field_types/paraxial_image_height.py": {
+   "PLR0913": 1
+  },
+  "optiland/fields/field_types/real_image_height.py": {
+   "PLC0415": 1,
+   "PLR0913": 6,
+   "PLR0915": 1,
+   "SLF001": 2,
+   "lines": 792
+  },
+  "optiland/fields/field_types/real_image_height.py::RealImageHeightField": {
+   "lines": 672
+  },
+  "optiland/fileio/codev/reader/parser.py": {
+   "lines": 625
+  },
+  "optiland/fileio/codev/reader/parser.py::CodeVDataParser": {
+   "lines": 536
+  },
+  "optiland/fileio/codev/writer/formatter.py": {
+   "BLE001": 1,
+   "lines": 820
+  },
+  "optiland/fileio/codev/writer/formatter.py::OpticToCodeVConverter": {
+   "lines": 733
+  },
+  "optiland/fileio/common.py": {
+   "BLE001": 2
+  },
+  "optiland/fileio/oslo/reader/converter.py": {
+   "lines": 609
+  },
+  "optiland/fileio/oslo/reader/converter.py::OsloToOpticConverter": {
+   "lines": 562
+  },
+  "optiland/fileio/oslo/reader/parser.py::OsloDataParser": {
+   "lines": 532
+  },
+  "optiland/fileio/oslo/writer/encoder.py": {
+   "BLE001": 1
+  },
+  "optiland/fileio/zemax/reader/_glass.py": {
+   "BLE001": 1
+  },
+  "optiland/fileio/zemax/reader/converter.py::ZemaxToOpticConverter": {
+   "lines": 402
+  },
+  "optiland/fileio/zemax/reader/parser.py": {
+   "lines": 716
+  },
+  "optiland/fileio/zemax/reader/parser.py::ZemaxDataParser": {
+   "lines": 678
+  },
+  "optiland/fileio/zemax/surfaces.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/_derivatives.py": {
+   "SLF001": 2
+  },
+  "optiland/geometries/biconic.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/bspline_sag.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/chebyshev.py": {
+   "PLR0913": 1,
+   "lines": 714
+  },
+  "optiland/geometries/chebyshev.py::ChebyshevPolynomialGeometry": {
+   "lines": 534
+  },
+  "optiland/geometries/even_asphere.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/forbes/_whole_sum.py": {
+   "SLF001": 4
+  },
+  "optiland/geometries/forbes/_zero_terms.py": {
+   "PLR0913": 1,
+   "lines": 716
+  },
+  "optiland/geometries/forbes/geometry.py": {
+   "SLF001": 6,
+   "lines": 1695
+  },
+  "optiland/geometries/forbes/geometry.py::ForbesQ2dGeometry": {
+   "lines": 598
+  },
+  "optiland/geometries/forbes/geometry.py::ForbesQNormalSlopeGeometry": {
+   "lines": 444
+  },
+  "optiland/geometries/forbes/jacobi.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/geometries/forbes/qpoly.py": {
+   "BLE001": 2,
+   "PLR0913": 4,
+   "lines": 1308
+  },
+  "optiland/geometries/grid_sag.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/newton_raphson.py": {
+   "PLR0913": 1,
+   "SLF001": 2,
+   "lines": 1181
+  },
+  "optiland/geometries/newton_raphson.py::NewtonRaphsonGeometry": {
+   "lines": 765
+  },
+  "optiland/geometries/nurbs/nurbs_fitting.py": {
+   "PLR0913": 3
+  },
+  "optiland/geometries/nurbs/nurbs_geometry.py": {
+   "PLR0913": 6,
+   "PLR0915": 1,
+   "lines": 1061
+  },
+  "optiland/geometries/nurbs/nurbs_geometry.py::NurbsGeometry": {
+   "lines": 1027
+  },
+  "optiland/geometries/odd_asphere.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/polynomial.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/sag_error.py": {
+   "SLF001": 6
+  },
+  "optiland/geometries/standard_grating.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/toroidal.py": {
+   "PLR0913": 1
+  },
+  "optiland/geometries/zernike.py": {
+   "PLR0913": 1,
+   "SLF001": 3,
+   "lines": 667
+  },
+  "optiland/interactions/base.py": {
+   "PLC0415": 2,
+   "SLF001": 1
+  },
+  "optiland/interactions/phase_interaction_model.py": {
+   "PLR0915": 1
+  },
+  "optiland/iso10110/_base_renderer.py": {
+   "BLE001": 2,
+   "PLR0913": 1,
+   "PLR0915": 1,
+   "SLF001": 1,
+   "lines": 787
+  },
+  "optiland/iso10110/_base_renderer.py::_BaseRenderer": {
+   "lines": 729
+  },
+  "optiland/iso10110/_dxf_renderer.py": {
+   "BLE001": 1,
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/iso10110/_geometry.py": {
+   "PLC0415": 5,
+   "PLR0913": 1,
+   "lines": 622
+  },
+  "optiland/iso10110/_mpl_renderer.py": {
+   "PLC0415": 11
+  },
+  "optiland/iso10110/drawing.py": {
+   "BLE001": 1,
+   "PLC0415": 10,
+   "PLR0913": 2
+  },
+  "optiland/iso10110/elements.py": {
+   "BLE001": 2,
+   "PLC0415": 1
+  },
+  "optiland/iso10110/notation.py": {
+   "PLC0415": 2,
+   "lines": 799
+  },
+  "optiland/iso10110/notation.py::SurfaceSpec": {
+   "lines": 444
+  },
+  "optiland/iso10110/report.py": {
+   "PLC0415": 2,
+   "SLF001": 1
+  },
+  "optiland/jones.py": {
+   "PLC0415": 3
+  },
+  "optiland/materials/__init__.py": {
+   "PLC0415": 1
+  },
+  "optiland/materials/_glass_spec_parser.py": {
+   "BLE001": 1,
+   "PLC0415": 2,
+   "PLR0913": 1
+  },
+  "optiland/materials/_material_matching.py": {
+   "PLR0913": 1
+  },
+  "optiland/materials/abbe.py": {
+   "SLF001": 11
+  },
+  "optiland/materials/agf.py": {
+   "C901": 1,
+   "PLR0913": 1
+  },
+  "optiland/materials/at_conditions.py": {
+   "SLF001": 1
+  },
+  "optiland/materials/base.py": {
+   "BLE001": 1,
+   "lines": 759
+  },
+  "optiland/materials/base.py::BaseMaterial": {
+   "lines": 646
+  },
+  "optiland/materials/catalog.py": {
+   "PLC0415": 1
+  },
+  "optiland/materials/data.py": {
+   "PLR0913": 2
+  },
+  "optiland/materials/glass_table.py": {
+   "BLE001": 1,
+   "SLF001": 1
+  },
+  "optiland/materials/gradient_material.py": {
+   "PLR0913": 1
+  },
+  "optiland/materials/material.py": {
+   "PLR0913": 1,
+   "SLF001": 1
+  },
+  "optiland/materials/material_file.py::MaterialFile": {
+   "lines": 500
+  },
+  "optiland/materials/material_spec.py": {
+   "PLC0415": 1
+  },
+  "optiland/materials/material_utils.py": {
+   "PLC0415": 2,
+   "SLF001": 2
+  },
+  "optiland/materials/model_material.py::ModelMaterial": {
+   "lines": 430
+  },
+  "optiland/materials/offset.py": {
+   "SLF001": 2
+  },
+  "optiland/materials/registry.py": {
+   "BLE001": 2,
+   "PLR0913": 2,
+   "SLF001": 1
+  },
+  "optiland/mcp/__main__.py": {
+   "PLC0415": 1
+  },
+  "optiland/mtf/fft.py": {
+   "PLC0415": 1,
+   "PLR0913": 2
+  },
+  "optiland/mtf/geometric.py": {
+   "PLR0913": 1,
+   "SLF001": 2
+  },
+  "optiland/mtf/huygens_fresnel.py": {
+   "PLC0415": 1,
+   "PLR0913": 2
+  },
+  "optiland/mtf/sampled.py": {
+   "PLR0913": 1
+  },
+  "optiland/multiconfig/multi_configuration.py": {
+   "C901": 1,
+   "PLC0415": 5,
+   "lines": 645
+  },
+  "optiland/multiconfig/multi_configuration.py::MultiConfiguration": {
+   "lines": 614
+  },
+  "optiland/multiconfig/summary.py": {
+   "BLE001": 1
+  },
+  "optiland/optic/extended_source_optic.py": {
+   "PLC0415": 4,
+   "PLR0913": 1,
+   "SLF001": 1
+  },
+  "optiland/optic/optic.py": {
+   "PLC0415": 5,
+   "PLR0913": 6,
+   "lines": 1009
+  },
+  "optiland/optic/optic.py::Optic": {
+   "lines": 905
+  },
+  "optiland/optic/optic_serializer.py": {
+   "PLC0415": 1
+  },
+  "optiland/optic/optic_updater.py": {
+   "PLC0415": 3,
+   "SLF001": 3,
+   "lines": 619
+  },
+  "optiland/optic/optic_updater.py::OpticUpdater": {
+   "lines": 567
+  },
+  "optiland/optimization/_batched_extract.py": {
+   "PLC0415": 1
+  },
+  "optiland/optimization/api.py": {
+   "PLC0415": 2,
+   "PLR0913": 2
+  },
+  "optiland/optimization/batched_evaluator.py": {
+   "BLE001": 1
+  },
+  "optiland/optimization/block/base.py": {
+   "BLE001": 2
+  },
+  "optiland/optimization/block/default_merit.py": {
+   "PLR0913": 1,
+   "SLF001": 3
+  },
+  "optiland/optimization/constraint/manager.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/control/__init__.py": {
+   "PLC0415": 1
+  },
+  "optiland/optimization/control/kkt.py": {
+   "lines": 630
+  },
+  "optiland/optimization/evaluators/__init__.py": {
+   "PLC0415": 1
+  },
+  "optiland/optimization/evaluators/aim.py": {
+   "PLC0415": 1
+  },
+  "optiland/optimization/evaluators/finite_difference.py": {
+   "BLE001": 1,
+   "PLR0913": 3
+  },
+  "optiland/optimization/managed/scipy_least_squares.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/managed/scipy_local.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/managed/torch_first_order.py": {
+   "PLC0415": 2,
+   "PLR0913": 1
+  },
+  "optiland/optimization/native/least_squares.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/observers/layout_recorder.py": {
+   "PLC0415": 4
+  },
+  "optiland/optimization/operand/image_quality.py": {
+   "PLC0415": 2,
+   "PLR0913": 2
+  },
+  "optiland/optimization/operand/operand.py": {
+   "PLC0415": 1
+  },
+  "optiland/optimization/operand/operand_manager.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/operand/ray.py": {
+   "PLC0415": 1,
+   "PLR0913": 14
+  },
+  "optiland/optimization/operand/ray.py::RayOperand": {
+   "lines": 475
+  },
+  "optiland/optimization/optimizer/custom/cma_es.py": {
+   "PLR0913": 2,
+   "PLR0915": 1
+  },
+  "optiland/optimization/optimizer/custom/iterated_local_search.py": {
+   "PLR0913": 2
+  },
+  "optiland/optimization/optimizer/custom/particle_swarm.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/optimizer/live_plotter.py": {
+   "BLE001": 1
+  },
+  "optiland/optimization/optimizer/scipy/base.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/optimizer/scipy/glass_expert.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/optimizer/scipy/least_squares.py": {
+   "BLE001": 1,
+   "PLC0415": 3,
+   "PLR0913": 2
+  },
+  "optiland/optimization/optimizer/scipy/orthogonal_descent.py": {
+   "BLE001": 1
+  },
+  "optiland/optimization/optimizer/torch/base.py": {
+   "PLR0913": 1
+  },
+  "optiland/optimization/problem.py": {
+   "PLC0415": 2,
+   "PLR0913": 4,
+   "lines": 807
+  },
+  "optiland/optimization/problem.py::OptimizationProblem": {
+   "lines": 764
+  },
+  "optiland/optimization/stopping/base.py": {
+   "PLC0415": 2
+  },
+  "optiland/optimization/variable/forbes_coeff.py": {
+   "SLF001": 2
+  },
+  "optiland/optimization/variable/material.py": {
+   "SLF001": 1
+  },
+  "optiland/optimization/variable/variable.py": {
+   "PLC0415": 2
+  },
+  "optiland/paraxial.py": {
+   "PLR0913": 1,
+   "lines": 882
+  },
+  "optiland/paraxial.py::Paraxial": {
+   "lines": 823
+  },
+  "optiland/paraxial_path.py": {
+   "BLE001": 4,
+   "PLC0415": 2,
+   "lines": 730
+  },
+  "optiland/phase/interpolators.py": {
+   "BLE001": 1
+  },
+  "optiland/physical_optics/diagnostics.py": {
+   "SLF001": 2
+  },
+  "optiland/physical_optics/field.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/physical_optics/propagation.py": {
+   "PLR0913": 1,
+   "SLF001": 2
+  },
+  "optiland/pickup.py": {
+   "BLE001": 1,
+   "PLR0913": 2
+  },
+  "optiland/plugins.py": {
+   "BLE001": 1
+  },
+  "optiland/prescription/_formatting.py": {
+   "BLE001": 1,
+   "PLC0415": 3
+  },
+  "optiland/prescription/_output.py": {
+   "PLC0415": 3
+  },
+  "optiland/prescription/prescription.py": {
+   "PLC0415": 1
+  },
+  "optiland/prescription/renderers/console.py": {
+   "PLC0415": 18
+  },
+  "optiland/prescription/renderers/pdf.py": {
+   "PLC0415": 18
+  },
+  "optiland/prescription/renderers/plain_text.py": {
+   "PLC0415": 1
+  },
+  "optiland/prescription/sections/seidel.py": {
+   "BLE001": 1,
+   "PLC0415": 2,
+   "SLF001": 17
+  },
+  "optiland/prescription/sections/surface_table.py": {
+   "BLE001": 2,
+   "SLF001": 1
+  },
+  "optiland/propagation/grin.py": {
+   "PLC0415": 2
+  },
+  "optiland/psf/base.py": {
+   "PLR0913": 4,
+   "lines": 675
+  },
+  "optiland/psf/base.py::BasePSF": {
+   "lines": 624
+  },
+  "optiland/psf/fft.py": {
+   "PLC0415": 1,
+   "PLR0913": 2
+  },
+  "optiland/psf/huygens_fresnel.py": {
+   "PLC0415": 1,
+   "PLR0913": 2
+  },
+  "optiland/psf/huygens_fresnel.py::ScalarHuygensPSF": {
+   "lines": 423
+  },
+  "optiland/psf/huygens_fresnel_strategies.py": {
+   "PLR0913": 4
+  },
+  "optiland/psf/mmdft.py": {
+   "PLR0913": 1
+  },
+  "optiland/rays/paraxial_rays.py": {
+   "SLF001": 2
+  },
+  "optiland/rays/polarized_rays.py": {
+   "PLR0913": 1
+  },
+  "optiland/rays/ray_aiming/base.py": {
+   "PLC0415": 1,
+   "SLF001": 1
+  },
+  "optiland/rays/ray_aiming/cached.py": {
+   "PLC0415": 1
+  },
+  "optiland/rays/ray_aiming/initialization.py": {
+   "BLE001": 1,
+   "PLC0415": 1,
+   "SLF001": 2
+  },
+  "optiland/rays/ray_aiming/iterative.py": {
+   "PLC0415": 1,
+   "PLR0913": 5,
+   "PLR0915": 1,
+   "lines": 859
+  },
+  "optiland/rays/ray_aiming/iterative.py::IterativeRayAimer": {
+   "lines": 808
+  },
+  "optiland/rays/ray_aiming/parameterization.py": {
+   "PLR0913": 3
+  },
+  "optiland/rays/ray_aiming/paraxial.py": {
+   "PLC0415": 1,
+   "PLR0913": 1,
+   "SLF001": 1
+  },
+  "optiland/rays/ray_aiming/registry.py": {
+   "PLC0415": 1
+  },
+  "optiland/rays/ray_aiming/robust.py": {
+   "C901": 1,
+   "PLR0913": 6,
+   "PLR0915": 2,
+   "SLF001": 12,
+   "lines": 1263
+  },
+  "optiland/rays/ray_aiming/robust.py::RobustRayAimer": {
+   "lines": 965
+  },
+  "optiland/rays/ray_generator.py": {
+   "PLR0913": 1,
+   "SLF001": 1
+  },
+  "optiland/rays/real_rays.py": {
+   "PLR0913": 2,
+   "SLF001": 2
+  },
+  "optiland/rays/real_rays.py::RealRays": {
+   "lines": 463
+  },
+  "optiland/raytrace/_resume.py": {
+   "PLR0913": 2,
+   "SLF001": 2
+  },
+  "optiland/raytrace/paraxial_ray_tracer.py": {
+   "PLR0913": 1
+  },
+  "optiland/raytrace/partial_trace.py": {
+   "PLC0415": 12
+  },
+  "optiland/raytrace/real_ray_tracer.py": {
+   "PLR0913": 3,
+   "SLF001": 2
+  },
+  "optiland/samples/lithography.py": {
+   "PLR0915": 1
+  },
+  "optiland/samples/objectives.py": {
+   "lines": 723
+  },
+  "optiland/scatter.py": {
+   "PLR0913": 2
+  },
+  "optiland/sequences/sequenced_optic.py": {
+   "PLR0913": 2,
+   "SLF001": 4
+  },
+  "optiland/sequences/surface_view.py": {
+   "PLC0415": 2,
+   "SLF001": 4
+  },
+  "optiland/solves/quick_focus.py": {
+   "PLC0415": 2
+  },
+  "optiland/sources/base.py": {
+   "PLC0415": 1
+  },
+  "optiland/sources/smf.py": {
+   "PLC0415": 3,
+   "PLR0913": 1
+  },
+  "optiland/sources/visualization.py": {
+   "PLC0415": 1,
+   "PLR0913": 2
+  },
+  "optiland/surfaces/_chunked_trace.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLC0415": 10,
+   "PLR0913": 1
+  },
+  "optiland/surfaces/_trace_plan.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLC0415": 10,
+   "PLR0913": 1,
+   "SLF001": 3,
+   "lines": 1340
+  },
+  "optiland/surfaces/converters.py": {
+   "PLC0415": 2
+  },
+  "optiland/surfaces/standard_surface.py": {
+   "PLR0913": 1,
+   "SLF001": 1
+  },
+  "optiland/surfaces/surface_group.py": {
+   "C901": 1,
+   "PLR0913": 1,
+   "SLF001": 3,
+   "lines": 1051
+  },
+  "optiland/surfaces/surface_group.py::SurfaceGroup": {
+   "lines": 999
+  },
+  "optiland/thin_film/analysis.py": {
+   "BLE001": 2,
+   "PLR0913": 8,
+   "lines": 645
+  },
+  "optiland/thin_film/analysis.py::SpectralAnalyzer": {
+   "lines": 607
+  },
+  "optiland/thin_film/core.py": {
+   "SLF001": 2
+  },
+  "optiland/thin_film/layer.py": {
+   "SLF001": 6
+  },
+  "optiland/thin_film/optimization/needle.py": {
+   "BLE001": 1,
+   "PLR0913": 3,
+   "SLF001": 1
+  },
+  "optiland/thin_film/optimization/needle.py::NeedleSynthesis": {
+   "lines": 442
+  },
+  "optiland/thin_film/optimization/optimizer.py": {
+   "PLC0415": 1,
+   "PLR0913": 7,
+   "lines": 872
+  },
+  "optiland/thin_film/optimization/optimizer.py::ThinFilmOptimizer": {
+   "lines": 805
+  },
+  "optiland/thin_film/optimization/report.py": {
+   "SLF001": 1
+  },
+  "optiland/thin_film/stack.py": {
+   "PLC0415": 2,
+   "lines": 698
+  },
+  "optiland/thin_film/stack.py::ThinFilmStack": {
+   "lines": 633
+  },
+  "optiland/tolerancing/compensator.py": {
+   "PLR0913": 1
+  },
+  "optiland/tolerancing/core.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/tolerancing/iso10110_bridge.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland/tolerancing/multiconfig.py": {
+   "PLR0913": 2
+  },
+  "optiland/tolerancing/types/irregularity.py": {
+   "PLR0913": 1
+  },
+  "optiland/utils.py": {
+   "PLR0913": 1
+  },
+  "optiland/visualization/analysis/surface_sag.py": {
+   "PLR0913": 1,
+   "PLR0915": 1
+  },
+  "optiland/visualization/base.py": {
+   "PLC0415": 6,
+   "PLR0913": 2
+  },
+  "optiland/visualization/coloring/scale.py": {
+   "PLC0415": 1
+  },
+  "optiland/visualization/info/providers.py": {
+   "SLF001": 1
+  },
+  "optiland/visualization/system/interaction.py": {
+   "PLC0415": 4
+  },
+  "optiland/visualization/system/lens.py": {
+   "BLE001": 1,
+   "PLC0415": 1,
+   "PLR0913": 3,
+   "SLF001": 1,
+   "lines": 859
+  },
+  "optiland/visualization/system/lens.py::Lens3D": {
+   "lines": 451
+  },
+  "optiland/visualization/system/optic_viewer.py": {
+   "C901": 1,
+   "PLC0415": 1,
+   "PLR0913": 1,
+   "SLF001": 1
+  },
+  "optiland/visualization/system/optic_viewer_3d.py": {
+   "PLR0913": 3
+  },
+  "optiland/visualization/system/rays.py": {
+   "PLC0415": 1,
+   "PLR0913": 6,
+   "lines": 625
+  },
+  "optiland/visualization/system/surface.py": {
+   "PLC0415": 1
+  },
+  "optiland/wavefront/opd.py": {
+   "PLR0913": 1
+  },
+  "optiland/wavefront/opd_fan.py": {
+   "PLR0913": 1
+  },
+  "optiland/wavefront/strategy.py": {
+   "PLR0913": 2,
+   "SLF001": 9,
+   "lines": 824
+  },
+  "optiland/wavefront/wavefront.py": {
+   "PLR0913": 1
+  },
+  "optiland/wavefront/zernike_opd.py": {
+   "PLR0913": 1
+  },
+  "optiland/wavelength.py": {
+   "PLR0913": 1
+  },
+  "optiland/zernike/fit.py": {
+   "PLR0913": 1
+  },
+  "optiland_gui/action_manager.py": {
+   "PLR0913": 1,
+   "SLF001": 7
+  },
+  "optiland_gui/action_manager.py::ActionManager": {
+   "lines": 559
+  },
+  "optiland_gui/analysis_panel.py": {
+   "BLE001": 4,
+   "PLR0913": 1,
+   "SLF001": 8,
+   "lines": 2142
+  },
+  "optiland_gui/analysis_panel.py::AnalysisPanel": {
+   "lines": 1896
+  },
+  "optiland_gui/dash_panel.py": {
+   "BLE001": 2,
+   "PLR0915": 1,
+   "SLF001": 1,
+   "lines": 1078
+  },
+  "optiland_gui/dash_panel.py::DashPanel": {
+   "lines": 485
+  },
+  "optiland_gui/help/keys.py": {
+   "C901": 1
+  },
+  "optiland_gui/help/registry.py": {
+   "PLC0415": 1
+  },
+  "optiland_gui/home_controller.py": {
+   "BLE001": 1,
+   "PLC0415": 4,
+   "SLF001": 5
+  },
+  "optiland_gui/home_panel.py": {
+   "PLC0415": 7,
+   "PLR0913": 1,
+   "lines": 756
+  },
+  "optiland_gui/layout_highlighting.py": {
+   "SLF001": 1
+  },
+  "optiland_gui/layout_highlighting_3d.py": {
+   "PLC0415": 1
+  },
+  "optiland_gui/layout_presenter.py": {
+   "PLC0415": 11,
+   "PLR0913": 1,
+   "SLF001": 26,
+   "lines": 636
+  },
+  "optiland_gui/lens_editor.py": {
+   "BLE001": 3,
+   "PLC0415": 1,
+   "lines": 1604
+  },
+  "optiland_gui/lens_editor.py::LensEditor": {
+   "lines": 964
+  },
+  "optiland_gui/main_window.py": {
+   "BLE001": 1,
+   "C901": 2,
+   "PLC0415": 7,
+   "SLF001": 3,
+   "lines": 1693
+  },
+  "optiland_gui/main_window.py::MainWindow": {
+   "lines": 1504
+  },
+  "optiland_gui/materials_panel.py": {
+   "BLE001": 1,
+   "PLC0415": 4,
+   "PLR0915": 1,
+   "lines": 690
+  },
+  "optiland_gui/materials_panel.py::MaterialsPanel": {
+   "lines": 523
+  },
+  "optiland_gui/opengl_probe.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/optiland_connector.py": {
+   "PLC0415": 1,
+   "SLF001": 2,
+   "lines": 961
+  },
+  "optiland_gui/optiland_connector.py::OptilandConnector": {
+   "lines": 909
+  },
+  "optiland_gui/optimization_panel.py": {
+   "PLC0415": 3,
+   "PLR0915": 3,
+   "SLF001": 7,
+   "lines": 2013
+  },
+  "optiland_gui/optimization_panel.py::OptimizationPanel": {
+   "lines": 1242
+  },
+  "optiland_gui/panel_manager.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLC0415": 8,
+   "PLR0913": 1,
+   "lines": 1278
+  },
+  "optiland_gui/panel_manager.py::PanelManager": {
+   "lines": 1030
+  },
+  "optiland_gui/property_summaries.py": {
+   "BLE001": 3,
+   "C901": 1
+  },
+  "optiland_gui/run_gui.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/services/_dash_health.py": {
+   "BLE001": 2,
+   "PLC0415": 1
+  },
+  "optiland_gui/services/_optimization_run.py": {
+   "BLE001": 1,
+   "PLC0415": 1,
+   "SLF001": 4
+  },
+  "optiland_gui/services/_tolerancing_build.py": {
+   "BLE001": 2
+  },
+  "optiland_gui/services/analysis_plots.py": {
+   "PLC0415": 2,
+   "SLF001": 4
+  },
+  "optiland_gui/services/analysis_runner.py": {
+   "PLC0415": 1,
+   "PLR0913": 1
+  },
+  "optiland_gui/services/analysis_worker.py": {
+   "PLC0415": 3,
+   "PLR0913": 1
+  },
+  "optiland_gui/services/calculation_jobs.py": {
+   "BLE001": 2,
+   "C901": 1,
+   "PLR0913": 2
+  },
+  "optiland_gui/services/calculation_jobs.py::CalculationJobs": {
+   "lines": 404
+  },
+  "optiland_gui/services/calculation_worker.py": {
+   "BLE001": 1
+  },
+  "optiland_gui/services/dash_tasks.py": {
+   "BLE001": 5,
+   "PLC0415": 6,
+   "SLF001": 1
+  },
+  "optiland_gui/services/file_operations.py": {
+   "BLE001": 2,
+   "SLF001": 2
+  },
+  "optiland_gui/services/file_service.py": {
+   "BLE001": 5,
+   "PLC0415": 4,
+   "PLR0913": 1,
+   "SLF001": 10
+  },
+  "optiland_gui/services/file_tasks.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/services/glass_finder.py": {
+   "BLE001": 2,
+   "PLC0415": 3,
+   "PLR0913": 1
+  },
+  "optiland_gui/services/glass_substitution.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLR0913": 1
+  },
+  "optiland_gui/services/health_service.py": {
+   "BLE001": 2
+  },
+  "optiland_gui/services/history_service.py": {
+   "BLE001": 3,
+   "SLF001": 6
+  },
+  "optiland_gui/services/job_records.py": {
+   "PLC0415": 4
+  },
+  "optiland_gui/services/layout_rays.py": {
+   "PLR0913": 1,
+   "SLF001": 2
+  },
+  "optiland_gui/services/layout_tasks.py": {
+   "PLC0415": 18,
+   "PLR0913": 1,
+   "SLF001": 7
+  },
+  "optiland_gui/services/material_library.py": {
+   "BLE001": 3,
+   "PLC0415": 17,
+   "SLF001": 6,
+   "lines": 1236
+  },
+  "optiland_gui/services/material_preview_worker.py": {
+   "BLE001": 2,
+   "PLC0415": 3
+  },
+  "optiland_gui/services/material_previews.py": {
+   "BLE001": 1,
+   "SLF001": 1
+  },
+  "optiland_gui/services/materials_model.py": {
+   "BLE001": 1,
+   "PLC0415": 4
+  },
+  "optiland_gui/services/materials_service.py": {
+   "BLE001": 4,
+   "C901": 1,
+   "PLC0415": 4,
+   "SLF001": 7,
+   "lines": 811
+  },
+  "optiland_gui/services/materials_service.py::MaterialsService": {
+   "lines": 726
+  },
+  "optiland_gui/services/operand_preview_worker.py": {
+   "BLE001": 1
+  },
+  "optiland_gui/services/operand_previews.py": {
+   "BLE001": 1,
+   "SLF001": 1
+  },
+  "optiland_gui/services/optimization_jobs.py": {
+   "PLC0415": 1
+  },
+  "optiland_gui/services/optimization_service.py": {
+   "BLE001": 9,
+   "PLC0415": 10,
+   "SLF001": 8,
+   "lines": 1192
+  },
+  "optiland_gui/services/optimization_service.py::OptimizationService": {
+   "lines": 1111
+  },
+  "optiland_gui/services/planar_layout_mesh.py": {
+   "SLF001": 1
+  },
+  "optiland_gui/services/preference_apply.py": {
+   "BLE001": 1,
+   "PLC0415": 3
+  },
+  "optiland_gui/services/recovery.py": {
+   "BLE001": 1,
+   "PLC0415": 3,
+   "SLF001": 4
+  },
+  "optiland_gui/services/surface_parameters.py": {
+   "BLE001": 4,
+   "SLF001": 3,
+   "lines": 1073
+  },
+  "optiland_gui/services/surface_service.py": {
+   "BLE001": 7,
+   "PLC0415": 8,
+   "SLF001": 64,
+   "lines": 1028
+  },
+  "optiland_gui/services/surface_service.py::SurfaceService": {
+   "lines": 1001
+  },
+  "optiland_gui/services/surface_types.py": {
+   "BLE001": 1
+  },
+  "optiland_gui/services/system_service.py": {
+   "SLF001": 5
+  },
+  "optiland_gui/services/thumbnails.py": {
+   "BLE001": 6,
+   "C901": 1,
+   "PLC0415": 8,
+   "PLR0915": 1
+  },
+  "optiland_gui/services/tolerance_tables.py": {
+   "BLE001": 3,
+   "SLF001": 1
+  },
+  "optiland_gui/services/tolerancing_jobs.py": {
+   "BLE001": 2,
+   "PLC0415": 3
+  },
+  "optiland_gui/services/tolerancing_lane.py": {
+   "PLR0913": 1
+  },
+  "optiland_gui/services/tolerancing_report.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/services/tolerancing_service.py": {
+   "BLE001": 1,
+   "PLC0415": 1,
+   "PLR0913": 1,
+   "lines": 613
+  },
+  "optiland_gui/services/tolerancing_service.py::TolerancingService": {
+   "lines": 553
+  },
+  "optiland_gui/services/tolerancing_worker.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/surface_inspector.py": {
+   "PLC0415": 1,
+   "lines": 728
+  },
+  "optiland_gui/system_properties_panel.py": {
+   "BLE001": 1,
+   "PLR0915": 1,
+   "SLF001": 8,
+   "lines": 1787
+  },
+  "optiland_gui/theme/icons.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/theme/motion.py": {
+   "PLR0913": 2
+  },
+  "optiland_gui/theme/tokens.py": {
+   "PLC0415": 1
+  },
+  "optiland_gui/tolerancing_extras.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/tolerancing_panel.py": {
+   "PLR0913": 1,
+   "lines": 1119
+  },
+  "optiland_gui/tolerancing_panel.py::TolerancingPanel": {
+   "lines": 1038
+  },
+  "optiland_gui/tolerancing_results_panel.py": {
+   "lines": 825
+  },
+  "optiland_gui/tolerancing_results_panel.py::TolerancingResultsPanel": {
+   "lines": 610
+  },
+  "optiland_gui/utils/logging_handler.py": {
+   "BLE001": 1
+  },
+  "optiland_gui/viewer_panel.py": {
+   "BLE001": 1,
+   "PLC0415": 1,
+   "PLR0915": 2,
+   "SLF001": 1,
+   "lines": 1099
+  },
+  "optiland_gui/viewer_panel.py::MatplotlibViewer": {
+   "lines": 545
+  },
+  "optiland_gui/widgets/command_palette.py": {
+   "BLE001": 1,
+   "PLC0415": 1
+  },
+  "optiland_gui/widgets/compensator_list.py": {
+   "PLR0915": 1
+  },
+  "optiland_gui/widgets/context_bar.py": {
+   "C901": 1
+  },
+  "optiland_gui/widgets/custom_title_bar.py": {
+   "PLR0915": 1
+  },
+  "optiland_gui/widgets/design_glass_table.py": {
+   "PLR0915": 1
+  },
+  "optiland_gui/widgets/dispersion_strip.py": {
+   "BLE001": 1
+  },
+  "optiland_gui/widgets/finder_section.py": {
+   "PLR0915": 1
+  },
+  "optiland_gui/widgets/frameless_window.py": {
+   "C901": 1
+  },
+  "optiland_gui/widgets/frameless_window.py::FramelessWindow": {
+   "lines": 436
+  },
+  "optiland_gui/widgets/free_gauge.py": {
+   "C901": 1,
+   "PLC0415": 1,
+   "PLR0913": 2,
+   "SLF001": 1
+  },
+  "optiland_gui/widgets/glass_card.py": {
+   "BLE001": 1,
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "optiland_gui/widgets/glass_import_dialog.py": {
+   "BLE001": 2
+  },
+  "optiland_gui/widgets/glass_map_view.py": {
+   "PLC0415": 2
+  },
+  "optiland_gui/widgets/glass_picker.py": {
+   "C901": 1,
+   "PLC0415": 2,
+   "PLR0915": 2,
+   "SLF001": 1,
+   "lines": 1191
+  },
+  "optiland_gui/widgets/glass_picker.py::GlassPicker": {
+   "lines": 580
+  },
+  "optiland_gui/widgets/layout_job_view.py": {
+   "BLE001": 2
+  },
+  "optiland_gui/widgets/merit_chart.py": {
+   "C901": 1,
+   "PLR0915": 1
+  },
+  "optiland_gui/widgets/merit_table.py": {
+   "PLC0415": 1,
+   "lines": 651
+  },
+  "optiland_gui/widgets/metric_tile.py": {
+   "lines": 765
+  },
+  "optiland_gui/widgets/plot_navigation.py": {
+   "SLF001": 1
+  },
+  "optiland_gui/widgets/python_terminal.py": {
+   "BLE001": 1,
+   "PLR0915": 1,
+   "SLF001": 1,
+   "lines": 819
+  },
+  "optiland_gui/widgets/python_terminal.py::PythonTerminalWidget": {
+   "lines": 566
+  },
+  "optiland_gui/widgets/spinbox_hit_areas.py": {
+   "SLF001": 1
+  },
+  "optiland_gui/widgets/toast.py": {
+   "PLC0415": 2,
+   "PLR0913": 1,
+   "PLR0915": 1,
+   "SLF001": 5
+  },
+  "optiland_gui/widgets/tolerance_dialogs.py": {
+   "PLR0913": 1,
+   "lines": 658
+  },
+  "optiland_gui/widgets/tolerance_table.py": {
+   "C901": 1,
+   "lines": 606
+  }
+ }
+}

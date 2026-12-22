@@ -10,10 +10,14 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import importlib
+import inspect
+
 import pytest
 
 import optiland.backend as be
 from benchmarks.optimization.problems import PROBLEMS
+from optiland.optimization.variable.base import VariableBehavior
 from optiland.optimization.variable.variable import Variable
 from optiland.raytrace.partial_trace import partial_trace_start
 
@@ -46,6 +50,72 @@ def test_accepts_variable_behavior_and_module_function(cooke):
 
 def test_unknown_object_falls_back_to_full_trace(cooke):
     assert partial_trace_start(cooke, object()) is None
+
+
+# The variable classes that report a change, and whether later surfaces move.
+REPORTED = {
+    "RadiusVariable": False,
+    "ReciprocalRadiusVariable": False,
+    "ConicVariable": False,
+    "AsphereCoeffVariable": False,
+    "PolynomialCoeffVariable": False,
+    "ZernikeCoeffVariable": False,
+    "ThicknessVariable": True,
+    "MaterialVariable": False,
+    "IndexVariable": False,
+}
+
+
+def _concrete_subclasses(cls: type) -> set[type]:
+    found = set() if inspect.isabstract(cls) else {cls}
+    for subclass in cls.__subclasses__():
+        # Other tests may define their own variables in this process.
+        if subclass.__module__.startswith("optiland."):
+            found |= _concrete_subclasses(subclass)
+    return found
+
+
+def _report_of(cls: type):
+    behavior = cls.__new__(cls)
+    behavior.optic, behavior.surface_number = "optic", 5
+    return behavior.surface_change()
+
+
+def test_only_the_listed_variables_report_a_change():
+    # Not imported by the package itself.
+    pytest.importorskip("torch")
+    importlib.import_module("optiland.optimization.variable.torch")
+    importlib.import_module("optiland.thin_film.optimization")
+    reports = {
+        cls.__name__: _report_of(cls) for cls in _concrete_subclasses(VariableBehavior)
+    }
+    assert len(reports) > len(REPORTED)
+    reported = {k: tuple(v) for k, v in reports.items() if v is not None}
+    assert reported == {k: ("optic", 5, moves) for k, moves in REPORTED.items()}
+
+
+def test_a_subclass_does_not_inherit_the_report():
+    # A subclass may change more than its parent does.
+    for cls in _concrete_subclasses(VariableBehavior):
+        assert _report_of(type("Custom", (cls,), {})) is None
+
+
+class _Proxy:
+    """Forwards attributes to a variable, as a user's wrapper may do."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def test_a_forwarding_wrapper_falls_back_to_full_trace(cooke):
+    variable = Variable(cooke, "radius", surface_number=5)
+    assert partial_trace_start(cooke, _Proxy(variable)) is None
+    assert partial_trace_start(cooke, _Proxy(variable.variable)) is None
+    variable.variable = _Proxy(variable.variable)
+    assert partial_trace_start(cooke, variable) is None
 
 
 # Rule 1: one mutated surface, no pickup or solve writing upstream.

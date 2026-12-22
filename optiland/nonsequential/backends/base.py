@@ -10,13 +10,48 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from optiland.nonsequential._utils import DEFAULT_BATCH_SIZE
+from optiland.nonsequential.ir.scene_ir import IR_SCHEMA_VERSION
 
 if TYPE_CHECKING:
+    from optiland.nonsequential.ir.scene_ir import SceneIR
     from optiland.nonsequential.scene import NSQScene
     from optiland.nonsequential.tracer import SimulationResult
+
+
+@dataclass(frozen=True)
+class Unsupported:
+    """One IR node a backend cannot trace.
+
+    Attributes:
+        node_path: Location of the node in the IR, e.g. ``"primitives[3]"``.
+        reason: Why the backend cannot handle it.
+    """
+
+    node_path: str
+    reason: str
+
+
+class UnsupportedSceneError(ValueError):
+    """Raised before tracing when a named backend cannot handle a scene.
+
+    Attributes:
+        backend: Name of the backend that refused the scene.
+        unsupported: Every unsupported node found; none is omitted.
+    """
+
+    def __init__(self, backend: str, unsupported: list[Unsupported]) -> None:
+        """Build the error; the message lists every unsupported node."""
+        self.backend = backend
+        self.unsupported = list(unsupported)
+        lines = "\n".join(f"  - {u.node_path}: {u.reason}" for u in self.unsupported)
+        super().__init__(
+            f"Backend {backend!r} cannot trace this scene "
+            f"({len(self.unsupported)} unsupported node(s)):\n{lines}"
+        )
 
 
 class TracerBackend(ABC):
@@ -30,7 +65,46 @@ class TracerBackend(ABC):
 
     New backends implement :meth:`trace` and are passed to
     ``NSQScene.trace(backend=...)`` or ``NSQTracer.trace(backend=...)``.
+
+    Class attributes (all optional, with defaults):
+
+    * ``supported_ir_versions``: inclusive ``(min, max)`` range of
+      :attr:`~optiland.nonsequential.ir.scene_ir.SceneIR.schema_version` the
+      backend accepts.
+    * ``priority``: ordering for ``backend="auto"``; higher is tried first.
+    * ``accepts_ir``: True if :meth:`trace` takes a keyword argument
+      ``ir: SceneIR | None = None``. To call :meth:`unsupported`, the registry
+      lowers the scene with ``lower(scene, strict=False)``. A backend that sets
+      this flag receives that same IR and need not lower the scene again. It
+      must still lower the scene itself when ``ir`` is None, which is the case
+      when it is called directly. The IR describes the scene at the time of the
+      call: use it for that trace only, because scenes are mutable. A backend
+      that leaves the flag False is called without the argument.
+    * ``supports_paths``: True if :meth:`trace` accepts ``paths`` and honours
+      ``SensorIR.path_filter``. ``paths`` is passed only to such a backend;
+      any other refuses a trace that needs path signatures.
     """
+
+    supported_ir_versions: tuple[int, int] = (IR_SCHEMA_VERSION, IR_SCHEMA_VERSION)
+    priority: int = 0
+    accepts_ir: bool = False
+    supports_paths: bool = False
+
+    def unsupported(self, ir: SceneIR, *, requires_grad: bool) -> list[Unsupported]:
+        """List every IR node this backend cannot trace.
+
+        Called before tracing by ``backend="auto"`` and by named plugin
+        backends. The default accepts everything, so existing subclasses keep
+        working.
+
+        Args:
+            ir: The lowered scene.
+            requires_grad: True if any IR parameter requires gradients.
+
+        Returns:
+            Unsupported nodes; empty if the backend can trace the whole scene.
+        """
+        return []
 
     @abstractmethod
     def trace(
@@ -42,6 +116,7 @@ class TracerBackend(ABC):
         batch_size: int = DEFAULT_BATCH_SIZE,
         seed: int | None = None,
         record_paths: bool | int = False,
+        paths: bool | int = False,
     ) -> SimulationResult:
         """Run the full simulation and return results.
 
@@ -62,6 +137,12 @@ class TracerBackend(ABC):
                 ``int`` records an approximately that-many-ray subset
                 selected deterministically by ``ray_id`` hash --
                 see :mod:`optiland.nonsequential.path_recording`.
+            paths: ``True`` tracks each ray's path signature (its Fresnel
+                reflections, scatters and mirror reflections, in order) and
+                fills ``result.paths``. An ``int`` from 4 to 16 sets how many
+                events are kept per ray (default 8). Detectors with a
+                ``path_filter`` turn tracking on by themselves. See
+                :mod:`optiland.nonsequential.paths`.
 
         Returns:
             :class:`~optiland.nonsequential.tracer.SimulationResult` with

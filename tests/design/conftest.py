@@ -1,4 +1,4 @@
-"""Fake ``protolens`` module following the SPEC_SPD §3.6 contract."""
+"""Fake ``protolens`` module with the interface that ``optiland.design`` uses."""
 
 from __future__ import annotations
 
@@ -42,11 +42,16 @@ def make_candidate(optic, n_elements, rms=10.0, **flag_overrides):
     return FakeCandidate(optic, metrics, flags, n_elements, ["N-BK7"] * n_elements)
 
 
+class FakeStartingPointError(RuntimeError):
+    """Stands in for ``protolens.StartingPointError``."""
+
+
 @pytest.fixture
 def fake_protolens(monkeypatch, set_test_backend):
     """Install a fake protolens; ``module.calls`` records each call."""
     module = types.ModuleType("protolens")
     module.__optiland_contract__ = 1
+    module.StartingPointError = FakeStartingPointError
     module.calls = []
     module.result = None
 

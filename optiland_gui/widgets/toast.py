@@ -3,7 +3,7 @@
 Provides :class:`ToastWidget` (a single notification card) and
 :class:`ToastManager` (the singleton stack manager owned by ``MainWindow``).
 
-Design notes (from SPEC §1):
+Design notes:
 - All toasts are informational, with a close button and click-to-dismiss.
 - Auto-dismiss after 7 s except Error-level toasts (persist until clicked).
 - Max 3 toasts visible; oldest is evicted immediately when a 4th arrives.

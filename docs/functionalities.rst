@@ -16,6 +16,8 @@ Design Tools
   Simulate complex light-matter interactions in non-sequential systems, including scattering, multi-source illumination, and stray light analysis.
 - **Multi-Sequence Tracing**:
   Define sub-sequences that trace the same surfaces in a different order (ghost paths, reverse traces, sub-component views) via ``Optic.add_sequence``. Geometry and materials stay linked by reference to the base system, so edits and optimization on the base system are reflected in every sequence.
+- **Generated Starting Points**:
+  Generate ranked, ready-to-optimize lens starting points from F/#, half field of view and focal length with :func:`optiland.design.starting_points`, powered by the optional `protolens <https://github.com/optiland/protolens>`_ model (``pip install "optiland[design]"``). See :doc:`api/api_design`.
 - **Lens System Modeling**:
   Built-in support for spherical, conic, aspheric, and fully freeform surfaces.
 - **Aperture, Field, and Wavelength Configuration**:

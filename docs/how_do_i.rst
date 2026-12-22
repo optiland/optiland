@@ -33,6 +33,8 @@ Build a system
      - :doc:`Tutorial 1a — Optiland for Beginners <examples/Tutorial_1a_Optiland_for_Beginners>`
    * - see a whole design carried from requirements to prescription?
      - :doc:`Tutorial 1e — Design a Doublet End to End <examples/Tutorial_1e_Design_a_Doublet_End_to_End>`
+   * - get lens starting points from F/#, field and focal length?
+     - :doc:`api/api_design` (``pip install "optiland[design]"``)
    * - build a simple singlet?
      - :doc:`gallery/basic_lenses/singlet`
    * - build a cemented doublet?
@@ -375,7 +377,7 @@ Extend Optiland
    * - ship my extension as an installable plugin?
      - :doc:`developers_guide/plugin_packages`
    * - understand Optiland's internals before contributing?
-     - :doc:`developers_guide/architecture`
+     - :doc:`developers_guide/codebase_tour`
 
 ----
 

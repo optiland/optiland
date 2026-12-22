@@ -12,7 +12,6 @@ Kramer Harrison, 2023
 
 from __future__ import annotations
 
-import inspect
 import warnings
 from typing import TYPE_CHECKING
 
@@ -29,46 +28,6 @@ from optiland.surfaces.observer import ObserverMixin
 
 if TYPE_CHECKING:
     from optiland.rays import BaseRays, ParaxialRays, RealRays
-
-
-def _aperture_aware_distance(surface, rays: RealRays):
-    """Intersection distance from a surface's geometry, aperture-aware when
-    the geometry supports it.
-
-    Geometries whose ``distance`` accepts an ``aperture`` keyword receive the
-    surface's physical aperture so they can prefer intersections on the used
-    region of the surface (see
-    :func:`optiland.geometries.standard._conic_intersection_distance`).
-    Custom geometries with the plain ``distance(rays)`` signature keep
-    working unchanged. The capability check is cached on ``surface``, keyed
-    to the geometry object so a swapped geometry is re-inspected.
-
-    A module-level function rather than a ``Surface`` method so that every
-    surface-like object works without forwarding: ``SurfaceView`` dispatches
-    the tracing kernels through ``type(base_surface)`` bound to itself, and
-    this helper only needs ``surface.geometry`` / ``surface.aperture``, which
-    views resolve through their passthrough properties.
-
-    Args:
-        surface: A surface-like object exposing ``geometry`` and ``aperture``.
-        rays (RealRays): The rays, localized to the surface.
-
-    Returns:
-        be.ndarray: Propagation distance per ray.
-
-    """
-    geometry = surface.geometry
-    cached = getattr(surface, "_distance_capability", None)
-    if cached is None or cached[0] is not geometry:
-        parameters = inspect.signature(geometry.distance).parameters
-        accepts_aperture = "aperture" in parameters or any(
-            p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
-        )
-        cached = (geometry, accepts_aperture)
-        surface._distance_capability = cached
-    if cached[1]:
-        return geometry.distance(rays, aperture=surface.aperture)
-    return geometry.distance(rays)
 
 
 class _TracingCoordinator:
@@ -139,6 +98,7 @@ class Surface(ObserverMixin):
         self.is_stop = is_stop
         self.aperture = configure_aperture(aperture)
         self.semi_aperture = None
+        self._derived_semi_aperture = None
         self.surface_type = surface_type
         self.comment = comment
 
@@ -340,6 +300,29 @@ class Surface(ObserverMixin):
 
         """
         self.semi_aperture = r_max
+        self._derived_semi_aperture = None
+
+    def set_derived_semi_aperture(self, r_max: float) -> None:
+        """Sets a semi-aperture derived from paraxial ray heights.
+
+        Marks the value as derived so callers such as
+        :meth:`Optic.set_aperture` and physical edge constraints can clear or
+        refresh it without overriding an explicitly set semi-aperture.
+
+        Args:
+            r_max (float): The derived maximum radius of the semi-aperture.
+
+        """
+        self.semi_aperture = r_max
+        self._derived_semi_aperture = r_max
+
+    @property
+    def semi_aperture_is_derived(self) -> bool:
+        """Whether the current ``semi_aperture`` came from a paraxial update."""
+        return (
+            self.semi_aperture is not None
+            and self.semi_aperture is self._derived_semi_aperture
+        )
 
     def reset(self):
         """Resets the recorded information of the surface."""

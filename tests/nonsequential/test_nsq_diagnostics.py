@@ -33,6 +33,7 @@ from optiland.nonsequential.components.geometry.analytic.plane import (
 )
 from optiland.nonsequential.components.lens import (
     Lens,
+    _face_geometry,
     _make_surface,
     _resolve_interaction,
 )
@@ -57,7 +58,7 @@ from optiland.nonsequential.sources.configs import (
 
 # (config class, [consumer callables whose source is searched])
 _CONFIG_CONSUMERS: list[tuple[type, list[object]]] = [
-    (SurfaceConfig, [_make_surface, _resolve_interaction]),
+    (SurfaceConfig, [_make_surface, _resolve_interaction, _face_geometry]),
     (LensConfig, [Lens._build]),
     (DoubletConfig, [Doublet._build]),
     (MirrorConfig, [Mirror._build]),

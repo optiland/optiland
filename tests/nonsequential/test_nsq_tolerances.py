@@ -2,8 +2,9 @@
 
 Covers ``optiland.nonsequential._tol`` (``ulp`` and ``accept_t_min``), the
 float32 singlet the absolute ``1e-9`` threshold broke, the per-ray threshold
-(a far ray cannot change another ray's result), and the float64 result the
-change must leave untouched.
+(a far ray cannot change another ray's result), the float64 result the
+change must leave untouched, and rays that travel far to a surface near the
+global origin.
 
 The quick-start singlet used below: a 1 W collimated source of 5 mm aperture
 radius, a biconvex N-BK7 lens (r1 = 100, r2 = -100, thickness 5,
@@ -155,12 +156,12 @@ class TestUlp:
 
 class TestAcceptTMin:
     def test_numpy_exact(self):
-        assert tol.accept_t_min(np.float64(50.0)) == 25 * _ULP50_F64
+        assert tol.accept_t_min(np.float64(50.0)) == 4096 * _ULP50_F64
         assert tol.accept_t_min(np.float32(50.0)) == np.float32(25 * _ULP50_F32)
 
     @pytest.mark.parametrize(
         ("dtype", "expected"),
-        [(torch.float64, 25 * _ULP50_F64), (torch.float32, 25 * _ULP50_F32)],
+        [(torch.float64, 4096 * _ULP50_F64), (torch.float32, 25 * _ULP50_F32)],
     )
     def test_torch_exact(self, dtype, expected):
         result = tol.accept_t_min(torch.tensor(50.0, dtype=dtype))
@@ -168,7 +169,7 @@ class TestAcceptTMin:
         assert float(result) == expected
 
     def test_floor_at_one_mm(self):
-        assert tol.accept_t_min(0.0) == tol.accept_t_min(1.0) == 25 * 2.0**-52
+        assert tol.accept_t_min(0.0) == tol.accept_t_min(1.0) == 4096 * 2.0**-52
         assert tol.accept_t_min(0.5) == tol.accept_t_min(1.0)
 
     def test_elementwise(self):
@@ -346,3 +347,135 @@ class TestFloat64Unchanged:
         np.testing.assert_array_equal(image, image_old)
         assert detected == detected_old
         assert escaped == escaped_old
+
+
+# ---------------------------------------------------------------------------
+# A long segment that ends near the global origin
+# ---------------------------------------------------------------------------
+
+
+def _distant_beam(distance: float, lens_z: float, tilt_deg: float, r1: float):
+    """A collimated beam that starts ``distance`` mm in front of a lens."""
+    tilt = np.radians(tilt_deg)
+    scene = NSQScene()
+    scene.add_lens(
+        "L",
+        CoordinateSystem(z=lens_z),
+        LensConfig(
+            r1=r1,
+            r2=-50.0,
+            thickness=5.0,
+            material="N-BK7",
+            front_aperture_radius=6.0,
+        ),
+    )
+    scene.add_source(
+        "S1",
+        CoordinateSystem(
+            y=-distance * np.sin(tilt),
+            z=lens_z - distance * np.cos(tilt),
+            rx=-tilt,
+        ),
+        CollimatedSourceConfig(
+            spectrum=Spectrum.monochromatic(0.55), total_flux=1.0, aperture_radius=4.0
+        ),
+    )
+    scene.add_detector(
+        "D1",
+        CoordinateSystem(z=lens_z + 51.0),
+        IrradianceDetectorConfig(
+            width=20.0, height=20.0, num_pixels_x=101, num_pixels_y=101, splat="hard"
+        ),
+    )
+    return scene
+
+
+def _double_hits(scene: NSQScene, num_rays: int = 2000) -> int:
+    """Hits on the same surface less than 1 um after the previous one."""
+    paths = scene.trace(num_rays, seed=0, record_paths=True).ray_paths
+    events = np.concatenate(list(paths.values()))
+    events = events[np.argsort(events["ray_id"], kind="stable")]
+    a, b = events[:-1], events[1:]
+    step = np.sqrt(sum((b[c] - a[c]) ** 2 for c in "xyz"))
+    same = (a["ray_id"] == b["ray_id"]) & (a["component_name"] == b["component_name"])
+    return int(
+        (same & np.char.startswith(b["component_name"], "L.") & (step < 1e-3)).sum()
+    )
+
+
+class TestLongSegmentToTheOrigin:
+    """The error of a hit point is set by the segment that led to it.
+
+    With a threshold taken from the coordinates alone, most rays of a beam
+    that travels 60 mm to a lens at the origin refracted twice at its front
+    face, and nearly half the light missed the focus.
+    """
+
+    @pytest.mark.parametrize("precision", ["float64", "float32"])
+    @pytest.mark.parametrize("distance", [20.0, 60.0, 400.0])
+    def test_no_surface_is_hit_twice(self, precision, distance):
+        be.set_backend("torch" if precision == "float32" else "numpy")
+        be.set_precision(precision)
+        assert _double_hits(_distant_beam(distance, 0.0, 0.0, r1=50.0)) == 0
+
+    @pytest.mark.parametrize("distance", [200.0, 1000.0, 10_000.0])
+    def test_strongly_curved_face_far_away(self, distance):
+        """The quadratic's error grows with the distance squared."""
+        assert _double_hits(_distant_beam(distance, 0.0, 30.0, r1=8.0)) == 0
+
+    def test_detector_plane_is_not_read_twice(self):
+        """The same rule guards a transmissive detector at the origin."""
+        scene = NSQScene()
+        scene.add_source(
+            "S1",
+            CoordinateSystem(y=-30.0, z=-60.0, rx=-np.arctan2(30.0, 60.0)),
+            CollimatedSourceConfig(
+                spectrum=Spectrum.monochromatic(0.55),
+                total_flux=1.0,
+                aperture_radius=4.0,
+            ),
+        )
+        scene.add_detector(
+            "D1",
+            CoordinateSystem(rx=0.3),
+            IrradianceDetectorConfig(
+                width=40.0, height=40.0, num_pixels_x=2, num_pixels_y=2, absorb=False
+            ),
+        )
+        result = scene.trace(2000, seed=0)
+        assert result.detectors["D1"].num_rays_hit == 2000
+
+    def test_moving_the_scene_changes_nothing(self):
+        """The focal spot does not depend on where the scene sits."""
+        spots = []
+        for lens_z in (0.0, 1000.0):
+            scene = _distant_beam(60.0, lens_z, 0.0, r1=50.0)
+            image = np.asarray(scene.trace(5000, seed=0).detectors["D1"].flux)
+            spots.append(image[45:56, 45:56].sum())
+        assert spots[0] > 0.9
+        assert spots[0] == pytest.approx(spots[1], rel=1e-9)
+
+    def test_last_step_follows_the_ray(self):
+        """Compaction, selection and concatenation keep the segment length."""
+        n = 3
+        bundle = NSQRayBundle(
+            x=np.zeros(n),
+            y=np.zeros(n),
+            z=np.zeros(n),
+            L=np.zeros(n),
+            M=np.zeros(n),
+            N=np.ones(n),
+            flux=np.ones(n),
+            wavelength=np.full(n, 0.55),
+            n_current=np.ones(n),
+            bounce=np.zeros(n, dtype=np.int32),
+            alive=np.array([True, False, True]),
+        )
+        np.testing.assert_array_equal(bundle.coordinate_scale(), 0.0)
+        bundle.advance_hits(np.array([5.0, 6.0, 0.0]), np.array([True, True, False]))
+        np.testing.assert_array_equal(bundle.z, [5.0, 6.0, 0.0])
+        bundle.z = bundle.z * 0.0  # as if the hit point were at the origin
+        np.testing.assert_array_equal(bundle.coordinate_scale(), [5.0, 6.0, 0.0])
+        np.testing.assert_array_equal(bundle.compact().last_step, [5.0, 0.0])
+        both = NSQRayBundle.concat([bundle.select(np.array([1])), bundle.compact()])
+        np.testing.assert_array_equal(both.last_step, [6.0, 5.0, 0.0])

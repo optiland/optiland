@@ -32,6 +32,8 @@ class MaterialVariable(VariableBehavior):
 
     """
 
+    _moves_later_surfaces = False
+
     def __init__(
         self,
         optic,

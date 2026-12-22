@@ -12,7 +12,7 @@ guess extrapolated across the whole field range, which is what allows this
 to converge cold at extreme field angles without the recursive homotopy
 subdivision the previous implementation relied on.
 
-See ``optiland/jupyter/SPEC_ray_aiming_20260703.md`` for the full design.
+See ``docs/decisions/chief_ray_calibrated_aiming.rst`` for the reasons.
 
 Kramer Harrison, 2026
 """
@@ -283,7 +283,7 @@ def _relaxed_tolerance(iterative, tol: float):
     Used only by the chief-ray marching fallback: an intermediate marching
     step just needs to be "good enough" to warm-start the next one, since
     the final per-ray polish (elsewhere, always at full tolerance) is what
-    actually guarantees exactness (D1). Tighter-than-needed intermediate
+    actually guarantees exactness. Tighter-than-needed intermediate
     tolerance costs several extra Newton iterations per step for no
     accuracy benefit that survives to the final result.
     """
@@ -302,10 +302,10 @@ class RobustRayAimer(BaseRayAimer):
     Designed to handle challenging optical systems (wide-angle, fisheye)
     where a cold paraxial seed for the iterative solver is too far from the
     real solution to converge directly. Per field, a chief-ray calibration
-    (§4.2 of the spec) produces a cheap affine seed model; every requested
-    ray is then polished to exactness (§4.3) via the reused
-    ``IterativeRayAimer`` Newton/Broyden core. Individual ray failures
-    (vignetting, TIR) are reported as NaN rather than aborting the batch.
+    produces a cheap affine seed model; every requested ray is then polished
+    to exactness via the reused ``IterativeRayAimer`` Newton/Broyden core.
+    Individual ray failures (vignetting, TIR) are reported as NaN rather than
+    aborting the batch.
 
     Attributes:
         optic (Optic): The optical system instance.
@@ -585,13 +585,13 @@ class RobustRayAimer(BaseRayAimer):
                     f"(Hx={Hxk}, Hy={Hyk}); check the system configuration."
                 )
 
-            # Renormalize direction cosines (G3 invariant).
+            # Renormalize direction cosines.
             norm = be.sqrt(L**2 + M**2 + N**2)
             L = L / norm
             M = M / norm
             N = N / norm
 
-            # Graceful per-ray failure (D6): non-converged rays -> NaN.
+            # Graceful per-ray failure: non-converged rays -> NaN.
             x = be.where(converged, x, be.nan)
             y = be.where(converged, y, be.nan)
             z = be.where(converged, z, be.nan)
@@ -676,7 +676,7 @@ class RobustRayAimer(BaseRayAimer):
         seed_map: PupilMap | None,
         param: LaunchParameterization | None = None,
     ) -> tuple[PupilMap, _CalibrationRecord]:
-        """Chief solve + 4 edge probes -> affine :class:`PupilMap` (§4.2).
+        """Chief solve + 4 edge probes -> affine :class:`PupilMap`.
 
         Returns:
             tuple: The fitted map and the :class:`_CalibrationRecord`
@@ -995,7 +995,7 @@ class RobustRayAimer(BaseRayAimer):
         A step-halving walk -- each step a single-ray 2-DOF solve
         warm-started from the *last successfully converged* launch, never
         from a failed one -- replaces the old recursive homotopy as the
-        cold-start robustness mechanism (D8). It is bounded (a fixed attempt
+        cold-start robustness mechanism. It is bounded (a fixed attempt
         budget, no recursion) and physically monotonic: only the free launch
         DOF carries over between steps (see :func:`_carry_to_seed`), while
         the fixed DOF (z, and direction for infinite conjugates / object
@@ -1017,7 +1017,7 @@ class RobustRayAimer(BaseRayAimer):
         this as a hard failure, not silently accept whatever intermediate
         field angle happened to converge. Returning a wrong-but-converged
         intermediate result here is exactly the failure mode this method
-        exists to prevent (see SPEC_ray_aiming_20260703.md D8): the fixed
+        exists to prevent: the fixed
         launch DOF encodes the field angle itself, so a caller that used a
         partial march's result as the final chief ray would be aiming at
         the wrong field entirely, not just aiming imprecisely.

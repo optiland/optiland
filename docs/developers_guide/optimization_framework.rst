@@ -260,7 +260,10 @@ How to Extend This
 
 To add a new **variable type**: subclass ``VariableBehavior`` in
 ``optiland/optimization/variable/base.py`` and register the new type in the ``Variable`` class
-(``optiland/optimization/variable/variable.py``).
+(``optiland/optimization/variable/variable.py``). If the variable changes only the surface it
+names, set ``_moves_later_surfaces`` in the class body, so that finite-difference Jacobians can
+skip the surfaces before it (see ``VariableBehavior.surface_change``). Without it, each column
+traces the whole system, which is always correct.
 
 To add a new **optimizer**: subclass ``OptimizerGeneric`` in
 ``optiland/optimization/optimizer/scipy/base.py``.

@@ -64,8 +64,11 @@ class FarFieldDetector(BaseDetector):
         self.num_bins_phi = int(num_bins_phi)
 
         self._intensity = np.zeros((num_bins_theta, num_bins_phi), dtype=np.float64)
+        self._flux_bins = np.zeros((num_bins_theta, num_bins_phi), dtype=np.float64)
+        self._flux_sq = np.zeros((num_bins_theta, num_bins_phi), dtype=np.float64)
         self._num_rays_hit = 0
         self._total_flux = 0.0
+        self._backward_flux = 0.0
 
         self._theta_edges = np.linspace(0.0, theta_max_deg, num_bins_theta + 1)
         self._phi_edges = np.linspace(-180.0, 180.0, num_bins_phi + 1)
@@ -120,10 +123,14 @@ class FarFieldDetector(BaseDetector):
         solid_angle = np.where(solid_angle > 0, solid_angle, 1.0)
 
         np.add.at(self._intensity, (i_theta, i_phi), flux_hit / solid_angle)
+        np.add.at(self._flux_bins, (i_theta, i_phi), flux_hit)
+        np.add.at(self._flux_sq, (i_theta, i_phi), flux_hit**2)
         self._num_rays_hit += hit_mask_np.sum()
         # Track the radiometric flux separately: _intensity is divided by the
         # per-bin solid angle, so summing it gives W/sr, not W.
         self._total_flux += float(flux_hit.sum())
+        # abs() above folds both hemispheres into one.
+        self._backward_flux += float(flux_hit[dirs_hit[:, 2] < 0.0].sum())
 
     def get_result(self) -> FarFieldPattern:
         """Return the accumulated far-field pattern.
@@ -139,10 +146,16 @@ class FarFieldDetector(BaseDetector):
             phi=phi_centres,
             total_flux=self._total_flux,
             num_rays_hit=self._num_rays_hit,
+            flux=self._flux_bins.copy(),
+            flux_sq=self._flux_sq.copy(),
+            backward_flux=self._backward_flux,
         )
 
     def reset(self) -> None:
         """Clear accumulated data."""
         self._intensity[:] = 0.0
+        self._flux_bins[:] = 0.0
+        self._flux_sq[:] = 0.0
         self._num_rays_hit = 0
         self._total_flux = 0.0
+        self._backward_flux = 0.0

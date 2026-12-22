@@ -28,6 +28,7 @@ from optiland.nonsequential.ray_bundle import (
 )
 from optiland.nonsequential.rng import EventSlot
 from optiland.nonsequential.sampling import resolve_reflect_prob
+from optiland.nonsequential.signatures import EventType, mark_event, mark_scatter
 
 if TYPE_CHECKING:
     from optiland.coatings import BaseCoating
@@ -226,6 +227,7 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         self._advance_to_hit(rays, t, hit_mask)
         iface = self._resolve_interface(rays, normals, n_geom)
         do_reflect, weight = self._choose_branch(iface, draw, sampling, forced_branch)
+        mark_event(rays, hit_mask, EventType.FRESNEL_R, where=do_reflect)
 
         # What a lossy coating absorbs is w(1 - R - T). It is zero for a bare
         # Fresnel interface, where T is 1 - R by construction, and zero under
@@ -266,9 +268,7 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         t = be.where(hit_mask, t, be.zeros_like(t))
 
         # Advance hit rays to intersection point
-        rays.x = be.where(hit_mask, rays.x + t * rays.L, rays.x)
-        rays.y = be.where(hit_mask, rays.y + t * rays.M, rays.y)
-        rays.z = be.where(hit_mask, rays.z + t * rays.N, rays.z)
+        rays.advance_hits(t, hit_mask)
 
     def _resolve_interface(self, rays: NSQRayBundle, normals, n_geom) -> _Interface:
         """Resolve the media on each side of the hit and the Fresnel R/T.
@@ -582,6 +582,7 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         u_scatter = draw.uniform(EventSlot.SCATTER_BRANCH)
         scatters_np = to_numpy(hit_mask).astype(bool) & (u_scatter < sf_det)
         scatters = be.array(scatters_np)
+        mark_scatter(rays, scatters_np, bsdf_transmitted)
 
         sf = self.scatter_fraction
         weight_scatter_branch = sf / sf_det

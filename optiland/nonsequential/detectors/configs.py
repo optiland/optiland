@@ -6,7 +6,10 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from optiland.nonsequential.paths import PathFilter
 
 
 @dataclass
@@ -23,6 +26,8 @@ class IrradianceDetectorConfig:
         absorb: Whether a hit terminates the ray. False makes the detector
             transmissive: the hit is recorded and the ray continues on its
             unchanged direction, enabling mid-system beam sampling.
+        path_filter: Record only the rays whose path matches this filter, e.g.
+            ``ghost_order(2)``; see :mod:`optiland.nonsequential.paths`.
     """
 
     width: float
@@ -32,6 +37,7 @@ class IrradianceDetectorConfig:
     splat: Literal["bilinear", "gaussian", "hard"] = "bilinear"
     splat_sigma: float = 0.5
     absorb: bool = True
+    path_filter: PathFilter | None = None
 
 
 @dataclass
@@ -51,6 +57,8 @@ class SpectralDetectorConfig:
         splat_sigma: Gaussian splat sigma in pixels (used when
             ``splat='gaussian'``).
         absorb: Whether a hit terminates the ray.
+        path_filter: Record only the rays whose path matches this filter, e.g.
+            ``ghost_order(2)``; see :mod:`optiland.nonsequential.paths`.
 
     Note:
         Wavelengths are in **micrometres**, matching ``Spectrum`` and every
@@ -68,6 +76,7 @@ class SpectralDetectorConfig:
     splat: Literal["bilinear", "gaussian", "hard"] = "bilinear"
     splat_sigma: float = 0.5
     absorb: bool = True
+    path_filter: PathFilter | None = None
 
 
 @dataclass
@@ -78,11 +87,14 @@ class FarFieldDetectorConfig:
         num_theta: Number of polar angle bins.
         num_phi: Number of azimuthal angle bins.
         absorb: Whether a hit terminates the ray.
+        path_filter: Record only the rays whose path matches this filter, e.g.
+            ``ghost_order(2)``; see :mod:`optiland.nonsequential.paths`.
     """
 
     num_theta: int = 90
     num_phi: int = 360
     absorb: bool = True
+    path_filter: PathFilter | None = None
 
 
 @dataclass
@@ -94,9 +106,12 @@ class RayDatabaseConfig:
         height: Detector height [mm].
         max_rays: Maximum number of rays to store (0 = unlimited).
         absorb: Whether a hit terminates the ray.
+        path_filter: Record only the rays whose path matches this filter, e.g.
+            ``ghost_order(2)``; see :mod:`optiland.nonsequential.paths`.
     """
 
     width: float
     height: float
     max_rays: int = 0
     absorb: bool = True
+    path_filter: PathFilter | None = None

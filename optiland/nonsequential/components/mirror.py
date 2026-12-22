@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING
 from optiland.nonsequential.components.compound import CompoundComponent
 from optiland.nonsequential.components.configs import InteractionType, MirrorConfig
 from optiland.nonsequential.components.geometry.analytic.conic import ConicGeometry
-from optiland.nonsequential.components.lens import _make_surface, _resolve_interaction
+from optiland.nonsequential.components.lens import (
+    _face_geometry,
+    _make_surface,
+    _resolve_interaction,
+)
 from optiland.nonsequential.materials.nsq_material import VACUUM
 
 if TYPE_CHECKING:
@@ -79,7 +83,11 @@ class Mirror(CompoundComponent):
             List containing exactly one ReflectiveComponent.
         """
         cfg = self._config
-        geom = ConicGeometry(cfg.radius, cfg.conic, cfg.aperture_radius)
+        geom = _face_geometry(
+            cfg.surface,
+            ConicGeometry(cfg.radius, cfg.conic, cfg.aperture_radius),
+            cfg.aperture_radius,
+        )
         interaction = _resolve_interaction(cfg.surface, InteractionType.REFLECTIVE)
         return [
             _make_surface(

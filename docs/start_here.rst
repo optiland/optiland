@@ -129,8 +129,8 @@ to the project. Contributions of every size are welcome, typo fixes included.
 
 1. :doc:`contributing`: how to set up a development environment and open a
    pull request.
-2. :doc:`developers_guide/architecture`: a map of the codebase and the main
-   design decisions.
+2. :doc:`developers_guide/codebase_tour`: how the code works, and in which
+   order to read it.
 3. :doc:`developers_guide/extension_recipes`: step-by-step recipes for the
    most common extensions.
 4. :doc:`Tutorial 8a: Custom Surface Types <examples/Tutorial_8a_Custom_Surface_Types>`:

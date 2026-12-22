@@ -8,6 +8,8 @@ from __future__ import annotations
 import abc
 from typing import TYPE_CHECKING, Any
 
+from optiland.geometries.base import _aperture_aware_distance
+
 if TYPE_CHECKING:
     from optiland._types import BEArray
     from optiland.materials.base import BaseMaterial
@@ -50,8 +52,6 @@ class BasePropagationModel(abc.ABC):
                 in-place.
             surface: The surface at the end of this medium.
         """
-        from optiland.surfaces.standard_surface import _aperture_aware_distance
-
         t = _aperture_aware_distance(surface, rays)
         self.propagate(rays, t)
         # t is oriented along the ray: virtual propagation subtracts OPL.

@@ -103,8 +103,8 @@ def thickness_specs(
     """Operand specs of the limits, gap by gap.
 
     Args:
-        optic: The optic. Missing semi-apertures are initialized when an edge
-            limit needs them.
+        optic: The optic. Missing or derived semi-apertures are refreshed when
+            an edge limit needs them.
         glass: Limits of the glass gaps.
         air: Limits of the air gaps.
 
@@ -118,7 +118,9 @@ def thickness_specs(
         raise ConfigurationError("add_physical_constraints needs at least one limit.")
     gaps = range(1, len(optic.surfaces.surfaces) - 2)
     if (glass.edge or air.edge) and any(
-        optic.surfaces[s].semi_aperture is None for s in (*gaps, gaps.stop)
+        optic.surfaces[s].semi_aperture is None
+        or optic.surfaces[s].semi_aperture_is_derived
+        for s in (*gaps, gaps.stop)
     ):
         optic.updater.update_paraxial()
 

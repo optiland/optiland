@@ -387,7 +387,10 @@ def _copy_surface_state(source: Optic, copied: Optic) -> None:
     for source_surface, new_surface in zip(
         source.surfaces, copied.surfaces, strict=True
     ):
-        new_surface.semi_aperture = source_surface.semi_aperture
+        if source_surface.semi_aperture_is_derived:
+            new_surface.set_derived_semi_aperture(source_surface.semi_aperture)
+        else:
+            new_surface.semi_aperture = source_surface.semi_aperture
         new_surface.mirror_thickness = source_surface.mirror_thickness
 
 

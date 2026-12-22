@@ -36,6 +36,7 @@ Core and Analyses
    tolerancing.inverse_sensitivity
    tolerancing.iso10110_bridge
    tolerancing.monte_carlo
+   tolerancing.multiconfig
    tolerancing.perturbation
    tolerancing.presets
    tolerancing.registry

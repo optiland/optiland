@@ -39,6 +39,7 @@ def test_hidden_viewer_does_not_initialize_interactor():
 
 def test_viewer_embeds_window_without_probe(qapp, monkeypatch):
     """Constructing the viewer must go through ``_create_render_window``."""
+    monkeypatch.setattr(viewer_panel, "opengl_usable", lambda: True)
     calls = []
     real = viewer_panel._create_render_window
     monkeypatch.setattr(
@@ -64,3 +65,73 @@ def test_viewer_embeds_window_without_probe(qapp, monkeypatch):
         assert viewer._initialized is False
     finally:
         viewer.deleteLater()
+
+
+def _stub_connector():
+    return SimpleNamespace(
+        calculation_jobs=SimpleNamespace(
+            state_changed=SimpleNamespace(connect=lambda *_: None),
+            progress=SimpleNamespace(connect=lambda *_: None),
+            finished=SimpleNamespace(connect=lambda *_: None),
+            set_target_visible=lambda *_: None,
+        ),
+        document_state=SimpleNamespace(
+            changed=SimpleNamespace(connect=lambda *_: None)
+        ),
+    )
+
+
+def test_viewer_without_opengl_shows_notice_and_never_touches_vtk(qapp, monkeypatch):
+    """A machine without OpenGL must get a message, not a VTK pop-up and hang."""
+    monkeypatch.setattr(viewer_panel, "opengl_usable", lambda: False)
+    monkeypatch.setattr(
+        viewer_panel,
+        "_create_render_window",
+        lambda: pytest.fail("render window created without OpenGL"),
+    )
+    viewer = viewer_panel.VTKViewer(_stub_connector())
+    try:
+        assert viewer._gl_ok is False
+        assert not hasattr(viewer, "vtkWidget")
+        # None of these may reach VTK or raise.
+        viewer.render_optic()
+        viewer.update_theme("dark")
+        viewer.set_interaction_state(None)
+        assert not hasattr(viewer, "_initialized")
+    finally:
+        viewer.deleteLater()
+
+
+def test_opengl_probe_passes_off_windows(monkeypatch):
+    from optiland_gui import opengl_probe
+
+    opengl_probe.opengl_usable.cache_clear()
+    monkeypatch.setattr(opengl_probe.sys, "platform", "linux")
+    try:
+        assert opengl_probe.opengl_usable() is True
+    finally:
+        opengl_probe.opengl_usable.cache_clear()
+
+
+def test_startup_widgets_do_not_flash_as_top_level_windows(qapp):
+    """Calling ``setVisible(True)`` on a parentless widget opens a window."""
+    from PySide6.QtCore import QEvent, QObject
+
+    from optiland_gui.widgets.sidebar import SidebarWidget
+
+    shown = []
+
+    class Spy(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Type.Show and obj.isWindow():
+                shown.append(obj.objectName() or type(obj).__name__)
+            return False
+
+    spy = Spy()
+    qapp.installEventFilter(spy)
+    try:
+        sidebar = SidebarWidget()
+    finally:
+        qapp.removeEventFilter(spy)
+        sidebar.deleteLater()
+    assert shown == []

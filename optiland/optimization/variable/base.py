@@ -14,6 +14,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from optiland.optimization.scaling.identity import IdentityScaler
+from optiland.raytrace.partial_trace import SurfaceChange
 
 if TYPE_CHECKING:
     from optiland.optimization.scaling.base import Scaler
@@ -83,6 +84,26 @@ class VariableBehavior(ABC):
 
         """
         return self.scaler.inverse_scale(scaled_value)
+
+    def surface_change(self) -> SurfaceChange | None:
+        """Report which surface an update of this variable changes.
+
+        A trace may then resume at that surface instead of starting over. A
+        class opts in by setting ``_moves_later_surfaces`` in its own body, if
+        it changes nothing but the surface it names: True if the surfaces
+        after that one move with it, else False.
+
+        The attribute is read from the class itself and is not inherited,
+        because a subclass may change more than its parent does.
+
+        Returns:
+            The change, or None if the class does not declare one. The
+            trace then starts from the object.
+        """
+        moves_later_surfaces = vars(type(self)).get("_moves_later_surfaces")
+        if moves_later_surfaces is None:
+            return None
+        return SurfaceChange(self.optic, self.surface_number, moves_later_surfaces)
 
     def release_graph(self):
         """Drop the autograd graph that the last update left in the optic.

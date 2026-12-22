@@ -25,6 +25,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -32,8 +33,11 @@ import numpy as np
 
 from optiland.nonsequential._utils import as_float
 from optiland.nonsequential.components.base import BaseComponent, _get_transform
+from optiland.nonsequential.ray_bundle import NSQRayBundle
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
 
 # Default rim-coincidence tolerance [mm]. Proposed in the original spec as a
@@ -97,7 +101,7 @@ def _rectangle_perimeter(half_width: float, half_height: float, n: int) -> np.nd
 
 
 def _rim_points(
-    component: BaseComponent, n_samples: int = _RIM_SAMPLES
+    component: _DetachedProxy, n_samples: int = _RIM_SAMPLES
 ) -> np.ndarray | None:
     """Sample points along a component's aperture rim, in global coordinates.
 
@@ -108,12 +112,15 @@ def _rim_points(
     contributes nothing to check for them.
 
     Args:
-        component: The boundary surface to sample.
+        component: Detached copy of the boundary surface to sample.
         n_samples: Points per rim loop.
 
     Returns:
         (n_samples * num_loops, 3) global-frame points, or ``None``.
     """
+    from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+        SequentialGeometryAdapter,
+    )
     from optiland.nonsequential.components.geometry.analytic.annulus import (  # noqa: PLC0415
         AnnularPlaneGeometry,
     )
@@ -138,6 +145,20 @@ def _rim_points(
         loops.append(
             np.stack(
                 [r * np.cos(theta), r * np.sin(theta), np.full(n_samples, z)], axis=1
+            )
+        )
+    elif isinstance(geom, SequentialGeometryAdapter):
+        # The edge frustum meets a freeform face at the mean rim sag, so the
+        # face's rim is checked as that circle (see SurfaceConfig.geometry).
+        r = as_float(geom.aperture_radius)
+        loops.append(
+            np.stack(
+                [
+                    r * np.cos(theta),
+                    r * np.sin(theta),
+                    np.full(n_samples, component.rim_sag),
+                ],
+                axis=1,
             )
         )
     elif isinstance(geom, FinitePlaneGeometry):
@@ -184,17 +205,17 @@ def _rim_points(
         return None
 
     local_pts = np.concatenate(loops, axis=0)
-    translation, rotation = _get_transform(component.cs)
+    translation, rotation = component.transform
     return local_pts @ rotation.T + translation
 
 
 def _check_watertight(
-    boundary: list[BaseComponent], tol: float = WATERTIGHT_TOL
+    boundary: list[_DetachedProxy], tol: float = WATERTIGHT_TOL
 ) -> np.ndarray | None:
     """Verify every boundary surface's rim is met by a neighbour's rim.
 
     Args:
-        boundary: The volume's boundary surfaces.
+        boundary: Detached copies of the volume's boundary surfaces.
         tol: Maximum allowed gap [mm].
 
     Returns:
@@ -223,7 +244,7 @@ def _check_watertight(
         if worst > tol:
             raise NonWatertightVolumeError(
                 f"Volume boundary is not watertight: surface "
-                f"'{comp_i.name or type(comp_i).__name__}' has a rim point "
+                f"'{comp_i.name}' has a rim point "
                 f"{worst:.3g} mm from the nearest point on any other boundary "
                 f"surface (tolerance {tol:.1e} mm). Check that neighbouring "
                 f"surfaces' aperture radii and rim geometry agree."
@@ -231,19 +252,59 @@ def _check_watertight(
     return np.concatenate([p for _, p in rims], axis=0)
 
 
+@contextmanager
+def _numpy_backend() -> Iterator[None]:
+    """Make numpy the active backend for the duration of a ``with`` block."""
+    import optiland.backend as be  # noqa: PLC0415
+
+    previous = be.get_backend()
+    try:
+        be.set_backend("numpy")
+        yield
+    finally:
+        be.set_backend(previous)
+
+
 class _DetachedProxy:
-    """A minimal (cs, geometry) pair usable with ``BaseComponent.intersect``.
+    """A plain-float copy of a component's placement and shape.
 
     Not a real component -- just enough duck-typed surface for
-    ``intersect()`` (which only reads ``self.cs``/``self.geometry``) to
-    work against a fully detached, plain-float geometry clone.
+    ``intersect()`` (which only reads ``self.cs``/``self.geometry``) and
+    :func:`_rim_points`. Reading a live tensor can mean a device-to-host copy,
+    so the checks make one proxy per component and share it.
+
+    The transform and the rim sag are the exception: they are evaluated on the
+    active backend, then detached. The lens edge was placed in that precision,
+    and at float32 a second evaluation in float64 would differ by a rounding
+    error that can exceed :data:`WATERTIGHT_TOL`.
+
+    Attributes:
+        cs: Detached coordinate system.
+        geometry: Detached geometry.
+        name: Label for error messages.
+        transform: ``(translation, rotation_matrix)``, local -> global.
+        rim_sag: Mean rim sag of a freeform face [mm], else None.
     """
 
-    def __init__(self, cs: object, geometry: object) -> None:
-        self.cs = cs
-        self.geometry = geometry
+    def __init__(self, component: BaseComponent) -> None:
+        from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+            SequentialGeometryAdapter,
+        )
+
+        geometry = component.geometry
+        self.name = component.name or type(component).__name__
+        self.transform = _get_transform(component.cs)
+        self.rim_sag = (
+            geometry.rim_sag()
+            if isinstance(geometry, SequentialGeometryAdapter)
+            else None
+        )
+        with _numpy_backend():
+            self.cs = _detached_cs(component.cs)
+            self.geometry = _detached_geometry(geometry)
 
     intersect = BaseComponent.intersect
+    _intersect_with_transform = BaseComponent._intersect_with_transform
 
 
 def _detached_cs(cs: object) -> object:
@@ -297,6 +358,9 @@ def _detached_geometry(geometry: object) -> object:
         not one of the parametrized analytic geometries (nothing to
         detach).
     """
+    from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+        SequentialGeometryAdapter,
+    )
     from optiland.nonsequential.components.geometry.analytic.annulus import (  # noqa: PLC0415
         AnnularPlaneGeometry,
     )
@@ -313,6 +377,8 @@ def _detached_geometry(geometry: object) -> object:
         SphereGeometry,
     )
 
+    if isinstance(geometry, SequentialGeometryAdapter):
+        return geometry.detached()
     if isinstance(geometry, ConicGeometry):
         return ConicGeometry(
             as_float(geometry.radius),
@@ -348,68 +414,64 @@ def _detached_geometry(geometry: object) -> object:
 
 
 def _count_crossings(
-    boundary: list[BaseComponent],
+    boundary: list[_DetachedProxy],
     origin: np.ndarray,
-    direction: np.ndarray,
+    directions: np.ndarray,
     max_bounces: int = _PARITY_MAX_BOUNCES,
-) -> int:
-    """Count how many times a ray crosses the boundary before escaping.
+) -> np.ndarray:
+    """Count how many times each ray crosses the boundary before escaping.
 
     Reuses each component's own ``intersect()`` -- no separate "all hits
-    along a ray" geometry API is needed: the ray is walked hit-by-hit,
+    along a ray" geometry API is needed: the rays are walked hit-by-hit,
     nudged past each crossing by a small epsilon, and re-intersected against
     every boundary surface, up to ``max_bounces`` (a bound, not an
     unbounded loop).
 
     Args:
-        boundary: The volume's boundary surfaces.
-        origin: Ray start point, shape (3,).
-        direction: Unit ray direction, shape (3,).
+        boundary: Detached copies of the volume's boundary surfaces.
+        origin: Common start point of the rays, shape (3,).
+        directions: Unit ray directions, shape (N, 3).
         max_bounces: Maximum crossings to count before giving up.
 
     Returns:
-        Number of boundary crossings before the ray escapes to infinity.
+        Number of boundary crossings of each ray before it escapes to
+        infinity, shape (N,).
     """
-    from optiland.nonsequential.ray_bundle import NSQRayBundle  # noqa: PLC0415
-
-    proxies = [
-        _DetachedProxy(_detached_cs(comp.cs), _detached_geometry(comp.geometry))
-        for comp in boundary
-    ]
-
-    o = origin.astype(np.float64).copy()
-    d = direction.astype(np.float64).copy()
-    count = 0
+    n = len(directions)
+    d = directions.astype(np.float64)
+    o = np.tile(origin.astype(np.float64), (n, 1))
+    counts = np.zeros(n, dtype=int)
+    alive = np.ones(n, dtype=bool)
     for _ in range(max_bounces):
-        t_min = np.inf
-        for comp in proxies:
+        t_min = np.full(n, np.inf)
+        for comp in boundary:
             rays = NSQRayBundle(
-                x=np.array([o[0]]),
-                y=np.array([o[1]]),
-                z=np.array([o[2]]),
-                L=np.array([d[0]]),
-                M=np.array([d[1]]),
-                N=np.array([d[2]]),
-                flux=np.array([1.0]),
-                wavelength=np.array([0.55]),
-                n_current=np.array([1.0]),
-                bounce=np.array([0], dtype=np.int32),
-                alive=np.array([True]),
-                ray_id=np.array([0], dtype=np.int64),
+                x=o[:, 0],
+                y=o[:, 1],
+                z=o[:, 2],
+                L=d[:, 0],
+                M=d[:, 1],
+                N=d[:, 2],
+                flux=np.ones(n),
+                wavelength=np.full(n, 0.55),
+                n_current=np.ones(n),
+                bounce=np.zeros(n, dtype=np.int32),
+                alive=alive,
+                ray_id=np.arange(n, dtype=np.int64),
             )
             t, _normals, hit, _n_geom = comp.intersect(rays)
-            t0 = float(t[0])
-            if bool(hit[0]) and t0 < t_min:
-                t_min = t0
-        if not np.isfinite(t_min):
+            t_min = np.where(hit & (t < t_min), t, t_min)
+        alive = alive & np.isfinite(t_min)
+        if not alive.any():
             break
-        o = o + (t_min + _PARITY_EPSILON) * d
-        count += 1
-    return count
+        step = np.where(alive, t_min + _PARITY_EPSILON, 0.0)
+        o = o + step[:, None] * d
+        counts += alive
+    return counts
 
 
 def _check_normals_outward(
-    boundary: list[BaseComponent],
+    boundary: list[_DetachedProxy],
     centroid: np.ndarray,
     num_directions: int = _PARITY_DIRECTIONS,
     seed: int = _PARITY_SEED,
@@ -423,7 +485,7 @@ def _check_normals_outward(
     surface with an inconsistent orientation.
 
     Args:
-        boundary: The volume's boundary surfaces.
+        boundary: Detached copies of the volume's boundary surfaces.
         centroid: An interior point estimate, shape (3,).
         num_directions: Number of random directions to test.
         seed: RNG seed, for a deterministic (reproducible) check.
@@ -436,9 +498,9 @@ def _check_normals_outward(
     dirs = rng.normal(size=(num_directions, 3))
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
 
-    for d in dirs:
-        count = _count_crossings(boundary, centroid, d)
-        if count == 0 or count % 2 == 0:
+    counts = _count_crossings(boundary, centroid, dirs)
+    for d, count in zip(dirs, counts, strict=True):
+        if count % 2 == 0:
             raise NonWatertightVolumeError(
                 f"Volume boundary failed the inside/outside ray-parity check: "
                 f"a ray cast from the estimated interior point "
@@ -482,27 +544,22 @@ class Volume:
             raise NonWatertightVolumeError(
                 f"Volume '{self.name}' has no boundary surfaces."
             )
-        rim_points = _check_watertight(self.boundary)
+        boundary = [_DetachedProxy(component) for component in self.boundary]
+        rim_points = _check_watertight(boundary)
         if rim_points is not None and len(rim_points) > 0:
             centroid = rim_points.mean(axis=0)
         else:
             # No surface exposed a finite rim (e.g. a single closed sphere):
             # fall back to the mean of each surface's own coordinate origin.
-            centroid = np.mean([_get_transform(c.cs)[0] for c in self.boundary], axis=0)
+            centroid = np.mean([c.transform[0] for c in boundary], axis=0)
         # This check calls component.intersect(), which dispatches through
         # optiland.backend (be.*). The check is purely discrete geometry --
         # never differentiated -- so it always runs on the numpy backend,
         # regardless of which backend is active for the surrounding scene
         # (e.g. a Lens built while be.set_backend("torch") is active for a
         # gradient trace).
-        import optiland.backend as be  # noqa: PLC0415
-
-        previous_backend = be.get_backend()
-        try:
-            be.set_backend("numpy")
-            _check_normals_outward(self.boundary, centroid)
-        finally:
-            be.set_backend(previous_backend)
+        with _numpy_backend():
+            _check_normals_outward(boundary, centroid)
 
     @staticmethod
     def union(

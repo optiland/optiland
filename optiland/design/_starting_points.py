@@ -93,11 +93,13 @@ def _validate(
         raise ValueError("catalogs must be a non-empty sequence of catalog names.")
     from optiland.materials import MaterialRegistry
 
-    known = {c.lower(): c for c in MaterialRegistry.instance().list_catalogs()}
+    # protolens draws glasses only from Optiland's glass catalogs.
+    registry = MaterialRegistry.instance()
+    known = {c.lower(): c for c in registry.list_catalogs(group="glass")}
     unknown = [c for c in catalogs if str(c).lower() not in known]
     if unknown:
         raise ValueError(
-            f"Unknown catalog(s) {unknown}. Available: {sorted(known.values())}."
+            f"Unknown glass catalog(s) {unknown}. Available: {sorted(known.values())}."
         )
     return [known[str(c).lower()] for c in catalogs]
 
@@ -163,8 +165,9 @@ def starting_points(
         max_ttl: Maximum total track in mm.
         min_bfd: Minimum back focal distance in mm.
         catalogs: Glass catalog names known to Optiland (e.g. ``["schott"]``).
-        effort: ``"fast"``, ``"standard"``, or ``"auto"`` (``standard`` when
-            CUDA is available, else ``fast``).
+        effort: ``"fast"`` (short polish) or ``"standard"`` (longer polish
+            with a Levenberg-Marquardt refinement); ``"auto"`` means
+            ``"standard"``.
         seed: Random seed. The same seed, device and versions reproduce the
             same result.
         device: Torch device for generation, e.g. ``"cpu"`` or ``"cuda"``.
@@ -176,6 +179,12 @@ def starting_points(
         ValueError: On an invalid argument or unknown catalog.
         ImportError: If protolens is missing or implements another contract.
         StartingPointError: If no valid design remains.
+        RuntimeError: If the protolens weights are not cached and cannot be
+            downloaded (run ``protolens download`` while online).
+
+    Note:
+        The weights are downloaded on first use and cached; run
+        ``protolens download`` to fetch them ahead of time.
     """
     canonical = _validate(
         fno, hfov, efl, n, n_elements, max_ttl, min_bfd, catalogs, effort
@@ -194,20 +203,27 @@ def starting_points(
         "seed": seed,
         "device": device,
     }
+    # protolens raises its own StartingPointError; re-raise Optiland's so
+    # callers need not import protolens to catch it.
+    upstream_error = getattr(protolens, "StartingPointError", None)
+    catch = upstream_error if isinstance(upstream_error, type) else ()
     with _preserve_backend_state():
-        raw = protolens.design(
-            fno,
-            hfov,
-            efl,
-            n=n,
-            n_elements=n_elements,
-            max_ttl=max_ttl,
-            min_bfd=min_bfd,
-            catalogs=canonical,
-            effort=effort,
-            seed=seed,
-            device=device,
-        )
+        try:
+            raw = protolens.design(
+                fno,
+                hfov,
+                efl,
+                n=n,
+                n_elements=n_elements,
+                max_ttl=max_ttl,
+                min_bfd=min_bfd,
+                catalogs=canonical,
+                effort=effort,
+                seed=seed,
+                device=device,
+            )
+        except catch as exc:
+            raise StartingPointError(str(exc)) from exc
 
     points = [
         StartingPoint(

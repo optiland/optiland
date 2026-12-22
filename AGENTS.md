@@ -31,9 +31,15 @@ Run these before reporting a change as finished:
 ```sh
 uv run ruff check .
 uv run ruff format --check .
+uv run lint-imports
+uv run python scripts/quality/ratchet.py
 uv run pytest -v tests/<area_you_touched>/
 ```
 
+- `lint-imports` checks the package layers (`[tool.importlinter]` in `pyproject.toml`). The
+  ratchet fails when a file gets worse than `scripts/quality/baseline.json`. Never add an
+  import exception or raise a baseline number. If you cannot avoid an increase, add a
+  reasoned entry to `exceptions` in the baseline and say so in the PR.
 - **Never run the full suite (`pytest tests/`) blindly.** It is slow; run the tests for the
   modules you touched and let CI run the rest.
 - Run tests headless: set `QT_QPA_PLATFORM=offscreen` and `MPLBACKEND=Agg`.
@@ -50,7 +56,7 @@ uv run pytest -v tests/<area_you_touched>/
    `numpy` or `torch` directly, and must work on both the NumPy and PyTorch backends.
 2. **The public API is frozen.** Never rename, remove or change the signature of a public
    class, function, method or argument. To replace one, keep it working and mark it with
-   `optiland._deprecation.deprecated`.
+   `optiland._deprecation.deprecated`. `tests/test_public_api.py` checks this.
 3. **Never loosen a test tolerance, or skip or delete a test, to make it pass.** Find the root
    cause.
 4. **`optiland_gui/` only reads from `optiland/`.** Core code never imports the GUI, and the
@@ -58,6 +64,18 @@ uv run pytest -v tests/<area_you_touched>/
 5. **New code has type hints and Google-style docstrings** on every public module, class and
    function.
 6. Stay in scope: no drive-by refactors, reformatting or edits to unrelated files.
+
+## Design rules
+
+1. Before you add a module, class or helper, search for an existing one, and name in the PR
+   what you found.
+2. Each fact has one home. Do not add another list or `if` chain keyed by surface, operand
+   or analysis type; extend the existing registry.
+3. No private access across classes. If you need it, the owner lacks a method.
+4. The reference path comes first. A fast path needs a benchmark, an equivalence test and an
+   entry in `docs/developers_guide/performance_internals.rst`.
+5. Comments explain why. Do not cite files outside the repository, work-package IDs or PR
+   numbers.
 
 ## Writing tests
 
@@ -82,7 +100,7 @@ uv run pytest -v tests/<area_you_touched>/
 | `tests/` | Tests, mirroring the package layout |
 | `docs/` | Sphinx docs; the developer guide is in `docs/developers_guide/` |
 
-More detail: `docs/developers_guide/code_structure.rst`. To add a new surface, analysis,
+How it fits together: `docs/developers_guide/codebase_tour.rst`. To add a new surface, analysis,
 operand or similar, follow `docs/developers_guide/extension_recipes.rst`.
 
 ## Ask first

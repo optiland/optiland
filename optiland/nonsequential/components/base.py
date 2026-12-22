@@ -96,8 +96,26 @@ class BaseComponent(ABC):
                     surface normal in global frame, shape (N, 3). See
                     :meth:`ComponentGeometry.ray_intersect`.
         """
-        translation, rot = _get_transform(self.cs)
+        return self._intersect_with_transform(rays, *_get_transform(self.cs))
 
+    def _intersect_with_transform(
+        self, rays: NSQRayBundle, translation: np.ndarray, rot: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """:meth:`intersect` with the local-to-global transform given.
+
+        The trace loop caches each component's transform once per trace
+        (it cannot change during a trace) and calls this directly, instead
+        of rebuilding the rotation matrix from the coordinate system on
+        every bounce.
+
+        Args:
+            rays: The ray bundle in global coordinates.
+            translation: Local-to-global translation [mm], shape (3,).
+            rot: Local-to-global rotation matrix, shape (3, 3).
+
+        Returns:
+            Same as :meth:`intersect`.
+        """
         # Global ray data as (N, 3) arrays
         positions_g = be.stack([rays.x, rays.y, rays.z], axis=1)
         directions_g = be.stack([rays.L, rays.M, rays.N], axis=1)
@@ -109,16 +127,9 @@ class BaseComponent(ABC):
         positions_l = (positions_g - t_be) @ R_be
         directions_l = directions_g @ R_be
 
-        # Self-intersection accept threshold, one per ray: k ulps of that
-        # ray's own largest *global* coordinate (see _tol.accept_t_min), so a
-        # far or escaped ray cannot change another ray's threshold. Global,
-        # not local: a component's vertex-local frame stays small (a lens
-        # edge is a few mm across wherever the lens sits), while the rounding
-        # error a ray carries is set by its global position.
-        abs_g = be.abs(positions_g)
-        t_min = _tol.accept_t_min(
-            be.maximum(be.maximum(abs_g[:, 0], abs_g[:, 1]), abs_g[:, 2])
-        )
+        # Self-intersection accept threshold, one per ray, so a far or escaped
+        # ray cannot change another ray's threshold.
+        t_min = _tol.accept_t_min(rays.coordinate_scale())
         t_hit, normals_l, hit_mask, n_geom_l = self.geometry.ray_intersect(
             positions_l, directions_l, eps=t_min
         )

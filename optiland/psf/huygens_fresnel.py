@@ -20,12 +20,12 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
 )
-from optiland.visualization.system.utils import transform
 from optiland.wavefront import Wavefront
 
 

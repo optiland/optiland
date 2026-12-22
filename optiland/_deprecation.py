@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 F = TypeVar("F", bound=Callable[..., Any])
 
 
-def deprecated(replacement: str, removal: str = "v0.7.0") -> Callable[[F], F]:
+def deprecated(replacement: str, removal: str = "v0.8.0") -> Callable[[F], F]:
     """Mark a callable as deprecated.
 
     Emits a :class:`DeprecationWarning` on every call, pointing callers to the
@@ -26,7 +26,7 @@ def deprecated(replacement: str, removal: str = "v0.7.0") -> Callable[[F], F]:
         replacement: The replacement expression, e.g.
             ``"optic.updater.set_radius()"``.
         removal: Version string for the planned removal.
-            Defaults to ``"v0.7.0"``.
+            Defaults to ``"v0.8.0"``.
 
     Returns:
         A decorator that wraps the target function with the warning.

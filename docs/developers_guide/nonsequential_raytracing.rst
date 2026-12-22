@@ -87,6 +87,74 @@ against surface count, ray count, and trace depth for both backends, as a
 baseline for future acceleration work (BVH / batched traversal) — run it with
 ``python -m benchmarks.nonsequential.run``.
 
+**Selecting and extending backends.** ``backend=`` accepts a backend instance, a
+name (``"numpy"``, ``"torch"``, or a plugin registered under the
+``optiland.nsq_backends`` entry-point group), or ``"auto"``.
+``optiland.nonsequential.backends.available_backends()`` lists the names.
+``"auto"`` uses the highest-``priority`` plugin whose ``unsupported()`` is empty
+for the scene, else the reference engine (``torch`` if the IR carries
+gradients or the torch backend is active, else ``numpy``);
+``result.report()`` states which engine ran and why others were skipped. A
+*named* plugin that cannot trace the scene raises ``UnsupportedSceneError``
+before any ray is traced, listing every unsupported IR node. A plugin that
+fails to import is skipped with one warning. Each backend declares
+``supported_ir_versions`` and refuses IR outside that range. The support
+check lowers the scene. A backend that sets ``accepts_ir = True`` receives that
+``SceneIR`` as the keyword argument ``ir`` of ``trace()``, so the scene is lowered
+once per trace; the default, ``False``, calls ``trace()`` without it.
+
+.. _nsq_ir_changelog:
+
+**IR schema changelog.** ``IR_SCHEMA_VERSION`` is bumped on any change to the IR
+dataclass fields, with one line here per bump. The IR may change between minor
+versions while NSQ is pre-release.
+
+- **2**: ``SceneIR.schema_version`` introduced (version 1 is the implicit,
+  unversioned shape before it).
+- **3**: the IR is self-sufficient for a table-based backend.
+  ``MediumIR.n_table``/``k_table`` (``SpectralTable``);
+  ``PrimitiveIR.coating_front``/``coating_back`` (``AngularSpectralTable``,
+  uniform in cos AOI) and ``mirror_reflectance``, all checked at grid
+  midpoints when lowered. ``PrimitiveIR.front_medium_id``/``back_medium_id``
+  are authoritative (``n_geom`` points from front to back);
+  ``exterior_medium_id``/``interior_medium_id`` remain as aliases.
+  ``SceneIR.volumes`` is populated from validated ``Volume`` objects, and
+  ``PrimitiveIR.volume_id`` is set.
+- **4**: ``PrimitiveIR.kind`` gains ``"bspline_sag"`` (params ``radius``,
+  ``conic``, ``domain``, ``coefficients``, ``aperture_radius``) and
+  ``"sag_newton"`` (params ``reference``, ``aperture_radius``): the opaque
+  kind for any other freeform face adapted from a sequential geometry. It is
+  listed in ``REFERENCE_ONLY_KINDS``: only the reference engines trace it, a
+  plugin's ``unsupported()`` reports it, and it has no JSON form.
+- **5**: ``SensorIR.path_filter`` (``PathFilterIR`` or ``None``): a filter
+  tree over path signatures. A backend without ``supports_paths`` refuses a
+  scene that sets it.
+- **6**: ``EmitterIR.kind`` gains ``"ies"``: a point, disk or rectangle whose
+  directions follow a table. Params ``theta`` and ``phi`` [rad, local frame],
+  ``intensity`` [1/sr, for unit flux, bilinear between the angles],
+  ``theta_cdf`` and ``phi_integral`` (azimuth integral of each row), and
+  ``aperture_radius`` or ``width`` and ``height``. The reference engines draw
+  the position from ``SOURCE_U1``/``U2`` and the direction from
+  ``SOURCE_U3``/``U4``.
+
+**Conformance kit.** ``optiland.nonsequential.testing`` checks a backend
+against the reference engines. ``run_conformance(backend, "forward")`` traces
+every ``conformance_scenes()`` entry with NumPy and with ``backend`` and
+compares the detector maps bin by bin with ``compare_results``: per-bin
+``z = (a - b) / sqrt(var_a + var_b)`` over lit bins, passing when the fraction
+of ``|z| > 4`` is at most ``1e-3`` plus three binomial standard errors, the
+pooled chi-square p-value is at least ``1e-4``, and both energy ledgers close
+within ``1e-9``. ``run_conformance(backend, "gradient")`` compares analytic
+gradients with common-random-numbers finite differences. A plugin calls these
+from its own CI; ``seed_offset != 0`` checks it against independent samples.
+
+The per-bin ``variance`` maps (``IrradianceMap``, ``FarFieldPattern``,
+``SpectralResult``) use ``flux_sq - flux**2 / N``, which assumes each ray
+lands in a bin at most once. A ray that hits the same bin several times (for
+example through a transmissive ``absorb=False`` detector inside a cavity)
+makes its contributions correlated, and the estimate understates the
+variance.
+
 .. _nsq_megakernel:
 
 3. Wavefront megakernel
@@ -367,6 +435,13 @@ monochromatic result outside the visible band, or a spectrum with negligible
 V(λ) overlap, **raises** rather than silently returning ~0 — the same
 "loud failure over silent wrong answer" policy as everywhere else in NSQ.
 
+``IESSourceConfig`` reads an IES LM-63 file (Type C) and converts its candela to
+watts with the source spectrum, which is therefore required.
+``FarFieldPattern.to_ies`` writes a far-field result back as such a file. A
+far-field detector is a plane that folds both directions of travel into the same
+polar angles, so the export covers one hemisphere and refuses a result that light
+reached from the other side.
+
 .. _nsq_extensions:
 
 12. Extension recipes
@@ -452,6 +527,103 @@ warning text.
    - **Rotation angles** (``rx``, ``ry``, ``rz``) are in **radians**.
    - The trace loop is **radiometric** (watts); photometric quantities
      (lumens, lux) go through the conversion layer described in the materials/units section above.
+
+.. _nsq_optim:
+
+16. Optimization (C6a)
+------------------------
+
+``optiland.nonsequential.optim`` closes the loop for gradient-based design on
+the Torch backend (``be.set_backend("torch")``):
+
+- **Losses** read the attached detector buffer, so the gradient flows through
+  the detector's ``bilinear`` or ``gaussian`` splat (a ``hard`` detector has no
+  gradient): ``target_irradiance_loss(result, detector, target, metric="mse"|"kl",
+  normalize=True)``, ``uniformity_loss`` (squared coefficient of variation)
+  and ``efficiency`` (detected over launched flux; minimize ``1 - efficiency``).
+  ``target`` may be a callable ``(ny, nx) -> array`` so a coarse-to-fine
+  schedule can change the detector resolution.
+- **NSQOptimizationProblem** rebuilds the scene from ``params`` every step
+  (``scene_fn(params, stage)``), traces, scores, back-propagates and updates.
+  ``seed_schedule="fresh"`` uses ``seed + step``; ``"fixed"`` reuses ``seed``
+  (common random numbers). With a fixed seed the merit is deterministic, and its
+  optimum is only valid for that sample.
+- **ray_schedule** maps step indices to ``num_rays``, ``resolution`` and
+  ``refine``. ``refine`` calls ``BSplineSagGeometry.refine`` on the named
+  coefficient parameter, which is exact, so the loss is continuous across it.
+  The parameter tensor is replaced, so the optimizer is re-created over the
+  new tensors and Adam moments restart at each refinement.
+
+.. code-block:: python
+
+    problem = NSQOptimizationProblem(
+        scene_fn,                      # (params, stage) -> NSQScene
+        {"coeffs": np.zeros((4, 4))},
+        lambda r: target_irradiance_loss(r, "D", target),
+        num_rays=20_000,
+        resolution=16,
+        ray_schedule={
+            20: {"num_rays": 50_000, "resolution": 32, "refine": {"coeffs": 2}},
+        },
+    )
+    history = problem.run(steps=60, lr=0.05)
+
+.. _nsq_paths:
+
+17. Path signatures, filters and stray light (C4)
+-------------------------------------------------
+
+``scene.trace(..., paths=True)`` makes both reference engines record the
+*significant events* of every ray while it is traced: Fresnel reflections
+(total internal reflection included), BSDF scatter and mirror reflections.
+Refraction and absorption are implied, so an empty signature is the direct
+path. Each event is one integer, ``primitive_id << 2 | event_type``. The first
+8 are kept per ray (``paths=K`` sets 4 to 16); a longer path is flagged as
+overflowed, and filters then see its first K events. Without ``paths`` or a
+filter the fields do not exist and a trace costs what it did before.
+
+.. code-block:: python
+
+    from optiland.nonsequential.paths import ghost_order, hit, reflected_at
+
+    result = scene.trace(1_000_000, paths=True)
+    print(result.paths.rank("image", top_k=10))   # flux, share, error, path
+
+    config = IrradianceDetectorConfig(path_filter=ghost_order(2) & ~hit("baffle"))
+
+- **Filters** (``ghost_order``, ``reflected_at``, ``scattered_at``, ``hit``,
+  ``nominal``, ``overflowed``, ``exact_path``) combine with ``&``, ``|`` and
+  ``~``. Names are component names (``"L1"``) or surface names
+  (``"L1.front"``). ``hit`` uses one bit per name, at most 64 per scene.
+- **Detectors on the same plane** each see every ray if at least one of them
+  has a filter, so one trace can fill a detector per ghost. Without filters,
+  only the first detector of a stack records a ray, as before.
+- **A rejected ray still ends at an absorbing detector**, and one absorbing
+  detector ends every ray for the whole plane. A rejected ray's flux goes to
+  ``SimulationResult.total_flux_filtered``, so the energy ledger closes.
+- ``path_filter`` is written to the scene JSON and to the IR
+  (``PathFilterIR``).
+
+:mod:`optiland.nonsequential.analysis` builds two analyses on this:
+
+- ``ghost_analysis(optic)`` ranks the ghosts of a sequential lens and images
+  each one. The first pass ranks the paths. The second repeats the same rays,
+  because random numbers are keyed by ray id, with one ``exact_path`` filter
+  per ghost. Best focus is the plane of least RMS radius of the detected rays.
+- ``point_source_transmittance(optic_or_scene, angles_deg)`` sweeps a distant
+  source and splits the detector irradiance into nominal, ghost and scatter.
+
+Both sample reflections with a fixed 15 % probability instead of the Fresnel
+reflectance (``SamplingPolicy(reflect_prob=0.15)``) and correct the ray
+weights. For second-order ghosts of a Cooke triplet this reached the same error
+in about a third of the time of plain Fresnel sampling, and was slightly ahead
+of ray splitting. A lens without mirrors is mounted first: every element gets
+an opaque plate at its edge. The converter's elements float in air, and light
+passing around a small element would otherwise count as signal.
+
+Not covered: a warm-up run that learns where to send rays, and scatter toward
+a chosen target. Deep out-of-field PST of a well-baffled system therefore
+needs many rays.
 
 References
 ----------

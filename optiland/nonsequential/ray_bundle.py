@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import optiland.backend as be
+from optiland.nonsequential._utils import is_tensor
 
 # Maximum simultaneous medium nesting depth a ray's medium_stack can record
 # (e.g. a cemented triplet in an immersion fluid inside a sealed housing is
@@ -21,6 +22,16 @@ MEDIUM_STACK_MAX_DEPTH = 8
 
 # Sentinel medium id for "no medium" / unused stack slots.
 MEDIUM_STACK_EMPTY = -1
+
+# Optional path-signature fields (see optiland.nonsequential.signatures). All
+# are None unless a trace tracks paths, and always plain NumPy.
+_SIGNATURE_FIELDS = (
+    "sig_events",
+    "sig_len",
+    "sig_overflow",
+    "touched",
+    "event_type",
+)
 
 
 class MediumStackOverflowError(Exception):
@@ -71,6 +82,24 @@ class NSQRayBundle:
             never entered -- a geometry defect), shape (N,), int32. Plain
             NumPy; summed across all rays into
             ``Diagnostics.medium_stack_underflows`` at the end of a trace.
+        last_step: Length of the ray's last segment [mm], shape (N,). Not
+            differentiated. A hit point is only as accurate as the segment
+            that led to it, so the self-intersection threshold needs it (see
+            :meth:`coordinate_scale`).
+        sig_events: Codes of the first K significant events of each ray's
+            path (Fresnel reflection, scatter, mirror reflection), shape
+            (N, K), int32; unused slots are -1. See
+            :mod:`optiland.nonsequential.signatures`. ``None`` (like every
+            field below) unless the trace tracks paths. Plain NumPy.
+        sig_len: Number of recorded events per ray, shape (N,), uint8.
+        sig_overflow: True where a ray had more than K significant events,
+            shape (N,).
+        touched: Bitset of the tracked primitive groups each ray has hit,
+            shape (N,), uint64.
+        event_type: Scratch column, shape (N,), int8: the
+            :class:`~optiland.nonsequential.signatures.EventType` of the
+            interaction being processed, or -1. Written by
+            ``BaseComponent.interact`` and consumed in the same bounce.
     """
 
     x: np.ndarray
@@ -89,6 +118,12 @@ class NSQRayBundle:
     medium_stack: np.ndarray | None = None
     medium_depth: np.ndarray | None = None
     medium_stack_underflows: np.ndarray | None = None
+    last_step: np.ndarray | None = None
+    sig_events: np.ndarray | None = None
+    sig_len: np.ndarray | None = None
+    sig_overflow: np.ndarray | None = None
+    touched: np.ndarray | None = None
+    event_type: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         if self.k_current is None:
@@ -107,6 +142,8 @@ class NSQRayBundle:
             self.medium_depth = np.zeros(self.num_rays, dtype=np.int32)
         if self.medium_stack_underflows is None:
             self.medium_stack_underflows = np.zeros(self.num_rays, dtype=np.int32)
+        if self.last_step is None:
+            self.last_step = np.zeros_like(self.n_current)
 
     @property
     def num_rays(self) -> int:
@@ -127,6 +164,12 @@ class NSQRayBundle:
     def directions(self) -> np.ndarray:
         """Ray directions as (N, 3) unit-vector array."""
         return be.stack([self.L, self.M, self.N], axis=1)
+
+    def _signature_rows(self, rows: np.ndarray) -> dict:
+        """Copies of the path-signature fields at ``rows`` (empty if untracked)."""
+        if self.sig_events is None:
+            return {}
+        return {name: getattr(self, name)[rows] for name in _SIGNATURE_FIELDS}
 
     def compact(self) -> NSQRayBundle:
         """Return a new bundle containing only alive rays.
@@ -152,6 +195,8 @@ class NSQRayBundle:
             medium_stack=self.medium_stack[mask],
             medium_depth=self.medium_depth[mask],
             medium_stack_underflows=self.medium_stack_underflows[mask],
+            last_step=self.last_step[mask],
+            **self._signature_rows(mask),
         )
         if self.ray_id is not None:
             kwargs["ray_id"] = self.ray_id[mask]
@@ -166,6 +211,37 @@ class NSQRayBundle:
         self.x = self.x + t * self.L
         self.y = self.y + t * self.M
         self.z = self.z + t * self.N
+
+    def advance_hits(self, t: np.ndarray, hit_mask: np.ndarray) -> None:
+        """Move the rays in ``hit_mask`` onto their hit points (in-place).
+
+        Args:
+            t: Distance to the hit point [mm], shape (N,). Must be finite on
+                every row, including missed ones: a masked-out ``inf`` would
+                backpropagate ``0 * inf = NaN`` into the ray directions.
+            hit_mask: Rays to move, shape (N,).
+        """
+        self.x = be.where(hit_mask, self.x + t * self.L, self.x)
+        self.y = be.where(hit_mask, self.y + t * self.M, self.y)
+        self.z = be.where(hit_mask, self.z + t * self.N, self.z)
+        step = t.detach() if is_tensor(t) else t
+        self.last_step = be.where(hit_mask, step, self.last_step)
+
+    def coordinate_scale(self) -> np.ndarray:
+        """Largest length that went into each ray's position [mm], shape (N,).
+
+        This is the magnitude that sets the rounding error of the position:
+        the largest absolute global coordinate or the last segment, whichever
+        is longer. The segment matters when a ray travels far to a point near
+        the global origin. Its coordinates are small there, but their error is
+        that of the long segment.
+
+        Global coordinates, not local ones: a component's own frame stays
+        small wherever the component sits.
+        """
+        largest = be.maximum(be.abs(self.x), be.abs(self.y))
+        largest = be.maximum(largest, be.abs(self.z))
+        return be.maximum(largest, self.last_step)
 
     def select(self, idx: np.ndarray, ray_id: np.ndarray | None = None) -> NSQRayBundle:
         """Return a new, independent bundle containing rays at ``idx``.
@@ -204,6 +280,8 @@ class NSQRayBundle:
             medium_stack=self.medium_stack[idx].copy(),
             medium_depth=self.medium_depth[idx].copy(),
             medium_stack_underflows=self.medium_stack_underflows[idx].copy(),
+            last_step=self.last_step[idx].copy(),
+            **self._signature_rows(idx),
         )
         if ray_id is not None:
             kwargs["ray_id"] = ray_id
@@ -245,7 +323,11 @@ class NSQRayBundle:
             medium_stack_underflows=np.concatenate(
                 [b.medium_stack_underflows for b in bundles]
             ),
+            last_step=np.concatenate([b.last_step for b in bundles]),
         )
+        if all(b.sig_events is not None for b in bundles):
+            for name in _SIGNATURE_FIELDS:
+                kwargs[name] = np.concatenate([getattr(b, name) for b in bundles])
         if all(b.ray_id is not None for b in bundles):
             kwargs["ray_id"] = np.concatenate([b.ray_id for b in bundles])
         return NSQRayBundle(**kwargs)

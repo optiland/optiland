@@ -20,11 +20,18 @@ import numpy as np
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import (
     distribute_ray_budget,
+    estimate_bounding_scale,
     get_detector_names,
+)
+from optiland.nonsequential.backends._intersect import SceneIntersector
+from optiland.nonsequential.detectors.dispatch import (
+    detector_absorb_mask,
+    intersect_detectors,
 )
 from optiland.nonsequential.diagnostics import build_diagnostics
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.path_recording import PathRecorder
+from optiland.nonsequential.paths import PathTracker, make_tracker
 from optiland.nonsequential.sampling import russian_roulette
 
 if TYPE_CHECKING:
@@ -136,6 +143,10 @@ class TraceContext:
         total_flux_in: Total launched flux.
         num_rays_total: Total launched rays.
         t_start: Trace start time.
+        intersector: Batched nearest-hit intersection over the scene's
+            components, with transforms and parameters cached for this trace.
+        path_tracker: Path-signature state, or ``None`` when neither
+            ``paths`` nor any detector path filter asks for signatures.
     """
 
     scene: NSQScene
@@ -149,8 +160,44 @@ class TraceContext:
     total_flux_in: float
     num_rays_total: int
     t_start: float
+    intersector: SceneIntersector
+    path_tracker: PathTracker | None = None
     stats: TraceStats = field(default_factory=TraceStats)
     ids: RayIdCounter = field(default_factory=RayIdCounter)
+    _bounding_scale: float | None = None
+
+    @property
+    def bounding_scale(self) -> float:
+        """Scene bounding-box diagonal, computed once per trace.
+
+        Returns:
+            See :func:`~optiland.nonsequential._utils.estimate_bounding_scale`.
+        """
+        if self._bounding_scale is None:
+            self._bounding_scale = estimate_bounding_scale(self.scene)
+        return self._bounding_scale
+
+
+def nearest_component_hits(
+    backend: object, rays: NSQRayBundle, ctx: TraceContext
+) -> tuple[Any, Any, np.ndarray, Any]:
+    """Each ray's nearest component hit for one bounce.
+
+    Uses the per-trace :class:`SceneIntersector` unless ``backend`` is a
+    subclass that overrides ``intersect_scene``, which is then honoured.
+
+    Args:
+        backend: The tracing backend.
+        rays: Current ray bundle.
+        ctx: Trace context.
+
+    Returns:
+        ``(t_min, hit_normals, component_indices, hit_n_geom)``.
+    """
+    impl = getattr(type(backend), "intersect_scene", None)
+    if impl is None or getattr(impl, "_uses_scene_intersector", False):
+        return ctx.intersector.intersect(rays)
+    return backend.intersect_scene(rays, ctx.scene.surfaces)
 
 
 def begin_trace(
@@ -159,6 +206,7 @@ def begin_trace(
     num_rays: int,
     record_paths: bool | int,
     limits: tuple[int, float, int],
+    paths: bool | int = False,
 ) -> TraceContext:
     """Reset the scene and build the context for a new trace.
 
@@ -168,6 +216,7 @@ def begin_trace(
         num_rays: Total rays to launch.
         record_paths: Path-recording request.
         limits: ``(max_depth, min_flux_fraction, batch_size)``.
+        paths: Path-signature request; see ``TracerBackend.trace``.
 
     Returns:
         The initialised :class:`TraceContext`.
@@ -189,7 +238,10 @@ def begin_trace(
 
     # The per-bounce interaction loop is driven by this IR, not by iterating
     # scene.surfaces and branching on Python class identity.
-    ir = lower(scene, strict=False)
+    # The reference engines evaluate media and coatings exactly; they never
+    # read the IR tables, so they skip building them.
+    ir = lower(scene, strict=False, tables=False)
+    intersector = SceneIntersector.from_ir(ir, scene.surfaces)
     t_start = time.perf_counter()
     # Float-cast for stats / kill-threshold; source.generate() uses the
     # raw total_flux (may be a torch Tensor for autograd).
@@ -209,6 +261,10 @@ def begin_trace(
         total_flux_in=total_flux_in,
         num_rays_total=num_rays_total,
         t_start=t_start,
+        intersector=intersector,
+        path_tracker=make_tracker(
+            scene, ir, get_detector_names(scene), paths, num_rays_total
+        ),
     )
 
 
@@ -239,8 +295,64 @@ def source_batches(ctx: TraceContext) -> Iterator[tuple[NSQRayBundle, str]]:
             # of the source's ray budget. A no-op when batch == the budget.
             if batch != source_num_rays:
                 rays.flux = rays.flux * (batch / source_num_rays)
+            if ctx.path_tracker is not None:
+                ctx.path_tracker.start(rays)
             yield rays, source_name
             source_remaining -= batch
+
+
+def nearest_detector_hits(
+    rays: NSQRayBundle, ctx: TraceContext
+) -> tuple[Any, Any, np.ndarray]:
+    """Each ray's nearest detector hit for one bounce.
+
+    Args:
+        rays: Current ray bundle.
+        ctx: Trace context.
+
+    Returns:
+        ``(t_min, hit_normals, detector_indices)``; see
+        :func:`~optiland.nonsequential.detectors.dispatch.intersect_detectors`.
+    """
+    active = None if ctx.path_tracker is None else ctx.path_tracker.plane_leaders
+    return intersect_detectors(rays, ctx.scene.detectors, active)
+
+
+def detector_record_masks(
+    rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext
+) -> Iterator[np.ndarray]:
+    """Yield, per detector in scene order, the rays it records this bounce.
+
+    Args:
+        rays: Current ray bundle, flux already attenuated up to the detectors.
+        hits: Hits of this bounce.
+        ctx: Trace context.
+
+    Yields:
+        One NumPy boolean mask of shape (N,) per detector.
+    """
+    if ctx.path_tracker is not None:
+        yield from ctx.path_tracker.detector_masks(rays, hits.det_first, hits.det_idx)
+        return
+    for di in range(len(ctx.scene.detectors)):
+        yield hits.det_first & (hits.det_idx == di)
+
+
+def absorbed_at_detector(hits: BounceHits, ctx: TraceContext) -> np.ndarray:
+    """Rays that end at the detector they hit this bounce.
+
+    Args:
+        hits: Hits of this bounce.
+        ctx: Trace context.
+
+    Returns:
+        NumPy boolean mask, shape (N,).
+    """
+    if ctx.path_tracker is not None:
+        absorb = ctx.path_tracker.absorb_mask(hits.det_idx)
+    else:
+        absorb = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)
+    return np.asarray(hits.det_first) & absorb
 
 
 def apply_roulette(rays: NSQRayBundle, ctx: TraceContext) -> None:
@@ -275,7 +387,9 @@ def apply_roulette(rays: NSQRayBundle, ctx: TraceContext) -> None:
         ctx.path_recorder.log_deaths(rays, rr_killed_np, "flux_killed")
 
 
-def _collect_detectors(scene: NSQScene) -> tuple[dict[str, object], float, float]:
+def _collect_detectors(
+    scene: NSQScene, num_rays_launched: int = 0
+) -> tuple[dict[str, object], float, float]:
     """Collect detector results and detected / tapped flux.
 
     A transmissive (``absorb=False``) detector samples the beam and lets the
@@ -285,6 +399,8 @@ def _collect_detectors(scene: NSQScene) -> tuple[dict[str, object], float, float
 
     Args:
         scene: Traced scene.
+        num_rays_launched: Rays launched in the trace; stored on each result
+            so its ``variance`` map can use the fixed-N estimator.
 
     Returns:
         ``(detector_results, total_flux_detected, total_flux_tapped)``.
@@ -297,6 +413,8 @@ def _collect_detectors(scene: NSQScene) -> tuple[dict[str, object], float, float
         name = det_names[i] if i < len(det_names) else (det.name or f"detector_{i}")
         result = det.get_result()
         detector_results[name] = result
+        if hasattr(result, "num_rays_launched"):
+            result.num_rays_launched = int(num_rays_launched)
         if hasattr(result, "total_flux"):
             # IrradianceMap.total_flux may be an attached backend array;
             # SimulationResult's aggregate stays a plain float.
@@ -346,7 +464,17 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         comp.coating_loss for comp in scene.surfaces if isinstance(comp, LedgerBooking)
     )
 
-    detector_results, total_flux_detected, total_flux_tapped = _collect_detectors(scene)
+    detector_results, total_flux_detected, total_flux_tapped = _collect_detectors(
+        scene, ctx.num_rays_total
+    )
+
+    # With path filters a detector may end a ray it does not record, and
+    # detectors sharing a plane may each read the same ray, so the per-detector
+    # sums no longer say what was tapped. The tracker booked it ray by ray.
+    total_flux_filtered = 0.0
+    if ctx.path_tracker is not None and ctx.path_tracker.has_filters:
+        total_flux_tapped = ctx.path_tracker.tapped_flux
+        total_flux_filtered = ctx.path_tracker.filtered_flux
 
     total_flux_lost = stats.total_flux_depth_killed + stats.total_flux_rr_killed
 
@@ -360,6 +488,7 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         abs(
             total_flux_in
             - (total_flux_detected - total_flux_tapped)
+            - total_flux_filtered
             - total_flux_absorbed
             - total_flux_coating
             - stats.total_flux_bulk_absorbed
@@ -399,6 +528,7 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         total_flux_in=total_flux_in,
         total_flux_detected=total_flux_detected,
         total_flux_tapped=total_flux_tapped,
+        total_flux_filtered=total_flux_filtered,
         total_flux_absorbed=total_flux_absorbed,
         total_flux_coating=total_flux_coating,
         total_flux_bulk_absorbed=stats.total_flux_bulk_absorbed,
@@ -408,4 +538,5 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         trace_time_sec=t_end - ctx.t_start,
         ray_paths=ray_paths,
         diagnostics=diagnostics,
+        paths=None if ctx.path_tracker is None else ctx.path_tracker.result,
     )

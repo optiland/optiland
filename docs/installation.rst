@@ -50,6 +50,10 @@ interpreting the brackets.)
    * - ``manufacturing``
      - DXF export of ISO 10110 fabrication drawings (``ezdxf``). PDF and PNG
        drawings work without it.
+   * - ``design``
+     - Generated lens starting points (``protolens``). The model weights are
+       downloaded on first use (or ahead of time with
+       ``protolens download``). See :doc:`api/api_design`.
    * - ``mcp``
      - The experimental MCP server, which lets AI assistants such as Claude
        load lenses and run analyses through tool calls. See

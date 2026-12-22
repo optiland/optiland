@@ -42,9 +42,8 @@ gui = [
 ]
 torch = ["torch"]
 mcp = ["mcp>=2,<3"]
-# Enable once protolens 1.0 is published on PyPI. pip/uv resolve the
-# protolens <-> optiland dependency cycle through an extra without trouble.
-# design = ["protolens>=1.0,<2"]
+# protolens depends on optiland; see [tool.uv] override-dependencies.
+design = ["protolens>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/optiland/optiland"
@@ -55,7 +54,7 @@ Documentation = "https://docs.optiland.org/"
 [project.scripts]
 optiland = "optiland_gui.run_gui:main"
 
-# Third-party plugin discovery (Phase 0.5, SPEC_Tech_Debt_20260705.md). A
+# Third-party plugin discovery. A
 # plugin package declares one of these groups pointing at a zero-argument
 # callable that registers itself against the relevant Optiland registry; see
 # optiland/plugins.py and CONTRIBUTING.md for the "add a new X" walkthrough.
@@ -177,12 +176,100 @@ dev = [
     "pytest-xdist>=3.6",
     "mypy>=1.13",
     "ruff==0.17.3", # pinned: keep in sync with .pre-commit-config.yaml
+    "import-linter>=2.5", # package layering contracts, see [tool.importlinter]
     "vulture>=2.13", # dead-code audits (see CONTRIBUTING.md); not run in CI
+]
+
+# protolens (the `design` extra) requires optiland>=0.6.3. uv resolves that
+# requirement against this project, whose version comes from git tags (and is
+# 0.0.0+unknown in a shallow checkout), so the lock is unsatisfiable. This
+# entry restates protolens's dependencies without the optiland bound, for uv's
+# lock only; pip and the published metadata are unaffected. Keep it in sync
+# with protolens's own requirements when the `design` bound moves.
+[[tool.uv.dependency-metadata]]
+name = "protolens"
+version = "1.0.0"
+requires-python = ">=3.11"
+requires-dist = [
+    "huggingface-hub>=0.24",
+    "numpy",
+    "optiland",
+    "platformdirs>=3.0",
+    "pyyaml>=6.0",
+    "safetensors",
+    "scipy",
+    "torch>=2.3",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--dist loadfile"
+
+# Architecture boundaries, checked by `lint-imports` in the CI `quality` job.
+# A module imports only from its own layer or a lower one. The ignored_imports
+# lists hold the violations that existed when the contracts were added. Remove
+# entries as they are fixed, and never add one.
+[tool.importlinter]
+root_packages = ["optiland", "optiland_gui"]
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Core layers"
+type = "layers"
+containers = ["optiland"]
+exhaustive = true
+# thin_film spans three layers, so its modules are placed one by one. The package
+# itself has no layer. Its __init__ is checked through coatings, which imports it.
+exhaustive_ignores = ["thin_film"]
+# Highest layer first. " : " lets the modules of one layer import each other.
+layers = [
+    "__main__",
+    "_cli",
+    "visualization : prescription : fileio : samples : ml : design : mcp : nonsequential",
+    "tolerancing : thin_film.tolerancing",
+    "optimization : thin_film.optimization",
+    "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics : iso10110",
+    "surfaces : raytrace : paraxial : aberrations : optic : pickup : solves : sources : sequences",
+    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment : colorimetry : thin_film.analysis : thin_film.core : thin_film.layer : thin_film.stack",
+    "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
+]
+# Methods that draw. They are public API and must reach up to the viewers, so
+# these entries stay.
+ignored_imports = [
+    "optiland.multiconfig.multi_configuration -> optiland.visualization",
+    "optiland.multiconfig.multi_configuration -> optiland.visualization.themes",
+    "optiland.optic.extended_source_optic -> optiland.visualization.system.rays",
+    "optiland.optic.extended_source_optic -> optiland.visualization.system.system",
+    "optiland.optic.extended_source_optic -> optiland.visualization.themes",
+    "optiland.optic.optic -> optiland.visualization",
+    "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
+    "optiland.sources.visualization -> optiland.visualization.base",
+]
+
+[[tool.importlinter.contracts]]
+name = "Thin film layers"
+type = "layers"
+containers = ["optiland.thin_film"]
+# Fails on a new thin_film module: add it here and to "Core layers".
+exhaustive = true
+layers = [
+    "tolerancing",
+    "optimization",
+    "analysis : stack",
+    "core : layer",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core never imports the GUI"
+type = "forbidden"
+source_modules = ["optiland"]
+forbidden_modules = ["optiland_gui"]
+
+[[tool.importlinter.contracts]]
+name = "Nothing outside nonsequential imports it"
+type = "protected"
+protected_modules = ["optiland.nonsequential"]
+allowed_importers = []
 
 [tool.mypy]
 ignore_missing_imports = true

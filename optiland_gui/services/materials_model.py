@@ -2,7 +2,7 @@
 
 These types carry no Qt dependency so the service, the preview worker, the
 finder and the widgets can share them, and so they can be pickled into a
-worker process. See ``SPEC_materials_GUI_20261214.md`` section 7.
+worker process.
 """
 
 from __future__ import annotations

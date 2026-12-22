@@ -8,6 +8,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any
 
 from optiland.aberrations import Aberrations
@@ -40,6 +41,14 @@ class OpticSerializer:
             The dictionary representation of the optical system.
 
         """
+        if any(p.source_optic is not optic for p in optic.pickups.pickups):
+            warnings.warn(
+                "A pickup of this optic takes its value from another optic, which "
+                "the dictionary can not record. It will load as a pickup on the "
+                "optic itself. Save the whole MultiConfiguration to keep the link.",
+                UserWarning,
+                stacklevel=3,
+            )
         data = {
             "version": 1.0,
             "name": optic.name,

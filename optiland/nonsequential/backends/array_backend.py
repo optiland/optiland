@@ -15,22 +15,21 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import (
     DEFAULT_BATCH_SIZE,
-    estimate_bounding_scale,
 )
 from optiland.nonsequential.backends._trace_phases import (
     BounceHits,
     TraceContext,
     TraceStats,
+    absorbed_at_detector,
     apply_roulette,
     begin_trace,
+    detector_record_masks,
     finalize_trace,
+    nearest_component_hits,
+    nearest_detector_hits,
     source_batches,
 )
 from optiland.nonsequential.backends.base import TracerBackend
-from optiland.nonsequential.detectors.dispatch import (
-    detector_absorb_mask,
-    intersect_detectors,
-)
 from optiland.nonsequential.ir.interpreter import apply_primitive_interactions
 from optiland.nonsequential.path_recording import (  # noqa: F401
     _EVENT_DTYPE,
@@ -96,6 +95,8 @@ def _cull_to_budget(
 class ArrayBackend(TracerBackend):
     """Abstract base class for array-based tracing backends."""
 
+    supports_paths = True
+
     def _maybe_compact(self, rays: NSQRayBundle) -> NSQRayBundle:
         """Post-bounce hook: optionally compact dead rays from the bundle.
 
@@ -120,6 +121,7 @@ class ArrayBackend(TracerBackend):
         batch_size: int = DEFAULT_BATCH_SIZE,
         seed: int | None = None,
         record_paths: bool | int = False,
+        paths: bool | int = False,
     ) -> SimulationResult:
         """Run the full Monte Carlo simulation.
 
@@ -144,6 +146,12 @@ class ArrayBackend(TracerBackend):
                 full-size and cheap while a bounded, deterministic sample is
                 available for visualization/diagnosis -- e.g.
                 ``scene.trace(num_rays=10_000_000, record_paths=1_000)``.
+            paths: ``True`` tracks each ray's path signature (its Fresnel
+                reflections, scatters and mirror reflections, in order) and
+                fills ``result.paths``. An ``int`` from 4 to 16 sets how many
+                events are kept per ray (default 8). Detectors with a
+                ``path_filter`` turn tracking on by themselves. See
+                :mod:`optiland.nonsequential.paths`.
 
         Returns:
             SimulationResult.
@@ -159,6 +167,7 @@ class ArrayBackend(TracerBackend):
             num_rays,
             record_paths,
             (max_depth, min_flux_fraction, batch_size),
+            paths,
         )
         for rays, source_name in source_batches(ctx):
             ctx.path_recorder.log_birth(rays, source_name)
@@ -198,6 +207,7 @@ class ArrayBackend(TracerBackend):
                 ctx.rng,
                 log_hit_fn=ctx.path_recorder.log_hits,
                 ray_id_allocator=ctx.ids.take,
+                path_tracker=ctx.path_tracker,
             )
 
             self._kill_escaped(rays, hits, ctx)
@@ -228,13 +238,12 @@ class ArrayBackend(TracerBackend):
         Returns:
             The classified hits of this bounce.
         """
-        scene = ctx.scene
-        t_min, hit_normals, comp_idx, hit_n_geom = self.intersect_scene(
-            rays, scene.surfaces
+        t_min, hit_normals, comp_idx, hit_n_geom = nearest_component_hits(
+            self, rays, ctx
         )
 
         # Detector intersections (shared with TorchBackend; D-10)
-        det_t_min, _det_normals, det_idx = intersect_detectors(rays, scene.detectors)
+        det_t_min, _det_normals, det_idx = nearest_detector_hits(rays, ctx)
 
         # Nearest hit: component vs detector
         comp_closer = t_min <= det_t_min
@@ -310,8 +319,10 @@ class ArrayBackend(TracerBackend):
             hits: Hits of this bounce.
             ctx: Trace context.
         """
-        for di, det in enumerate(ctx.scene.detectors):
-            mask_di = hits.det_first & (hits.det_idx == di)
+        masks = detector_record_masks(rays, hits, ctx)
+        for di, (det, mask_di) in enumerate(
+            zip(ctx.scene.detectors, masks, strict=True)
+        ):
             if not mask_di.any():
                 continue
             det_name = getattr(det, "name", f"detector_{di}")
@@ -337,18 +348,10 @@ class ArrayBackend(TracerBackend):
         det_first = hits.det_first
         if not det_first.any():
             return
-        det_t_safe = hits.det_t_safe
-        dx = det_t_safe * rays.L
-        dy = det_t_safe * rays.M
-        dz = det_t_safe * rays.N
-        rays.x = be.where(det_first, rays.x + dx, rays.x)
-        rays.y = be.where(det_first, rays.y + dy, rays.y)
-        rays.z = be.where(det_first, rays.z + dz, rays.z)
+        rays.advance_hits(hits.det_t_safe, det_first)
         rays.bounce = be.where(det_first, rays.bounce + 1, rays.bounce)
 
-        absorb_np = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)
-        kill_np = np.asarray(det_first) & absorb_np
-        rays.alive = rays.alive & ~be.array(kill_np)
+        rays.alive = rays.alive & ~be.array(absorbed_at_detector(hits, ctx))
 
     def _kill_escaped(
         self, rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext
@@ -367,7 +370,7 @@ class ArrayBackend(TracerBackend):
             stats.num_rays_escaped += int(escaped_now.sum())
             stats.total_flux_escaped += float(to_numpy(rays.flux[escaped_now]).sum())
             ctx.path_recorder.log_deaths(rays, escaped_now, "escaped")
-            bounding_scale = estimate_bounding_scale(ctx.scene)
+            bounding_scale = ctx.bounding_scale
             ex = bounding_scale * rays.L
             ey = bounding_scale * rays.M
             ez = bounding_scale * rays.N

@@ -43,6 +43,7 @@ import optiland.backend as be
 if TYPE_CHECKING:
     from optiland.nonsequential.components.base import BaseComponent
     from optiland.nonsequential.ir.scene_ir import BsdfIR, PrimitiveIR, SceneIR
+    from optiland.nonsequential.paths import PathTracker
     from optiland.nonsequential.ray_bundle import NSQRayBundle
     from optiland.nonsequential.rng import NSQRng
 
@@ -145,6 +146,7 @@ def apply_primitive_interactions(
     rng: NSQRng,
     log_hit_fn: LogHitFn | None = None,
     ray_id_allocator: RayIdAllocator | None = None,
+    path_tracker: PathTracker | None = None,
 ) -> NSQRayBundle | None:
     """Apply each hit primitive's interaction to ``rays``, in-place.
 
@@ -185,6 +187,8 @@ def apply_primitive_interactions(
             ``ir.sampling.split_depth > 0``) -- omit (the default) on the
             Torch backend, which forces ``split_depth=0`` and never spawns
             rays (fixed tensor shapes are required for the autograd graph).
+        path_tracker: Appends each interaction to the rays' path signatures.
+            ``None`` (the default) when the trace does not track paths.
 
     Returns:
         A new :class:`NSQRayBundle` of transmit-branch children spawned by
@@ -230,6 +234,8 @@ def apply_primitive_interactions(
                 hit_n_geom,
                 sampling=ir.sampling,
             )
+            if path_tracker is not None:
+                path_tracker.commit(rays, mask_i_np, i)
             continue
 
         # Bounded splitting: a hit ray below split_depth spawns
@@ -286,6 +292,9 @@ def apply_primitive_interactions(
             sampling=ir.sampling,
             forced_branch="transmit",
         )
+        if path_tracker is not None:
+            path_tracker.commit(rays, mask_i_np, i)
+            path_tracker.commit(transmit_snapshot, np.ones(split_idx.size, bool), i)
         spawned_chunks.append(transmit_snapshot)
 
     if not spawned_chunks:

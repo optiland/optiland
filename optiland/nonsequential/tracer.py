@@ -8,7 +8,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from optiland.nonsequential._utils import DEFAULT_BATCH_SIZE
@@ -16,6 +16,7 @@ from optiland.nonsequential.diagnostics import Diagnostics
 
 if TYPE_CHECKING:
     from optiland.nonsequential.backends.base import TracerBackend
+    from optiland.nonsequential.paths import PathResult
     from optiland.nonsequential.scene import NSQScene
 
 
@@ -38,7 +39,11 @@ class SimulationResult:
             samples the beam and lets the ray continue, so the same watt is
             booked again wherever it finally leaves the trace; the
             conservation identity below therefore uses
-            ``total_flux_detected - total_flux_tapped``.
+            ``total_flux_detected - total_flux_tapped``. With path filters,
+            the repeated readings of detectors that share a plane also count
+            as tapped.
+        total_flux_filtered: Flux that ended at an absorbing detector whose
+            ``path_filter`` rejected it, so no detector recorded it [W].
         total_flux_absorbed: Flux absorbed by AbsorbingComponents [W].
         total_flux_coating: Flux removed by a mirror below unit reflectance,
             by a coating whose reflectance and transmittance do not sum to
@@ -53,7 +58,7 @@ class SimulationResult:
         total_flux_escaped: Flux carried by escaped rays [W].
         total_flux_lost: Flux lost to flux/depth kill [W].
         flux_conservation_error:
-            ``|flux_in - (detected - tapped) - absorbed - coating
+            ``|flux_in - (detected - tapped) - filtered - absorbed - coating
             - bulk_absorbed - escaped - lost| / flux_in``.
         trace_time_sec: Wall-clock time for the trace [s].
         ray_paths: Optional per-ray event log dict (``{"events":
@@ -63,6 +68,10 @@ class SimulationResult:
             depth truncation, roulette loss, unreached geometry, per
             -detector sampling quality, and a threshold-based warning list.
             See :meth:`report` and :mod:`optiland.nonsequential.diagnostics`.
+        paths: Path signatures of the detected rays, ranked with
+            ``result.paths.rank(detector)``. ``None`` unless the trace ran
+            with ``paths`` or a detector has a ``path_filter``. See
+            :mod:`optiland.nonsequential.paths`.
     """
 
     detectors: dict[str, object] = field(default_factory=dict)
@@ -83,6 +92,8 @@ class SimulationResult:
     trace_time_sec: float = 0.0
     ray_paths: dict | None = None
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
+    total_flux_filtered: float = 0.0
+    paths: PathResult | None = None
 
     def report(self) -> str:
         """Full human-readable diagnostic report for this trace.
@@ -131,15 +142,17 @@ class NSQTracer:
     def __init__(
         self,
         scene: NSQScene,
-        backend: TracerBackend | None = None,
+        backend: TracerBackend | str | None = None,
     ) -> None:
         """Initialize NSQTracer.
 
         Args:
             scene: The NSQScene to trace.
-            backend: Backend to use. If None, selected automatically from
-                the active ``optiland.backend`` (numpy → NumpyBackend,
-                torch → TorchBackend).
+            backend: Backend instance, backend name (``"numpy"``,
+                ``"torch"``, or a plugin such as ``"drjit"``), or ``"auto"``.
+                If None, selected automatically from the active
+                ``optiland.backend`` (numpy → NumpyBackend, torch →
+                TorchBackend).
         """
         self.scene = scene
         self.backend = backend
@@ -151,8 +164,9 @@ class NSQTracer:
         min_flux_fraction: float = 1e-6,
         batch_size: int = DEFAULT_BATCH_SIZE,
         seed: int | None = None,
-        backend: TracerBackend | None = None,
+        backend: TracerBackend | str | None = None,
         record_paths: bool | int = False,
+        paths: bool | int = False,
     ) -> SimulationResult:
         """Run the simulation and return results.
 
@@ -165,21 +179,43 @@ class NSQTracer:
             batch_size: Rays per processing batch. Does not change the result,
                 only the speed; see ``DEFAULT_BATCH_SIZE``.
             seed: RNG seed for reproducibility.
-            backend: Backend override. Uses constructor backend if not given.
-                Auto-selects from active ``optiland.backend`` if neither
-                is provided.
+            backend: Backend override (instance, name or ``"auto"``). Uses
+                constructor backend if not given. Auto-selects from active
+                ``optiland.backend`` if neither is provided.
             record_paths: ``False`` records nothing, ``True`` records every
                 ray's path, and a positive ``int`` records an approximately
                 that-many-ray subset selected deterministically by
                 ``ray_id`` hash -- see
                 :mod:`optiland.nonsequential.path_recording`.
+            paths: ``True`` tracks each ray's path signature (its Fresnel
+                reflections, scatters and mirror reflections, in order) and
+                fills ``result.paths``. An ``int`` from 4 to 16 sets how many
+                events are kept per ray (default 8). Detectors with a
+                ``path_filter`` turn tracking on by themselves. See
+                :mod:`optiland.nonsequential.paths`.
 
         Returns:
             SimulationResult.
         """
-        resolved_backend = backend or self.backend or _default_backend(seed)
+        from optiland.nonsequential.backends.registry import (  # noqa: PLC0415
+            resolve_backend_with_ir,
+        )
 
-        return resolved_backend.trace(
+        needs_paths = bool(paths) or any(
+            getattr(d, "path_filter", None) is not None for d in self.scene.detectors
+        )
+        requested = backend or self.backend
+        ir = None
+        if requested is None:
+            resolved_backend, engine = _default_backend(seed), ""
+        else:
+            resolved_backend, note, ir = resolve_backend_with_ir(
+                requested, self.scene, seed, needs_paths
+            )
+            engine = note if isinstance(requested, str) else ""
+        extra = {"ir": ir} if resolved_backend.accepts_ir else {}
+
+        result = resolved_backend.trace(
             self.scene,
             num_rays=int(num_rays),
             max_depth=max_depth,
@@ -187,7 +223,13 @@ class NSQTracer:
             batch_size=batch_size,
             seed=seed,
             record_paths=record_paths,
+            **extra,
+            # Only sent when used, so a backend without the argument still works.
+            **({"paths": paths} if paths else {}),
         )
+        if engine:
+            result.diagnostics = replace(result.diagnostics, engine=engine)
+        return result
 
 
 def _default_backend(seed: int | None) -> TracerBackend:

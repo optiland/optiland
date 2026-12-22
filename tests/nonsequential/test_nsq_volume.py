@@ -9,11 +9,20 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import copy
+
+import numpy as np
 import pytest
 
+import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries.bspline_sag import BSplineSagGeometry
 from optiland.nonsequential.components.absorbing import AbsorbingComponent
-from optiland.nonsequential.components.configs import DoubletConfig, LensConfig
+from optiland.nonsequential.components.configs import (
+    DoubletConfig,
+    LensConfig,
+    SurfaceConfig,
+)
 from optiland.nonsequential.components.doublet import Doublet
 from optiland.nonsequential.components.geometry.analytic.conic import ConicGeometry
 from optiland.nonsequential.components.geometry.analytic.frustum import (
@@ -138,6 +147,75 @@ class TestWatertightnessCatchesGaps:
     def test_empty_boundary_raises(self):
         with pytest.raises(NonWatertightVolumeError):
             Volume(name="empty", boundary=[], interior=_glass())
+
+
+class TestChecksOnDetachedValues:
+    def _freeform_lens(self, coefficients, z=0.0, **changes):
+        face = BSplineSagGeometry(
+            CoordinateSystem(),
+            radius=80.0,
+            domain=(-6.0, 6.0, -6.0, 6.0),
+            coefficients=coefficients,
+            aperture_radius=5.0,
+        )
+        config = {
+            "r1": 50.0,
+            "r2": np.inf,
+            "thickness": 5.0,
+            "material": "N-BK7",
+            "front_aperture_radius": 5.0,
+            "back": SurfaceConfig(geometry=face),
+        }
+        return Lens("L", CoordinateSystem(z=z), LensConfig(**{**config, **changes}))
+
+    def test_live_parameters_stay_attached(self, set_test_backend):
+        c = be.array(0.05 * np.random.default_rng(0).normal(size=(8, 8)))
+        radius = be.array(50.0)
+        if be.get_backend() == "torch":
+            c.requires_grad_(True)
+            radius.requires_grad_(True)
+        active = be.get_backend()
+        lens = self._freeform_lens(c, r1=radius)
+        if active == "torch":
+            assert lens.surfaces[1].geometry.geometry.coefficients is c
+            assert lens.surfaces[0].geometry.radius is radius
+        assert be.get_backend() == active
+
+    @pytest.mark.parametrize("sag", [2.0, 20.0])
+    def test_float32_rim_sag_is_not_reported_as_a_gap(self, set_test_backend, sag):
+        """The edge is placed at the rim sag in the active precision."""
+        be.set_precision("float32")
+        try:
+            c = be.array(sag + 0.1 * np.random.default_rng(1).normal(size=(9, 9)))
+            assert len(self._freeform_lens(c)._volume.boundary) == 3
+        finally:
+            be.set_precision("float64")
+
+    def test_moved_freeform_edge_is_not_watertight(self, set_test_backend):
+        surfaces = self._freeform_lens(be.zeros((8, 8))).surfaces
+        surfaces[2].geometry.z_back += 1e-3
+        active = be.get_backend()
+        with pytest.raises(NonWatertightVolumeError, match="'L.back'.*0.001"):
+            Volume(name="broken", boundary=surfaces, interior=_glass())
+        assert be.get_backend() == active
+
+    def test_parity_check_rejects_an_exterior_point(self, set_test_backend):
+        surfaces = self._freeform_lens(be.zeros((8, 8))).surfaces
+        with pytest.raises(NonWatertightVolumeError, match="ray-parity"):
+            # Closing the solid twice makes every direction cross it 2k times.
+            Volume(
+                name="broken", boundary=[*surfaces, *_shifted(surfaces)], interior=None
+            )
+
+
+def _shifted(surfaces):
+    """Copies of ``surfaces`` 10 mm further, so the centroid lies between both."""
+    out = []
+    for surface in surfaces:
+        twin = copy.copy(surface)
+        twin.cs = CoordinateSystem(z=10.0, reference_cs=surface.cs)
+        out.append(twin)
+    return out
 
 
 class TestCsgScope:

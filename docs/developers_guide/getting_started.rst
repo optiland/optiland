@@ -8,18 +8,8 @@ This section helps you find your way around the Optiland codebase and run your f
 Exploring the Codebase
 ----------------------
 
-Optiland is designed with modularity in mind. Here are the key components you’ll want to explore first:
-
-- **optic**: Defines the core `Optic` class for building optical systems.
-- **rays**: Defines ray objects and ray generators for simulating light propagation.
-- **surfaces**: The building blocks for defining optical elements like lenses and mirrors.
-- **analysis**: Analyses such as spot diagrams, ray fans and distortion, all built on ``BaseAnalysis``.
-- **optimization**: Tools for optimizing optical systems based on user-defined objectives and variables.
-- **backend**: The NumPy/PyTorch abstraction (``import optiland.backend as be``) that all numerical code goes through.
-
-We recommend starting with the **optic** module, as it provides the primary interface for defining optical systems.
-The **analysis** module is a good second stop, as it shows how a typical calculation is put together.
-:doc:`code_structure` has the complete map.
+:doc:`codebase_tour` explains the packages, how they work together and in which
+order to read them.
 
 The code is thoroughly documented, so use the inline comments and function/class docstrings to understand how
 each module works.
