@@ -1,10 +1,9 @@
 r"""Non-Sequential Raytracing for Optiland.
 
-.. warning:: **Pre-release — not yet part of a tagged Optiland version.**
+.. warning:: **Pre-release.**
 
-   NSQ has never shipped in an official release, so the public API may still
-   change without a deprecation cycle. Once it ships in a tagged release the
-   usual Optiland API-stability guarantee applies. Differentiability is
+   NSQ is part of Optiland since v0.6.3, but its public API may still change
+   between versions without a deprecation cycle. Differentiability is
    interior-correct for refractive/reflective surfaces; *visibility
    gradients* are not yet supported (see Limitations and Roadmap below).
 

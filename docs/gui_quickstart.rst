@@ -35,7 +35,7 @@ You can launch the Optiland GUI in a couple of ways:
 
        optiland
 
-    This command will start the main application window. If you have installed Optiland correctly, this should work seamlessly.
+    This command will start the main application window.
 
 2.  **From Python (useful for development or troubleshooting):**
     Open your terminal or console and type:
@@ -150,7 +150,7 @@ Opening a system or switching to **Design** displays the main editing workspace:
        :align: center
        :width: 600px
 
-*   **System Properties Panel**: Manage system-wide settings that are not tied to individual surfaces. Edits in **System Properties** (and in the **Surface Inspector**) apply **live** as you type or step values—there is no separate Apply button:
+*   **System Properties Panel**: Manage system-wide settings that are not tied to individual surfaces. Edits in **System Properties** (and in the **Surface Inspector**) apply **live** as you type or step values. There is no separate Apply button:
 
     *   **Aperture**: Define the system aperture (e.g., Entrance Pupil Diameter, F-number) with live derived metrics (EPD, F/#, NA, EFL).
     *   **Fields**: Set up field points and presets for analysis.
@@ -180,10 +180,15 @@ Opening a system or switching to **Design** displays the main editing workspace:
     *   **Analysis**, **Optimization** and **Scripts**: the System Viewer and
         Lens Data Editor beside the Analysis panel, Optimization panel or
         Scripts Terminal.
+    *   **Materials**: an interactive glass map with the dispersion plot below
+        it, between the list of glasses in your design and a data card for the
+        selected glass.
+    *   **Tolerancing**: set tolerances, criteria and compensators, then run
+        sensitivity, inverse sensitivity or Monte Carlo analyses and inspect
+        single trials. The :doc:`tolerancing_guide` explains the terms.
 
     Panels a workspace does not use are hidden, not closed; reopen any of them
     from the **View** menu. **View > Workspace** lists the same workspaces.
-    Materials and Tolerancing are shown dimmed until they are available.
 
 *   **Surface Inspector**: Click the tool button in a lens editor row's Type
     cell, right-click the row and choose **Open in Surface Inspector**, or use

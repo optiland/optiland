@@ -1,7 +1,7 @@
 Machine Learning (ML)
 ======================
 
-This section describes the machine learning (ML) modules in Optiland. These modules provide tools and functionalities for integrating machine learning techniques into optical design and optimization workflows.
+Wrappers that turn an optical system into a PyTorch module, so it can be trained like any other layer. See :doc:`/gallery/optimization/torch_module_rms_spot` for an example.
 
 .. autosummary::
    :toctree: ml/

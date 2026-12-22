@@ -3,11 +3,9 @@
 NSQ Validation Report
 ======================
 
-This page summarizes the non-sequential (NSQ) engine's validation suite
-(``tests/nonsequential/validation/``), run in CI alongside the rest of the
-test suite. It exists so a user integrating NSQ into their own QA process
-has a single place pointing at exactly what is checked, how, and to what
-tolerance -- rather than having to read test source to find out.
+What we check in the non-sequential (NSQ) engine, how, and to what tolerance.
+All of these tests are in ``tests/nonsequential/`` and run in CI. If you plan to
+use NSQ results in your own work, this page tells you what stands behind them.
 
 Closed-form analytic benchmarks
 --------------------------------
@@ -48,13 +46,13 @@ of the NSQ engine itself.
      - Focal spot sharpest near the paraxial thin-lens prediction
      - ``test_benchmark_thin_lens_focus.py``
    * - AR-coated interface
-     - Reflectance/transmittance match ``optiland.coatings`` directly (D-2)
+     - Reflectance/transmittance match ``optiland.coatings``
      - ``test_benchmark_ar_coating.py``
 
-**Deliberately deferred, not silently missing:**
+**Not covered yet:**
 
 - **Prism at minimum deviation.** Requires a two-plane wedge geometry and a
-  minimum-deviation angle search; not yet built. The single-interface
+  minimum-deviation angle search. The single-interface
   Fresnel and TIR benchmarks above already exercise the same underlying
   refraction code a prism would.
 - **Integrating sphere.** Requires a detector patch conformal to a curved
@@ -87,8 +85,7 @@ settings, rather than against one closed-form number.
      - ``test_invariant_energy_closure.py``
    * - Batch invariance
      - Bit-identical results for ``batch_size`` in ``{1, 7, 1024, 16384}``
-       (D11/PCG32) on the unsplit path. **Known gap:** bounded splitting
-       (D2/PR11) does not currently carry this guarantee -- a spawned
+       on the unsplit path. **Known gap:** bounded splitting does not currently carry this guarantee -- a spawned
        ray's id depends on how many other rays had already split by that
        point, which is itself batch-size dependent. Physics stays unbiased
        (checked statistically) even though the RNG stream is not
@@ -123,37 +120,23 @@ Gradient validation
 --------------------
 
 Finite-difference checks for parameters documented as differentiable.
-Beyond the pre-existing coverage (source ``total_flux``, BSDF reflectance,
-lens/mirror geometry, detector ``total_flux``), this pass added:
+They cover source ``total_flux``, BSDF reflectance, lens and mirror geometry,
+detector ``total_flux``, and:
 
-- **``scatter_fraction`` (D-5).** Writing this check caught that D-5 was
-  never actually fixed despite being marked done: ``BaseComponent``
-  forced ``scatter_fraction`` through a bare ``float()`` at construction
-  (detaching any tensor immediately), and neither ``RefractiveComponent``
-  nor ``ReflectiveComponent`` applied a compensating attached weight to
-  either branch of the scatter/specular split. Both are now fixed with the
-  same detached-sample / attached-weight estimator used for the Fresnel
-  branch. See ``test_gradient_scatter_fraction.py``.
-- **Beer-Lambert ``k`` (D-13).** ``test_gradient_absorption_k.py``.
+- ``scatter_fraction``, in ``test_gradient_scatter_fraction.py``
+- the Beer-Lambert extinction coefficient ``k``, in ``test_gradient_absorption_k.py``
 
-Existing coverage retained as part of this suite's contract:
+Two more tests, both in ``test_nsq_geometric_gradients.py``, pin down what is
+*not* differentiable:
 
-- ``test_nsq_geometric_gradients.py``'s assertion that *visibility*
-  gradients are zero -- a known, documented v1 limitation (see
-  :ref:`nsq_limitations_and_roadmap`), not a regression to silently fix
-  here.
-- ``test_nsq_geometric_gradients.py``'s ``TestDifferentiableParameterContract``:
-  every parameter *not* on the differentiable list raises via
-  ``as_detached_param`` rather than silently detaching -- no third
-  category of dead variables.
+- *Visibility* gradients are zero. This is a known limitation (see
+  :ref:`nsq_limitations_and_roadmap`).
+- A parameter that is not on the differentiable list raises an error if you
+  give it a tensor that requires gradients. It is never detached silently.
 
 Running the suite
 ------------------
 
 .. code-block:: bash
 
-   .venv/Scripts/python.exe -m pytest -v tests/nonsequential/validation/
-
-Individual benchmarks are ordinary parametrized pytest tests; failures
-report which ray count / angle / material combination diverged and by how
-much, the same as any other test in the suite.
+   pytest -v tests/nonsequential/validation/

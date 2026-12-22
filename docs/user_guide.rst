@@ -74,6 +74,13 @@ most.
 
       Optical and Optiland-specific terms, defined in a sentence or two.
 
+   .. grid-item-card:: OpticStudio and CODE V Users
+      :link: coming_from_other_tools
+      :link-type: doc
+
+      The terms you already know, mapped to their Optiland names. Existing
+      ``.zmx``, ``.seq`` and ``.len`` files can be imported directly.
+
    .. grid-item-card:: Optimization Guide
       :link: optimization_guide
       :link-type: doc
@@ -120,18 +127,45 @@ most.
 .. toctree::
    :hidden:
    :maxdepth: 1
+   :caption: First Steps
 
    installation
    quickstart
    conventions
    start_here
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Look It Up
+
    how_do_i
-   coming_from_other_tools
    cheat_sheet
    glossary
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Guides
+
    optimization_guide
    optimization_merit_constraints
    tolerancing_guide
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Switching from Other Tools
+
+   coming_from_other_tools
+   zemax_import
+   oslo_import
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: GUI, Command Line and AI
+
    gui_quickstart
-   ai_assistants
    command_line
+   ai_assistants

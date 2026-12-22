@@ -43,7 +43,7 @@ AI tools are welcome here. The standard is the same as for any contribution, and
 - **Write the description and answer review comments yourself,** in your own words. Please don't paste unedited model output.
 - **Disclose substantial AI assistance** using the checkbox in the pull request template. Disclosure is never held against you.
 - **Agents act for a person.** If an autonomous agent opens a PR, the human operator must have reviewed the whole diff first. Unattended bulk submissions will be closed.
-- **Give your agent the project context.** [`agents.md`](agents.md) describes the conventions coding agents should follow in this repository. Point your tool at it, together with the issue you are working on.
+- **Give your agent the project context.** [`AGENTS.md`](AGENTS.md) describes the conventions coding agents should follow in this repository. Point your tool at it, together with the issue you are working on.
 
 PRs that appear unreviewed (for example unrelated edits, invented APIs, tests that assert nothing, or a boilerplate description) may be closed without a detailed review. You're welcome to resubmit once these are addressed.
 
@@ -227,7 +227,7 @@ Notes:
 - Use pytest for running tests:
 
 ```sh
-pytest
+pytest -v tests/<area_you_touched>/
 ```
 
 Note: Coverage reporting is automatically handled by the CI pipeline when you submit a pull request. Results are published on [Codecov](https://app.codecov.io/gh/optiland/optiland).

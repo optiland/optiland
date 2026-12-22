@@ -49,8 +49,7 @@ AI tools are welcome here. The standard is the same as for any contribution, and
 - **Write the description and answer review comments yourself,** in your own words. Please don't paste unedited model output.
 - **Disclose substantial AI assistance** using the checkbox in the pull request template. Disclosure is never held against you.
 - **Agents act for a person.** If an autonomous agent opens a PR, the human operator must have reviewed the whole diff first. Unattended bulk submissions will be closed.
-
-- **Give your agent the project context.** ``agents.md`` in the repository root describes the conventions coding agents should follow. Point your tool at it, together with the issue you are working on.
+- **Give your agent the project context.** ``AGENTS.md`` in the repository root describes the conventions coding agents should follow. Point your tool at it, together with the issue you are working on.
 
 PRs that appear unreviewed (for example unrelated edits, invented APIs, tests that assert nothing, or a boilerplate description) may be closed without a detailed review. You're welcome to resubmit once these are addressed.
 
@@ -66,7 +65,7 @@ Development Setup
    This installs Optiland in editable mode plus ``pytest``, ``ruff``, ``mypy``, and ``vulture``.
    Without ``uv``, ``pip install -e "." --group dev`` (requires pip 25.1+; or install the
    packages listed under ``[dependency-groups].dev`` in ``pyproject.toml`` manually) works too.
-3. Run the test suite scoped to what you're changing — **never run the full suite blindly**::
+3. Run the test suite scoped to what you're changing; **never run the full suite blindly**::
 
        pytest -v tests/<area_you_touched>/
 
@@ -79,7 +78,7 @@ Quality Gates
 Every pull request runs the following in CI:
 
 - **Ruff (lint + format):** blocking, including docstring checks on public classes/functions
-  only — pre-existing undocumented internals elsewhere in a touched file never block a PR.
+  only; pre-existing undocumented internals elsewhere in a touched file never block a PR.
 - **mypy:** blocking, but only for modules listed under ``[[tool.mypy.overrides]]`` in
   ``pyproject.toml``. Untouched, unlisted modules are never checked. If you refactor a file onto
   the allowlist, add it to the override list in the same PR.
@@ -87,7 +86,9 @@ Every pull request runs the following in CI:
   ``geometries/``, ``materials/``, ``psf/``, ``rays/``, or ``backend/``. Run locally with
   ``pytest tests/regression/``; regenerate deliberately with ``--update-golden`` only after an
   intentional numerical change, and explain why in the PR description.
-- **vulture (dead-code scan):** dev-only, not part of CI — see "Dead-Code Audits" in
+- **Performance gate** (``benchmarks/perf_regression.py``): times each scenario on the pull request
+  and on its merge base, and fails when one is more than 5% and more than 2 ms slower.
+- **vulture (dead-code scan):** dev-only, not part of CI; see "Dead-Code Audits" in
   ``CONTRIBUTING.md``.
 
 For the full plugin-package mechanism (shipping a new surface geometry, material catalog, or
@@ -102,7 +103,7 @@ We use a lightweight workflow to help contributors collaborate smoothly and avoi
 - **Each task should have an issue** on GitHub. If you're working on something new, check for an existing issue or `open a new one <https://github.com/optiland/optiland/issues>`_. This keeps the project transparent and easier to coordinate.
 - **Leave a comment on the issue** if you plan to work on it, so others know it is claimed.
 - **Progress is tracked using GitHub Projects (kanban).** Issues are moved across columns such as "To Do", "In Progress", and "In Review". You can view the board here: `Optiland GitHub Project <https://github.com/users/HarrisonKramer/projects/1>`_. If you don’t have permission to move cards, maintainers will update them based on issue comments.
-- **Milestones help plan releases.** Larger features and grouped improvements may be linked to a milestone. If you're contributing to a milestone, try to complete the work in time — but there's no strict deadline.
+- **Milestones help plan releases.** Larger features and grouped improvements may be linked to a milestone. If you're contributing to a milestone, try to complete the work in time; but there's no strict deadline.
 
 If you start working on something but can't finish it, just leave a note in the issue. That way, someone else can take over if needed.
 

@@ -8,7 +8,7 @@ This document provides an overview of the Optiland Graphical User Interface (GUI
 Overview
 --------
 
-The Optiland GUI, built with PySide6, provides an interactive way to design, analyze, and manage optical systems using the Optiland backend. It aims to offer a user-friendly experience while exposing the powerful features of the core library. The GUI is designed to be modular, allowing for the addition of new panels and functionalities.
+The Optiland GUI, built with PySide6, is a front end for the Optiland library: it edits, analyzes and optimizes the same `Optic` object you would use in a script. It is made of dockable panels, so new features are usually added as a new panel.
 
 Key Technologies
 ----------------
@@ -35,7 +35,7 @@ checks a child interpreter's exit status as well as normal Qt calls.
 Core Architecture
 -----------------
 
-The GUI's architecture revolves around a main window that hosts several dockable panels, each dedicated to a specific aspect of optical design or analysis. The `OptilandConnector` class serves as a crucial intermediary, linking these GUI components to the underlying `Optic` object from the Optiland backend.
+The GUI's architecture revolves around a main window that hosts several dockable panels, each dedicated to a specific aspect of optical design or analysis. The `OptilandConnector` class links these GUI components to the underlying `Optic` object from the Optiland backend.
 
 Command Palette Activation
 --------------------------
@@ -128,7 +128,7 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
 
 *   **Analysis Panel (`analysis_panel.py`)**:
 
-    *   A comprehensive panel for running various optical analyses.
+    *   Runs the optical analyses.
     *   Users can select an analysis type (e.g., Spot Diagram, Ray Fan, MTF).
     *   Dynamically generates a settings UI based on the selected analysis's parameters.
     *   Executes the analysis using the `OptilandConnector` to get the current `Optic` object.
@@ -420,4 +420,4 @@ Developing for the Optiland GUI generally involves the following:
     *   Add it as a QDockWidget or integrate it into the UI as appropriate.
     *   Optionally, add menu actions or sidebar buttons to control its visibility or interaction.
 
-By following these guidelines and referring to existing panels as examples, developers can effectively contribute to and extend the Optiland GUI.
+The existing panels are the best examples to copy from.

@@ -6,9 +6,9 @@ JSON-serializable :class:`dict`.
 
 Schema version
 --------------
-The top-level key ``"nsq_schema_version"`` is ``1``. NSQ has never been
-officially released, so there is exactly one schema and no compatibility or
-migration machinery for an earlier one: a file whose ``nsq_schema_version``
+The top-level key ``"nsq_schema_version"`` is ``1``. There has only ever been
+one schema, so there is no compatibility or migration machinery for an earlier
+one: a file whose ``nsq_schema_version``
 does not match the current loader is refused with a generic mismatch error
 naming both versions. Since NSQ is still pre-release, the physics and the
 schema can both change without notice; a scene built against an older
@@ -853,10 +853,9 @@ def scene_from_dict(d: dict) -> NSQScene:
 
     Raises:
         ValueError: If ``"nsq_schema_version"`` is missing or does not match
-            :data:`NSQ_SCHEMA_VERSION`. NSQ has never been officially
-            released, so there is no compatibility mode or auto-migration
-            for an older schema -- a mismatched file must be rebuilt against
-            the current API.
+            :data:`NSQ_SCHEMA_VERSION`. There is no compatibility mode or
+            auto-migration for another schema -- a mismatched file must be
+            rebuilt against the current API.
         ValueError: If any component/source/detector type is unknown.
     """
     from optiland.nonsequential.scene import NSQScene  # noqa: PLC0415

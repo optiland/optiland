@@ -1,9 +1,8 @@
 Tolerancing Framework
 =====================
 
-The tolerancing framework in Optiland is designed to evaluate the **sensitivity** and **robustness** of optical systems by analyzing the
-effects of small perturbations in system parameters. It provides a modular and extensible approach, largely reusing components from the
-optimization framework to maintain consistency and simplicity.
+The tolerancing framework changes the parameters of a system by small amounts and measures how much worse it gets. It reuses the
+variables and operands of the :doc:`optimization framework <optimization_framework>`.
 
 Core Concepts
 -------------
@@ -108,7 +107,7 @@ only once it has an entry in ``tolerancing.presets.SCOPES``. Built-in types live
 **Scenario:** Add a custom perturbation sampling strategy to Optiland.
 
 The ``Perturbation`` class in ``optiland/tolerancing/perturbation.py`` is not subclassed per
-perturbation type — instead it wraps an existing optimization ``Variable`` (identified by a
+perturbation type: instead it wraps an existing optimization ``Variable`` (identified by a
 ``variable_type`` string, e.g. ``"radius"`` or ``"thickness"``) together with a sampler that
 supplies new values. Its ``apply()`` method draws a value from the sampler and calls
 ``self.variable.update(value)``; ``reset()`` restores the variable's original value.
@@ -117,7 +116,7 @@ supplies new values. Its ``apply()`` method draws a value from the sampler and c
 ``optiland/tolerancing/perturbation.py`` and implement ``sample()``.
 **Step 2:** To perturb a new *kind of parameter*, add or reuse a variable type in the
 optimization framework's ``Variable``/``VariableBehavior`` classes (see
-:doc:`optimization_framework`) — ``Perturbation`` will pick it up automatically via
+:doc:`optimization_framework`); ``Perturbation`` will pick it up automatically via
 ``variable_type``.
 **Step 3:** Register perturbations on a ``Tolerancing`` instance with
 ``Tolerancing.add_perturbation(variable_type, sampler, **kwargs)``.

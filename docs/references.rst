@@ -1,5 +1,5 @@
-References
-==========
+Citing and References
+=====================
 
 Citing Optiland
 ---------------
@@ -42,10 +42,3 @@ The following references were used in the development of this project:
 9. Martin, R. C. (2009). Clean code : a handbook of agile software craftsmanship. Prentice Hall.
 10. Smith, W. J. (2005). Modern lens design (2nd ed). McGraw-Hill.
 11. Smith, W. J. (2008). Modern optical engineering : the design of optical systems (4th ed). McGraw-Hill Professional.
-
-.. toctree::
-   :hidden:
-
-   references/AbbeMaterial_Model_Building
-   references/Visible_Routing
-   references/IR_Routing

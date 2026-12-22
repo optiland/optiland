@@ -3,7 +3,9 @@
 Tolerancing
 ===========
 
-This section contains examples of the tolerancing capabilities of the Optiland library.
+Three short examples built on perturbations and samplers. For tolerances in drawing units,
+inverse sensitivity and yield, see the :doc:`../tolerancing_guide` and
+:doc:`Tutorial 6d <../examples/Tutorial_6d_Complete_Tolerance_Study>`.
 
 .. nbgallery::
 

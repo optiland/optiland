@@ -100,7 +100,7 @@ Optiland is developed in the open by optical engineers, researchers and students
 
 - **Starting points:** generate ranked lens starting points from F/#, field and focal length with [protolens](https://github.com/optiland/protolens) (`optiland[design]`).
 - **Modeling:** spherical, conic, aspheric, freeform, grating and phase surfaces, refractive or reflective.
-- **Ray tracing:** paraxial and real rays, with polarization, birefringence and thin-film coatings.
+- **Ray tracing:** paraxial and real rays, with polarization and thin-film coatings.
 - **Non-sequential (pre-release):** differentiable illumination, stray-light and ghost analysis.
 - **Multi-sequence (beta):** ghost paths, reverse traces and sub-component views over the same surfaces.
 - **Analysis:** spot diagrams, ray fans, wavefront maps, Zernike fits, PSF, MTF, distortion and more.

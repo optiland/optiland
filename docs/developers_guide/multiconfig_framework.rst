@@ -1,7 +1,7 @@
 Multi-Configuration Framework
 =============================
 
-The Multi-Configuration framework in Optiland is designed to manage optical systems with multiple states, such as zoom lenses, thermal soaks, or scanning systems.
+The multi-configuration framework manages optical systems with multiple states, such as zoom lenses, thermal soaks, or scanning systems.
 
 Architecture
 ------------

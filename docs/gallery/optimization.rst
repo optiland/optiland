@@ -3,44 +3,50 @@
 Optimization
 ============
 
-Optiland supports optimization through different backends.
-The **NumPy backend** relies on Optiland's native damped least squares and on
-SciPy optimizers, while the **Torch backend** uses PyTorch's native
-optimization tools. Which one to use, and how to run and cancel it, is
-explained in the :doc:`../optimization_guide`; one-call merit functions and hard
-constraints are in :doc:`../optimization_merit_constraints`.
+Which optimizer to use, and how to run and cancel it, is explained in the
+:doc:`../optimization_guide`. One-call merit functions and hard constraints are in
+:doc:`../optimization_merit_constraints`.
 
-NumPy (SciPy) Optimization
---------------------------
-
-These examples show how Optiland integrates with SciPy's optimizers
-to improve optical systems using classical numerical methods.
+Local Optimization
+------------------
 
 .. nbgallery::
     optimization/rms_spot_size
     optimization/wavefront_error
     optimization/asphere
-    optimization/beam_expander
     optimization/freeform
-    optimization/glass_expert_example
-    optimization/undo
-    optimization/pickups
+    optimization/beam_expander
+    optimization/orthogonal_descent
+
+Constraints, Pickups and Scaling
+--------------------------------
+
+.. nbgallery::
     optimization/constrained
     optimization/bounded_operands
-    optimization/orthogonal_descent
-    optimization/global
-    optimization/basin_hopping
-    optimization/particle_swarm_optimization
-    optimization/iterated_local_search
-    optimization/shgo
+    optimization/pickups
     optimization/custom_scaler
     optimization/reciprocal_radii_optimization
+    optimization/undo
 
-Torch Optimization
-------------------
+Global and Glass Optimization
+-----------------------------
 
-These examples demonstrate optimization using the Torch backend,
-taking advantage of PyTorch's autograd and optimizers for differentiable design.
+A local optimizer stops in the nearest minimum. These methods search more widely, at the
+cost of many more evaluations.
+
+.. nbgallery::
+    optimization/global
+    optimization/basin_hopping
+    optimization/shgo
+    optimization/particle_swarm_optimization
+    optimization/iterated_local_search
+    optimization/glass_expert_example
+
+PyTorch Optimization
+--------------------
+
+These notebooks use the gradients of the ray trace itself, computed by PyTorch's autograd.
 
 .. nbgallery::
     optimization/torch_rms_spot_size
