@@ -32,6 +32,25 @@ from .nurbs_fitting import approximate_surface
 FIT_DATA_FACTOR = 2
 
 
+def _clamped_knots(degree, n_control):
+    """Uniform clamped knot vector of one axis.
+
+    Args:
+        degree: The degree of the basis polynomials.
+        n_control: The number of control points along the axis.
+
+    Returns:
+        The knots, from 0 to 1, with both ends repeated degree + 1 times.
+    """
+    return be.concatenate(
+        (
+            be.zeros(degree),
+            be.linspace(0, 1, n_control - degree + 1),
+            be.ones(degree),
+        )
+    )
+
+
 class NurbsGeometry(BaseGeometry):
     """Creates a NURBS (Non-Uniform Rational Basis Spline) geometry.
 
@@ -163,158 +182,33 @@ class NurbsGeometry(BaseGeometry):
             self.P_size_u = n_points_u
             self.P_size_v = n_points_v
 
-        # Polynomial Bezier surface initialization
-        elif (
-            weights is None
-            and u_degree is None
-            and u_knots is None
-            and v_degree is None
-            and v_knots is None
-        ):
-            self.is_fitted = False
-            self.surface_type = "Bezier"
-            self.ndim = be.shape(control_points)[0]
-
-            n = be.shape(control_points)[1] - 1
-            m = be.shape(control_points)[2] - 1
-            self.P_size_u = n + 1
-            self.P_size_v = m + 1
-            weights = be.ones((n + 1, m + 1), dtype=control_points.dtype)
-
-            u_degree = n
-            v_degree = m
-
-            u_knots = be.concatenate(
-                (
-                    be.zeros(u_degree),
-                    be.linspace(0, 1, n - u_degree + 2),
-                    be.ones(u_degree),
-                )
-            )
-            v_knots = be.concatenate(
-                (
-                    be.zeros(v_degree),
-                    be.linspace(0, 1, m - v_degree + 2),
-                    be.ones(v_degree),
-                )
-            )
-
-        # Rational Bezier surface initialization
-        elif (
-            u_degree is None
-            and u_knots is None
-            and v_degree is None
-            and v_knots is None
-        ):
-            self.is_fitted = False
-            self.surface_type = "R-Bezier"
-            self.ndim = be.shape(control_points)[0]
-
-            n = be.shape(control_points)[1] - 1
-            m = be.shape(control_points)[2] - 1
-            self.P_size_u = n + 1
-            self.P_size_v = m + 1
-
-            u_degree = n
-            v_degree = m
-
-            u_knots = be.concatenate(
-                (
-                    be.zeros(u_degree),
-                    be.linspace(0, 1, n - u_degree + 2),
-                    be.ones(u_degree),
-                )
-            )
-            v_knots = be.concatenate(
-                (
-                    be.zeros(v_degree),
-                    be.linspace(0, 1, m - v_degree + 2),
-                    be.ones(v_degree),
-                )
-            )
-
-        # B-Spline surface initialization
-        elif weights is None and u_knots is not None and v_knots is not None:
-            self.is_fitted = False
-            self.surface_type = "B-Spline"
-            self.ndim = be.shape(control_points)[0]
-
-            n = be.shape(control_points)[1] - 1
-            m = be.shape(control_points)[2] - 1
-            self.P_size_u = n + 1
-            self.P_size_v = m + 1
-
-            weights = be.ones((n + 1, m + 1), dtype=control_points.dtype)
-
-        # B-Spline surface initialization
-        elif weights is None and u_knots is None and v_knots is None:
-            self.is_fitted = False
-
-            self.surface_type = "B-Spline"
-            self.ndim = be.shape(control_points)[0]
-
-            n = be.shape(control_points)[1] - 1
-            m = be.shape(control_points)[2] - 1
-            self.P_size_u = n + 1
-            self.P_size_v = m + 1
-
-            u_knots = be.concatenate(
-                (
-                    be.zeros(u_degree),
-                    be.linspace(0, 1, n - u_degree + 2),
-                    be.ones(u_degree),
-                )
-            )
-            v_knots = be.concatenate(
-                (
-                    be.zeros(v_degree),
-                    be.linspace(0, 1, m - v_degree + 2),
-                    be.ones(v_degree),
-                )
-            )
-
-            weights = be.ones((n + 1, m + 1), dtype=control_points.dtype)
-
-        # NURBS surface initialization
+        # Otherwise the caller's net is used. Degrees get a default only if both
+        # degrees and all knots are missing, knots only if both are missing, and
+        # weights only if the surface is not a NURBS. Else None stays None.
         else:
             self.is_fitted = False
-            self.surface_type = "NURBS"
+            shape = be.shape(control_points)
+            self.ndim = shape[0]
+            no_knots = u_knots is None and v_knots is None
+            both_knots = u_knots is not None and v_knots is not None
 
-            if u_knots is None and v_knots is None:
-                n = be.shape(control_points)[1] - 1
-                m = be.shape(control_points)[2] - 1
-                self.P_size_u = n + 1
-                self.P_size_v = m + 1
+            if no_knots and u_degree is None and v_degree is None:
+                self.surface_type = "Bezier" if weights is None else "R-Bezier"
+                self.p, self.q = shape[1] - 1, shape[2] - 1
+            elif weights is None and (no_knots or both_knots):
+                self.surface_type = "B-Spline"
+            else:
+                self.surface_type = "NURBS"
 
-                u_knots = be.concatenate(
-                    (
-                        be.zeros(u_degree),
-                        be.linspace(0, 1, n - u_degree + 2),
-                        be.ones(u_degree),
-                    )
-                )
-                v_knots = be.concatenate(
-                    (
-                        be.zeros(v_degree),
-                        be.linspace(0, 1, m - v_degree + 2),
-                        be.ones(v_degree),
-                    )
-                )
-            self.ndim = be.shape(control_points)[0]
-
-        # The branches above fill in whatever the caller left out -- weights, a
-        # degree, a clamped knot vector -- as locals. Written back here, or the
-        # surface keeps the None it was constructed with and evaluates to nothing.
-        for name, value in (
-            ("W", weights),
-            ("p", u_degree),
-            ("q", v_degree),
-            ("U", u_knots),
-            ("V", v_knots),
-        ):
-            if getattr(self, name) is None and value is not None:
-                setattr(
-                    self, name, be.asarray(value) if name not in ("p", "q") else value
+            # A NURBS with a knot vector of its own has no P_size_u and P_size_v.
+            if self.surface_type != "NURBS" or no_knots:
+                self.P_size_u, self.P_size_v = shape[1], shape[2]
+            if no_knots:
+                self.U = be.asarray(_clamped_knots(self.p, shape[1]))
+                self.V = be.asarray(_clamped_knots(self.q, shape[2]))
+            if weights is None and self.surface_type != "NURBS":
+                self.W = be.asarray(
+                    be.ones((shape[1], shape[2]), dtype=control_points.dtype)
                 )
 
     def set_radius(self, value: float) -> None:
@@ -1031,26 +925,11 @@ class NurbsGeometry(BaseGeometry):
 
         weights = be.ones((self.P_size_u, self.P_size_v))
 
-        n = be.shape(control_points)[1] - 1
-        m = be.shape(control_points)[2] - 1
-
         u_degree = 3
         v_degree = 3
 
-        u_knots = be.concatenate(
-            (
-                be.zeros(u_degree),
-                be.linspace(0, 1, n - u_degree + 2),
-                be.ones(u_degree),
-            )
-        )
-        v_knots = be.concatenate(
-            (
-                be.zeros(v_degree),
-                be.linspace(0, 1, m - v_degree + 2),
-                be.ones(v_degree),
-            )
-        )
+        u_knots = _clamped_knots(u_degree, self.P_size_u)
+        v_knots = _clamped_knots(v_degree, self.P_size_v)
 
         self.surface_type = "NURBS"
         self.P = control_points
