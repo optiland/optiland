@@ -551,7 +551,8 @@ class IterativeRayAimer(BaseRayAimer):
 
         converged = ex**2 + ey**2 < tol_sq
         x, y, z, L, M, N = bound.launch(xi, eta)
-        num_converged = int(be.to_numpy(converged).reshape(-1).sum())
+        converged_mask = be.to_numpy(converged).reshape(-1)
+        num_converged = int(converged_mask.sum())
         report = SolveReport(
             seed_residual=seed_residual,
             final_residual=_max_abs_residual(ex, ey),
@@ -561,6 +562,7 @@ class IterativeRayAimer(BaseRayAimer):
             num_converged=num_converged,
             fallback_used=fallback_used,
             jacobian_refreshes=jacobian_refreshes,
+            converged_mask=converged_mask,
         )
         return x, y, z, L, M, N, converged, had_initial_nan, report
 
