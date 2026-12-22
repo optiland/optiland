@@ -42,7 +42,7 @@ def test_each_ray_can_have_its_own_frame_rotation(axis, set_test_backend):
     angles = np.array([0.3, -0.7])
     rays = PolarizedRays(*[be.array([v, v]) for v in (0, 0, 0, 0, 0, 1, 1, 0.55)])
     getattr(rays, f"rotate_{axis}")(be.array(angles))
-    assert_allclose(rays.p, Rotation.from_euler(axis, angles).as_matrix())
+    assert_allclose(rays.p, Rotation.from_euler(axis, angles[:, None]).as_matrix())
 
 
 @pytest.mark.parametrize("axis,index", [("x", 1), ("y", 0), ("z", 0)])
