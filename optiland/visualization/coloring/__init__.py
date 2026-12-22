@@ -12,6 +12,7 @@ from optiland.visualization.coloring.components import (
     ThemeColorizer,
     UniformColorizer,
 )
+from optiland.visualization.coloring.merit_sensitivity import MeritSensitivityColorizer
 from optiland.visualization.coloring.properties import abbe_number, refractive_index
 from optiland.visualization.coloring.rays import (
     RayBundleRef,
@@ -25,6 +26,7 @@ __all__ = [
     "ColorScale",
     "ComponentColorizer",
     "ComponentRef",
+    "MeritSensitivityColorizer",
     "PropertyColorizer",
     "RayBundleRef",
     "RayColorizer",

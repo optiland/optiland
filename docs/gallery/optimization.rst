@@ -18,6 +18,7 @@ to improve optical systems using classical numerical methods.
 
 .. nbgallery::
     optimization/rms_spot_size
+    optimization/merit_sensitivity
     optimization/wavefront_error
     optimization/asphere
     optimization/beam_expander
