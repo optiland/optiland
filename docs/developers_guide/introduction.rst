@@ -69,6 +69,7 @@ Here’s a quick overview of what you’ll find in the Developer’s Guide:
    installation
    getting_started
    codebase_tour
+   ../decisions/index
    architecture
    configurable_backend
    performance_internals

@@ -5,7 +5,8 @@ A Tour of the Codebase
 
 This page explains how the code works as a whole, in the order in which it is
 easiest to learn. Read it before you open a source file. The other pages of
-this guide each cover one part in detail.
+this guide each cover one part in detail, and :doc:`/decisions/index` records
+why the main choices were made.
 
 The packages
 ------------
@@ -186,3 +187,4 @@ Where to go next
 
 - To add something: :doc:`extension_recipes`.
 - To make something faster: :doc:`performance_internals`.
+- To know why something is the way it is: :doc:`/decisions/index`.
