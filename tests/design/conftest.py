@@ -1,4 +1,4 @@
-"""Fake ``protolens`` module following the SPEC_SPD §3.6 contract."""
+"""Fake ``protolens`` module with the interface that ``optiland.design`` uses."""
 
 from __future__ import annotations
 

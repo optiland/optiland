@@ -16,7 +16,7 @@ def test_plain_int_steps_are_forward_nominal():
 
 
 def test_direction_flips_after_each_reflection():
-    # The motivating ghost example from SPEC_multi_sequence_20260731.md.
+    # A two-bounce ghost: reflect at surface 3, then at surface 2.
     steps = parse_steps([0, 1, 2, (3, "reflect"), (2, "reflect"), 3, 4])
     assert steps == [
         SequenceStep(0, reverse=False, interaction_override=None),

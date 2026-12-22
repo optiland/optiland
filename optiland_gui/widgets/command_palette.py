@@ -7,7 +7,7 @@ command palette.  Three public components:
 - :class:`CommandRegistry` — singleton holding all registered commands.
 - :class:`CommandPaletteWidget` — the floating UI panel.
 
-Design notes (from SPEC §2):
+Design notes:
 - Opens/closes with Ctrl+K or Escape.
 - Fuzzy substring matching; highlights matched chars.
 - Empty state shows 5 most-recently-used commands.

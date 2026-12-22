@@ -7,8 +7,6 @@ all injected, so the Materials service can be wired in later.
 
 ``GlassPickerHost`` attaches one picker to a ``QLineEdit`` (a table cell
 editor or an inspector field) and forwards the keys the picker needs.
-
-See ``SPEC_materials_GUI_20261214.md`` section 10.5.
 """
 
 from __future__ import annotations

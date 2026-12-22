@@ -1,7 +1,7 @@
-"""Phase 4 payoff test: one merit function mixing operands over an Optic and
-a SequencedOptic derived from it (SPEC_multi_sequence_20260731.md phase 4).
+"""One merit function mixing operands over an Optic and a SequencedOptic
+derived from it.
 
-This is deliberately test-only: SequencedOptic already exposes optic.trace()
+SequencedOptic already exposes optic.trace()
 and optic.surfaces.x/y[...] the same way Optic does, so RayOperand.rms_spot_size
 works against a SequencedOptic without any operand-side changes.
 """
