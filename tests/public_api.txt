@@ -3760,6 +3760,8 @@ optiland.surfaces.standard_surface.Surface.material_post: property (self) | sett
 optiland.surfaces.standard_surface.Surface.material_pre: property (self)
 optiland.surfaces.standard_surface.Surface.previous_surface: property (self) | setter (self, surface)
 optiland.surfaces.standard_surface.Surface.reset: (self)
+optiland.surfaces.standard_surface.Surface.semi_aperture_is_derived: property (self)
+optiland.surfaces.standard_surface.Surface.set_derived_semi_aperture: (self, r_max)
 optiland.surfaces.standard_surface.Surface.set_fresnel_coating: (self)
 optiland.surfaces.standard_surface.Surface.set_semi_aperture: (self, r_max)
 optiland.surfaces.standard_surface.Surface.to_dict: (self)
