@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 import optiland.backend as be
 from optiland.analysis import Distortion
 from optiland.coordinate_system import CoordinateSystem
+from optiland.distribution import create_distribution
 from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures.radial import RadialAperture
@@ -1364,3 +1366,56 @@ def test_aimed_ray_gradient_matches_finite_difference(set_test_backend, build, a
         fd = (trace_y(p + h).mean() - trace_y(p - h).mean()) / (2 * h)
         assert_bits_equal(y, trace_y(p))
     assert_allclose(autograd, fd, rtol=1e-4)
+
+
+def _lens_with_unreachable_rim_rays() -> Optic:
+    """Made-up lens: at 20 deg, some rays at the top of the pupil rim cannot
+    reach their place on the stop."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(
+        index=1, radius=8.0, thickness=2.0, material=IdealMaterial(n=1.65)
+    )
+    optic.surfaces.add(index=2, radius=4.0, thickness=0.35)
+    optic.surfaces.add(index=3, radius=np.inf, thickness=3.0, is_stop=True)
+    optic.surfaces.add(
+        index=4, radius=-6.0, thickness=2.0, material=IdealMaterial(n=1.5)
+    )
+    optic.surfaces.add(index=5, radius=np.inf, thickness=4.0)
+    optic.surfaces.add(index=6)
+    optic.set_aperture("EPD", 4.2)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.fields.add(y=20.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def test_iterative_report_names_the_rays_that_did_not_converge(set_test_backend):
+    """After the aimer raises, the report says which rays did not converge."""
+    optic = _lens_with_unreachable_rim_rays()
+    optic.ray_tracer.set_aiming("iterative")
+    generator = optic.ray_tracer.ray_generator
+    pupil = create_distribution("hexapolar")
+    pupil.generate_points(6)
+    Px, Py = be.to_numpy(pupil.x), be.to_numpy(pupil.y)
+
+    with pytest.raises(ValueError, match="failed to converge"):
+        generator.generate_rays(0.0, 1.0, Px, Py, 0.55)
+    report = generator.aimer.last_report
+
+    mask = report.converged_mask
+    assert isinstance(mask, np.ndarray)
+    assert mask.dtype == bool
+    assert mask.shape == (report.num_rays,)
+    assert int(mask.sum()) == report.num_converged < report.num_rays
+    # The mask is left out of the comparison of reports.
+    assert dataclasses.replace(report, converged_mask=None) == report
+
+    # The rays marked True converge together, without the others ...
+    generator.generate_rays(0.0, 1.0, Px[mask], Py[mask], 0.55)
+    assert generator.aimer.last_report.converged
+    # ... and each ray marked False fails also when it is aimed alone.
+    for i in np.flatnonzero(~mask):
+        with pytest.raises(ValueError, match="failed to converge"):
+            generator.generate_rays(0.0, 1.0, Px[i : i + 1], Py[i : i + 1], 0.55)
