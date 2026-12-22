@@ -641,9 +641,19 @@ class ParaxialPath:
         return anchor, axial, self.entry_direction, self.entry_u, self.entry_v
 
 
+def _is_abbe_lens(surface) -> bool:
+    """Whether a surface is an Abbe lens.
+
+    The check uses the interaction model, because ``surface_type`` is not
+    restored when a system is loaded from a file.
+    """
+    model = getattr(surface, "interaction_model", None)
+    return getattr(model, "interaction_type", None) == "abbe_lens"
+
+
 def _surface_is_powered(surface) -> bool:
     """Whether a surface bends paraxial rays (finite radius or explicit f)."""
-    if getattr(surface, "surface_type", None) == "paraxial":
+    if getattr(surface, "surface_type", None) == "paraxial" or _is_abbe_lens(surface):
         return True
     geometry = getattr(surface, "geometry", None)
     radius = getattr(geometry, "paraxial_radius", getattr(geometry, "radius", None))
