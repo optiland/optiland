@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from importlib import import_module
 from math import isfinite
 from typing import TYPE_CHECKING, Literal
 
 import optiland.backend as be
-from optiland.optimization import evaluators
 from optiland.visualization.coloring.components import ComponentColorizer, ComponentRef
 from optiland.visualization.coloring.scale import RGBA, ColorScale
 
@@ -43,6 +43,8 @@ class MeritSensitivityColorizer(ComponentColorizer):
         self._colors: dict[ComponentRef, RGBA] = {}
 
     def _magnitudes(self) -> list[float]:
+        # Evaluators need real NumPy at import time, while autodoc mocks it.
+        evaluators = import_module("optiland.optimization.evaluators")
         if be.get_backend() == "torch":
             # Parameter synchronization enables gradients during construction.
             with be.grad_mode.temporary_enable():
