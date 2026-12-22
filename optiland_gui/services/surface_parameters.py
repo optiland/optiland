@@ -20,8 +20,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.surfaces.factories._geometry_seeds import (
+    _q2d_term_keys as q2d_term_keys,
+)
 
-from .surface_types import ensure_surface_type, q2d_order, q2d_term_keys
+from .surface_types import ensure_surface_type, q2d_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
