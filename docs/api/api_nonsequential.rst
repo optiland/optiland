@@ -1,7 +1,7 @@
 .. _api_nonsequential:
 
-Nonsequential Ray Tracing API
-=============================
+Non-Sequential Ray Tracing
+==========================
 
 Public API reference for the non-sequential (NSQ) engine. For the conceptual
 overview and tutorials see the :ref:`NSQ gallery <gallery_nonsequential>`; for
@@ -12,9 +12,9 @@ differentiability contract see the
 
 .. note::
 
-   **Pre-release.** NSQ has never shipped in a tagged Optiland release, so
-   the API may still change without a deprecation cycle. Scenes are built
-   almost entirely through the ``*Config`` dataclasses — the
+   **Pre-release.** NSQ is part of Optiland since v0.6.3, but its API may
+   still change between versions without a deprecation cycle. Scenes are built
+   almost entirely through the ``*Config`` dataclasses; the
    :ref:`Configuration reference <nsq_config_reference>` below gives a
    parameter table for each.
 
@@ -208,7 +208,7 @@ Conventions: wavelengths in **micrometres (µm)**, lengths/positions in
 Sources
 ~~~~~~~
 
-**PointSourceConfig** — infinitesimal point emitting into a cone.
+**PointSourceConfig**: infinitesimal point emitting into a cone.
 
 .. list-table::
    :widths: 22 22 12 44
@@ -235,7 +235,7 @@ Sources
      - ``None``
      - Embedding medium (default vacuum).
 
-**IESSourceConfig** — angular distribution of an IES LM-63 file (Type C,
+**IESSourceConfig**: angular distribution of an IES LM-63 file (Type C,
 ``TILT=NONE``). Local +z is nadir, local +x is horizontal angle 0 and local -y is
 horizontal angle 90.
 
@@ -272,7 +272,7 @@ horizontal angle 90.
      - ``None``
      - Embedding medium (default vacuum).
 
-**CollimatedSourceConfig** — parallel beam.
+**CollimatedSourceConfig**: parallel beam.
 
 .. list-table::
    :widths: 22 22 12 44
@@ -307,7 +307,7 @@ horizontal angle 90.
      - ``None``
      - Embedding medium (default vacuum).
 
-**ExtendedSourceConfig** — spatially + angularly extended emitter.
+**ExtendedSourceConfig**: spatially + angularly extended emitter.
 
 .. list-table::
    :widths: 22 22 12 44
@@ -351,7 +351,7 @@ horizontal angle 90.
 Components
 ~~~~~~~~~~
 
-**LensConfig** — single refractive element (up to four surfaces).
+**LensConfig**: single refractive element (up to four surfaces).
 
 .. list-table::
    :widths: 24 22 12 42
@@ -398,7 +398,7 @@ Components
      - ``None``
      - Per-surface overrides (see SurfaceConfig).
 
-**DoubletConfig** — cemented achromatic doublet.
+**DoubletConfig**: cemented achromatic doublet.
 
 .. list-table::
    :widths: 24 22 12 42
@@ -445,7 +445,7 @@ Components
      - ``None``
      - Per-surface overrides.
 
-**MirrorConfig** — single reflective surface.
+**MirrorConfig**: single reflective surface.
 
 .. list-table::
    :widths: 24 22 12 42
@@ -464,7 +464,7 @@ Components
      - *(required)*
      - Mirror reflectance: a constant in [0, 1], a
        ``callable(wavelength_um) -> reflectance``, or an unpolarized
-       ``optiland.coatings`` coating. **No implicit default** — a mirror
+       ``optiland.coatings`` coating. **No implicit default**: a mirror
        built without one raises rather than reflecting 100%.
    * - ``conic``
      - float | Tensor
@@ -480,7 +480,7 @@ Components
      - Per-surface override (e.g. attach a scatter BSDF or override
        ``reflectance``).
 
-**SurfaceConfig** — optional per-surface overrides within a compound component.
+**SurfaceConfig**: optional per-surface overrides within a compound component.
 All fields default to ``None`` (use the compound-level default).
 
 .. list-table::
@@ -510,7 +510,7 @@ All fields default to ``None`` (use the compound-level default).
      - An ``optiland.coatings`` coating (e.g. an AR coating) for a refractive
        surface; its reflectance/transmittance replace bare Fresnel, so NSQ
        and the sequential engine agree on R. Must be unpolarized
-       (``SimpleCoating``) — a polarization-sensitive coating
+       (``SimpleCoating``); a polarization-sensitive coating
        (``BaseCoatingPolarized``) raises rather than being silently
        degraded to its scalar average. Ignored on absorbing surfaces.
    * - ``aperture_radius``
@@ -531,7 +531,7 @@ All fields default to ``None`` (use the compound-level default).
 Detectors
 ~~~~~~~~~
 
-**IrradianceDetectorConfig** — 2-D spatial flux map.
+**IrradianceDetectorConfig**: 2-D spatial flux map.
 
 .. list-table::
    :widths: 22 26 12 40
@@ -567,7 +567,7 @@ Detectors
        transmissive: the hit is recorded and the ray continues unchanged,
        enabling mid-system beam sampling.
 
-**SpectralDetectorConfig** — per-wavelength irradiance.
+**SpectralDetectorConfig**: per-wavelength irradiance.
 
 .. list-table::
    :widths: 22 26 12 40
@@ -588,7 +588,7 @@ Detectors
    * - ``wl_min`` / ``wl_max``
      - float
      - ``0.4`` / ``0.7``
-     - Spectral binning range [µm] (same convention as ``Spectrum`` —
+     - Spectral binning range [µm] (same convention as ``Spectrum``:
        visible light is ``0.4``-``0.7``).
    * - ``num_bins``
      - int
@@ -607,7 +607,7 @@ Detectors
      - ``True``
      - Whether a hit terminates the ray.
 
-**FarFieldDetectorConfig** — angular intensity pattern.
+**FarFieldDetectorConfig**: angular intensity pattern.
 
 .. list-table::
    :widths: 22 14 12 52
@@ -630,7 +630,7 @@ Detectors
      - ``True``
      - Whether a hit terminates the ray.
 
-**RayDatabaseConfig** — full phase-space record.
+**RayDatabaseConfig**: full phase-space record.
 
 .. list-table::
    :widths: 22 14 12 52

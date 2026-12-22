@@ -4,7 +4,7 @@ Non-Sequential Ray Tracing
 ==========================
 
 This guide is written for **contributors who extend the non-sequential (NSQ)
-engine** — adding geometries, BSDFs, detectors, or a new execution backend. It
+engine**: adding geometries, BSDFs, detectors, or a new execution backend. It
 documents the architecture, the differentiability contract, and the extension
 seams. For *user*-facing tutorials see the
 :ref:`NSQ gallery <gallery_nonsequential>`; for the API reference see
@@ -13,14 +13,14 @@ see :ref:`nsq_limitations_and_roadmap` (canonical).
 
 .. note::
 
-   **Pre-release.** NSQ has never shipped in a tagged Optiland release, so
-   the public API may still change without a deprecation cycle. This page is
+   **Pre-release.** NSQ is part of Optiland since v0.6.3, but its public API
+   may still change between versions without a deprecation cycle. This page is
    the canonical engine reference; see also
    :doc:`/gallery/nonsequential/limitations_and_roadmap`.
 
 .. _nsq_arch:
 
-1. Architecture — description, IR, and execution
+1. Architecture: description, IR, and execution
 -------------------------------------------------
 
 NSQ separates **what a scene is** from **how it is traced** through two
@@ -32,7 +32,7 @@ seams, not one:
   and detectors with their parameters and coordinate systems. It performs no
   ray math.
 - :mod:`optiland.nonsequential.ir` lowers that scene into a
-  ``SceneIR`` — a plain-data description (``PrimitiveIR``, ``BsdfIR``,
+  ``SceneIR``, a plain-data description (``PrimitiveIR``, ``BsdfIR``,
   ``MediumIR``, ``SamplingPolicy``) with no Python-side per-hit callables.
   This is the seam a non-reference backend (e.g. a future OptiX or
   Dr.Jit/Mitsuba backend) consumes; it never has to understand
@@ -40,7 +40,7 @@ seams, not one:
 - A :class:`~optiland.nonsequential.backends.base.TracerBackend` *executes*
   the lowered IR. ``NumpyBackend`` and ``TorchBackend`` are *reference
   interpreters* of that IR: ``BaseComponent.interact()`` is a private
-  implementation detail of these two backends, not the engine contract —
+  implementation detail of these two backends, not the engine contract:
   dispatch is driven by ``PrimitiveIR.bsdf``/``interaction`` data, not by
   Python class identity.
 
@@ -50,7 +50,7 @@ scene-building code:
 - **today** on NumPy (fast forward path),
 - **today** on PyTorch (differentiable),
 - **later** on a high-performance backend (Dr.Jit / Mitsuba, OptiX) via the
-  same ``SceneIR`` — only a new ``TracerBackend`` is required.
+  same ``SceneIR``; only a new ``TracerBackend`` is required.
 
 :class:`~optiland.nonsequential.tracer.NSQTracer` is a thin coordinator: it
 selects a backend (or accepts one explicitly) and delegates the loop.
@@ -84,7 +84,7 @@ There is **no separate GPU array backend.** GPU acceleration in the
 differentiable path comes from PyTorch device placement; the forward NumPy path
 is CPU-batched. A ``benchmarks/nonsequential/`` harness measures rays/sec
 against surface count, ray count, and trace depth for both backends, as a
-baseline for future acceleration work (BVH / batched traversal) — run it with
+baseline for future acceleration work (BVH / batched traversal). Run it with
 ``python -m benchmarks.nonsequential.run``.
 
 **Selecting and extending backends.** ``backend=`` accepts a backend instance, a
@@ -164,7 +164,7 @@ The loop is **breadth-first per bounce**: at each depth the backend intersects
 the entire live wavefront against all components and detectors, applies
 interactions, then advances. Termination is a deterministic
 ``max_depth`` cap, plus an unbiased Russian-roulette kill below
-``rr_start_flux`` (replacing the older biased flux-truncation) — depth
+``rr_start_flux`` (replacing the older biased flux-truncation); depth
 truncation is the only *inherent, reported bias*; roulette is unbiased in
 expectation. Rays that exceed ``max_depth`` are counted in
 ``SimulationResult.num_rays_depth_killed``, and both loss mechanisms are
@@ -182,13 +182,13 @@ tracked separately in ``SimulationResult.diagnostics``.
 
 :class:`~optiland.nonsequential.ir.scene_ir.SamplingPolicy` (set via
 ``scene.sampling_policy``) controls how the tracer spends rays on rare paths
-— faint ghosts, high-order reflections — without changing the expected
+(faint ghosts, high-order reflections) without changing the expected
 result:
 
 - **Importance biasing** (``reflect_prob``, all backends): the reflect/refract
   branch is still drawn from a *detached* probability with a compensating
   *attached* weight (the same detached-sample/attached-weight estimator
-  Fresnel splitting always used — see :ref:`nsq_diff_contract`), but the
+  Fresnel splitting always used; see :ref:`nsq_diff_contract`), but the
   probability itself can be biased away from the physical Fresnel value.
   ``"fresnel"`` (default) reproduces the original unbiased-at-p=R behaviour;
   ``"auto"`` clamps into ``[0.25, 0.75]``; an explicit float fixes it. A 4%
@@ -210,7 +210,7 @@ result:
 
 .. _nsq_rng:
 
-5. Reproducibility — PCG32
+5. Reproducibility: PCG32
 ----------------------------
 
 Random numbers are drawn from a vectorised, counter-based PCG32
@@ -223,7 +223,7 @@ ray's random numbers depend only on its own identity, not on how many other
 rays or components happen to be in the scene.
 
 This makes the *random-decision stream* bit-identical across ``batch_size``,
-compaction on/off, and — for a fixed ``(ray_id, bounce, slot)`` — between the
+compaction on/off, and (for a fixed ``(ray_id, bounce, slot)``) between the
 NumPy and Torch backends, verified by a fixed-vector conformance suite
 (``tests/nonsequential/test_nsq_rng_conformance.py``) any third-party backend
 can run to prove conformance.
@@ -232,12 +232,12 @@ can run to prove conformance.
 *final floating-point results* agree only to documented tolerance across
 backends, because arithmetic order, FMA usage, and transcendental
 implementations differ between NumPy, Torch CPU, and Torch CUDA. Do not
-expect bit-identical detector maps across backends — expect bit-identical
+expect bit-identical detector maps across backends: expect bit-identical
 *decisions* and numerically close maps.
 
 .. _nsq_diff_contract:
 
-6. Differentiability — the contract
+6. Differentiability: the contract
 -------------------------------------
 
 Fresnel splitting is the crux: a ray must stochastically *either* reflect *or*
@@ -245,10 +245,10 @@ refract, yet the choice must not block gradients. NSQ uses a
 **detached-sample / attached-weight** estimator
 (:mod:`optiland.nonsequential.components.refractive`), and the same pattern
 covers every other stochastic branch in the engine: the BSDF
-reflect/transmit lobe split (``LambertianBSDF.transmissive_fraction``,
-D-5), rare-path importance biasing (see the sampling-policy section above), and Russian roulette.
+reflect/transmit lobe split (``LambertianBSDF.transmissive_fraction``),
+rare-path importance biasing (see the sampling-policy section above), and Russian roulette.
 
-.. admonition:: Theory box — detached-sample / attached-weight
+.. admonition:: Theory box: detached-sample / attached-weight
    :class: note
 
    Let :math:`R` be the (attached, differentiable) Fresnel reflectance. The
@@ -289,13 +289,13 @@ graph is what imposes the ``O(num_rays × max_depth)`` memory scaling.
 7. Coatings, mirror reflectance, and absorption
 --------------------------------------------------
 
-**Coatings** on a refractive surface come from ``optiland.coatings`` directly
-— attach one via ``SurfaceConfig(coating=...)`` on a ``LensConfig``/
+**Coatings** on a refractive surface come from ``optiland.coatings`` directly;
+attach one via ``SurfaceConfig(coating=...)`` on a ``LensConfig``/
 ``DoubletConfig`` face, or pass ``coating=`` to ``RefractiveComponent``
 directly. This is the same model class the sequential engine uses, so R/T
 agree between the two engines by construction (asserted by a dedicated
 cross-engine test). An unpolarized coating (``SimpleCoating``) is required;
-a polarization-sensitive coating (``BaseCoatingPolarized`` — Jones-matrix
+a polarization-sensitive coating (``BaseCoatingPolarized``, Jones-matrix
 based) raises ``NotImplementedError`` naming the coating and surface rather
 than being silently degraded to its scalar average. With no coating
 attached, a refractive surface falls back to bare Fresnel, as before.
@@ -309,8 +309,8 @@ coating. Constructing a mirror without one raises, so nobody silently gets a
 **Bulk absorption** follows Beer-Lambert:
 ``flux *= exp(-4*pi*k*L/wavelength_um)`` over the geometric path length ``L``
 through a glass whose extinction coefficient ``k`` (from
-``NSQMaterial.k()``) is nonzero — automatic once a lens/doublet uses an
-absorbing material, no separate configuration. Absorbed flux is tracked
+``NSQMaterial.k()``) is nonzero. This is automatic once a lens/doublet uses an
+absorbing material and needs no separate configuration. Absorbed flux is tracked
 separately as ``SimulationResult.total_flux_bulk_absorbed`` (distinct from
 surface-``AbsorbingComponent`` absorption) so the flux ledger still closes.
 Both ``k`` and the geometric path length are differentiable.
@@ -326,7 +326,7 @@ intersection returns an unflipped geometric normal ``n_geom`` (pointing out
 of the solid), and ``entering = (direction · n_geom) < 0`` decides the side.
 This replaced an index-proximity heuristic that silently misclassified
 index-matched or nearly-matched interfaces (cemented doublets, oil
-immersion) — the fix is direction-agnostic *by construction*.
+immersion); the fix is direction-agnostic *by construction*.
 
 :class:`~optiland.nonsequential.components.volume.Volume` is a
 construction-time correctness check built on top of that fix: it validates
@@ -356,7 +356,7 @@ geometry defect.
 9. Differentiable detectors
 -----------------------------
 
-Detectors join ``scene.surfaces`` in the single intersection pass — there is
+Detectors join ``scene.surfaces`` in the single intersection pass; there is
 no separate, duplicated nearest-hit dispatch. Every detector config has an
 ``absorb`` field (default ``True``); setting ``absorb=False`` makes the
 detector **transmissive**: the hit is recorded and the ray continues on its
@@ -366,17 +366,17 @@ detector into a converging beam without terminating it).
 Detectors accumulate flux into a pixel grid via **splatting**, controlled by
 the ``splat`` / ``splat_sigma`` config fields:
 
-- ``splat="bilinear"`` (default) — differentiable w.r.t. landing position *and*
+- ``splat="bilinear"`` (default): differentiable w.r.t. landing position *and*
   flux; distributes each ray's flux across the four nearest pixels.
-- ``splat="hard"`` — nearest-pixel binning; not differentiable in landing
+- ``splat="hard"``: nearest-pixel binning; not differentiable in landing
   position. Used by the forward NumPy path.
-- ``splat="gaussian"`` — a true, differentiable Gaussian splat (width
+- ``splat="gaussian"``: a true, differentiable Gaussian splat (width
   ``splat_sigma``, in pixels), renormalised at the truncation radius so no
   energy is lost.
 
 Accumulation uses ``index_add`` / scatter so it stays in the autograd graph;
 the detector's stored ``.data`` tensor is attached, and so is
-``IrradianceMap.total_flux`` (a backend array, not a Python float) — a
+``IrradianceMap.total_flux`` (a backend array, not a Python float). A
 natural loss expression like ``result.detectors["D1"].total_flux`` carries
 gradients. A separate ``total_flux_float`` property is available for
 printing. Results (:class:`~optiland.nonsequential.results.IrradianceMap`,
@@ -400,7 +400,7 @@ with a threshold-based warning list; ``repr(result)`` shows a warning count.
 A companion introspection test (the ignored-config audit,
 ``tests/nonsequential/test_nsq_diagnostics.py``) asserts that every field of
 every ``*Config`` dataclass is actually consumed somewhere in the lowering
-path — a config field that is accepted and silently ignored is a test
+path: a config field that is accepted and silently ignored is a test
 failure, not a discovered-in-production surprise.
 
 .. _nsq_materials:
@@ -409,7 +409,7 @@ failure, not a discovered-in-production surprise.
 -----------------------------------------------
 
 :class:`~optiland.nonsequential.materials.NSQMaterial` is a **thin adapter** over
-``optiland.materials.BaseMaterial`` — *not* a value type. Its ``n(wavelength_um)``
+``optiland.materials.BaseMaterial``, *not* a value type. Its ``n(wavelength_um)``
 returns the index as a ``be``-backed value with **no grad-severing casts** (no
 ``float()``, no ``np.asarray()``), so dispersion parameters stay differentiable
 under the Torch backend. ``k(wavelength_um)`` (extinction coefficient) feeds
@@ -420,7 +420,7 @@ Beer-Lambert absorption (see Coatings, mirror reflectance, and absorption above)
 - Catalog glass via ``NSQMaterial.from_glass("N-BK7")``, which resolves through
   ``optiland.materials.Material(name)``.
 - A constant-index material (no dispersion formula) is
-  ``NSQMaterial(optiland_material=IdealMaterial(n=1.5))`` — useful when you
+  ``NSQMaterial(optiland_material=IdealMaterial(n=1.5))``, useful when you
   want a deterministic index without touching the glass catalog, e.g. in
   performance benchmarking.
 
@@ -432,7 +432,7 @@ scene-construction time via ``lumens_to_watts``), and
 traced (radiometric) detector result to lux/lumens by integrating the
 trace's spectral content against a CIE ``v_lambda`` curve. Converting a
 monochromatic result outside the visible band, or a spectrum with negligible
-V(λ) overlap, **raises** rather than silently returning ~0 — the same
+V(λ) overlap, **raises** rather than silently returning ~0, the same
 "loud failure over silent wrong answer" policy as everywhere else in NSQ.
 
 ``IESSourceConfig`` reads an IES LM-63 file (Type C) and converts its candela to
@@ -463,7 +463,7 @@ geometry is forward-only.
 implement ``sample()`` returning ``(directions, flux_weights, transmitted)``.
 Follow the same contract as Fresnel: **detach the sampled direction and the
 reflect/transmit hemisphere choice**, keep the **weight attached** so flux
-gradients flow (see :mod:`optiland.nonsequential.bsdf.lambertian` — its
+gradients flow (see :mod:`optiland.nonsequential.bsdf.lambertian`; its
 ``transmissive_fraction`` parameter is the reference implementation of a
 detached branch draw with an attached weight). Implement ``reflectance()``
 for the total hemispherical reflectance used by flux bookkeeping.
@@ -475,7 +475,7 @@ result object with an attached ``total_flux``.
 **Add a backend.** Subclass
 :class:`~optiland.nonsequential.backends.base.TracerBackend` and interpret
 ``SceneIR`` (see Architecture above) rather than reaching into ``BaseComponent`` subclasses
-directly — a conformance test (drift guard) asserts that every ``BsdfIR`` /
+directly. A conformance test (drift guard) asserts that every ``BsdfIR`` /
 ``MediumIR`` variant is handled, so a backend that forgets a variant fails a
 test rather than silently mishandling it at runtime. This is the seam for
 Dr.Jit / Mitsuba / OptiX.
@@ -486,13 +486,13 @@ Dr.Jit / Mitsuba / OptiX.
 --------------------
 
 :mod:`optiland.nonsequential.serialization` writes a **versioned scene JSON**
-(``nsq_schema_version``, currently ``1`` — NSQ has never shipped in a tagged
-release, so there is exactly one schema and no migration machinery):
+(``nsq_schema_version``, currently ``1``). There has only ever been one schema,
+so there is no migration machinery:
 
 - Tensors are stored **by value** (``detach().cpu()``); ``requires_grad`` is not
-  persisted — reload, then re-mark leaves for optimization.
+  persisted; reload, then re-mark leaves for optimization.
 - Mesh geometry is referenced **by file path**, not embedded.
-- **Results are not serialized** — re-trace to regenerate them.
+- **Results are not serialized**; re-trace to regenerate them.
 - A scene whose ``nsq_schema_version`` does not match the current loader is
   refused with a version-mismatch error naming both versions.
 
@@ -506,7 +506,7 @@ release, so there is exactly one schema and no migration machinery):
 doublets → ``Doublet``, image surface → ``IrradianceDetector``), carrying
 over unpolarized coatings and (defaulted where necessary) mirror
 reflectance. The returned scene's ``scene.conversion_report`` is a
-:class:`~optiland.nonsequential.convert.ConversionReport` — structured data
+:class:`~optiland.nonsequential.convert.ConversionReport`, structured data
 listing exactly what was carried over, defaulted, estimated, or dropped
 (coated/uncoated surfaces, defaulted mirror reflectance, estimated
 apertures, dropped polarization), rather than requiring the caller to parse

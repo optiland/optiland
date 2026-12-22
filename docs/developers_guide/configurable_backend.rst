@@ -3,12 +3,7 @@
 Configurable Backend
 ====================
 
-Optiland’s core computations are routed through a unified backend abstraction layer, allowing seamless use of either NumPy or PyTorch. All numerical operations, including array creation, linear algebra, trigonometric functions, and more, are automatically dispatched to the selected backend without changing your code. This design ensures:
-
-- Consistent API across backends
-- Easy GPU acceleration via PyTorch
-- Full compatibility with ML/DL workflows
-- Simplified maintenance and extensibility
+All numerical code in Optiland goes through one module, ``optiland.backend``, which sends each call to either NumPy or PyTorch. The same code therefore runs on both: NumPy is fast on the CPU, and PyTorch adds gradients and the GPU.
 
 Importing and Selecting a Backend
 ----------------------------------
@@ -23,11 +18,9 @@ By default, Optiland uses the NumPy backend. To switch to PyTorch:
 
 .. code:: python
 
-   # for torch with CUDA support, it must be installed manually, e.g.:
-   #   pip install torch torchvision torchaudio --extra-index-url https://download.pytorch.org/whl/cu118
    be.set_backend("torch")
 
-To explicitly revert to NumPy at any time:
+PyTorch must be installed first, with CUDA support if you want to use a GPU (see :ref:`installation`). To go back to NumPy:
 
 .. code:: python
 
@@ -38,7 +31,7 @@ It is generally recommended to restart the Python kernel after switching backend
 NumPy Backend
 -------------
 
-The NumPy backend provides pure-CPU execution and leverages Numba JIT compilation for hotspots. Common functions (e.g., `sum`, `cos`, `sin`, `dot`, etc.) are automatically proxied from NumPy into `optiland.backend`:
+The NumPy backend runs on the CPU and compiles hotspots with Numba. Common functions (e.g., `sum`, `cos`, `sin`, `dot`, etc.) are automatically proxied from NumPy into `optiland.backend`:
 
 .. code:: python
 
@@ -191,7 +184,7 @@ Troubleshooting
 Potential Future Backends
 -------------------------
 
-- Support for both **JAX** and/or **CuPy** backends are under consideration. If you have experience with these libraries and would like to contribute, please reach out!
+- **JAX** and **CuPy** backends are under consideration. If you have experience with these libraries and would like to contribute, please reach out!
 
 .. note::
    For new contributions or questions about the backend layer, please open an issue or pull request on our GitHub repository. We welcome feedback and improvements!
@@ -201,7 +194,7 @@ How to Extend This
 
 **Scenario:** Add a backend-agnostic utility function to Optiland.
 
-**Step 1:** Write the function using only ``import optiland.backend as be`` — never import
+**Step 1:** Write the function using only ``import optiland.backend as be``; never import
 ``numpy`` or ``torch`` directly inside Optiland modules.
 **Step 2:** If the function needs a backend-specific API (e.g., ``torch.autograd.grad``), add
 abstract and concrete implementations to ``AbstractBackend``, ``NumpyBackend``, and

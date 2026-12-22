@@ -61,6 +61,6 @@ example has run:
 Next steps
 ----------
 
-- :doc:`quickstart` — from a fresh install to an optimized system in five minutes.
-- :doc:`installation` — install Optiland locally, with or without PyTorch.
-- :doc:`learning_guide` — the complete tutorial series.
+- :doc:`quickstart`: from a fresh install to an optimized system in five minutes.
+- :doc:`installation`: install Optiland locally, with or without PyTorch.
+- :doc:`learning_guide`: the complete tutorial series.

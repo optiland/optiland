@@ -1,7 +1,7 @@
 .. _quickstart:
 
-Quickstart — Your First 5 Minutes
-==================================
+Quickstart: Your First 5 Minutes
+================================
 
 This page takes you from a fresh install to a working, optimized optical system. Run the blocks
 in order, in a Jupyter notebook or a Python script: later blocks reuse the lens built in section 3.
@@ -30,7 +30,7 @@ See :doc:`installation` for the details.
 2. Hello, World
 ---------------
 
-Load and visualize a Cooke Triplet in 3D — two lines of code:
+Load and visualize a Cooke Triplet in 3D with two lines of code:
 
 .. code-block:: python
 
@@ -58,7 +58,7 @@ Print the surface table (similar to a Lens Data Editor):
 
 .. tip::
 
-   The surface parameters below follow a specific model — see :doc:`conventions` for why
+   The surface parameters below follow a specific model: see :doc:`conventions` for why
    ``thickness`` and ``material`` describe the space *after* a surface, not the surface itself.
 
 Create a simple biconvex singlet in 8 lines:
@@ -170,7 +170,7 @@ Serialize the optimized design to JSON and reload it in a new session:
 ------------------------------------------------
 
 Optiland also ships a differentiable **non-sequential (NSQ)** engine for
-illumination design, stray-light, and ghost analysis - where light is free to
+illumination design, stray-light, and ghost analysis, where light is free to
 take any path through a 3-D scene. You can even convert an existing sequential
 lens in one line::
 
@@ -190,9 +190,9 @@ Optiland is a deeper version of one of these steps.
 
 Choose where to go next based on your goals:
 
-- :doc:`how_do_i` — a task-shaped index: find your question, get the notebook that answers it
-- :ref:`start_here` — persona-based routing for students, engineers, researchers, and contributors
-- :doc:`conventions` — one page on how a lens is described; worth reading next
-- :doc:`cheat_sheet` — copy-paste snippets for the most common tasks
-- :doc:`learning_guide` — 40+ tutorials, from beginner to advanced
-- :doc:`Example Gallery <gallery/introduction>` — visual showcase of designs and analyses
+- :doc:`how_do_i`: a task-shaped index: find your question, get the notebook that answers it
+- :ref:`start_here`: suggested paths for students, engineers, researchers, and contributors
+- :doc:`conventions`: one page on how a lens is described; worth reading next
+- :doc:`cheat_sheet`: copy-paste snippets for the most common tasks
+- :doc:`learning_guide`: 40+ tutorials, from beginner to advanced
+- :doc:`Example Gallery <gallery/introduction>`: designs and analyses, as notebooks

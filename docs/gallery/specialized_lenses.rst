@@ -3,7 +3,8 @@
 Specialized Lenses
 ==================
 
-While these lenses are perhaps more complex, they are built using the same basic principles as those used in the :ref:`Basic Lenses <gallery_basic_lenses>` gallery.
+These lenses have more surfaces or a more specific purpose, but they are built in
+exactly the same way as those in :ref:`Basic Lenses <gallery_basic_lenses>`.
 
 .. nbgallery::
     specialized_lenses/double_Gauss
@@ -21,7 +22,7 @@ While these lenses are perhaps more complex, they are built using the same basic
     specialized_lenses/lithography
     specialized_lenses/zoom_lens
     specialized_lenses/wide_angle_100fov
+    specialized_lenses/wide_angle_170fov
     specialized_lenses/projection_120fov
     specialized_lenses/projection_160fov
-    specialized_lenses/wide_angle_170fov
     specialized_lenses/projection_210fov

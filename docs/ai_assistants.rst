@@ -8,7 +8,7 @@ Using Optiland with AI Coding Assistants
 
 AI coding assistants such as Claude Code, Codex or Cursor can write Optiland
 scripts for you, but they often remember an older version of the API or guess
-names that do not exist. Optiland provides two things that help them get it
+names that do not exist. Optiland provides three things that help them get it
 right:
 
 * an **agent skill**, a small set of instructions and reference files that an

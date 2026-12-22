@@ -176,7 +176,7 @@ If you only need to define a sag function and let Newton-Raphson handle the inte
            ...
 
        def _surface_normal(self, x, y):
-           # return (nx, ny, nz) at (x, y) — used internally
+           # return (nx, ny, nz) at (x, y), used internally
            ...
 
 **Step 2 onward:** Same as Recipe 1, steps 3-5.
@@ -255,7 +255,7 @@ subclass ``ToleranceType`` in ``optiland/tolerancing/registry.py``, implement ``
 :doc:`tolerancing_framework`. The steps below cover the lower-level perturbations.
 
 **Step 1:** Optiland's ``Perturbation`` class (``optiland/tolerancing/perturbation.py``) is not
-subclassed per error type — it wraps an existing optimization ``Variable`` (selected by a
+subclassed per error type: it wraps an existing optimization ``Variable`` (selected by a
 ``variable_type`` string, e.g. ``"radius"``) and draws new values from a ``sampler``. To model a
 new *kind* of randomization, subclass ``BaseSampler`` and implement ``sample()``:
 
@@ -272,7 +272,7 @@ new *kind* of randomization, subclass ``BaseSampler`` and implement ``sample()``
            ...
 
 If instead you need to perturb a parameter that has no existing optimization variable, add a new
-variable type via ``VariableBehavior``/``Variable`` (see :doc:`optimization_framework`) — the
+variable type via ``VariableBehavior``/``Variable`` (see :doc:`optimization_framework`); the
 tolerancing framework reuses that system directly.
 
 **Step 2:** Register the perturbation on a ``Tolerancing`` instance:

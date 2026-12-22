@@ -3,7 +3,8 @@
 Freeform Optics
 ===============
 
-This section demonstrates the capabilities of the Optiland library for designing freeform optical systems.
+Surfaces without rotational symmetry, described by polynomials, Forbes
+Q-polynomials or NURBS. To optimize one, see :doc:`optimization/freeform`.
 
 .. nbgallery::
 

@@ -26,7 +26,10 @@ as ``Optic.draw``, and they import the viewers from ``visualization``.
 Two packages stand apart:
 
 - ``nonsequential`` is a separate ray tracing engine with its own scenes,
-  backends and detectors. No other core package imports it.
+  backends and detectors. The sequential engine sends light through an ordered
+  list of surfaces, which suits imaging systems. The non-sequential engine lets
+  a ray hit any surface in any order, which is what stray light and illumination
+  need. No other core package imports it. See :doc:`nonsequential_raytracing`.
 - ``optiland_gui`` is a separate top-level package. It uses ``optiland``, and
   ``optiland`` never imports it.
 

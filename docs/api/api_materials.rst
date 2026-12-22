@@ -1,18 +1,16 @@
 Materials
 =========
 
-This section provides a comprehensive overview of the materials available in Optiland.
-A material is a set of properties that define the optical behavior of a medium. Specifically in Optiland, a material defines the refractive
-index and extinction coefficient of a medium at any wavelength. A material may be described simply by refractive index and abbe number, or it may be a more complex
-model based on Sellmeier, or other, coefficients. Optiland provides a wide range of materials, which are outlined here.
+A material defines the refractive index and extinction coefficient of a medium at any wavelength. It may be described simply by
+refractive index and Abbe number, or by a dispersion model with Sellmeier or other coefficients.
 
-Optiland includes a database of common materials based on refrativeindex.info. Any material in this database
+Optiland includes a database of common materials based on refractiveindex.info. Any material in this database
 can be accessed by name via the Material class.
 
 Abbe Material Model
 -------------------
 
-The :class:`~optiland.materials.abbe.AbbeMaterial` class utilizes a robust, data-driven statistical dispersion model to resolve the ambiguity of the two-parameter ($n_d, V_d$) definition. While standard approximations like the "Normal Line" rule often fail for anomalous glasses, Optiland's model is derived from a principal component analysis (PCA) of over 1,000 commercial optical glasses.
+The :class:`~optiland.materials.abbe.AbbeMaterial` class uses a data-driven statistical dispersion model to resolve the ambiguity of the two-parameter ($n_d, V_d$) definition. While standard approximations like the "Normal Line" rule often fail for anomalous glasses, Optiland's model is derived from a principal component analysis (PCA) of over 1,000 commercial optical glasses.
 
 The model construction involves:
 1.  **Dimensionality Reduction:** Using PCA to quantify the effective degrees of freedom in standard optical glasses.
