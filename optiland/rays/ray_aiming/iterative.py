@@ -335,6 +335,7 @@ class IterativeRayAimer(BaseRayAimer):
         if not bool(be.any(bad)):
             return -solve.x1, -solve.x2
 
+        bad_rays = active[bad]
         state.jacobian_refreshes += 1
         fresh = self._finite_difference_jacobian(
             state.bound,
@@ -349,7 +350,7 @@ class IterativeRayAimer(BaseRayAimer):
         )
         if bool(be.any(self._last_jacobian_fallback[active][bad])):
             state.fallback_used = True
-        state.replace_jacobian(active[bad], tuple(f[active[bad]] for f in fresh))
+        state.replace_jacobian(bad_rays, tuple(entry[bad_rays] for entry in fresh))
         solve = state.solve_newton(active)
 
         still_bad = be.logical_and(be.logical_not(solve.valid), bad)

@@ -38,7 +38,9 @@ def max_abs_residual(ex: Any, ey: Any) -> float:
 
 @dataclass(frozen=True)
 class StopTarget:
-    """The problem of one solve: rays, and the stop points they must hit.
+    """The problem of one solve: the stop points to hit, and how.
+
+    The seed rays are not part of it. The solver gets them separately.
 
     Attributes:
         wavelengths: Wavelengths of the rays in microns.

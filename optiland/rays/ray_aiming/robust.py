@@ -404,10 +404,10 @@ class RobustRayAimer(BaseRayAimer):
                 self.last_report = self._report_for_initial_guess(fields, wavelengths)
                 return result
 
+        call = AimingCall.from_request(fields, wavelengths, pupil_coords, guess_failed)
         stop = self._stop()
         self._cache.sync(self.optic)
-        call = AimingCall.from_request(fields, wavelengths, pupil_coords, guess_failed)
-        for group in call.groups:
+        for group in call.by_field():
             pmap, calibration = self._field_map(call, group, stop)
             self._polish_field(call, group, stop, pmap, calibration)
         launch = call.launch()
@@ -433,11 +433,11 @@ class RobustRayAimer(BaseRayAimer):
 
     def _stop(self) -> AimingStop:
         """The aperture stop of the system in its present state."""
-        index = self.optic.surfaces.stop_index
+        stop_idx = self.optic.surfaces.stop_index
         is_inf = getattr(self.optic.object_surface, "is_infinite", False)
         radius = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
         param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-        return AimingStop(index, is_inf, radius, param)
+        return AimingStop(stop_idx, is_inf, radius, param)
 
     def _field_map(
         self, call: AimingCall, group: FieldGroup, stop: AimingStop
@@ -462,7 +462,7 @@ class RobustRayAimer(BaseRayAimer):
         try:
             with _cached_paraxial_constants(self.optic):
                 pmap, calibration = self._calibrate_field(
-                    *key, stop.index, stop.is_inf, stop.radius, seed_map, stop.param
+                    *key, stop.stop_idx, stop.is_inf, stop.radius, seed_map, stop.param
                 )
         except ValueError:
             attempt = self._last_chief_failure_report
@@ -511,7 +511,7 @@ class RobustRayAimer(BaseRayAimer):
         x, y, z, L, M, N, converged, _, polish = self._iterative._solve_core(
             *pmap.seed(Px, Py),
             call.wavelengths[group.rays],
-            stop.index,
+            stop.stop_idx,
             stop.is_inf,
             Px * stop.radius,
             Py * stop.radius,
