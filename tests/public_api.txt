@@ -3619,6 +3619,7 @@ optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory: c
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory.__init__: (self, surface_factory)
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory.create: (self, index, surface_group, **kwargs)
 optiland.surfaces.factories.geometry_configs.AbbeLensConfig: class(GeometryConfig) dataclass [surface_type]
+optiland.surfaces.factories.geometry_configs.AbbeLensConfig.descriptor: field = _ABBE_LENS
 optiland.surfaces.factories.geometry_configs.AbbeLensConfig.surface_type: field = 'abbe_lens'
 optiland.surfaces.factories.geometry_configs.BiconicConfig: class(GeometryConfig) dataclass [surface_type, radius_x, radius_y, conic_x, conic_y, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.BiconicConfig.conic_x: field = 0.0

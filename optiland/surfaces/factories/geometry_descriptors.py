@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import optiland.backend as be
 from optiland.surfaces.factories._geometry_seeds import (
+    _abbe_lens_kwargs,
     _biconic_kwargs,
     _even_asphere_kwargs,
     _forbes_q2d_kwargs,
@@ -186,6 +187,13 @@ def _set_biconic_radius_y(geometry: Any, value: float) -> None:
     geometry.cy = 1.0 / value if value != 0 else 0.0
 
 
+def _set_abbe_focal_length(model: Any, value: float) -> None:
+    """Write the focal length of an Abbe lens, which cannot be infinite."""
+    if not 0 < value < float("inf"):
+        raise ValueError("Abbe lens focal length must be positive and finite.")
+    model.f = be.array(float(value))
+
+
 def _superscript(power: int) -> str:
     return str(power).translate(str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
@@ -222,6 +230,22 @@ _PARAXIAL = GeometryDescriptor(
         ),
     ),
     seed=_paraxial_kwargs,
+    by_interaction=True,
+)
+_ABBE_LENS = GeometryDescriptor(
+    "Abbe Lens",
+    vertex=(
+        ScalarParameter(
+            "focal_length",
+            "Focal length",
+            "f",
+            unit="mm",
+            tooltip="Focal length of the ideal aplanatic lens",
+            role="radius",
+            write=_set_abbe_focal_length,
+        ),
+    ),
+    seed=_abbe_lens_kwargs,
     by_interaction=True,
 )
 _EVEN_ASPHERE = GeometryDescriptor(

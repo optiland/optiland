@@ -30,6 +30,8 @@ GRID_SAG_SAMPLES = 5
 NURBS_POINTS = 5
 #: Default grating period in µm (100 lines/mm).
 GRATING_PERIOD = 10.0
+#: Default focal length of an Abbe lens in mm.
+ABBE_FOCAL_LENGTH = 100.0
 
 
 def _q2d_term_keys(count: int) -> list[tuple[str, int, int]]:
@@ -213,3 +215,8 @@ def _nurbs_kwargs(seed: _Seed) -> dict[str, Any]:
 def _paraxial_kwargs(seed: _Seed) -> dict[str, Any]:
     """Seed a thin lens without power."""
     return {**seed.base, "f": float("inf")}
+
+
+def _abbe_lens_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed an Abbe lens; its focal length must be finite."""
+    return {**seed.base, "f": ABBE_FOCAL_LENGTH}

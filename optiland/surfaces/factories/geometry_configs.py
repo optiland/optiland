@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import optiland.backend as be
 from optiland.surfaces.factories.geometry_descriptors import (
+    _ABBE_LENS,
     _BICONIC,
     _CHEBYSHEV,
     _EVEN_ASPHERE,
@@ -302,3 +303,4 @@ class AbbeLensConfig(GeometryConfig):
     """Configuration for an Abbe lens geometry."""
 
     surface_type: ClassVar[str] = "abbe_lens"
+    descriptor = _ABBE_LENS
