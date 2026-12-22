@@ -20,15 +20,15 @@ from optiland.raytrace import _resume
 from optiland.raytrace.base import BaseRayTracer
 from optiland.raytrace.partial_trace import partial_trace_start
 from optiland.raytrace.snapshot import TraceSnapshot, capture_rays
-from optiland.surfaces import _trace_plan
+from optiland.surfaces._trace_paths import RESUMED_TRACE, trace_along
+from optiland.surfaces._trace_plan import FinalPropagation
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
     from optiland._types import DistributionType
     from optiland.distribution import BaseDistribution
     from optiland.rays import RealRays
-    from optiland.surfaces import Surface
 
 T = TypeVar("T")
 
@@ -296,7 +296,7 @@ class RealRayTracer(BaseRayTracer):
                 states.append(capture_rays(rays))
                 surface.trace(rays, record=record)
 
-            self._propagate_to_image(rays)
+            FinalPropagation.after(surfaces[-1]).finish(rays)
 
         return rays, TraceSnapshot(tuple(states), tuple(surfaces))
 
@@ -309,12 +309,12 @@ class RealRayTracer(BaseRayTracer):
         Private. Starts from the ray state stored before
         surface ``k``, traces surfaces ``k`` to the last surface and
         propagates the rays past it, writing the surface data exactly as a
-        full trace would. Surfaces before ``k`` keep their recorded data.
-        With NumPy, the compiled trace plan does this if it can (see
-        :meth:`_resume_with_plan`). The result equals a full trace only when
-        nothing before surface ``k`` changed since the snapshot was taken,
-        which :meth:`partial_trace_start` decides. The snapshot is not
-        modified, so it can be resumed any number of times.
+        full trace would. Surfaces before ``k`` keep their recorded data,
+        which ``SurfaceGroup.trace(rays, skip=k)`` would reset. The result
+        equals a full trace only when nothing before surface ``k`` changed
+        since the snapshot was taken, which :meth:`partial_trace_start`
+        decides. The snapshot is not modified, so it can be resumed any
+        number of times.
 
         Args:
             k: The surface index to resume at.
@@ -343,52 +343,11 @@ class RealRayTracer(BaseRayTracer):
 
         with be.no_grad_unless_enabled():
             rays = snapshot.state_before(k)
-            if not self._resume_with_plan(rays, surfaces[k:], record):
-                for surface in surfaces[k:]:
-                    surface.trace(rays, record=record)
-
-                self._propagate_to_image(rays)
+            final = FinalPropagation.after(surfaces[-1])
+            trace_along(RESUMED_TRACE, surfaces[k:], rays, record, final)
+            final.finish(rays)
 
         return rays
-
-    def _resume_with_plan(
-        self, rays: RealRays, surfaces: Sequence[Surface], record: bool
-    ) -> bool:
-        """Trace ``surfaces`` with the plan, then propagate past the last surface.
-
-        The compiled trace plan gives the rays and the records of the loop in
-        :meth:`_trace_from` followed by :meth:`_propagate_to_image`, bit for
-        bit, apart from the sign bit of NaN. This calls ``trace_with_plan``
-        and not ``SurfaceGroup.trace(rays, skip=k)``: that call resets the
-        records of the surfaces before ``k``, and a resume must keep them.
-
-        Args:
-            rays: The rays before the first of ``surfaces``. Changed in place.
-            surfaces: The surfaces from the resume index to the last surface.
-            record: Whether to store the ray state on each surface.
-
-        Returns:
-            True if the plan traced the rays. False if the caller must run
-            the loop. ``rays`` are then unchanged; the records of
-            ``surfaces`` can be released, and the loop resets them.
-        """
-        final = _trace_plan.FinalPropagation.after(surfaces[-1])
-        # Looked up at each call, so that tests can replace trace_with_plan.
-        if not _trace_plan.trace_with_plan(surfaces, rays, record, final):
-            return False
-        final.finish(rays)
-        return True
-
-    def _propagate_to_image(self, rays: RealRays) -> None:
-        """Propagate rays by the thickness after the last surface.
-
-        Args:
-            rays: The rays traced through every surface.
-        """
-        last_surface = self.optic.surfaces[-1]
-        last_surface.material_post.propagation_model.propagate(
-            rays, last_surface.thickness
-        )
 
     def _validate_normalized_coordinates(self, x, y, coord_type="field"):
         """Validate that normalized coordinates are within the range (-1, 1).
