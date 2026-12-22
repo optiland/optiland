@@ -28,6 +28,7 @@ from optiland.paraxial_path import (
     shared_path,
     transverse_basis,
 )
+from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
 from optiland.surfaces._trace_plan import FinalPropagation
 from optiland.surfaces.factories.surface_factory import SurfaceFactory
@@ -76,6 +77,20 @@ class SurfaceGroup:
         self.surface_factory = SurfaceFactory(self)
 
     def __deepcopy__(self, memo: dict) -> SurfaceGroup:
+        """Copy the group, giving tensors with autograd history detached clones.
+
+        This works as ``Optic.__deepcopy__`` does: on the PyTorch backend the
+        copy holds the same values but no autograd history, the original keeps
+        its graph, and leaf tensors keep ``requires_grad``.
+
+        Args:
+            memo (dict): The memo dictionary of the ongoing ``deepcopy``.
+
+        Returns:
+            SurfaceGroup: An independent copy of the group.
+        """
+        if be.get_backend() == "torch":
+            seed_detached_copies(self.__dict__, memo)
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
