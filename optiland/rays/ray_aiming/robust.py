@@ -139,6 +139,24 @@ class _FieldGroup:
     rays: list[int]
 
 
+@dataclass(frozen=True)
+class _Stop:
+    """The aperture stop, as all solves of one call see it.
+
+    Attributes:
+        index: Index of the stop surface.
+        is_inf: Whether the object is at infinity.
+        radius: Stop radius that the normalized pupil coordinates scale with.
+        param: Launch parameterization. All solves share the entry frame, so
+            it is built once per call.
+    """
+
+    index: int
+    is_inf: bool
+    radius: float
+    param: LaunchParameterization
+
+
 def _group_by_field(Hx: Any, Hy: Any, wavelengths: Any, n: int) -> list[_FieldGroup]:
     """Group the ``n`` rays that share a pupil map, smallest field first.
 
@@ -212,23 +230,6 @@ class _AimingCall:
         return tuple(
             be.concatenate([launch[i] for launch in self.launches])[position]
             for i in range(6)
-        )
-
-    def report(self) -> RobustSolveReport:
-        """Aggregate report of the fields that were tried so far."""
-        num_rays = len(self.Px)
-        polishes = [fr.final_polish for fr in self.field_reports]
-        nothing = float("inf")
-        return RobustSolveReport(
-            field_reports=tuple(self.field_reports),
-            num_rays=num_rays,
-            num_converged=self.num_converged,
-            converged=self.num_converged == num_rays,
-            seed_residual=max((p.seed_residual for p in polishes), default=nothing),
-            final_residual=max((p.final_residual for p in polishes), default=nothing),
-            final_polish_iterations=max((p.iterations for p in polishes), default=0),
-            fallback_used=self.guess_failed
-            or any(fr.fallback_used for fr in self.field_reports),
         )
 
 
@@ -512,130 +513,153 @@ class RobustRayAimer(BaseRayAimer):
                 self.last_report = self._report_for_initial_guess(fields, wavelengths)
                 return result
 
-        stop_idx = self.optic.surfaces.stop_index
-        is_inf = getattr(self.optic.object_surface, "is_infinite", False)
-        r_stop = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
-
-        # One launch parameterization per aiming call: all solves below share
-        # the same entry frame, so the local transverse basis is built once
-        # and passed through rather than re-derived per solve.
-        param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-
+        stop = self._stop()
         self._cache.sync(self.optic)
         call = _AimingCall.from_request(fields, wavelengths, pupil_coords, guess_failed)
-
         for group in call.groups:
-            idx = group.rays
-            Hxk, Hyk, wlk = group.Hx, group.Hy, group.wavelength
+            pmap, calibration = self._field_map(call, group, stop)
+            self._polish_field(call, group, stop, pmap, calibration)
+        launch = call.launch()
+        self._publish_report(call)
+        return launch
 
-            used_cached_map = False
-            calibration: _CalibrationRecord | None = None
-            pmap = self._cache.get_fresh(Hxk, Hyk, wlk)
-            if pmap is not None:
-                used_cached_map = True
-            else:
-                seed_map = self._cache.get_stale(Hxk, Hyk, wlk)
-                if seed_map is None:
-                    seed_map = self._cache.nearest(Hxk, Hyk)
-                try:
-                    with _cached_paraxial_constants(self.optic):
-                        pmap, calibration = self._calibrate_field(
-                            Hxk,
-                            Hyk,
-                            wlk,
-                            stop_idx,
-                            is_inf,
-                            r_stop,
-                            seed_map,
-                            param,
-                        )
-                except ValueError:
-                    # Total chief failure for this field: record what was
-                    # attempted, publish the partial report, then re-raise
-                    # so the failure can be inspected via last_report.
-                    failed_polish = self._last_chief_failure_report
-                    if failed_polish is None:
-                        failed_polish = SolveReport(
-                            seed_residual=float("inf"),
-                            final_residual=float("inf"),
-                            converged=False,
-                            iterations=0,
-                            num_rays=len(idx),
-                            num_converged=0,
-                        )
-                    call.field_reports.append(
-                        RobustFieldReport(
-                            Hx=Hxk,
-                            Hy=Hyk,
-                            wavelength=wlk,
-                            final_polish=failed_polish,
-                            chief_seed_strategy="failed",
-                            used_cached_map=False,
-                            edge_probe_fallbacks=0,
-                            calibration_used=True,
-                            fallback_used=True,
-                        )
-                    )
-                    self.last_report = call.report()
-                    raise
-                self._cache.put(Hxk, Hyk, wlk, pmap)
+    def _publish_report(self, call: _AimingCall) -> None:
+        """Set ``last_report`` from the fields that were tried so far."""
+        num_rays = len(call.Px)
+        polishes = [fr.final_polish for fr in call.field_reports]
+        nothing = float("inf")
+        self.last_report = RobustSolveReport(
+            field_reports=tuple(call.field_reports),
+            num_rays=num_rays,
+            num_converged=call.num_converged,
+            converged=call.num_converged == num_rays,
+            seed_residual=max((p.seed_residual for p in polishes), default=nothing),
+            final_residual=max((p.final_residual for p in polishes), default=nothing),
+            final_polish_iterations=max((p.iterations for p in polishes), default=0),
+            fallback_used=call.guess_failed
+            or any(fr.fallback_used for fr in call.field_reports),
+        )
 
-            Px_g = call.Px[idx]
-            Py_g = call.Py[idx]
-            wl_g = call.wavelengths[idx]
+    def _stop(self) -> _Stop:
+        """The aperture stop of the system in its present state."""
+        index = self.optic.surfaces.stop_index
+        is_inf = getattr(self.optic.object_surface, "is_infinite", False)
+        radius = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
+        param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
+        return _Stop(index, is_inf, radius, param)
 
-            x0, y0, z0, L0, M0, N0 = pmap.seed(Px_g, Py_g)
-            tx = Px_g * r_stop
-            ty = Py_g * r_stop
+    def _field_map(
+        self, call: _AimingCall, group: _FieldGroup, stop: _Stop
+    ) -> tuple[PupilMap, _CalibrationRecord | None]:
+        """Pupil map of one field: the stored one if it is fresh, else a new one.
 
-            x, y, z, L, M, N, converged, _, polish = self._iterative._solve_core(
-                x0, y0, z0, L0, M0, N0, wl_g, stop_idx, is_inf, tx, ty, param=param
-            )
+        Returns:
+            tuple: The map, and the record of its calibration (``None`` for a
+            stored map).
 
-            call.num_converged += int(be.to_numpy(converged).reshape(-1).sum())
-
-            if calibration is None:
-                strategy = "cached_map"
-                probe_fallbacks = 0
-            else:
-                strategy = calibration.chief_strategy
-                probe_fallbacks = calibration.edge_probe_fallbacks
-
+        Raises:
+            ValueError: If the chief ray of the field cannot be solved. The
+                report of the attempt is published first.
+        """
+        key = (group.Hx, group.Hy, group.wavelength)
+        pmap = self._cache.get_fresh(*key)
+        if pmap is not None:
+            return pmap, None
+        seed_map = self._cache.get_stale(*key)
+        if seed_map is None:
+            seed_map = self._cache.nearest(group.Hx, group.Hy)
+        try:
+            with _cached_paraxial_constants(self.optic):
+                pmap, calibration = self._calibrate_field(
+                    *key, stop.index, stop.is_inf, stop.radius, seed_map, stop.param
+                )
+        except ValueError:
+            attempt = self._last_chief_failure_report
+            if attempt is None:
+                attempt = SolveReport(
+                    seed_residual=float("inf"),
+                    final_residual=float("inf"),
+                    converged=False,
+                    iterations=0,
+                    num_rays=len(group.rays),
+                    num_converged=0,
+                )
             call.field_reports.append(
                 RobustFieldReport(
-                    Hx=Hxk,
-                    Hy=Hyk,
-                    wavelength=wlk,
-                    final_polish=polish,
-                    chief_seed_strategy=strategy,
-                    used_cached_map=used_cached_map,
-                    edge_probe_fallbacks=probe_fallbacks,
-                    calibration_used=calibration is not None,
-                    fallback_used=call.guess_failed
-                    or strategy in ("marching", "scan")
-                    or probe_fallbacks > 0
-                    or polish.fallback_used,
+                    Hx=group.Hx,
+                    Hy=group.Hy,
+                    wavelength=group.wavelength,
+                    final_polish=attempt,
+                    chief_seed_strategy="failed",
+                    used_cached_map=False,
+                    edge_probe_fallbacks=0,
+                    calibration_used=True,
+                    fallback_used=True,
                 )
             )
+            self._publish_report(call)
+            raise
+        self._cache.put(*key, pmap)
+        return pmap, calibration
 
-            if not be.any(converged):
-                # Publish the report -- including this field's failed
-                # polish -- before raising, so the failure is inspectable.
-                self.last_report = call.report()
-                raise ValueError(
-                    "RobustRayAimer: every ray failed to converge for field "
-                    f"(Hx={Hxk}, Hy={Hyk}); check the system configuration."
-                )
+    def _polish_field(
+        self,
+        call: _AimingCall,
+        group: _FieldGroup,
+        stop: _Stop,
+        pmap: PupilMap,
+        calibration: _CalibrationRecord | None,
+    ) -> None:
+        """Solve the rays of one field from the map and store them in ``call``.
 
-            # Renormalize direction cosines.
-            norm = be.sqrt(L**2 + M**2 + N**2)
-            launch = (x, y, z, L / norm, M / norm, N / norm)
-            # Graceful per-ray failure: non-converged rays -> NaN.
-            call.add(group, tuple(be.where(converged, v, be.nan) for v in launch))
+        Raises:
+            ValueError: If no ray of the field converged. The report, with this
+                field in it, is published first.
+        """
+        Px, Py = call.Px[group.rays], call.Py[group.rays]
+        x, y, z, L, M, N, converged, _, polish = self._iterative._solve_core(
+            *pmap.seed(Px, Py),
+            call.wavelengths[group.rays],
+            stop.index,
+            stop.is_inf,
+            Px * stop.radius,
+            Py * stop.radius,
+            param=stop.param,
+        )
+        call.num_converged += int(be.to_numpy(converged).reshape(-1).sum())
 
-        launch = call.launch()
-        self.last_report = call.report()
-        return launch
+        if calibration is None:
+            strategy, probe_fallbacks = "cached_map", 0
+        else:
+            strategy = calibration.chief_strategy
+            probe_fallbacks = calibration.edge_probe_fallbacks
+        call.field_reports.append(
+            RobustFieldReport(
+                Hx=group.Hx,
+                Hy=group.Hy,
+                wavelength=group.wavelength,
+                final_polish=polish,
+                chief_seed_strategy=strategy,
+                used_cached_map=calibration is None,
+                edge_probe_fallbacks=probe_fallbacks,
+                calibration_used=calibration is not None,
+                fallback_used=call.guess_failed
+                or strategy in ("marching", "scan")
+                or probe_fallbacks > 0
+                or polish.fallback_used,
+            )
+        )
+        if not be.any(converged):
+            self._publish_report(call)
+            raise ValueError(
+                "RobustRayAimer: every ray failed to converge for field "
+                f"(Hx={group.Hx}, Hy={group.Hy}); check the system configuration."
+            )
+
+        norm = be.sqrt(L**2 + M**2 + N**2)
+        launch = (x, y, z, L / norm, M / norm, N / norm)
+        # Graceful per-ray failure: non-converged rays -> NaN.
+        call.add(group, tuple(be.where(converged, v, be.nan) for v in launch))
 
     def _report_for_initial_guess(
         self, fields: tuple, wavelengths: Any
