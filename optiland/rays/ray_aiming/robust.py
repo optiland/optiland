@@ -20,7 +20,7 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
@@ -120,8 +120,116 @@ class _CalibrationRecord:
     """Bookkeeping of one fresh per-field calibration."""
 
     chief_strategy: str
-    chief_report: SolveReport | None
     edge_probe_fallbacks: int
+
+
+@dataclass(frozen=True)
+class _FieldGroup:
+    """The requested rays of one field and wavelength.
+
+    Attributes:
+        Hx, Hy: Normalized field coordinates.
+        wavelength: Wavelength in microns.
+        rays: Indices of the rays in the request.
+    """
+
+    Hx: float
+    Hy: float
+    wavelength: float
+    rays: list[int]
+
+
+def _group_by_field(Hx: Any, Hy: Any, wavelengths: Any, n: int) -> list[_FieldGroup]:
+    """Group the ``n`` rays that share a pupil map, smallest field first.
+
+    With this order a large field can warm-start from the smaller fields that
+    are already solved.
+    """
+    hx, hy, wl = (be.to_numpy(v).reshape(-1).tolist() for v in (Hx, Hy, wavelengths))
+    groups: dict[tuple[float, float, float], list[int]] = {}
+    for i in range(n):
+        groups.setdefault((hx[i], hy[i], wl[i]), []).append(i)
+    ordered = sorted(groups, key=lambda k: k[0] ** 2 + k[1] ** 2)
+    return [_FieldGroup(*key, rays=groups[key]) for key in ordered]
+
+
+def _one_per_ray(values: Any, n: int) -> Any:
+    """``values`` as a 1-D array; a single value is repeated ``n`` times."""
+    values = be.as_array_1d(values)
+    return values * be.ones(n) if len(values) == 1 and n > 1 else values
+
+
+@dataclass
+class _AimingCall:
+    """One :meth:`RobustRayAimer.aim_rays` call: the request and its results.
+
+    Attributes:
+        Px, Py: Normalized pupil coordinates, one per ray.
+        wavelengths: Wavelengths in microns, one per ray.
+        groups: The rays by field, in the order of the solves.
+        guess_failed: Whether a guess of the caller was tried and failed.
+        field_reports: Reports of the fields that were tried so far.
+        num_converged: Number of rays that converged so far.
+        order: Request indices of the solved rays, in the order of the solves.
+        launches: Launch state of each solved field.
+    """
+
+    Px: Any
+    Py: Any
+    wavelengths: Any
+    groups: list[_FieldGroup]
+    guess_failed: bool
+    field_reports: list[RobustFieldReport] = field(default_factory=list)
+    num_converged: int = 0
+    order: list[int] = field(default_factory=list)
+    launches: list[tuple] = field(default_factory=list)
+
+    @classmethod
+    def from_request(
+        cls, fields: tuple, wavelengths: Any, pupil_coords: tuple, guess_failed: bool
+    ) -> _AimingCall:
+        """Bring the arguments of ``aim_rays`` to one entry per ray."""
+        Px, Py = (be.as_array_1d(v) for v in pupil_coords)
+        n = len(Px)
+        Hx, Hy = (_one_per_ray(v, n) for v in fields)
+        if hasattr(wavelengths, "__len__"):
+            wavelengths = _one_per_ray(wavelengths, n)
+        else:
+            wavelengths = be.ones(n) * float(wavelengths)
+        groups = _group_by_field(Hx, Hy, wavelengths, n)
+        return cls(Px, Py, wavelengths, groups, guess_failed)
+
+    def add(self, group: _FieldGroup, launch: tuple) -> None:
+        """Store the solved launch state of one field."""
+        self.order.extend(group.rays)
+        self.launches.append(launch)
+
+    def launch(self) -> tuple:
+        """Launch state of all rays, in the order of the request."""
+        position = [0] * len(self.order)
+        for solved, requested in enumerate(self.order):
+            position[requested] = solved
+        return tuple(
+            be.concatenate([launch[i] for launch in self.launches])[position]
+            for i in range(6)
+        )
+
+    def report(self) -> RobustSolveReport:
+        """Aggregate report of the fields that were tried so far."""
+        num_rays = len(self.Px)
+        polishes = [fr.final_polish for fr in self.field_reports]
+        nothing = float("inf")
+        return RobustSolveReport(
+            field_reports=tuple(self.field_reports),
+            num_rays=num_rays,
+            num_converged=self.num_converged,
+            converged=self.num_converged == num_rays,
+            seed_residual=max((p.seed_residual for p in polishes), default=nothing),
+            final_residual=max((p.final_residual for p in polishes), default=nothing),
+            final_polish_iterations=max((p.iterations for p in polishes), default=0),
+            fallback_used=self.guess_failed
+            or any(fr.fallback_used for fr in self.field_reports),
+        )
 
 
 def _scan_candidate_offsets(
@@ -404,30 +512,6 @@ class RobustRayAimer(BaseRayAimer):
                 self.last_report = self._report_for_initial_guess(fields, wavelengths)
                 return result
 
-        Px, Py = pupil_coords
-        Px = be.as_array_1d(Px)
-        Py = be.as_array_1d(Py)
-        n = len(Px)
-
-        Hx, Hy = fields
-        Hx = be.as_array_1d(Hx)
-        Hy = be.as_array_1d(Hy)
-        if len(Hx) == 1 and n > 1:
-            Hx = Hx * be.ones(n)
-        if len(Hy) == 1 and n > 1:
-            Hy = Hy * be.ones(n)
-
-        if hasattr(wavelengths, "__len__"):
-            wl_arr = be.as_array_1d(wavelengths)
-            if len(wl_arr) == 1 and n > 1:
-                wl_arr = wl_arr * be.ones(n)
-        else:
-            wl_arr = be.ones(n) * float(wavelengths)
-
-        Hx_list = be.to_numpy(Hx).reshape(-1).tolist()
-        Hy_list = be.to_numpy(Hy).reshape(-1).tolist()
-        wl_list = be.to_numpy(wl_arr).reshape(-1).tolist()
-
         stop_idx = self.optic.surfaces.stop_index
         is_inf = getattr(self.optic.object_surface, "is_infinite", False)
         r_stop = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
@@ -438,52 +522,11 @@ class RobustRayAimer(BaseRayAimer):
         param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
 
         self._cache.sync(self.optic)
+        call = _AimingCall.from_request(fields, wavelengths, pupil_coords, guess_failed)
 
-        # Group rays by field (D3: reuse the same pupil map across pupil
-        # distributions for the same field), then process fields ordered
-        # by radial magnitude so later (larger) fields can warm-start from
-        # already-solved smaller ones (D8 field marching).
-        groups: dict[tuple[float, float, float], list[int]] = {}
-        for i in range(n):
-            key = (Hx_list[i], Hy_list[i], wl_list[i])
-            groups.setdefault(key, []).append(i)
-
-        ordered_keys = sorted(groups, key=lambda k: k[0] ** 2 + k[1] ** 2)
-
-        order_parts: list[list[int]] = []
-        x_parts: list[Any] = []
-        y_parts: list[Any] = []
-        z_parts: list[Any] = []
-        L_parts: list[Any] = []
-        M_parts: list[Any] = []
-        N_parts: list[Any] = []
-        field_reports: list[RobustFieldReport] = []
-        num_converged_total = 0
-
-        def _finalize_report() -> None:
-            """Assemble the aggregate report from the field reports so far."""
-            polishes = [fr.final_polish for fr in field_reports]
-            self.last_report = RobustSolveReport(
-                field_reports=tuple(field_reports),
-                num_rays=n,
-                num_converged=num_converged_total,
-                converged=num_converged_total == n,
-                seed_residual=max(
-                    (p.seed_residual for p in polishes), default=float("inf")
-                ),
-                final_residual=max(
-                    (p.final_residual for p in polishes), default=float("inf")
-                ),
-                final_polish_iterations=max(
-                    (p.iterations for p in polishes), default=0
-                ),
-                fallback_used=guess_failed
-                or any(fr.fallback_used for fr in field_reports),
-            )
-
-        for key in ordered_keys:
-            idx = groups[key]
-            Hxk, Hyk, wlk = key
+        for group in call.groups:
+            idx = group.rays
+            Hxk, Hyk, wlk = group.Hx, group.Hy, group.wavelength
 
             used_cached_map = False
             calibration: _CalibrationRecord | None = None
@@ -520,7 +563,7 @@ class RobustRayAimer(BaseRayAimer):
                             num_rays=len(idx),
                             num_converged=0,
                         )
-                    field_reports.append(
+                    call.field_reports.append(
                         RobustFieldReport(
                             Hx=Hxk,
                             Hy=Hyk,
@@ -533,13 +576,13 @@ class RobustRayAimer(BaseRayAimer):
                             fallback_used=True,
                         )
                     )
-                    _finalize_report()
+                    self.last_report = call.report()
                     raise
                 self._cache.put(Hxk, Hyk, wlk, pmap)
 
-            Px_g = Px[idx]
-            Py_g = Py[idx]
-            wl_g = wl_arr[idx]
+            Px_g = call.Px[idx]
+            Py_g = call.Py[idx]
+            wl_g = call.wavelengths[idx]
 
             x0, y0, z0, L0, M0, N0 = pmap.seed(Px_g, Py_g)
             tx = Px_g * r_stop
@@ -549,8 +592,7 @@ class RobustRayAimer(BaseRayAimer):
                 x0, y0, z0, L0, M0, N0, wl_g, stop_idx, is_inf, tx, ty, param=param
             )
 
-            group_converged = int(be.to_numpy(converged).reshape(-1).sum())
-            num_converged_total += group_converged
+            call.num_converged += int(be.to_numpy(converged).reshape(-1).sum())
 
             if calibration is None:
                 strategy = "cached_map"
@@ -559,7 +601,7 @@ class RobustRayAimer(BaseRayAimer):
                 strategy = calibration.chief_strategy
                 probe_fallbacks = calibration.edge_probe_fallbacks
 
-            field_reports.append(
+            call.field_reports.append(
                 RobustFieldReport(
                     Hx=Hxk,
                     Hy=Hyk,
@@ -569,7 +611,7 @@ class RobustRayAimer(BaseRayAimer):
                     used_cached_map=used_cached_map,
                     edge_probe_fallbacks=probe_fallbacks,
                     calibration_used=calibration is not None,
-                    fallback_used=guess_failed
+                    fallback_used=call.guess_failed
                     or strategy in ("marching", "scan")
                     or probe_fallbacks > 0
                     or polish.fallback_used,
@@ -579,7 +621,7 @@ class RobustRayAimer(BaseRayAimer):
             if not be.any(converged):
                 # Publish the report -- including this field's failed
                 # polish -- before raising, so the failure is inspectable.
-                _finalize_report()
+                self.last_report = call.report()
                 raise ValueError(
                     "RobustRayAimer: every ray failed to converge for field "
                     f"(Hx={Hxk}, Hy={Hyk}); check the system configuration."
@@ -587,40 +629,13 @@ class RobustRayAimer(BaseRayAimer):
 
             # Renormalize direction cosines.
             norm = be.sqrt(L**2 + M**2 + N**2)
-            L = L / norm
-            M = M / norm
-            N = N / norm
-
+            launch = (x, y, z, L / norm, M / norm, N / norm)
             # Graceful per-ray failure: non-converged rays -> NaN.
-            x = be.where(converged, x, be.nan)
-            y = be.where(converged, y, be.nan)
-            z = be.where(converged, z, be.nan)
-            L = be.where(converged, L, be.nan)
-            M = be.where(converged, M, be.nan)
-            N = be.where(converged, N, be.nan)
+            call.add(group, tuple(be.where(converged, v, be.nan) for v in launch))
 
-            order_parts.append(idx)
-            x_parts.append(x)
-            y_parts.append(y)
-            z_parts.append(z)
-            L_parts.append(L)
-            M_parts.append(M)
-            N_parts.append(N)
-
-        order = [i for part in order_parts for i in part]
-        inv_perm = [0] * n
-        for pos, orig in enumerate(order):
-            inv_perm[orig] = pos
-
-        x_out = be.concatenate(x_parts)[inv_perm]
-        y_out = be.concatenate(y_parts)[inv_perm]
-        z_out = be.concatenate(z_parts)[inv_perm]
-        L_out = be.concatenate(L_parts)[inv_perm]
-        M_out = be.concatenate(M_parts)[inv_perm]
-        N_out = be.concatenate(N_parts)[inv_perm]
-
-        _finalize_report()
-        return x_out, y_out, z_out, L_out, M_out, N_out
+        launch = call.launch()
+        self.last_report = call.report()
+        return launch
 
     def _report_for_initial_guess(
         self, fields: tuple, wavelengths: Any
@@ -686,7 +701,7 @@ class RobustRayAimer(BaseRayAimer):
         if param is None:
             param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
         seed = self._chief_seed(Hx, Hy, be.array([wl]))
-        chief, strategy, chief_report = self._solve_chief(
+        chief, strategy, _ = self._solve_chief(
             Hx, Hy, wl, stop_idx, is_inf, seed_map, param, seed=seed
         )
         solved = self._solve_probes(wl, stop_idx, is_inf, r_stop, chief, param)
@@ -694,7 +709,6 @@ class RobustRayAimer(BaseRayAimer):
         probe_fallbacks = sum(int(fell_back) for _, fell_back in solved)
         record = _CalibrationRecord(
             chief_strategy=strategy,
-            chief_report=chief_report,
             edge_probe_fallbacks=probe_fallbacks,
         )
         chief_offset = None
