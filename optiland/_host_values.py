@@ -6,8 +6,9 @@ radius is infinite, and whether a medium absorbs (``any(k > 0)``). On a CUDA
 device, each check copies the value to the host, and the copy waits until
 the device has done all queued work (a CUDA synchronization).
 
-``SurfaceGroup`` opens a host-value scope (``host_scope``) around the
-generic trace when the rays are on a CUDA device. The scope copies these
+A full trace opens a host-value scope (``host_scope``) around the generic
+loop when the rays are on a CUDA device (``_loop_with_host_copies`` in
+``optiland.surfaces._trace_paths``). The scope copies these
 values to the host in one device-to-host copy, and the checks read the
 copies (``host`` and ``absorbs``). The checks take the same branches, so the
 results and the gradients do not change.
