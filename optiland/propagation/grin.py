@@ -258,8 +258,6 @@ def _rk4_step(
 
 def _entrance(surface: Surface) -> Surface:
     """Returns the surface where the medium before ``surface`` starts."""
-    from optiland.interactions.phase_interaction_model import PhaseInteractionModel
-
     previous = surface.previous_surface
     if getattr(previous, "geometry", None) is None:
         raise NotImplementedError(
@@ -267,7 +265,7 @@ def _entrance(surface: Surface) -> Surface:
             "forward sequence."
         )
     for face in (previous, surface):
-        if isinstance(face.interaction_model, PhaseInteractionModel):
+        if getattr(face.interaction_model, "interaction_type", None) == "phase":
             raise NotImplementedError(
                 "Phase surfaces bounding a GRIN medium are not supported."
             )
