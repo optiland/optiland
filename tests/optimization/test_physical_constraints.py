@@ -184,3 +184,34 @@ def test_constraint_mode_with_scipy_raises(set_test_backend):
     problem.add_physical_constraints(lens, min_center_air=0.1)
     with pytest.raises(ConfigurationError, match="hard constraints"):
         LeastSquares(problem).optimize(maxiter=6, method_choice="trf")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="gh-1413: edge limits keep the semi-apertures of the aperture they "
+    "were first filled at, so a wider beam is measured against the old one",
+)
+def test_edge_limits_follow_a_later_aperture_change(set_test_backend):
+    """A limit built after ``set_aperture`` must see the beam that draws now.
+
+    The limits were first built at EPD 7, which fills the semi-apertures. Opening
+    the aperture to EPD 14 widens the beam, so the glass edges that were 1.8 mm
+    at EPD 7 are about 0.06 mm. Because the stored semi-apertures are only
+    filled when they are ``None``, a second limit still reports the EPD-7 edges
+    and passes a 0.8 mm minimum that the lens no longer meets.
+    """
+    lens = CookeTriplet()
+    lens.set_aperture("EPD", 7.0)
+    first = OptimizationProblem()
+    first.add_physical_constraints(lens, min_edge_glass=0.8, mode="penalty")
+    before = {op.input_data["surface_number"]: float(op.value) for op in first.operands}
+
+    lens.set_aperture("EPD", 14.0)
+
+    second = OptimizationProblem()
+    second.add_physical_constraints(lens, min_edge_glass=0.8, mode="penalty")
+    after = {op.input_data["surface_number"]: float(op.value) for op in second.operands}
+
+    assert before[1] > 0.8, "the EPD-7 edges should satisfy the limit"
+    assert after[1] < 0.8, "the EPD-14 edges break the limit and must be seen"
+    assert after[5] < 0.8
