@@ -771,13 +771,19 @@ class RobustRayAimer(BaseRayAimer):
             seed = self._chief_seed(Hx, Hy, wl_a)
         px0, py0, pz0, pL0, pM0, pN0 = seed
 
+        # A stop miss just below the tolerance can still be a large part of the
+        # image height of a near-axis chief ray, so both solves below take extra
+        # steps after they meet it. A warm start is already close, so one step is
+        # enough; the cold solve gets two.
+        target = (wl_a, stop_idx, is_inf, tx, ty)
+
         if seed_map is not None:
             x0, y0, z0, L0, M0, N0 = _carry_to_seed(
                 param, seed, seed_map.base, seed_map.chief_offset
             )
 
             x, y, z, L, M, N, converged, _, report = self._iterative._solve_core(
-                x0, y0, z0, L0, M0, N0, wl_a, stop_idx, is_inf, tx, ty, param=param
+                x0, y0, z0, L0, M0, N0, *target, param=param, extra_steps=1
             )
             self._last_chief_failure_report = report
             if be.any(converged):
@@ -792,7 +798,7 @@ class RobustRayAimer(BaseRayAimer):
                 return launch, "warm_map", report
 
         x, y, z, L, M, N, converged, _, report = self._iterative._solve_core(
-            px0, py0, pz0, pL0, pM0, pN0, wl_a, stop_idx, is_inf, tx, ty, param=param
+            px0, py0, pz0, pL0, pM0, pN0, *target, param=param, extra_steps=2
         )
         self._last_chief_failure_report = report
         if be.any(converged):

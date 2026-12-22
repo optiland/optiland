@@ -209,6 +209,7 @@ class IterativeRayAimer(BaseRayAimer):
         tx: Any,
         ty: Any,
         param: LaunchParameterization | None = None,
+        extra_steps: int = 0,
     ) -> tuple:
         """Run :meth:`_solve_loop` and give its result the derivative.
 
@@ -219,9 +220,11 @@ class IterativeRayAimer(BaseRayAimer):
         seed = (x, y, z, L, M, N)
         args = (wavelengths, stop_idx, is_inf, tx, ty, param)
         if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
-            return self._solve_loop(*seed, *args)
+            return self._solve_loop(*seed, *args, extra_steps=extra_steps)
         with torch.no_grad():
-            *launch, converged, had_initial_nan, report = self._solve_loop(*seed, *args)
+            *launch, converged, had_initial_nan, report = self._solve_loop(
+                *seed, *args, extra_steps=extra_steps
+            )
         launch = self._implicit_correction(seed, launch, converged, *args)
         return *launch, converged, had_initial_nan, report
 
@@ -239,6 +242,7 @@ class IterativeRayAimer(BaseRayAimer):
         tx: Any,
         ty: Any,
         param: LaunchParameterization | None = None,
+        extra_steps: int = 0,
     ) -> tuple:
         """Core 2-DOF Newton/Broyden solve against an arbitrary local-stop
         target, without raising.
@@ -265,6 +269,10 @@ class IterativeRayAimer(BaseRayAimer):
             tx, ty: Target local-stop coordinates for each ray.
             param: Optional prebuilt launch parameterization; built from
                 the optic's entry frame when omitted.
+            extra_steps: Number of Newton steps to take once every ray meets
+                the tolerance (default 0), on top of ``max_iter``. A step is
+                kept only if it reduces the error, so converged rays stay
+                converged.
 
         Returns:
             tuple: ``(x, y, z, L, M, N, converged, had_initial_nan,
@@ -322,10 +330,17 @@ class IterativeRayAimer(BaseRayAimer):
         converged = ex**2 + ey**2 < tol_sq
         self.last_iterations = 0
 
-        for _iter_idx in range(self.max_iter):
+        for _iter_idx in range(self.max_iter + extra_steps):
             # Check convergence
             error_sq = ex**2 + ey**2
             converged = error_sq < tol_sq
+
+            if extra_steps > 0 and be.all(converged) and be.any(error_sq > 0.0):
+                # Refine once more: a miss below the tolerance can still
+                # matter, e.g. for a near-axis chief ray. A zero miss cannot
+                # improve and would only cost the rejected line search.
+                extra_steps -= 1
+                converged = be.zeros(num_rays) > 0.0
 
             if be.all(converged):
                 break

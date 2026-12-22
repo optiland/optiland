@@ -868,6 +868,54 @@ def test_distortion_robust_aiming_is_finite_and_matches_iterative(
     assert_allclose(values, be.to_numpy(iterative.data[0]), rtol=1e-7, atol=1e-8)
 
 
+def _with_stop_shift(lens, stop_dy):
+    optic = lens()
+    optic.surfaces[optic.surfaces.stop_index].geometry.cs.y = stop_dy
+    return optic
+
+
+@pytest.mark.parametrize(
+    "stop_dy, Hy", [(0.0, 1e-8), (0.0, 1e-7), (0.05, 1e-8)]
+)
+def test_robust_aimer_near_axis_chief_moves_by_the_exact_amount(
+    set_test_backend, stop_dy, Hy
+):
+    """After the axis field, a field very close to it has a chief ray that
+    moves by a tiny amount. At the default tolerance the aimer must still get
+    that amount right, also with a decentered stop."""
+    optic = _with_stop_shift(CookeTriplet, stop_dy)
+    optic.ray_tracer.set_aiming("robust")
+    y0 = _chief_height_y(optic, 0.0)
+    shift = _chief_height_y(optic, Hy) - y0
+
+    reference = _with_stop_shift(CookeTriplet, stop_dy)
+    reference.ray_tracer.set_aiming("iterative", max_iter=50, tol=1e-12)
+    ref_shift = _chief_height_y(reference, Hy) - _chief_height_y(reference, 0.0)
+    assert_allclose(shift, ref_shift, rtol=1e-6, atol=0.0)
+
+
+@pytest.mark.parametrize(
+    "lens, stop_dy",
+    [(CookeTriplet, 0.0), (CookeTriplet, 0.05), (ReverseTelephoto, 0.01)],
+)
+def test_distortion_robust_default_tolerance_matches_tight_tolerance(
+    set_test_backend, lens, stop_dy
+):
+    """Distortion fits its plate scale on a field of 1e-10, so a stop miss
+    just below the default tolerance must not reach the result."""
+    default = _with_stop_shift(lens, stop_dy)
+    default.ray_tracer.set_aiming("robust")
+    tight = _with_stop_shift(lens, stop_dy)
+    tight.ray_tracer.set_aiming("robust", max_iter=50, tol=1e-10)
+    values = be.to_numpy(
+        Distortion(default, wavelengths="primary", num_points=4).data[0]
+    )
+    reference = be.to_numpy(
+        Distortion(tight, wavelengths="primary", num_points=4).data[0]
+    )
+    assert_allclose(values, reference, rtol=0.0, atol=1e-3)
+
+
 @pytest.mark.parametrize(
     "build",
     [ReverseTelephoto, _issue_613_reproducer, UVProjectionLens],
