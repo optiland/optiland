@@ -33,6 +33,8 @@ class ThicknessVariable(VariableBehavior):
 
     """
 
+    _moves_later_surfaces = True
+
     def __init__(self, optic, surface_number, scaler=None, **kwargs):
         if scaler is None:
             scaler = LinearScaler(factor=1 / 10.0, offset=-1.0)

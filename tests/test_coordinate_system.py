@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.coordinate_system import CoordinateSystem
+from optiland.coordinate_system import CoordinateSystem, transform
+from optiland.geometries import Plane
 from optiland.rays import RealRays
 
 from .utils import assert_allclose
@@ -317,3 +320,23 @@ def test_coordinate_system_from_dict(set_test_backend):
     assert cs.ry == 0.0
     assert cs.rz == 0.0
     assert cs.reference_cs is None
+
+
+def test_transform_accepts_scalars(set_test_backend):
+    # A quarter turn about x maps local y to global z and local z to global -y.
+    cs = CoordinateSystem(x=1.0, y=2.0, z=3.0, rx=np.pi / 2)
+    surface = SimpleNamespace(geometry=Plane(cs))
+    # be.isscalar knows Python floats on NumPy, but only 0-d tensors on torch.
+    scalar = be.array if be.get_backend() == "torch" else float
+
+    point = [scalar(v) for v in (0.5, 0.25, 0.0)]
+    x, y, z = transform(*point, surface, is_global=False)
+    assert_allclose(x, [1.5])
+    assert_allclose(y, [2.0])
+    assert_allclose(z, [3.25])
+
+    point = [scalar(v) for v in (1.5, 2.0, 3.25)]
+    x, y, z = transform(*point, surface, is_global=True)
+    assert_allclose(x, [0.5])
+    assert_allclose(y, [0.25])
+    assert_allclose(z, [0.0], atol=1e-6)

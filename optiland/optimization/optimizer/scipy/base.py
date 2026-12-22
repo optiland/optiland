@@ -13,9 +13,10 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING, Any
 
+from scipy import optimize
+
 import optiland.backend as be
 from optiland.optimization.failure import reject_hard_constraints
-from scipy import optimize
 
 from ..base import BaseOptimizer
 from ..live_plotter import LiveOptimizationPlotter

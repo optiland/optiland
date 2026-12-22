@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 import optiland.backend as be
+from optiland.geometries.base import _aperture_aware_distance
 from optiland.propagation.base import BasePropagationModel
 
 if TYPE_CHECKING:
@@ -147,8 +148,6 @@ class GRINPropagation(BasePropagationModel):
         self, rays: RealRays, surface: Surface, record: bool
     ) -> list[_Vector] | None:
         """Integrates rays onto ``surface``; optionally returns sampled points."""
-        from optiland.surfaces.standard_surface import _aperture_aware_distance
-
         entrance = _entrance(surface)
         medium = _medium(entrance)
         to_surface = _frame_map(entrance, surface)
@@ -259,8 +258,6 @@ def _rk4_step(
 
 def _entrance(surface: Surface) -> Surface:
     """Returns the surface where the medium before ``surface`` starts."""
-    from optiland.interactions.phase_interaction_model import PhaseInteractionModel
-
     previous = surface.previous_surface
     if getattr(previous, "geometry", None) is None:
         raise NotImplementedError(
@@ -268,7 +265,7 @@ def _entrance(surface: Surface) -> Surface:
             "forward sequence."
         )
     for face in (previous, surface):
-        if isinstance(face.interaction_model, PhaseInteractionModel):
+        if getattr(face.interaction_model, "interaction_type", None) == "phase":
             raise NotImplementedError(
                 "Phase surfaces bounding a GRIN medium are not supported."
             )

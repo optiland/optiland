@@ -7,11 +7,11 @@ import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+from scipy import optimize
 
 import optiland.backend as be
 from optiland import _epoch
 from optiland.optimization.failure import reject_hard_constraints
-from scipy import optimize
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric

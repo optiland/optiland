@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from scipy.optimize import minimize_scalar
+
 from optiland.optimization.failure import reject_hard_constraints
 from optiland.optimization.optimizer.base import BaseOptimizer
-from scipy.optimize import minimize_scalar
 
 from ..live_plotter import LiveOptimizationPlotter
 

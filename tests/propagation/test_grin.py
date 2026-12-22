@@ -6,8 +6,10 @@ import numpy as np
 import pytest
 
 from optiland import backend as be
+from optiland.interactions.phase_interaction_model import PhaseInteractionModel
 from optiland.materials import BaseMaterial, GradientMaterial, IdealMaterial
 from optiland.optic import Optic
+from optiland.phase.radial import RadialPhaseProfile
 from optiland.propagation.grin import GRINPropagation
 from optiland.rays.real_rays import RealRays
 
@@ -163,6 +165,17 @@ def test_non_gradient_medium_is_rejected(set_test_backend):
     material = IdealMaterial(1.5, propagation_model=GRINPropagation())
     optic = _optic(material, 5.0)
     with pytest.raises(TypeError, match="index_and_gradient"):
+        optic.trace_generic(0.0, 0.0, be.array([0.0]), be.array([0.5]), 0.55)
+
+
+@pytest.mark.parametrize("face", [1, 2])
+def test_phase_surface_at_either_face_is_rejected(set_test_backend, face):
+    optic = _rod()
+    surface = optic.surfaces[face]
+    surface.interaction_model = PhaseInteractionModel(
+        surface, RadialPhaseProfile(coefficients=[0.1]), is_reflective=False
+    )
+    with pytest.raises(NotImplementedError, match="Phase surfaces"):
         optic.trace_generic(0.0, 0.0, be.array([0.0]), be.array([0.5]), 0.55)
 
 
