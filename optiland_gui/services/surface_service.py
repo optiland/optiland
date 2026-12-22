@@ -627,9 +627,15 @@ class SurfaceService:
             manager.notify(message, "error")
 
     def _swap_interaction_model(
-        self, surface: object, target: str, focal_length: float | None
+        self, surface: object, target: str, kwargs: dict
     ) -> None:
-        """Replace the interaction model, keeping reflectivity, coating, BSDF."""
+        """Replace the interaction model, keeping reflectivity, coating, BSDF.
+
+        Args:
+            surface: The surface to change.
+            target: Key of the new interaction model.
+            kwargs: The start values of the new surface type.
+        """
         from optiland.surfaces.factories.interaction_model_factory import (
             InteractionModelFactory,
         )
@@ -641,7 +647,8 @@ class SurfaceService:
             is_reflective=bool(old.is_reflective),
             coating=getattr(old, "coating", None),
             bsdf=getattr(old, "bsdf", None),
-            focal_length=focal_length,
+            focal_length=kwargs.get("f"),
+            phase_profile=kwargs.get("phase_profile"),
         )
 
     def set_surface_type(self, row: int, new_type: str) -> bool:
@@ -690,7 +697,7 @@ class SurfaceService:
             current = getattr(surface.interaction_model, "interaction_type", "")
             target = interaction_for(new_type, current)
             if target is not None:
-                self._swap_interaction_model(surface, target, kwargs.get("f"))
+                self._swap_interaction_model(surface, target, kwargs)
             if hasattr(new_geo, "fit_surface") and getattr(new_geo, "P", 1) is None:
                 new_geo.fit_surface()
 

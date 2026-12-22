@@ -14,14 +14,12 @@ from optiland.surfaces.factories.geometry_configs import (
     config_registry,
     descriptor_for_type,
 )
+from optiland.surfaces.factories.surface_factory import SurfaceFactory
 
 #: Semi-diameter assumed when the surface has none yet.
 FALLBACK_SEMI_DIAMETER = 10.0
 
 DEFAULT_INTERACTION = "refractive_reflective"
-
-#: Surface types that force a particular interaction model.
-FORCED_INTERACTION = {"paraxial": "thin_lens", "grating": "diffractive"}
 
 
 class SurfaceTypeError(ValueError):
@@ -92,10 +90,10 @@ def interaction_for(new_type: str, current: str) -> str | None:
     Returns:
         The interaction type to switch to, or ``None`` to keep the model.
     """
-    forced = FORCED_INTERACTION.get(new_type)
+    forced = SurfaceFactory.forced_interaction(new_type)
     if forced is not None:
         return None if current == forced else forced
-    if current in FORCED_INTERACTION.values():
+    if any(SurfaceFactory.forced_interaction(t) == current for t in config_registry):
         return DEFAULT_INTERACTION
     return None
 
@@ -119,7 +117,7 @@ def infer_surface_type(surface: Any) -> str | None:
     for surface_type in config_registry:
         descriptor = descriptor_for_type(surface_type)
         if descriptor.by_interaction:
-            if FORCED_INTERACTION.get(surface_type) == interaction:
+            if SurfaceFactory.forced_interaction(surface_type) == interaction:
                 return surface_type
         elif by_geometry is None and geometry in descriptor.geometries:
             by_geometry = surface_type
