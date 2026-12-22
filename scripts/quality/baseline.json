@@ -5,6 +5,12 @@
    "metric": "SLF001",
    "limit": 1,
    "reason": "Moved unchanged from surfaces/standard_surface.py, which drops by one: _aperture_aware_distance caches its capability check on the surface."
+  },
+  {
+   "path": "optiland/surfaces/_trace_paths.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "Moved unchanged from surfaces/surface_group.py, which drops by one: _host_value_scope asks the material whether the epoch memoizes k."
   }
  ],
  "counts": {
@@ -859,8 +865,8 @@
   "optiland/surfaces/surface_group.py": {
    "C901": 1,
    "PLR0913": 1,
-   "SLF001": 4,
-   "lines": 1122
+   "SLF001": 3,
+   "lines": 1067
   },
   "optiland/surfaces/surface_group.py::SurfaceGroup": {
    "lines": 1015
