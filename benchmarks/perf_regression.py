@@ -738,6 +738,126 @@ def _freeform_trace(family: str, device: str | None = None) -> Operation | None:
     return _synchronized(op) if device == "cuda" else op
 
 
+def scenario_glass_finder_triplet() -> Operation | None:
+    """GUI glass finder: triplet search over six catalogs for a Cooke triplet.
+
+    It needs the ``gui`` extra, which the CI job does not install, so it shows
+    n/a there.
+    """
+    import warnings
+    from importlib.util import find_spec
+
+    if find_spec("PySide6") is None:
+        return None
+    from optiland.materials import GlassTable
+    from optiland.samples.objectives import CookeTriplet
+    from optiland_gui.services import glass_finder
+    from optiland_gui.services.materials_model import FinderRequest, Palette
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = CookeTriplet()
+    table = GlassTable.load()
+    catalogs = ("schott", "ohara", "hoya", "cdgm", "hikari", "sumita")
+    request = FinderRequest((1, 3, 5), 0, Palette(catalogs=catalogs), 20)
+
+    def op():
+        glass_finder.run_finder(optic, request, table)
+
+    return op
+
+
+def scenario_nsq_caustic_optimization() -> Operation | None:
+    """Torch CPU: Adam steps of a non-sequential B-spline caustic design.
+
+    A B-spline back face (4x4 coefficients) focuses 2000 rays onto a blob on
+    a 16x16 detector. Each call builds the problem again, so each call starts
+    from the flat design.
+    """
+    if not _use_torch(grad=True):
+        return None
+    import numpy as np
+
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.geometries import BSplineSagGeometry
+    from optiland.nonsequential import (
+        CollimatedSourceConfig,
+        IrradianceDetectorConfig,
+        LensConfig,
+        NSQOptimizationProblem,
+        NSQScene,
+        Spectrum,
+        SurfaceConfig,
+        target_irradiance_loss,
+    )
+
+    def blob(ny, nx):
+        y, x = np.mgrid[:ny, :nx]
+        r2 = ((x - 0.35 * nx) / (0.15 * nx)) ** 2
+        r2 += ((y - 0.5 * ny) / (0.15 * ny)) ** 2
+        return np.exp(-0.5 * r2) + 0.05
+
+    def scene(params, stage):
+        geometry = BSplineSagGeometry(
+            CoordinateSystem(),
+            radius=float("inf"),
+            domain=(-7.0, 7.0, -7.0, 7.0),
+            coefficients=params["c"],
+            aperture_radius=6.0,
+            tol=1e-7,
+            max_iter=20,
+        )
+        nsq = NSQScene()
+        nsq.add_source(
+            "S",
+            CoordinateSystem(z=-5.0),
+            CollimatedSourceConfig(
+                spectrum=Spectrum.monochromatic(0.55),
+                total_flux=1.0,
+                aperture_radius=4.0,
+            ),
+        )
+        nsq.add_lens(
+            "L",
+            CoordinateSystem(z=0.0),
+            LensConfig(
+                r1=1e6,
+                r2=-50.0,
+                thickness=5.0,
+                material="N-BK7",
+                front_aperture_radius=6.0,
+                back=SurfaceConfig(geometry=geometry),
+            ),
+        )
+        nsq.add_detector(
+            "D",
+            CoordinateSystem(z=60.0),
+            IrradianceDetectorConfig(
+                width=16.0,
+                height=16.0,
+                num_pixels_x=16,
+                num_pixels_y=16,
+                splat="gaussian",
+                splat_sigma=1.0,
+            ),
+        )
+        return nsq
+
+    def op():
+        problem = NSQOptimizationProblem(
+            scene,
+            {"c": np.zeros((4, 4))},
+            lambda result: target_irradiance_loss(result, "D", blob),
+            num_rays=2000,
+            resolution=16,
+            seed_schedule="fresh",
+            seed=0,
+        )
+        problem.run(steps=3, lr=0.05)
+
+    return op
+
+
 SCENARIOS = {
     "surfaces_trace_spherical": scenario_surfaces_trace_spherical,
     "surfaces_trace_conic_oap": scenario_surfaces_trace_conic_oap,
@@ -756,6 +876,8 @@ SCENARIOS = {
     "torch_cpu_fwd_bwd": scenario_torch_cpu_fwd_bwd,
     "cuda_trace_nograd": scenario_cuda_trace_nograd,
     "cuda_fwd_bwd": scenario_cuda_fwd_bwd,
+    "glass_finder_triplet": scenario_glass_finder_triplet,
+    "nsq_caustic_optimization": scenario_nsq_caustic_optimization,
     # Newton-Raphson freeform surfaces: one singlet per surface type, on NumPy,
     # Torch CPU and CUDA.
     **{f"surfaces_trace_{f}": partial(_freeform_trace, f) for f in _FREEFORMS},
@@ -772,6 +894,7 @@ TIMED_CALLS = {
     "cuda_trace_nograd": 5,  # GPU work from the display
     "torch_cpu_fwd_bwd": 3,  # Torch CPU thread scheduling
     "cuda_fwd_bwd": 3,  # GPU work from the display
+    "nsq_caustic_optimization": 3,  # Torch CPU thread scheduling
     **{f"torch_cpu_trace_{f}": 5 for f in _FREEFORMS},  # as torch_cpu_trace_nograd
     **{f"cuda_trace_{f}": 5 for f in _FREEFORMS},  # as cuda_trace_nograd
 }

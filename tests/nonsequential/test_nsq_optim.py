@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 import numpy as np
 import pytest
 
@@ -320,9 +318,6 @@ def test_caustic_converges_on_coarse_target(torch_backend):
     """CI-light caustic: coefficient grid 4x4, 16x16 target, 2e3 rays, 25 Adam steps."""
     prob = _problem(num_rays=2000, resolution=16, seed_schedule="fresh", seed=0)
     initial = prob.evaluate(seed=123)
-    t0 = time.perf_counter()
     prob.run(steps=25, lr=0.05)
-    wall = time.perf_counter() - t0
     final = prob.evaluate(seed=123)  # same fresh seed, so a like-for-like score
     assert initial / final >= 3.0, (initial, final)
-    assert wall <= 30.0, wall

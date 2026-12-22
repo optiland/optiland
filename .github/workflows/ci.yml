@@ -36,6 +36,16 @@ jobs:
       - uses: ./.github/actions/setup
       - run: uv run --frozen --only-group dev ruff format --check .
 
+  quality:
+    # Import layering (pyproject.toml) and the ratchet (scripts/quality).
+    runs-on: ubuntu-latest
+    needs: [lock_file]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: uv run --frozen --only-group dev lint-imports
+      - run: uv run --frozen --only-group dev python scripts/quality/ratchet.py
+
   typing:
     runs-on: ubuntu-latest
     needs: [lock_file]
