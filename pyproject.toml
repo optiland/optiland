@@ -227,7 +227,7 @@ layers = [
     "optimization : thin_film",
     "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics",
     "surfaces : raytrace : paraxial : aberrations : optic : pickup : solves : sources : sequences",
-    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment",
+    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment : colorimetry",
     "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
 ]
 ignored_imports = [

@@ -5,8 +5,9 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING, Any
 
-from optiland.optimization.failure import reject_hard_constraints
 from scipy import optimize
+
+from optiland.optimization.failure import reject_hard_constraints
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
