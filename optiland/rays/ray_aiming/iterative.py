@@ -391,18 +391,7 @@ class IterativeRayAimer(BaseRayAimer):
                 still_bad = be.logical_and(be.logical_not(solve.valid), needs_ladder)
                 if bool(be.any(still_bad)):
                     fallback_used = True
-                    wl_mean = (
-                        be.mean(wavelengths)
-                        if hasattr(wavelengths, "__len__")
-                        else wavelengths
-                    )
-                    j_par = float(
-                        be.to_numpy(
-                            self._get_paraxial_jacobian(
-                                float(wl_mean), stop_idx, is_inf
-                            )
-                        ).ravel()[0]
-                    )
+                    j_par = self._mean_paraxial_jacobian(wavelengths, stop_idx, is_inf)
                     sub_idx = idx[still_bad]
                     J11[sub_idx] = j_par
                     J22[sub_idx] = j_par
@@ -740,14 +729,7 @@ class IterativeRayAimer(BaseRayAimer):
         fallback = be.logical_not(finite)
         if bool(be.any(fallback)):
             num_rays = len(bound.x0)
-            wl_mean = (
-                be.mean(wavelengths) if hasattr(wavelengths, "__len__") else wavelengths
-            )
-            j_par = float(
-                be.to_numpy(
-                    self._get_paraxial_jacobian(float(wl_mean), stop_idx, is_inf)
-                ).ravel()[0]
-            )
+            j_par = self._mean_paraxial_jacobian(wavelengths, stop_idx, is_inf)
             j_par_arr = be.full(num_rays, j_par)
             zeros = be.zeros(num_rays)
             J11 = be.where(fallback, j_par_arr, J11)
@@ -756,6 +738,16 @@ class IterativeRayAimer(BaseRayAimer):
             J21 = be.where(fallback, zeros, J21)
         self._last_jacobian_fallback = fallback
         return J11, J12, J21, J22
+
+    def _mean_paraxial_jacobian(
+        self, wavelengths: Any, stop_idx: int, is_inf: bool
+    ) -> float:
+        """Paraxial Jacobian at the mean wavelength, as a plain float."""
+        wl_mean = (
+            be.mean(wavelengths) if hasattr(wavelengths, "__len__") else wavelengths
+        )
+        jacobian = self._get_paraxial_jacobian(float(wl_mean), stop_idx, is_inf)
+        return float(be.to_numpy(jacobian).ravel()[0])
 
     def _get_paraxial_jacobian(
         self, wavelength: float, stop_idx: int, is_inf: bool
