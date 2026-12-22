@@ -19,6 +19,7 @@ from optiland.fileio.zemax.reader._glass import (
     GlassCatalogs,
     catalog_candidates,
     closest_to_line,
+    is_placeholder,
     load_glass_catalogs,
     model_glass_values,
 )
@@ -436,6 +437,12 @@ class ZemaxDataParser:
             self._current_surf_data["index"] = None
             self._current_surf_data["abbe"] = None
 
+        if not self._current_surf_data["model_glass"] and is_placeholder(
+            self._current_surf_data
+        ):
+            self._current_surf_data["index"] = None
+            self._current_surf_data["abbe"] = None
+
     def _resolve_glasses(self) -> None:
         """Replace each surface's glass name with a material.
 
@@ -480,6 +487,7 @@ class ZemaxDataParser:
             raise ValueError(
                 f"Surface {surf_index}: glass {name} is not in the GCAT catalogs "
                 f"{catalogs.names} and the file gives no nd/vd to model it from."
+                " (nd = 1.5, vd = 40 is OpticStudio's placeholder.)"
             )
         if not model:
             warnings.warn(
