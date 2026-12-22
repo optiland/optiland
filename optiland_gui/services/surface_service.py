@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import logging
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.geometries.biconic import BiconicGeometry
@@ -16,13 +17,40 @@ from optiland.materials import IdealMaterial
 from optiland.materials import Material as OptilandMaterial
 from optiland.physical_apertures import RadialAperture
 from optiland.physical_apertures.radial import configure_aperture
+from optiland.surfaces.factories.geometry_configs import (
+    descriptor_for_geometry,
+    descriptor_for_type,
+)
 from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
 from optiland_gui.services.materials_model import GlassKind, GlassRef
 
+if TYPE_CHECKING:
+    from optiland.surfaces.factories.geometry_descriptors import ScalarParameter
+
 logger = logging.getLogger(__name__)
+
+#: Attributes that are written through the optic's updater, by updater method.
+_UPDATER_METHODS = {"radius": "set_radius", "k": "set_conic"}
+
+
+def _shape_column(surface: Any, role: str) -> tuple[Any, ScalarParameter | None]:
+    """Find what the radius or conic column of the lens table shows.
+
+    Args:
+        surface: The surface of one table row.
+        role: ``"radius"`` or ``"conic"``.
+
+    Returns:
+        The object that stores the value, and the parameter. The parameter is
+        ``None`` if the surface type has no such value.
+    """
+    described = descriptor_for_type(surface.surface_type or "")
+    owner = surface.interaction_model if described.by_interaction else surface.geometry
+    vertex = described.vertex or descriptor_for_type("standard").vertex
+    return owner, next((p for p in vertex if p.role == role), None)
 
 
 class SurfaceService:
@@ -35,47 +63,6 @@ class SurfaceService:
         connector: The :class:`~optiland_gui.optiland_connector.OptilandConnector`
             instance that owns this service.
     """
-
-    AVAILABLE_SURFACE_TYPES: list[str] = [
-        "standard",
-        "paraxial",
-        "biconic",
-        "chebyshev",
-        "even_asphere",
-        "odd_asphere",
-        "polynomial",
-        "toroidal",
-        "zernike",
-    ]
-
-    # Map for EXTRA parameters that appear ONLY in the properties box.
-    EXTRA_PARAM_MAP: dict[str, dict[str, str]] = {
-        "BiconicGeometry": {
-            "Radius X": "Rx",
-            "Conic X": "kx",
-        },
-        "ChebyshevPolynomialGeometry": {
-            "Coefficients": "c",
-            "Norm X": "norm_x",
-            "Norm Y": "norm_y",
-        },
-        "EvenAsphere": {"Coefficients": "c"},
-        "OddAsphere": {"Coefficients": "c"},
-        "PolynomialGeometry": {"Coefficients": "c"},
-        "ToroidalGeometry": {
-            "Radius of Rotation (XZ)": "R_rot",
-            "Coefficients YZ": "coeffs_poly_y",
-        },
-        "ZernikePolynomialGeometry": {
-            "Coefficients": "c",
-            "Normalization Radius": "norm_radius",
-        },
-    }
-
-    # Parameters whose value also drives the geometry's primary ``radius``.
-    _RADIUS_LINKED = frozenset(
-        {("BiconicGeometry", "Rx"), ("ToroidalGeometry", "R_rot")}
-    )
 
     def __init__(self, connector: object) -> None:
         self._connector = connector
@@ -109,15 +96,10 @@ class SurfaceService:
             return headers
 
         surface = self._connector._optic.surfaces.surfaces[row]
-        if surface.surface_type == "paraxial":
-            headers[c.COL_RADIUS] = "Focal Length"
-            headers[c.COL_CONIC] = "N/A"
-        elif surface.surface_type == "toroidal":
-            headers[c.COL_RADIUS] = "Radius YZ"
-            headers[c.COL_CONIC] = "Conic YZ"
-        elif surface.surface_type == "biconic":
-            headers[c.COL_RADIUS] = "Radius Y"
-            headers[c.COL_CONIC] = "Conic Y"
+        for column, role in ((c.COL_RADIUS, "radius"), (c.COL_CONIC, "conic")):
+            _, parameter = _shape_column(surface, role)
+            label = "N/A" if parameter is None else parameter.label
+            headers[column] = " ".join(w[:1].upper() + w[1:] for w in label.split())
         return headers
 
     # ------------------------------------------------------------------
@@ -251,16 +233,10 @@ class SurfaceService:
         Returns:
             A formatted radius string, or ``"inf"``.
         """
-        geo = surface.geometry
+        owner, parameter = _shape_column(surface, "radius")
         val = float("inf")
-        if surface.surface_type == "paraxial":
-            val = float(be.to_numpy(self._focal_length(surface)))
-        elif surface.surface_type == "toroidal":
-            val = getattr(geo, "R_yz", val)
-        elif surface.surface_type == "biconic":
-            val = getattr(geo, "Ry", val)
-        else:
-            val = getattr(geo, "radius", val)
+        if parameter is not None:
+            val = float(be.to_numpy(getattr(owner, parameter.attribute, val)))
         return "inf" if val == float("inf") else f"{val:.4f}"
 
     def _get_dynamic_conic_data(self, surface: object) -> str:
@@ -270,18 +246,12 @@ class SurfaceService:
             surface: A surface object from the surface group.
 
         Returns:
-            A formatted conic string, or ``"N/A"`` for paraxial surfaces.
+            A formatted conic string, or ``"N/A"`` if the type has no conic.
         """
-        if surface.surface_type == "paraxial":
+        owner, parameter = _shape_column(surface, "conic")
+        if parameter is None:
             return "N/A"
-        geo = surface.geometry
-        val = 0.0
-        if surface.surface_type == "toroidal":
-            val = getattr(geo, "k_yz", val)
-        elif surface.surface_type == "biconic":
-            val = getattr(geo, "ky", val)
-        elif hasattr(geo, "k"):
-            val = geo.k
+        val = getattr(owner, parameter.attribute, 0.0)
         return f"{val:.4f}"
 
     def _get_thickness_data(self, surface: object) -> str:
@@ -504,19 +474,7 @@ class SurfaceService:
             surface: Target surface object.
             value: New radius value as a string-encoded float.
         """
-        val = float(value)
-        if surface.surface_type == "paraxial":
-            self._set_focal_length(surface, val)
-        elif surface.surface_type == "toroidal":
-            surface.geometry.R_yz = be.array(val)
-            surface.geometry.c_yz = 1.0 / val if val != 0 else 0.0
-        elif surface.surface_type == "biconic":
-            surface.geometry.Ry = be.array(val)
-            surface.geometry.cy = 1.0 / val if val != 0 else 0.0
-        else:
-            optic = self._connector._optic
-            row = optic.surfaces.surfaces.index(surface)
-            optic.updater.set_radius(val, row)
+        self._set_shape_column(surface, "radius", float(value))
 
     def _set_dynamic_conic_data(self, surface: object, value: str) -> None:
         """Set the conic-column value on *surface*, respecting surface type.
@@ -525,17 +483,22 @@ class SurfaceService:
             surface: Target surface object.
             value: New conic value as a string-encoded float.
         """
-        val = float(value)
-        if surface.surface_type == "paraxial":
+        self._set_shape_column(surface, "conic", float(value))
+
+    def _set_shape_column(self, surface: object, role: str, value: float) -> None:
+        """Write the radius or conic column; do nothing if the type has none."""
+        owner, parameter = _shape_column(surface, role)
+        if parameter is None:
             return
-        if surface.surface_type == "toroidal":
-            surface.geometry.k_yz = be.array(val)
-        elif surface.surface_type == "biconic":
-            surface.geometry.ky = be.array(val)
-        elif hasattr(surface.geometry, "k"):
+        attribute = parameter.attribute
+        if parameter.write is not None:
+            parameter.write(owner, value)
+        elif attribute not in _UPDATER_METHODS:
+            setattr(owner, attribute, be.array(value))
+        elif role == "radius" or hasattr(owner, attribute):  # a plane has no conic
             optic = self._connector._optic
             row = optic.surfaces.surfaces.index(surface)
-            optic.updater.set_conic(val, row)
+            getattr(optic.updater, _UPDATER_METHODS[attribute])(value, row)
 
     # ------------------------------------------------------------------
     # Public write API
@@ -607,23 +570,6 @@ class SurfaceService:
             for surface in optic.surfaces.surfaces:
                 ensure_surface_type(surface)
 
-    @staticmethod
-    def _focal_length(surface: object) -> object:
-        """Return the focal length of a paraxial surface (``inf`` if unset)."""
-        model = getattr(surface, "interaction_model", None)
-        if hasattr(model, "f"):
-            return model.f
-        return getattr(surface, "f", float("inf"))
-
-    @staticmethod
-    def _set_focal_length(surface: object, value: float) -> None:
-        """Write the focal length of a paraxial surface."""
-        model = getattr(surface, "interaction_model", None)
-        if hasattr(model, "f"):
-            model.f = be.array(float(value))
-        else:
-            surface.f = float(value)
-
     def _report_error(self, message: str) -> None:
         """Tell the user about a refused operation through the toast system."""
         logger.info("SurfaceService: %s", message)
@@ -631,21 +577,29 @@ class SurfaceService:
         if manager is not None:
             manager.notify(message, "error")
 
-    def _swap_interaction_model(self, surface: object, target: str) -> None:
-        """Replace the interaction model, keeping reflectivity, coating, BSDF."""
+    def _swap_interaction_model(
+        self, surface: object, target: str, kwargs: dict
+    ) -> None:
+        """Replace the interaction model, keeping reflectivity, coating, BSDF.
+
+        Args:
+            surface: The surface to change.
+            target: Key of the new interaction model.
+            kwargs: The start values of the new surface type.
+        """
         from optiland.surfaces.factories.interaction_model_factory import (
             InteractionModelFactory,
         )
 
         old = surface.interaction_model
-        kwargs = {"focal_length": float("inf")} if target == "thin_lens" else {}
         surface.interaction_model = InteractionModelFactory().create(
             parent_surface=surface,
             interaction_type=target,
             is_reflective=bool(old.is_reflective),
             coating=getattr(old, "coating", None),
             bsdf=getattr(old, "bsdf", None),
-            **kwargs,
+            focal_length=kwargs.get("f"),
+            phase_profile=kwargs.get("phase_profile"),
         )
 
     def set_surface_type(self, row: int, new_type: str) -> bool:
@@ -694,7 +648,7 @@ class SurfaceService:
             current = getattr(surface.interaction_model, "interaction_type", "")
             target = interaction_for(new_type, current)
             if target is not None:
-                self._swap_interaction_model(surface, target)
+                self._swap_interaction_model(surface, target, kwargs)
             if hasattr(new_geo, "fit_surface") and getattr(new_geo, "P", 1) is None:
                 new_geo.fit_surface()
 
@@ -838,8 +792,7 @@ class SurfaceService:
     def get_surface_geometry_params(self, row: int) -> dict:
         """Return the extra geometry parameters for the surface properties box.
 
-        Only surfaces with entries in :attr:`EXTRA_PARAM_MAP` return
-        non-empty dicts.
+        A parameter is listed if its descriptor has a ``box_label``.
 
         Args:
             row: LDE row index (Object and Image rows return ``{}``).
@@ -852,33 +805,43 @@ class SurfaceService:
             return {}
         surface = self._connector._optic.surfaces.surfaces[row]
         geometry = surface.geometry
-        geo_class_name = geometry.__class__.__name__
-
-        if surface.surface_type == "biconic" and geo_class_name == "Plane":
+        if self._is_flat_biconic(surface):
             return {"Radius X": float("inf"), "Conic X": 0.0}
+        return {
+            label: getattr(geometry, parameter.attribute)
+            for label, parameter in self._box_parameters(geometry).items()
+        }
 
-        params = {}
-        if geo_class_name in self.EXTRA_PARAM_MAP:
-            for label, attr_name in self.EXTRA_PARAM_MAP[geo_class_name].items():
-                if hasattr(geometry, attr_name):
-                    params[label] = getattr(geometry, attr_name)
-        return params
+    @staticmethod
+    def _is_flat_biconic(surface: object) -> bool:
+        """Whether a biconic surface is still stored as a plane."""
+        return (
+            surface.surface_type == "biconic"
+            and type(surface.geometry).__name__ == "Plane"
+        )
 
-    def _apply_extra_params(
-        self, geometry: object, geo_class_name: str, params_dict: dict
-    ) -> None:
+    @staticmethod
+    def _box_parameters(geometry: object) -> dict:
+        """Parameters of the surface properties box by their name there."""
+        described = descriptor_for_geometry(geometry)
+        parameters = (*described.vertex, described.terms, *described.norms)
+        return {p.box_label: p for p in parameters if p is not None and p.box_label}
+
+    def _apply_extra_params(self, geometry: object, params_dict: dict) -> None:
         """Write each parsable labelled value onto *geometry*; skip bad ones."""
-        names = self.EXTRA_PARAM_MAP[geo_class_name]
+        parameters = self._box_parameters(geometry)
         for label, value_str in params_dict.items():
-            attr_name = names.get(label)
-            if not (attr_name and hasattr(geometry, attr_name)):
+            parameter = parameters.get(label)
+            if parameter is None:
                 continue
             try:
                 new_value = self._parse_param_value(value_str)
-                setattr(geometry, attr_name, be.array(new_value))
-                if (geo_class_name, attr_name) in self._RADIUS_LINKED:
-                    geometry.radius = be.array(new_value)
-            except (ValueError, SyntaxError):
+                write = getattr(parameter, "write", None)
+                if write is not None:
+                    write(geometry, new_value)
+                else:
+                    setattr(geometry, parameter.attribute, be.array(new_value))
+            except (TypeError, ValueError, SyntaxError):
                 continue
 
     def set_surface_geometry_params(self, row: int, params_dict: dict) -> None:
@@ -897,13 +860,10 @@ class SurfaceService:
         old_state = self._connector._capture_optic_state()
         try:
             surface = self._connector._optic.surfaces.surfaces[row]
-            geometry = surface.geometry
-            geo_class_name = geometry.__class__.__name__
-
-            if surface.surface_type == "biconic" and geo_class_name == "Plane":
+            if self._is_flat_biconic(surface):
                 self._update_biconic_geometry(surface, params_dict)
-            elif geo_class_name in self.EXTRA_PARAM_MAP:
-                self._apply_extra_params(geometry, geo_class_name, params_dict)
+            else:
+                self._apply_extra_params(surface.geometry, params_dict)
 
             self._connector._optic.updater.update()
             self._connector._undo_redo_manager.add_state(old_state)

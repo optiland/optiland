@@ -88,10 +88,6 @@ class OptilandConnector(QObject):
 
     DEFAULT_WAVELENGTH_UM = 0.550
 
-    # Kept for backward compatibility; canonical copies live on SurfaceService.
-    AVAILABLE_SURFACE_TYPES = SurfaceService.AVAILABLE_SURFACE_TYPES
-    EXTRA_PARAM_MAP = SurfaceService.EXTRA_PARAM_MAP
-
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------

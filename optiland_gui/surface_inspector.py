@@ -36,6 +36,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland.surfaces.factories.geometry_configs import descriptor_for_type
+
 from .services.surface_parameters import (
     SECTION_APERTURE,
     SECTION_MATERIAL,
@@ -71,19 +73,10 @@ _SECTION_TITLES = {
     SECTION_APERTURE: "Aperture",
 }
 
-#: Dropdown wording for types whose key does not title-case well.
-_TYPE_NAMES = {
-    "forbes_qbfs": "Forbes Q (slope-orthogonal)",
-    "forbes_q2d": "Forbes Q-2D (freeform)",
-    "grid_sag": "Grid sag",
-    "nurbs": "NURBS",
-    "paraxial": "Paraxial (thin lens)",
-}
-
 
 def type_display_name(surface_type: str) -> str:
     """Human readable name of a surface type key for the type dropdown."""
-    return _TYPE_NAMES.get(surface_type, surface_type.replace("_", " ").title())
+    return descriptor_for_type(surface_type).label
 
 
 _COL_LABEL, _COL_VALUE, _COL_MIN, _COL_MAX, _COL_FREE = range(5)

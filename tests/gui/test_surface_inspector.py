@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QCoreApplication
 
+import optiland.backend as be
 from optiland_gui.lens_editor import LensEditor
 from optiland_gui.optimization_panel import OptimizationPanel
 from optiland_gui.services import surface_parameters as sp
@@ -359,3 +361,56 @@ def test_inspector_rebuilds_when_type_changes(qapp, highlighting_connector):
     assert inspector.add_term_button.isVisibleTo(inspector) or True
     connector.set_surface_type(1, "paraxial")
     assert "focal_length" in {d.key for d in inspector.tables["shape"].descriptors}
+
+
+def _sag(connector, x, y):
+    geometry = connector.get_optic().surfaces[1].geometry
+    return float(be.to_numpy(geometry.sag(be.array(x), be.array(y))))
+
+
+@pytest.mark.parametrize(
+    ("surface_type", "box_label", "key"),
+    [
+        ("biconic", "Radius X", "radius_x"),
+        ("toroidal", "Radius of Rotation (XZ)", "radius_rot"),
+    ],
+)
+def test_properties_box_and_inspector_write_the_same_surface(
+    qapp, highlighting_connector, surface_type, box_label, key
+):
+    connector = highlighting_connector
+    connector.set_surface_type(1, surface_type)
+    results = []
+    for edit in (
+        lambda: connector.set_surface_geometry_params(1, {box_label: "25"}),
+        lambda: connector.set_surface_parameter(1, key, 25.0),
+    ):
+        edit()
+        radius = float(be.to_numpy(connector.get_optic().surfaces.radii[1]))
+        results.append((_sag(connector, 5.0, 0.0), radius))
+        connector.undo()
+    assert results[0] == pytest.approx(results[1])
+
+
+def test_toroidal_radius_edit_reaches_the_first_order_model(
+    qapp, highlighting_connector
+):
+    connector = highlighting_connector
+    connector.set_surface_type(1, "toroidal")
+    connector.set_surface_data(1, connector.COL_RADIUS, "30")
+    toroidal = float(connector.get_optic().paraxial.f2())
+    connector.set_surface_type(1, "standard")
+    assert _value(connector, 1, "radius") == pytest.approx(30.0)
+    assert float(connector.get_optic().paraxial.f2()) == pytest.approx(toroidal)
+
+
+def test_new_grating_has_a_period_in_micrometres_that_can_be_traced(
+    qapp, highlighting_connector
+):
+    connector = highlighting_connector
+    connector.set_surface_type(1, "grating")
+    period = _descriptor(connector, 1, "grating_period")
+    assert period.unit == "µm"
+    assert period.value(connector.get_optic()) == pytest.approx(10.0)
+    rays = connector.get_optic().trace(0, 0, 0.55, 3, "line_y")
+    assert np.all(np.isfinite(be.to_numpy(rays.M)))

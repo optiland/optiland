@@ -82,6 +82,10 @@ the one behind the previous surface, so the two cannot disagree.
 To add a new kind of surface you normally write one new part, not a new
 ``Surface`` class. See :doc:`extension_recipes`.
 
+What a surface type is called, and which parameters it has, stands in its
+``GeometryDescriptor`` (``surfaces/factories/geometry_descriptors.py``). The GUI
+reads it from there.
+
 What happens when you trace a ray
 ---------------------------------
 
