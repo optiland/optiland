@@ -43,12 +43,12 @@ REFERENCE_ONLY_KINDS: frozenset[str] = frozenset({"sag_newton"})
 # field would become redundant -- it has not been folded in yet.
 ComponentKind = Literal["refractive", "reflective", "absorbing"]
 
-EmitterKind = Literal["point", "collimated", "extended"]
+EmitterKind = Literal["point", "collimated", "extended", "ies"]
 
 SensorKind = Literal["irradiance", "spectral", "far_field", "ray_database"]
 
 
-IR_SCHEMA_VERSION: int = 4
+IR_SCHEMA_VERSION: int = 6
 """Current :class:`SceneIR` schema version.
 
 Bumped on any field change to the IR dataclasses; each bump gets a line in
@@ -188,6 +188,10 @@ class EmitterIR:
         to_world: ``(4, 4)`` homogeneous local -> global transform.
         params: Kind-specific parameters, including ``total_flux`` and the
             ``spectrum`` dict (``{"wavelengths": [...], "weights": [...]}``).
+            Kind ``"ies"`` holds the arrays of
+            :class:`~optiland.nonsequential.sources.ies.IntensityTable` and the
+            emitting area: ``aperture_radius`` for a disk, ``width`` (local x)
+            and ``height`` (local y) for a rectangle, all ``None`` for a point.
         medium_id: Index into ``SceneIR.media`` for the medium the source is
             embedded in, or ``None`` for vacuum.
         name: Human-readable label.

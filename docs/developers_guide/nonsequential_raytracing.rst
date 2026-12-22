@@ -126,6 +126,14 @@ versions while NSQ is pre-release.
   kind for any other freeform face adapted from a sequential geometry. It is
   listed in ``REFERENCE_ONLY_KINDS``: only the reference engines trace it, a
   plugin's ``unsupported()`` reports it, and it has no JSON form.
+- **5**: reserved for path filters on detectors, which are not merged yet.
+- **6**: ``EmitterIR.kind`` gains ``"ies"``: a point, disk or rectangle whose
+  directions follow a table. Params ``theta`` and ``phi`` [rad, local frame],
+  ``intensity`` [1/sr, for unit flux, bilinear between the angles],
+  ``theta_cdf`` and ``phi_integral`` (azimuth integral of each row), and
+  ``aperture_radius`` or ``width`` and ``height``. The reference engines draw
+  the position from ``SOURCE_U1``/``U2`` and the direction from
+  ``SOURCE_U3``/``U4``.
 
 **Conformance kit.** ``optiland.nonsequential.testing`` checks a backend
 against the reference engines. ``run_conformance(backend, "forward")`` traces
@@ -424,6 +432,13 @@ trace's spectral content against a CIE ``v_lambda`` curve. Converting a
 monochromatic result outside the visible band, or a spectrum with negligible
 V(λ) overlap, **raises** rather than silently returning ~0 — the same
 "loud failure over silent wrong answer" policy as everywhere else in NSQ.
+
+``IESSourceConfig`` reads an IES LM-63 file (Type C) and converts its candela to
+watts with the source spectrum, which is therefore required.
+``FarFieldPattern.to_ies`` writes a far-field result back as such a file. A
+far-field detector is a plane that folds both directions of travel into the same
+polar angles, so the export covers one hemisphere and refuses a result that light
+reached from the other side.
 
 .. _nsq_extensions:
 

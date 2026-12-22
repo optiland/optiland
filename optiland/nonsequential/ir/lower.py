@@ -376,6 +376,7 @@ def _lower_source(
         CollimatedSource,  # noqa: PLC0415
     )
     from optiland.nonsequential.sources.extended import ExtendedSource  # noqa: PLC0415
+    from optiland.nonsequential.sources.ies import IESSource  # noqa: PLC0415
     from optiland.nonsequential.sources.point import PointSource  # noqa: PLC0415
 
     common: dict[str, Any] = {
@@ -401,6 +402,19 @@ def _lower_source(
             "height": source.height,
             "aperture_radius": source.aperture_radius,
             "half_angle_deg": source.half_angle_deg,
+        }
+    elif isinstance(source, IESSource):
+        kind = "ies"
+        rect = source.size if source.emitter == "rect" else (None, None)
+        params = {
+            **common,
+            "aperture_radius": 0.5 * source.size if source.emitter == "disk" else None,
+            "width": rect[0],
+            "height": rect[1],
+            **{
+                f.name: getattr(source.table, f.name)
+                for f in dataclasses.fields(source.table)
+            },
         }
     else:
         raise TypeError(

@@ -221,6 +221,43 @@ Sources
      - ``None``
      - Embedding medium (default vacuum).
 
+**IESSourceConfig** — angular distribution of an IES LM-63 file (Type C,
+``TILT=NONE``). Local +z is nadir, local +x is horizontal angle 0 and local -y is
+horizontal angle 90.
+
+.. list-table::
+   :widths: 22 22 12 44
+   :header-rows: 1
+
+   * - Field
+     - Type
+     - Default
+     - Meaning
+   * - ``path``
+     - str | Path
+     - *(required)*
+     - The ``.ies`` file.
+   * - ``emitter``
+     - str
+     - ``"point"``
+     - Emitting area: ``"point"``, ``"disk"`` or ``"rect"``.
+   * - ``size``
+     - float | (float, float) | None
+     - ``None``
+     - Disk diameter, or rectangle extents along local x and y [mm].
+   * - ``spectrum``
+     - ``Spectrum``
+     - *(required)*
+     - Wavelength distribution (µm); converts lumens to watts.
+   * - ``total_flux``
+     - float | Tensor | None
+     - ``None``
+     - Total emitted flux [W]; defaults to the flux of the file.
+   * - ``medium``
+     - ``NSQMaterial`` | None
+     - ``None``
+     - Embedding medium (default vacuum).
+
 **CollimatedSourceConfig** — parallel beam.
 
 .. list-table::

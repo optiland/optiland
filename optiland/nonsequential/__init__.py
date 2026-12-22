@@ -58,8 +58,9 @@ Public API (selected)::
         # Scene & tracer
         NSQScene, NSQTracer, SimulationResult,
         # Sources
-        CollimatedSource, ExtendedSource, PointSource, Spectrum,
+        CollimatedSource, ExtendedSource, IESSource, PointSource, Spectrum,
         PointSourceConfig, CollimatedSourceConfig, ExtendedSourceConfig,
+        IESSourceConfig,
         # Components (raw)
         AbsorbingComponent, RefractiveComponent, ReflectiveComponent,
         # Compound components
@@ -316,6 +317,8 @@ from optiland.nonsequential.sources import (
     CollimatedSourceConfig,
     ExtendedSource,
     ExtendedSourceConfig,
+    IESSource,
+    IESSourceConfig,
     PointSource,
     PointSourceConfig,
     SourceRegistry,
@@ -346,6 +349,8 @@ __all__ = [
     "CollimatedSourceConfig",
     "ExtendedSource",
     "ExtendedSourceConfig",
+    "IESSource",
+    "IESSourceConfig",
     "PointSource",
     "PointSourceConfig",
     "SourceRegistry",
