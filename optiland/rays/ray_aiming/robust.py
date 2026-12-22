@@ -20,11 +20,12 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.paraxial_path import paraxial_seed_scope
+from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop, FieldGroup
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
@@ -121,116 +122,6 @@ class _CalibrationRecord:
 
     chief_strategy: str
     edge_probe_fallbacks: int
-
-
-@dataclass(frozen=True)
-class _FieldGroup:
-    """The requested rays of one field and wavelength.
-
-    Attributes:
-        Hx, Hy: Normalized field coordinates.
-        wavelength: Wavelength in microns.
-        rays: Indices of the rays in the request.
-    """
-
-    Hx: float
-    Hy: float
-    wavelength: float
-    rays: list[int]
-
-
-@dataclass(frozen=True)
-class _Stop:
-    """The aperture stop, as all solves of one call see it.
-
-    Attributes:
-        index: Index of the stop surface.
-        is_inf: Whether the object is at infinity.
-        radius: Stop radius that the normalized pupil coordinates scale with.
-        param: Launch parameterization. All solves share the entry frame, so
-            it is built once per call.
-    """
-
-    index: int
-    is_inf: bool
-    radius: float
-    param: LaunchParameterization
-
-
-def _group_by_field(Hx: Any, Hy: Any, wavelengths: Any, n: int) -> list[_FieldGroup]:
-    """Group the ``n`` rays that share a pupil map, smallest field first.
-
-    With this order a large field can warm-start from the smaller fields that
-    are already solved.
-    """
-    hx, hy, wl = (be.to_numpy(v).reshape(-1).tolist() for v in (Hx, Hy, wavelengths))
-    groups: dict[tuple[float, float, float], list[int]] = {}
-    for i in range(n):
-        groups.setdefault((hx[i], hy[i], wl[i]), []).append(i)
-    ordered = sorted(groups, key=lambda k: k[0] ** 2 + k[1] ** 2)
-    return [_FieldGroup(*key, rays=groups[key]) for key in ordered]
-
-
-def _one_per_ray(values: Any, n: int) -> Any:
-    """``values`` as a 1-D array; a single value is repeated ``n`` times."""
-    values = be.as_array_1d(values)
-    return values * be.ones(n) if len(values) == 1 and n > 1 else values
-
-
-@dataclass
-class _AimingCall:
-    """One :meth:`RobustRayAimer.aim_rays` call: the request and its results.
-
-    Attributes:
-        Px, Py: Normalized pupil coordinates, one per ray.
-        wavelengths: Wavelengths in microns, one per ray.
-        groups: The rays by field, in the order of the solves.
-        guess_failed: Whether a guess of the caller was tried and failed.
-        field_reports: Reports of the fields that were tried so far.
-        num_converged: Number of rays that converged so far.
-        order: Request indices of the solved rays, in the order of the solves.
-        launches: Launch state of each solved field.
-    """
-
-    Px: Any
-    Py: Any
-    wavelengths: Any
-    groups: list[_FieldGroup]
-    guess_failed: bool
-    field_reports: list[RobustFieldReport] = field(default_factory=list)
-    num_converged: int = 0
-    order: list[int] = field(default_factory=list)
-    launches: list[tuple] = field(default_factory=list)
-
-    @classmethod
-    def from_request(
-        cls, fields: tuple, wavelengths: Any, pupil_coords: tuple, guess_failed: bool
-    ) -> _AimingCall:
-        """Bring the arguments of ``aim_rays`` to one entry per ray."""
-        Px, Py = (be.as_array_1d(v) for v in pupil_coords)
-        n = len(Px)
-        Hx, Hy = (_one_per_ray(v, n) for v in fields)
-        if hasattr(wavelengths, "__len__"):
-            wavelengths = _one_per_ray(wavelengths, n)
-        else:
-            wavelengths = be.ones(n) * float(wavelengths)
-        groups = _group_by_field(Hx, Hy, wavelengths, n)
-        return cls(Px, Py, wavelengths, groups, guess_failed)
-
-    def add(self, group: _FieldGroup, launch: tuple) -> None:
-        """Store the solved launch state of one field."""
-        self.order.extend(group.rays)
-        self.launches.append(launch)
-
-    def launch(self) -> tuple:
-        """Launch state of all rays, in the order of the request."""
-        position = [0] * len(self.order)
-        for solved, requested in enumerate(self.order):
-            position[requested] = solved
-        return tuple(
-            be.concatenate([launch[i] for launch in self.launches])[position]
-            for i in range(6)
-        )
 
 
 def _scan_candidate_offsets(
@@ -515,7 +406,7 @@ class RobustRayAimer(BaseRayAimer):
 
         stop = self._stop()
         self._cache.sync(self.optic)
-        call = _AimingCall.from_request(fields, wavelengths, pupil_coords, guess_failed)
+        call = AimingCall.from_request(fields, wavelengths, pupil_coords, guess_failed)
         for group in call.groups:
             pmap, calibration = self._field_map(call, group, stop)
             self._polish_field(call, group, stop, pmap, calibration)
@@ -523,7 +414,7 @@ class RobustRayAimer(BaseRayAimer):
         self._publish_report(call)
         return launch
 
-    def _publish_report(self, call: _AimingCall) -> None:
+    def _publish_report(self, call: AimingCall) -> None:
         """Set ``last_report`` from the fields that were tried so far."""
         num_rays = len(call.Px)
         polishes = [fr.final_polish for fr in call.field_reports]
@@ -540,16 +431,16 @@ class RobustRayAimer(BaseRayAimer):
             or any(fr.fallback_used for fr in call.field_reports),
         )
 
-    def _stop(self) -> _Stop:
+    def _stop(self) -> AimingStop:
         """The aperture stop of the system in its present state."""
         index = self.optic.surfaces.stop_index
         is_inf = getattr(self.optic.object_surface, "is_infinite", False)
         radius = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
         param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-        return _Stop(index, is_inf, radius, param)
+        return AimingStop(index, is_inf, radius, param)
 
     def _field_map(
-        self, call: _AimingCall, group: _FieldGroup, stop: _Stop
+        self, call: AimingCall, group: FieldGroup, stop: AimingStop
     ) -> tuple[PupilMap, _CalibrationRecord | None]:
         """Pupil map of one field: the stored one if it is fresh, else a new one.
 
@@ -604,9 +495,9 @@ class RobustRayAimer(BaseRayAimer):
 
     def _polish_field(
         self,
-        call: _AimingCall,
-        group: _FieldGroup,
-        stop: _Stop,
+        call: AimingCall,
+        group: FieldGroup,
+        stop: AimingStop,
         pmap: PupilMap,
         calibration: _CalibrationRecord | None,
     ) -> None:
