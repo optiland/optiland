@@ -56,7 +56,7 @@ Here’s a quick overview of what you’ll find in the Developer’s Guide:
 
 - **Requirements & Installation**: Learn how to set up your development environment and install Optiland.
 - **Getting Started**: Explore the codebase and run your first simulation.
-- **Architecture Overview**: Learn how the Optiland codebase is structured, with a focus on its key components and design patterns.
+- **A Tour of the Codebase**: Learn how the code is structured and how it works as a whole.
 - **Core Frameworks**: Understand the core frameworks that power Optiland, including raytracing, surfaces, analysis, optimization, visualization and tolerancing.
 - **Graphical User Interface (GUI)**: Get an overview of the PySide6-based GUI, its components, and how it interacts with the backend.
 - **File Formats**: Understand the Optiland file format and how to read/write data to and from it.
@@ -70,7 +70,6 @@ Here’s a quick overview of what you’ll find in the Developer’s Guide:
    getting_started
    codebase_tour
    architecture
-   code_structure
    configurable_backend
    performance_internals
    ray_overview
