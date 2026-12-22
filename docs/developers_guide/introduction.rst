@@ -68,6 +68,7 @@ Here’s a quick overview of what you’ll find in the Developer’s Guide:
    requirements
    installation
    getting_started
+   codebase_tour
    architecture
    code_structure
    configurable_backend

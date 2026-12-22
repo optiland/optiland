@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 560" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14">
+  <!-- Mirrors [tool.importlinter] in pyproject.toml. Update both together. -->
+  <style>
+    .box { stroke: #64748B; stroke-width: 1.2; }
+    .name { font-weight: 600; fill: #0F172A; }
+    .pkg { fill: #334155; font-size: 13px; }
+  </style>
+  <rect width="860" height="560" fill="#FFFFFF"/>
+
+  <rect class="box" x="70" y="16" width="770" height="44" rx="6" fill="#FEF3C7" stroke-dasharray="6 4"/>
+  <text class="name" x="86" y="43">GUI</text>
+  <text class="pkg" x="236" y="43">optiland_gui (a separate top-level package)</text>
+
+  <rect class="box" x="70" y="76" width="770" height="60" rx="6" fill="#E0F2FE"/>
+  <text class="name" x="86" y="111">Output and extras</text>
+  <text class="pkg" x="236" y="101">visualization, fileio, prescription, iso10110, samples, ml, design, mcp</text>
+  <text class="pkg" x="236" y="121">nonsequential (a separate engine)</text>
+
+  <rect class="box" x="70" y="144" width="770" height="44" rx="6" fill="#E0F2FE"/>
+  <text class="name" x="86" y="171">Tolerancing</text>
+  <text class="pkg" x="236" y="171">tolerancing</text>
+
+  <rect class="box" x="70" y="196" width="770" height="44" rx="6" fill="#E0F2FE"/>
+  <text class="name" x="86" y="223">Optimization</text>
+  <text class="pkg" x="236" y="223">optimization, thin_film</text>
+
+  <rect class="box" x="70" y="248" width="770" height="44" rx="6" fill="#E0F2FE"/>
+  <text class="name" x="86" y="275">Analysis</text>
+  <text class="pkg" x="236" y="275">analysis, wavefront, psf, mtf, physical_optics, multiconfig, diagnostics</text>
+
+  <rect class="box" x="70" y="300" width="770" height="60" rx="6" fill="#BAE6FD"/>
+  <text class="name" x="86" y="335">System</text>
+  <text class="pkg" x="236" y="325">optic, surfaces, raytrace, paraxial, aberrations</text>
+  <text class="pkg" x="236" y="345">pickup, solves, sources, sequences</text>
+
+  <rect class="box" x="70" y="368" width="770" height="80" rx="6" fill="#E0F2FE"/>
+  <text class="name" x="86" y="413">Building blocks</text>
+  <text class="pkg" x="236" y="393">geometries, materials, coatings, interactions, propagation, rays</text>
+  <text class="pkg" x="236" y="413">fields, wavelength, aperture, physical_apertures, distribution, apodization</text>
+  <text class="pkg" x="236" y="433">coordinate_system, phase, zernike, jones, scatter, environment</text>
+
+  <rect class="box" x="70" y="456" width="770" height="60" rx="6" fill="#E2E8F0"/>
+  <text class="name" x="86" y="491">Foundation</text>
+  <text class="pkg" x="236" y="481">backend, utils, database, plugins, paraxial_path</text>
+  <text class="pkg" x="236" y="501">private helpers at the package root, such as _epoch</text>
+
+  <line x1="36" y1="20" x2="36" y2="506" stroke="#64748B" stroke-width="2"/>
+  <path d="M30,504 L36,516 L42,504 Z" fill="#64748B"/>
+  <text x="24" y="268" fill="#334155" font-size="13" text-anchor="middle" transform="rotate(-90 24 268)">imports go down only</text>
+  <text class="pkg" x="70" y="544">Modules in one layer may import each other.</text>
+</svg>

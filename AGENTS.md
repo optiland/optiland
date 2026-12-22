@@ -100,7 +100,7 @@ uv run pytest -v tests/<area_you_touched>/
 | `tests/` | Tests, mirroring the package layout |
 | `docs/` | Sphinx docs; the developer guide is in `docs/developers_guide/` |
 
-More detail: `docs/developers_guide/code_structure.rst`. To add a new surface, analysis,
+How it fits together: `docs/developers_guide/codebase_tour.rst`. To add a new surface, analysis,
 operand or similar, follow `docs/developers_guide/extension_recipes.rst`.
 
 ## Ask first

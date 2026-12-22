@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14">
+  <defs>
+    <marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#64748B"/>
+    </marker>
+  </defs>
+  <style>
+    .box { fill: #E0F2FE; stroke: #64748B; stroke-width: 1.2; }
+    .ref { fill: #BBF7D0; stroke: #15803D; stroke-width: 2; }
+    .fast { fill: #F1F5F9; stroke: #64748B; stroke-width: 1.2; }
+    .ask { fill: #FEF3C7; stroke: #64748B; stroke-width: 1.2; }
+    .name { font-weight: 600; fill: #0F172A; }
+    .note { fill: #334155; font-size: 13px; }
+    .go { stroke: #64748B; stroke-width: 1.8; fill: none; marker-end: url(#tip); }
+  </style>
+  <rect width="860" height="600" fill="#FFFFFF"/>
+
+  <rect class="box" x="40" y="20" width="380" height="50" rx="6"/>
+  <text class="name" x="56" y="50">Optic.trace, then RealRayTracer.trace</text>
+
+  <path class="go" d="M230,70 V98"/>
+  <rect class="box" x="40" y="100" width="380" height="64" rx="6"/>
+  <text class="name" x="56" y="126">RayGenerator</text>
+  <text class="note" x="56" y="148">builds the rays at the start of the system</text>
+
+  <rect class="box" x="520" y="100" width="300" height="64" rx="6"/>
+  <text class="name" x="536" y="126">Ray aimer</text>
+  <text class="note" x="536" y="148">paraxial, iterative or robust</text>
+  <path class="go" d="M420,122 H518"/>
+  <path class="go" d="M520,144 H422"/>
+
+  <path class="go" d="M230,164 V192"/>
+  <rect class="box" x="40" y="194" width="380" height="50" rx="6"/>
+  <text class="name" x="56" y="224">SurfaceGroup._trace_surfaces</text>
+
+  <path class="go" d="M230,244 V272"/>
+  <rect class="ask" x="40" y="274" width="380" height="50" rx="6"/>
+  <text class="note" x="56" y="304">Is everything in the domain of the compiled plan?</text>
+  <path class="go" d="M420,299 H518"/>
+  <text class="note" x="456" y="290">yes</text>
+  <rect class="fast" x="520" y="274" width="300" height="50" rx="6"/>
+  <text class="name" x="536" y="304">Compiled plan</text>
+
+  <path class="go" d="M230,324 V360"/>
+  <text class="note" x="240" y="347">no</text>
+  <rect class="ask" x="40" y="362" width="380" height="50" rx="6"/>
+  <text class="note" x="56" y="392">A large NumPy bundle of supported types, on Windows?</text>
+  <path class="go" d="M420,387 H518"/>
+  <text class="note" x="456" y="378">yes</text>
+  <rect class="fast" x="520" y="362" width="300" height="50" rx="6"/>
+  <text class="name" x="536" y="392">Trace in parts</text>
+
+  <path class="go" d="M230,412 V448"/>
+  <text class="note" x="240" y="435">no</text>
+  <rect class="ref" x="40" y="450" width="780" height="104" rx="6"/>
+  <text class="name" x="56" y="476">Generic loop (the reference): Surface.trace for each surface</text>
+  <text class="note" x="56" y="500">1. into the surface frame   2. propagate to the surface   3. clip at the aperture</text>
+  <text class="note" x="56" y="520">4. interact (refract, reflect, ...)   5. back to the global frame   6. record</text>
+  <text class="note" x="56" y="542">Works with every surface type, on NumPy and PyTorch.</text>
+
+  <text class="note" x="40" y="582">A fast path that cannot guarantee the same bits steps aside, and the next one runs.</text>
+</svg>
