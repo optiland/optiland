@@ -127,16 +127,9 @@ class BaseComponent(ABC):
         positions_l = (positions_g - t_be) @ R_be
         directions_l = directions_g @ R_be
 
-        # Self-intersection accept threshold, one per ray: k ulps of that
-        # ray's own largest *global* coordinate (see _tol.accept_t_min), so a
-        # far or escaped ray cannot change another ray's threshold. Global,
-        # not local: a component's vertex-local frame stays small (a lens
-        # edge is a few mm across wherever the lens sits), while the rounding
-        # error a ray carries is set by its global position.
-        abs_g = be.abs(positions_g)
-        t_min = _tol.accept_t_min(
-            be.maximum(be.maximum(abs_g[:, 0], abs_g[:, 1]), abs_g[:, 2])
-        )
+        # Self-intersection accept threshold, one per ray, so a far or escaped
+        # ray cannot change another ray's threshold.
+        t_min = _tol.accept_t_min(rays.coordinate_scale())
         t_hit, normals_l, hit_mask, n_geom_l = self.geometry.ray_intersect(
             positions_l, directions_l, eps=t_min
         )

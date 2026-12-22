@@ -88,12 +88,8 @@ class BaseDetector(ABC):
         positions_l = (positions_g - t_arr) @ R_arr
         directions_l = directions_g @ R_arr
 
-        # Per-ray self-intersection accept threshold from the ray's global
-        # coordinate magnitude; see BaseComponent.intersect.
-        abs_g = be.abs(positions_g)
-        t_min = _tol.accept_t_min(
-            be.maximum(be.maximum(abs_g[:, 0], abs_g[:, 1]), abs_g[:, 2])
-        )
+        # Per-ray self-intersection accept threshold; see BaseComponent.intersect.
+        t_min = _tol.accept_t_min(rays.coordinate_scale())
         t_hit, normals_l, hit_mask, _n_geom_l = self.geometry.ray_intersect(
             positions_l, directions_l, eps=t_min
         )

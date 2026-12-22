@@ -431,10 +431,7 @@ class _RayFrame:
         self.pos_be = be.stack([rays.x, rays.y, rays.z], axis=1)
         self.dirs_be = be.stack([rays.L, rays.M, rays.N], axis=1)
         # Same per-ray threshold BaseComponent.intersect derives.
-        abs_g = be.abs(self.pos_be)
-        eps = _tol.accept_t_min(
-            be.maximum(be.maximum(abs_g[:, 0], abs_g[:, 1]), abs_g[:, 2])
-        )
+        eps = _tol.accept_t_min(rays.coordinate_scale())
         if np.ndim(eps) == 0:  # a scalar threshold applies to every ray
             eps = be.ones(self.n) * eps
         self.eps = eps

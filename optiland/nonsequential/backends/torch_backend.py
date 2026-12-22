@@ -359,13 +359,7 @@ class TorchBackend(TracerBackend):
         if not hits.det_first.any():
             return
         det_first = hits.det_first_be
-        det_t_safe = hits.det_t_safe
-        dx_det = det_t_safe * rays.L
-        dy_det = det_t_safe * rays.M
-        dz_det = det_t_safe * rays.N
-        rays.x = be.where(det_first, rays.x + dx_det, rays.x)
-        rays.y = be.where(det_first, rays.y + dy_det, rays.y)
-        rays.z = be.where(det_first, rays.z + dz_det, rays.z)
+        rays.advance_hits(hits.det_t_safe, det_first)
         rays.bounce = be.where(det_first, rays.bounce + 1, rays.bounce)
 
         absorb_np = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)
@@ -461,6 +455,7 @@ class TorchBackend(TracerBackend):
         rays.wavelength = _to_float(rays.wavelength)
         rays.n_current = _to_float(rays.n_current)
         rays.k_current = _to_float(rays.k_current)
+        rays.last_step = _to_float(rays.last_step)
         rays.alive = _to_bool(rays.alive)
         # bounce: keep as int32 tensor (used for depth comparisons)
         if not isinstance(rays.bounce, _torch.Tensor):

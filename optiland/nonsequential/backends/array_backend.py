@@ -337,13 +337,7 @@ class ArrayBackend(TracerBackend):
         det_first = hits.det_first
         if not det_first.any():
             return
-        det_t_safe = hits.det_t_safe
-        dx = det_t_safe * rays.L
-        dy = det_t_safe * rays.M
-        dz = det_t_safe * rays.N
-        rays.x = be.where(det_first, rays.x + dx, rays.x)
-        rays.y = be.where(det_first, rays.y + dy, rays.y)
-        rays.z = be.where(det_first, rays.z + dz, rays.z)
+        rays.advance_hits(hits.det_t_safe, det_first)
         rays.bounce = be.where(det_first, rays.bounce + 1, rays.bounce)
 
         absorb_np = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)

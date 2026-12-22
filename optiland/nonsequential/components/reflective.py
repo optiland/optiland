@@ -138,9 +138,7 @@ class ReflectiveComponent(BaseComponent, LedgerBooking):
         t = be.where(hit_mask, t, be.zeros_like(t))
 
         # Advance to hit point
-        rays.x = be.where(hit_mask, rays.x + t * rays.L, rays.x)
-        rays.y = be.where(hit_mask, rays.y + t * rays.M, rays.y)
-        rays.z = be.where(hit_mask, rays.z + t * rays.N, rays.z)
+        rays.advance_hits(t, hit_mask)
 
         dirs = be.stack([rays.L, rays.M, rays.N], axis=1)
 
