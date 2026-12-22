@@ -1,42 +1,27 @@
 """Geometry configuration for changing the type of a surface.
 
-This module is pure logic (no Qt). When a surface changes type, the new
-geometry must start from something usable: the vertex radius and conic of the
-old geometry, any coefficients that mean the same thing in the new type, and
-sensible, all-zero default terms otherwise. A polynomial-type surface created
-with no terms would show nothing to edit or free, so every such type is seeded
-with a small set of terms here.
+This module is pure logic (no Qt). What each type starts from, and how it is
+recognized, stands in its descriptor
+(:mod:`optiland.surfaces.factories.geometry_descriptors`).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from optiland.surfaces.factories._geometry_seeds import (
-    _biconic_kwargs,
-    _even_asphere_kwargs,
-    _float,
-    _forbes_q2d_kwargs,
-    _forbes_qbfs_kwargs,
-    _grating_kwargs,
-    _grid_sag_kwargs,
-    _nurbs_kwargs,
-    _odd_asphere_kwargs,
-    _polynomial_kwargs,
-    _Seed,
-    _toroidal_kwargs,
-    _zernike_kwargs,
+from optiland.surfaces.factories._geometry_seeds import _float, _Seed
+from optiland.surfaces.factories.geometry_configs import (
+    config_registry,
+    descriptor_for_type,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 #: Semi-diameter assumed when the surface has none yet.
 FALLBACK_SEMI_DIAMETER = 10.0
 
+DEFAULT_INTERACTION = "refractive_reflective"
+
 #: Surface types that force a particular interaction model.
 FORCED_INTERACTION = {"paraxial": "thin_lens", "grating": "diffractive"}
-DEFAULT_INTERACTION = "refractive_reflective"
 
 
 class SurfaceTypeError(ValueError):
@@ -74,22 +59,6 @@ def vertex_radius_and_conic(geometry: Any) -> tuple[float, float]:
     return radius, conic
 
 
-_SEED_BUILDERS: dict[str, Callable[[_Seed], dict[str, Any]]] = {
-    "even_asphere": _even_asphere_kwargs,
-    "odd_asphere": _odd_asphere_kwargs,
-    "polynomial": _polynomial_kwargs,
-    "chebyshev": _polynomial_kwargs,
-    "zernike": _zernike_kwargs,
-    "toroidal": _toroidal_kwargs,
-    "biconic": _biconic_kwargs,
-    "forbes_qbfs": _forbes_qbfs_kwargs,
-    "forbes_q2d": _forbes_q2d_kwargs,
-    "grating": _grating_kwargs,
-    "grid_sag": _grid_sag_kwargs,
-    "nurbs": _nurbs_kwargs,
-}
-
-
 def geometry_kwargs(
     new_type: str, old_geometry: Any, semi_diameter: float | None
 ) -> dict[str, Any]:
@@ -101,14 +70,15 @@ def geometry_kwargs(
         semi_diameter: Semi-diameter of the surface, if known.
 
     Returns:
-        Keyword arguments for ``GeometryFactory.create``. Unknown (plugin)
-        types get just the radius and conic.
+        Keyword arguments for ``GeometryFactory.create``. A type without start
+        values gets just the radius and conic. A type that is recognized by its
+        interaction model also gets that model's focal length as ``f``.
     """
     radius, conic = vertex_radius_and_conic(old_geometry)
     half = semi_diameter if semi_diameter and semi_diameter > 0 else None
     half = half if half is not None else FALLBACK_SEMI_DIAMETER
     seed = _Seed(radius, conic, half, old_geometry)
-    builder = _SEED_BUILDERS.get(new_type)
+    builder = descriptor_for_type(new_type).seed
     return seed.base if builder is None else builder(seed)
 
 
@@ -130,23 +100,6 @@ def interaction_for(new_type: str, current: str) -> str | None:
     return None
 
 
-_GEOMETRY_TYPES = {
-    "EvenAsphere": "even_asphere",
-    "OddAsphere": "odd_asphere",
-    "PolynomialGeometry": "polynomial",
-    "ChebyshevPolynomialGeometry": "chebyshev",
-    "ZernikePolynomialGeometry": "zernike",
-    "ToroidalGeometry": "toroidal",
-    "BiconicGeometry": "biconic",
-    "ForbesQNormalSlopeGeometry": "forbes_qbfs",
-    "ForbesQ2dGeometry": "forbes_q2d",
-    "GridSagGeometry": "grid_sag",
-    "NurbsGeometry": "nurbs",
-    "PlaneGrating": "grating",
-    "StandardGratingGeometry": "grating",
-}
-
-
 def infer_surface_type(surface: Any) -> str | None:
     """Infer the type key of a surface whose ``surface_type`` was lost.
 
@@ -160,9 +113,17 @@ def infer_surface_type(surface: Any) -> str | None:
         The type key, or ``None`` for an ordinary standard/plane surface.
     """
     model = getattr(surface, "interaction_model", None)
-    if getattr(model, "interaction_type", "") == "thin_lens":
-        return "paraxial"
-    return _GEOMETRY_TYPES.get(type(surface.geometry).__name__)
+    interaction = getattr(model, "interaction_type", "")
+    geometry = type(surface.geometry).__name__
+    by_geometry = None
+    for surface_type in config_registry:
+        descriptor = descriptor_for_type(surface_type)
+        if descriptor.by_interaction:
+            if FORCED_INTERACTION.get(surface_type) == interaction:
+                return surface_type
+        elif by_geometry is None and geometry in descriptor.geometries:
+            by_geometry = surface_type
+    return by_geometry
 
 
 def ensure_surface_type(surface: Any) -> None:
