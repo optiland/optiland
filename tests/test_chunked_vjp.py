@@ -38,28 +38,39 @@ def _torch_backend_float64_cpu():
 # ---------------------------------------------------------------------------
 
 
-# The following tests use a reduction with no optical system in it.
-# chunked_vjp is not specific to ray tracing. A small reduction also makes a
-# failure easy to locate.
+# The synthetic reduction contains no optical system, because chunked_vjp is
+# not specific to ray tracing. A small reduction also makes a failure easy to
+# locate.
 
 N_SAMPLES = 60
 OUTPUT_SIZE = 4
 
 
-def _make_samples():
-    """Return a fixed set of samples that stands in for pre-generated rays."""
+def _make_samples(device="cpu"):
+    """Return a fixed set of samples that stands in for pre-generated rays.
+
+    The samples are generated on the CPU with a separate random number
+    generator and then moved to device. They are the same on every device.
+    """
     generator = torch.Generator().manual_seed(0)
-    return torch.randn(N_SAMPLES, OUTPUT_SIZE, dtype=torch.float64, generator=generator)
+    samples = torch.randn(
+        N_SAMPLES, OUTPUT_SIZE, dtype=torch.float64, generator=generator
+    )
+    return samples.to(device)
 
 
-def _make_theta():
+def _make_theta(device="cpu"):
     """Return a new tensor for theta.
 
     The tests compare theta.grad, the gradient of the loss with respect to
     theta. Each run needs its own tensor, because .grad accumulates over
-    calls to backward().
+    calls to backward(). The tensor is created directly on device. Calling
+    .to() with another device would return a tensor that is not a leaf, and
+    its .grad would stay None.
     """
-    return torch.full((OUTPUT_SIZE,), 0.7, dtype=torch.float64, requires_grad=True)
+    return torch.full(
+        (OUTPUT_SIZE,), 0.7, dtype=torch.float64, device=device, requires_grad=True
+    )
 
 
 def _reduce(samples, theta):
@@ -246,10 +257,10 @@ def test_setup_fn_runs_before_every_batch_in_both_passes():
 # ---------------------------------------------------------------------------
 
 
-# The following test traces rays through a singlet whose front surface is an
-# even asphere. Each ray's intersection with an asphere is found by
-# Newton-Raphson iteration and differentiated implicitly, so the test also
-# checks that chunked_vjp works with that implicit differentiation.
+# The real trace uses a singlet whose front surface is an even asphere. Each
+# ray's intersection with an asphere is found by Newton-Raphson iteration and
+# differentiated implicitly. Tests with this trace also check that chunked_vjp
+# works with implicit differentiation.
 
 
 def _make_aspheric_singlet():
@@ -539,3 +550,106 @@ def test_batches_given_as_a_generator_work():
 
     torch.testing.assert_close(total.detach(), total_plain, rtol=1e-12, atol=1e-12)
     torch.testing.assert_close(theta.grad, grad_plain, rtol=1e-12, atol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Tests: random numbers in batch_fn
+# ---------------------------------------------------------------------------
+
+
+def _global_generator(device):
+    """Return torch's global random number generator for device.
+
+    Tests that use random numbers in batch_fn seed this random number
+    generator and read its state. This function lets the CPU and GPU runs
+    share the same code.
+    """
+    if device == "cuda":
+        return torch.cuda.default_generators[torch.cuda.current_device()]
+    return torch.default_generator
+
+
+def _fork_rng(device):
+    """Return fork_rng() for the random number generator of device.
+
+    fork_rng() always saves and restores the state of the CPU's random number
+    generator. The state of the GPU's random number generator is saved and
+    restored only when device is "cuda". This avoids initializing CUDA in the
+    CPU runs.
+    """
+    gpus = [torch.cuda.current_device()] if device == "cuda" else []
+    return torch.random.fork_rng(devices=gpus)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_same_gradient_as_plain_autograd_when_batch_fn_draws_random_numbers(device):
+    """chunked_vjp gives the same theta.grad as plain autograd when batch_fn draws
+    random numbers.
+
+    Each batch is a slice of rows of samples, which stand in for
+    pre-generated rays. batch_fn multiplies each value in these rows by a
+    random factor between 0 and 1 from torch.rand. This represents a random
+    step such as jittering the pupil coordinates of the rays. The factors
+    affect theta.grad because _reduce multiplies the rows by theta.
+
+    theta.grad is correct only if both passes of chunked_vjp use the same
+    factors. For plain autograd, the test generates the same factors, batch by
+    batch in the same order, from the same seed.
+    """
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    samples = _make_samples(device)
+    batches = _batches(N_SAMPLES, 8)
+
+    def draw_factors(batch):
+        return torch.rand(samples[batch].shape, dtype=torch.float64, device=device)
+
+    # Only the random number generator that generates the factors is seeded.
+    # fork_rng() restores its state at the end, so that the seed does not
+    # affect later tests.
+    with _fork_rng(device):
+        _global_generator(device).manual_seed(0)
+        factors = torch.cat([draw_factors(batch) for batch in batches])
+        theta_plain = _make_theta(device)
+        _loss(_reduce(samples * factors, theta_plain)).backward()
+
+        _global_generator(device).manual_seed(0)
+        theta = _make_theta(device)
+        total = chunked_vjp(
+            lambda batch: _reduce(samples[batch] * draw_factors(batch), theta),
+            batches,
+            params=[theta],
+        )
+        _loss(total).backward()
+
+    torch.testing.assert_close(theta.grad, theta_plain.grad, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_backward_leaves_the_callers_random_state_unchanged(device):
+    """.backward() leaves torch's global random state unchanged.
+
+    The backward pass starts from the same random state as the forward pass
+    and generates the same random numbers. Without a final restore, it would
+    end in the same state as the forward pass.
+
+    The test generates random numbers between the two passes. This represents
+    a loss that uses random numbers, for example in a dropout layer. The state
+    before .backward() then differs from the state at the end of the forward
+    pass, and the test can detect a missing restore.
+    """
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    samples = _make_samples(device)
+    theta = _make_theta(device)
+
+    def batch_fn(batch):
+        factors = torch.rand(samples[batch].shape, dtype=torch.float64, device=device)
+        return _reduce(samples[batch] * factors, theta)
+
+    with _fork_rng(device):
+        total = chunked_vjp(batch_fn, _batches(N_SAMPLES, 8), params=[theta])
+        torch.rand(5, device=device)
+        state_before = _global_generator(device).get_state()
+        _loss(total).backward()
+        assert torch.equal(_global_generator(device).get_state(), state_before)

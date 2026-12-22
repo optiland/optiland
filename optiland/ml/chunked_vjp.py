@@ -33,7 +33,7 @@ still the whole image, zero outside the region those rays cover.
 ``chunked_vjp`` passes each batch to ``batch_fn`` unchanged. Apart from
 rejecting a batch that is an iterator, it never looks inside a batch. It
 places no restriction on what ``batch_fn`` computes. Any reduction over rays
-can therefore be chunked, provided it is additive.
+can be chunked, provided it is additive.
 
 Every ray is traced twice: once in the forward pass to accumulate the total,
 and once in the backward pass to differentiate it. Batch size does not change
@@ -104,15 +104,43 @@ contribution changes shape between the passes, and does not detect a
    gradient is computed for a different output than the one used in the merit
    function.
 
-   Stochastic operations like ray generation or scattering require explicit
-   state management. For example, explicitly setting the random seed before
-   processing each batch guarantees that these operations yield the exact same
-   values in both passes.
+   ``chunked_vjp`` saves the state of torch's global random number generators
+   before stage 1 and restores it before stage 3. As a result, functions such as
+   ``torch.rand`` produce the same random numbers in both passes. After stage 3,
+   the state from just before stage 3 is restored, so that calling
+   ``.backward()`` does not affect the random numbers that the program draws
+   later. The state of the CUDA random number generators is also saved and
+   restored if CUDA was initialized before ``chunked_vjp`` was called, for
+   example by creating a tensor on the GPU.
+
+   Other random numbers are not reproduced automatically. Examples are:
+
+   - a ``torch.Generator`` created outside ``batch_fn``, such as the one in an
+     existing ``RandomDistribution``;
+   - NumPy's ``np.random`` functions, including calls in Numba-compiled code;
+   - Python's ``random`` module.
+
+   In these cases, create the random number generator inside ``batch_fn`` and
+   seed it with a value that depends only on the batch.
+
+   ``batch_fn`` must use the same rays in both passes. The following approaches
+   ensure this:
+
+   - Generate all rays before calling ``chunked_vjp``, and pass slices into the
+     array of rays as ``batches``. This is the recommended approach.
+   - Generate the rays inside ``batch_fn`` with torch's global random number
+     generators. Examples are ``torch.rand`` and
+     ``trace(..., distribution="sobol")``.
+   - Create a distribution inside ``batch_fn`` with a seed that depends only on
+     the batch. If the batches are slices, an example is
+     ``RandomDistribution(seed=batch.start)``.
+
+   Do not use the same seed for all batches. Every batch would then contain the
+   same rays, and adding batches would not improve the sampling.
 
    Each batch must be readable in both passes. ``chunked_vjp`` raises
    ``ValueError`` if a batch is an iterator, such as a generator, which the
-   forward pass would use up. Instead, generate all the rays once, then pass
-   slices into that array.
+   forward pass would use up.
 
 Relation to implicit differentiation
 ------------------------------------
@@ -162,7 +190,7 @@ if TYPE_CHECKING:
 # import still succeeds because ``object`` is a Python builtin and does not
 # depend on torch. chunked_vjp checks for torch before calling
 # _ChunkedVJP.apply(), and raises a RuntimeError if torch is not installed.
-# The missing apply() is therefore never reached.
+# The missing apply() is never reached.
 _AutogradFunction = torch.autograd.Function if torch is not None else object
 
 # Pick the decorator applied to backward(). This module computes first-order
@@ -262,6 +290,17 @@ class _ChunkedVJP(_AutogradFunction):
         # before then, so there is nothing to preallocate.
         total = None
 
+        # Records the state of torch's global random number generators, so
+        # that backward() can draw the same random numbers as this pass. The
+        # CUDA random number generators are recorded only if CUDA is already
+        # initialized. Otherwise, reading their state would initialize CUDA,
+        # even in a run that never uses the GPU. torch.utils.checkpoint with
+        # use_reentrant=True follows the same rule.
+        ctx.rng_state = torch.get_rng_state()
+        ctx.cuda_rng_state = (
+            torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else None
+        )
+
         # Accumulate the total without building a computational graph. We do
         # this by wrapping the loop in torch.no_grad(). If forward() is called
         # directly, gradients are enabled by default; explicitly disabling them
@@ -355,7 +394,25 @@ class _ChunkedVJP(_AutogradFunction):
         # disabled by default. If we do not explicitly re-enable them,
         # batch_fn builds no graph, and autograd.grad fails with a
         # "element 0 of tensors does not require grad" RuntimeError.
-        with torch.enable_grad():
+        #
+        # The with statement below uses fork_rng(), which saves the state of
+        # torch's global random number generators when the body of the with
+        # statement starts, and restores that state when the body ends, even
+        # if the body raises an exception. The body first sets the random
+        # number generators to the state that forward() recorded. batch_fn
+        # then draws the same random numbers as in the forward pass, because
+        # both passes run the batches in the same order. Restoring the
+        # caller's state at the end keeps the random numbers drawn after
+        # .backward() independent of the draws in batch_fn.
+        cuda_devices = (
+            list(range(len(ctx.cuda_rng_state)))
+            if ctx.cuda_rng_state is not None
+            else []
+        )
+        with torch.enable_grad(), torch.random.fork_rng(devices=cuda_devices):
+            torch.set_rng_state(ctx.rng_state)
+            if ctx.cuda_rng_state is not None:
+                torch.cuda.set_rng_state_all(ctx.cuda_rng_state)
             for batch in ctx.batches:
                 if ctx.setup_fn is not None:
                     # setup_fn must run before every batch, inside
@@ -462,7 +519,9 @@ def chunked_vjp(
     Args:
         batch_fn: Maps one element of ``batches`` to that batch's contribution
             to the total. Must return the same shape on every call, since the
-            total is the plain sum of the contributions.
+            total is the plain sum of the contributions. Random numbers from
+            torch's global random number generators are the same in both passes.
+            See the module docstring for other random numbers.
         batches: The batches of rays to reduce over. A typical choice is to
             generate all the rays once, then pass slices into that array.
             Slices keep the ray set fixed, so the result does not change with
