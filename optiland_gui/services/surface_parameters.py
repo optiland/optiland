@@ -20,14 +20,15 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
-from optiland.surfaces.factories._geometry_seeds import (
-    _q2d_term_keys as q2d_term_keys,
-)
+from optiland.surfaces.factories.geometry_configs import descriptor_for_geometry
 
+from .coefficient_layouts import LAYOUTS
 from .surface_types import ensure_surface_type, q2d_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+
+    from optiland.surfaces.factories.geometry_descriptors import CoefficientTerms
 
 #: Fraction of the bound span within which a value counts as pinned.
 PIN_TOLERANCE = 0.02
@@ -905,102 +906,33 @@ def get_descriptor(optic: Any, row: int, key: str) -> ParameterDescriptor | None
 # Coefficient structure (add / remove terms)
 # ----------------------------------------------------------------------
 
-_LIST_GEOMETRIES = ("EvenAsphere", "OddAsphere")
-_ARRAY_1D = {
-    "ZernikePolynomialGeometry": "coefficients",
-    "ToroidalGeometry": "coeffs_poly_y",
-}
-_ARRAY_2D = ("PolynomialGeometry", "ChebyshevPolynomialGeometry")
-_FORBES = ("ForbesQNormalSlopeGeometry", "ForbesQ2dGeometry")
-
 
 def supports_terms(optic: Any, row: int) -> bool:
     """Whether coefficient terms can be added to or removed from *row*."""
-    name = type(_geometry(optic, row)).__name__
-    return (
-        name in _LIST_GEOMETRIES
-        or name in _ARRAY_1D
-        or name in _ARRAY_2D
-        or name in _FORBES
-    )
+    terms = descriptor_for_geometry(_geometry(optic, row)).terms
+    return terms is not None and LAYOUTS[terms.layout].grow is not None
 
 
-def _forbes_add(geometry: Any) -> None:
-    if type(geometry).__name__ == "ForbesQNormalSlopeGeometry":
-        n = max(geometry.radial_terms, default=-1) + 1
-        geometry.radial_terms[n] = be.array(0.0)
-    else:
-        terms = geometry.freeform_coeffs
-        for key in q2d_term_keys(len(terms) + 1):
-            if key not in terms:
-                terms[key] = be.array(0.0)
-                break
-    geometry._prepare_coeffs()
-
-
-def _forbes_remove(geometry: Any) -> None:
-    if type(geometry).__name__ == "ForbesQNormalSlopeGeometry":
-        terms = geometry.radial_terms
-        if terms:
-            del terms[max(terms)]
-    else:
-        terms = geometry.freeform_coeffs
-        if terms:
-            del terms[max(terms, key=q2d_order)]
-    geometry._prepare_coeffs()
+def _resizable_terms(geometry: Any) -> CoefficientTerms:
+    """Return the terms of a geometry whose number can change, or raise."""
+    terms = descriptor_for_geometry(geometry).terms
+    if terms is None or LAYOUTS[terms.layout].grow is None:
+        raise ValueError(f"{type(geometry).__name__} has no coefficient terms.")
+    return terms
 
 
 def add_term(optic: Any, row: int) -> None:
     """Append one zero coefficient (one order for 2D polynomial surfaces)."""
     geometry = _geometry(optic, row)
-    name = type(geometry).__name__
-    if name in _LIST_GEOMETRIES:
-        geometry.coefficients.append(0.0)
-    elif name in _FORBES:
-        _forbes_add(geometry)
-    elif name in _ARRAY_1D:
-        attribute = _ARRAY_1D[name]
-        data = [
-            float(v) for v in be.to_numpy(be.atleast_1d(getattr(geometry, attribute)))
-        ]
-        setattr(geometry, attribute, be.array([*data, 0.0]))
-    elif name in _ARRAY_2D:
-        array = be.to_numpy(be.atleast_2d(geometry.coefficients)).astype(float)
-        size = max(array.shape) + 1
-        padded = be.to_numpy(be.zeros((size, size)))
-        padded[: array.shape[0], : array.shape[1]] = array
-        geometry.coefficients = be.array(padded)
-    else:
-        raise ValueError(f"{name} has no coefficient terms.")
+    terms = _resizable_terms(geometry)
+    LAYOUTS[terms.layout].grow(geometry, terms.attribute)
 
 
 def remove_term(optic: Any, row: int) -> None:
     """Drop the last coefficient (the last order for 2D polynomial surfaces)."""
     geometry = _geometry(optic, row)
-    name = type(geometry).__name__
-    if name in _LIST_GEOMETRIES:
-        if geometry.coefficients:
-            geometry.coefficients.pop()
-    elif name in _FORBES:
-        _forbes_remove(geometry)
-    elif name in _ARRAY_1D:
-        attribute = _ARRAY_1D[name]
-        data = [
-            float(v) for v in be.to_numpy(be.atleast_1d(getattr(geometry, attribute)))
-        ]
-        setattr(geometry, attribute, be.array(data[:-1]))
-    elif name in _ARRAY_2D:
-        array = be.to_numpy(be.atleast_2d(geometry.coefficients)).astype(float)
-        size = max(max(array.shape) - 1, 0)
-        if size == 0:
-            geometry.coefficients = be.zeros((1, 0))
-        else:
-            trimmed = be.to_numpy(be.zeros((size, size)))
-            rows, cols = min(size, array.shape[0]), min(size, array.shape[1])
-            trimmed[:rows, :cols] = array[:rows, :cols]
-            geometry.coefficients = be.array(trimmed)
-    else:
-        raise ValueError(f"{name} has no coefficient terms.")
+    terms = _resizable_terms(geometry)
+    LAYOUTS[terms.layout].shrink(geometry, terms.attribute)
 
 
 # ----------------------------------------------------------------------
