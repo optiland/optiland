@@ -3,7 +3,7 @@
 This module contains the ray coloring strategies for the field, the wavelength
 and the transmitted intensity of each ray.
 
-Kramer Harrison, 2026
+Andrei Utina, 2026
 """
 
 from __future__ import annotations
