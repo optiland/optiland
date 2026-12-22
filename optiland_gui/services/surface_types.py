@@ -34,8 +34,8 @@ FORBES_Q2D_TERMS = 9
 GRID_SAG_SAMPLES = 5
 #: Control points per axis of a seeded NURBS surface.
 NURBS_POINTS = 5
-#: Default grating period in mm (100 lines/mm).
-GRATING_PERIOD = 0.01
+#: Default grating period in µm (100 lines/mm).
+GRATING_PERIOD = 10.0
 #: Semi-diameter assumed when the surface has none yet.
 FALLBACK_SEMI_DIAMETER = 10.0
 

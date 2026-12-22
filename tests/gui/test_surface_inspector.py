@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QCoreApplication
 
@@ -401,3 +402,15 @@ def test_toroidal_radius_edit_reaches_the_first_order_model(
     connector.set_surface_type(1, "standard")
     assert _value(connector, 1, "radius") == pytest.approx(30.0)
     assert float(connector.get_optic().paraxial.f2()) == pytest.approx(toroidal)
+
+
+def test_new_grating_has_a_period_in_micrometres_that_can_be_traced(
+    qapp, highlighting_connector
+):
+    connector = highlighting_connector
+    connector.set_surface_type(1, "grating")
+    period = _descriptor(connector, 1, "grating_period")
+    assert period.unit == "µm"
+    assert period.value(connector.get_optic()) == pytest.approx(10.0)
+    rays = connector.get_optic().trace(0, 0, 0.55, 3, "line_y")
+    assert np.all(np.isfinite(be.to_numpy(rays.M)))

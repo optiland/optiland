@@ -839,7 +839,7 @@ def _focal_length(optic: Any, row: int) -> float | None:
 
 _GRATING_FIELDS = (
     ("grating_order", "Diffraction order", "", "Integer diffraction order m"),
-    ("grating_period", "Groove period", "mm", "Distance between grooves"),
+    ("grating_period", "Groove period", "µm", "Distance between grooves"),
     (
         "groove_orientation_angle",
         "Groove angle",
