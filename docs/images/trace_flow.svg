@@ -31,7 +31,7 @@
 
   <path class="go" d="M230,164 V192"/>
   <rect class="box" x="40" y="194" width="380" height="50" rx="6"/>
-  <text class="name" x="56" y="224">SurfaceGroup._trace_surfaces</text>
+  <text class="name" x="56" y="224">SurfaceGroup, on the paths of FULL_TRACE</text>
 
   <path class="go" d="M230,244 V272"/>
   <rect class="ask" x="40" y="274" width="380" height="50" rx="6"/>
@@ -56,7 +56,7 @@
   <text class="name" x="56" y="476">Generic loop (the reference): Surface.trace for each surface</text>
   <text class="note" x="56" y="500">1. into the surface frame   2. propagate to the surface   3. clip at the aperture</text>
   <text class="note" x="56" y="520">4. interact (refract, reflect, ...)   5. back to the global frame   6. record</text>
-  <text class="note" x="56" y="542">Works with every surface type, on NumPy and PyTorch.</text>
+  <text class="note" x="56" y="542">Works with every surface type, on NumPy and PyTorch. On CUDA, its checks read host copies.</text>
 
   <text class="note" x="40" y="582">A fast path that cannot guarantee the same bits steps aside, and the next one runs.</text>
 </svg>

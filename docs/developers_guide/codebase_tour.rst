@@ -100,7 +100,7 @@ What happens when you trace a ray
    so that they fill the aperture stop. The modes are ``"paraxial"`` (the
    default), ``"iterative"`` and ``"robust"``.
 3. ``SurfaceGroup`` (``surfaces/surface_group.py``) sends the rays through the
-   surfaces. Its method ``_trace_surfaces`` chooses how.
+   surfaces. The list ``FULL_TRACE`` (``surfaces/_trace_paths.py``) says how.
 4. Each surface can record the state of the rays (position, direction,
    intensity and optical path). Analyses and drawings read these records
    afterwards.
@@ -110,7 +110,9 @@ What happens when you trace a ray
 system of the surface, finds the intersection, clips, applies the interaction,
 moves the rays back and records them.
 
-The other paths exist for speed:
+The other paths exist for speed. ``surfaces/_trace_paths.py`` is the one place
+that chooses between them: it lists the paths in the order they are tried, and
+the first one that can trace the rays does it.
 
 .. list-table::
    :header-rows: 1
@@ -176,7 +178,9 @@ underscore: those are speedups and helpers.
 1. ``optiland/surfaces/standard_surface.py``
 2. ``optiland/geometries/base.py``
 3. ``optiland/interactions/base.py``
-4. ``optiland/surfaces/surface_group.py``, from the method ``trace``
+4. ``optiland/surfaces/surface_group.py``, from the method ``trace``, then
+   ``optiland/surfaces/_trace_paths.py``. That module is the exception to the
+   rule above: it holds the generic loop.
 5. ``optiland/raytrace/real_ray_tracer.py``
 6. ``optiland/analysis/base.py``, then one small analysis such as
    ``optiland/analysis/longitudinal_aberration.py``
