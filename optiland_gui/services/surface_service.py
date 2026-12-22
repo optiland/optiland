@@ -21,6 +21,7 @@ from optiland.surfaces.factories.geometry_factory import (
     config_registry,
 )
 from optiland_gui.services.materials_model import GlassKind, GlassRef
+from optiland_gui.services.surface_parameters import set_biconic_radius_x
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +72,6 @@ class SurfaceService:
             "Normalization Radius": "norm_radius",
         },
     }
-
-    # Parameters whose value also drives the geometry's primary ``radius``.
-    _RADIUS_LINKED = frozenset(
-        {("BiconicGeometry", "Rx"), ("ToroidalGeometry", "R_rot")}
-    )
 
     def __init__(self, connector: object) -> None:
         self._connector = connector
@@ -508,8 +504,7 @@ class SurfaceService:
         if surface.surface_type == "paraxial":
             self._set_focal_length(surface, val)
         elif surface.surface_type == "toroidal":
-            surface.geometry.R_yz = be.array(val)
-            surface.geometry.c_yz = 1.0 / val if val != 0 else 0.0
+            surface.geometry.set_radius_y(val)
         elif surface.surface_type == "biconic":
             surface.geometry.Ry = be.array(val)
             surface.geometry.cy = 1.0 / val if val != 0 else 0.0
@@ -875,9 +870,10 @@ class SurfaceService:
                 continue
             try:
                 new_value = self._parse_param_value(value_str)
-                setattr(geometry, attr_name, be.array(new_value))
-                if (geo_class_name, attr_name) in self._RADIUS_LINKED:
-                    geometry.radius = be.array(new_value)
+                if attr_name == "Rx":
+                    set_biconic_radius_x(geometry, new_value)
+                else:
+                    setattr(geometry, attr_name, be.array(new_value))
             except (ValueError, SyntaxError):
                 continue
 

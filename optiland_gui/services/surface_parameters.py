@@ -599,9 +599,8 @@ def _toroidal_radii(row: int) -> list[ParameterDescriptor]:
     ]
 
 
-def _set_biconic_radius_x(optic: Any, value: float, row: int) -> None:
-    """Write the X radius of a biconic surface and keep ``radius``/``cx`` in step."""
-    geo = _geometry(optic, row)
+def set_biconic_radius_x(geo: Any, value: float) -> None:
+    """Write the X radius of a biconic geometry and keep ``radius``/``cx`` in step."""
     geo.Rx = be.array(float(value))
     geo.radius = geo.Rx
     geo.cx = be.array(
@@ -638,7 +637,7 @@ def _biconic_radii(row: int) -> list[ParameterDescriptor]:
             KIND_SCALAR,
             row,
             _scalar_attribute(row, "Rx"),
-            setter=lambda o, v, r=row: _set_biconic_radius_x(o, v, r),
+            setter=lambda o, v, r=row: set_biconic_radius_x(_geometry(o, r), v),
             unit="mm",
         ),
         ParameterDescriptor(
