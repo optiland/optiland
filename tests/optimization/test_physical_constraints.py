@@ -186,19 +186,13 @@ def test_constraint_mode_with_scipy_raises(set_test_backend):
         LeastSquares(problem).optimize(maxiter=6, method_choice="trf")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gh-1413: edge limits keep the semi-apertures of the aperture they "
-    "were first filled at, so a wider beam is measured against the old one",
-)
 def test_edge_limits_follow_a_later_aperture_change(set_test_backend):
     """A limit built after ``set_aperture`` must see the beam that draws now.
 
     The limits were first built at EPD 7, which fills the semi-apertures. Opening
     the aperture to EPD 14 widens the beam, so the glass edges that were 1.8 mm
-    at EPD 7 are about 0.06 mm. Because the stored semi-apertures are only
-    filled when they are ``None``, a second limit still reports the EPD-7 edges
-    and passes a 0.8 mm minimum that the lens no longer meets.
+    at EPD 7 are about 0.06 mm. Derived semi-apertures are cleared by
+    ``set_aperture`` and refreshed when edge limits are built again.
     """
     lens = CookeTriplet()
     lens.set_aperture("EPD", 7.0)
@@ -213,5 +207,53 @@ def test_edge_limits_follow_a_later_aperture_change(set_test_backend):
     after = {op.input_data["surface_number"]: float(op.value) for op in second.operands}
 
     assert before[1] > 0.8, "the EPD-7 edges should satisfy the limit"
+    assert before[5] > 0.8, "the EPD-7 edges should satisfy the limit"
     assert after[1] < 0.8, "the EPD-14 edges break the limit and must be seen"
-    assert after[5] < 0.8
+    assert after[5] < 0.8, "the EPD-14 edges break the limit and must be seen"
+
+
+def test_hand_set_semi_aperture_survives_aperture_change(set_test_backend):
+    """Explicit semi-apertures must not be cleared or overwritten by updates."""
+    lens = CookeTriplet()
+    lens.set_aperture("EPD", 7.0)
+    first = OptimizationProblem()
+    first.add_physical_constraints(lens, min_edge_glass=0.8, mode="penalty")
+
+    locked_value = float(be.to_numpy(lens.surfaces[5].semi_aperture))
+    lens.surfaces[1].set_semi_aperture(4.5)
+    lens.surfaces[3].semi_aperture = 3.5
+    lens.surfaces[5].set_semi_aperture(lens.surfaces[5].semi_aperture)
+
+    lens.set_aperture("EPD", 14.0)
+
+    assert_allclose(lens.surfaces[1].semi_aperture, 4.5)
+    assert_allclose(lens.surfaces[3].semi_aperture, 3.5)
+    assert_allclose(lens.surfaces[5].semi_aperture, locked_value)
+    assert lens.surfaces[2].semi_aperture is None
+    assert lens.surfaces[4].semi_aperture is None
+
+    second = OptimizationProblem()
+    second.add_physical_constraints(lens, min_edge_glass=0.8, mode="penalty")
+
+    assert_allclose(lens.surfaces[1].semi_aperture, 4.5)
+    assert_allclose(lens.surfaces[3].semi_aperture, 3.5)
+    assert_allclose(lens.surfaces[5].semi_aperture, locked_value)
+    assert lens.surfaces[2].semi_aperture is not None
+    assert lens.surfaces[4].semi_aperture is not None
+
+
+def test_edge_limits_refresh_derived_semi_aperture_on_field_change(set_test_backend):
+    """Derived semi-apertures refresh even when fields change without set_aperture."""
+    lens = CookeTriplet()
+    lens.set_aperture("EPD", 7.0)
+    first = OptimizationProblem()
+    first.add_physical_constraints(lens, min_edge_glass=0.8, mode="penalty")
+    sa_before = float(be.to_numpy(lens.surfaces[1].semi_aperture))
+
+    lens.fields.add(y=30.0)
+
+    second = OptimizationProblem()
+    second.add_physical_constraints(lens, min_edge_glass=0.8, mode="penalty")
+    sa_after = float(be.to_numpy(lens.surfaces[1].semi_aperture))
+
+    assert sa_after > sa_before

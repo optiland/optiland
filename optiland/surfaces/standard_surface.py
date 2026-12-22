@@ -139,6 +139,7 @@ class Surface(ObserverMixin):
         self.is_stop = is_stop
         self.aperture = configure_aperture(aperture)
         self.semi_aperture = None
+        self._derived_semi_aperture = None
         self.surface_type = surface_type
         self.comment = comment
 
@@ -340,6 +341,29 @@ class Surface(ObserverMixin):
 
         """
         self.semi_aperture = r_max
+        self._derived_semi_aperture = None
+
+    def set_derived_semi_aperture(self, r_max: float) -> None:
+        """Sets a semi-aperture derived from paraxial ray heights.
+
+        Marks the value as derived so callers such as
+        :meth:`Optic.set_aperture` and physical edge constraints can clear or
+        refresh it without overriding an explicitly set semi-aperture.
+
+        Args:
+            r_max (float): The derived maximum radius of the semi-aperture.
+
+        """
+        self.semi_aperture = r_max
+        self._derived_semi_aperture = r_max
+
+    @property
+    def semi_aperture_is_derived(self) -> bool:
+        """Whether the current ``semi_aperture`` came from a paraxial update."""
+        return (
+            self.semi_aperture is not None
+            and self.semi_aperture is self._derived_semi_aperture
+        )
 
     def reset(self):
         """Resets the recorded information of the surface."""
