@@ -15,6 +15,7 @@ import numpy as np
 import optiland.backend as be
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays import RealRays
+from optiland.rays.ray_aiming._solve_state import StopTarget, max_abs_residual
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.parameterization import (
     BoundLaunch,
@@ -32,15 +33,6 @@ except (ImportError, ModuleNotFoundError):
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
-
-
-def _max_abs_residual(ex: Any, ey: Any) -> float:
-    """Max-abs stop residual over rays, ignoring NaN (inf if all NaN)."""
-    values = np.concatenate(
-        [np.abs(be.to_numpy(ex)).reshape(-1), np.abs(be.to_numpy(ey)).reshape(-1)]
-    )
-    finite = values[np.isfinite(values)]
-    return float(finite.max()) if finite.size else float("inf")
 
 
 # Maximum number of step halvings in the per-ray backtracking line search
@@ -211,39 +203,6 @@ class IterativeRayAimer(BaseRayAimer):
         param: LaunchParameterization | None = None,
         extra_steps: int = 0,
     ) -> tuple:
-        """Run :meth:`_solve_loop` and give its result the derivative.
-
-        With torch gradients enabled the loop runs without a graph, and
-        :meth:`_implicit_correction` supplies the derivative of the solution.
-        For the arguments and the result see :meth:`_solve_loop`.
-        """
-        seed = (x, y, z, L, M, N)
-        args = (wavelengths, stop_idx, is_inf, tx, ty, param)
-        if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
-            return self._solve_loop(*seed, *args, extra_steps=extra_steps)
-        with torch.no_grad():
-            *launch, converged, had_initial_nan, report = self._solve_loop(
-                *seed, *args, extra_steps=extra_steps
-            )
-        launch = self._implicit_correction(seed, launch, converged, *args)
-        return *launch, converged, had_initial_nan, report
-
-    def _solve_loop(
-        self,
-        x: Any,
-        y: Any,
-        z: Any,
-        L: Any,
-        M: Any,
-        N: Any,
-        wavelengths: Any,
-        stop_idx: int,
-        is_inf: bool,
-        tx: Any,
-        ty: Any,
-        param: LaunchParameterization | None = None,
-        extra_steps: int = 0,
-    ) -> tuple:
         """Core 2-DOF Newton/Broyden solve against an arbitrary local-stop
         target, without raising.
 
@@ -260,6 +219,9 @@ class IterativeRayAimer(BaseRayAimer):
         NaNs and non-convergence are reported per-ray via the returned
         mask, so callers such as ``RobustRayAimer`` can treat individual
         ray failures gracefully instead of aborting the whole batch.
+
+        With torch gradients enabled the loop runs without a graph, and
+        :meth:`_implicit_correction` supplies the derivative of the solution.
 
         Args:
             x, y, z, L, M, N: Initial ray launch guess (the seed state).
@@ -282,11 +244,30 @@ class IterativeRayAimer(BaseRayAimer):
             :class:`~optiland.rays.ray_aiming.parameterization.SolveReport`
             with seed/final residuals and iteration counts.
         """
-        tol_sq = self.tol**2
-
+        seed = (x, y, z, L, M, N)
         if param is None:
             param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-        bound = param.bind(x, y, z, L, M, N)
+        target = StopTarget(wavelengths, stop_idx, is_inf, tx, ty, param)
+        if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
+            return self._solve_loop(seed, target, extra_steps)
+        with torch.no_grad():
+            *launch, converged, had_initial_nan, report = self._solve_loop(
+                seed, target, extra_steps
+            )
+        launch = self._implicit_correction(seed, launch, converged, target)
+        return *launch, converged, had_initial_nan, report
+
+    def _solve_loop(self, seed: tuple, target: StopTarget, extra_steps: int) -> tuple:
+        """Newton/Broyden iteration of :meth:`_solve_core`, without derivative."""
+        tol_sq = self.tol**2
+
+        wavelengths, stop_idx, is_inf = (
+            target.wavelengths,
+            target.stop_idx,
+            target.is_inf,
+        )
+        tx, ty = target.tx, target.ty
+        bound = target.param.bind(*seed)
 
         num_rays = len(bound.x0)
         xi = be.zeros(num_rays)
@@ -299,7 +280,7 @@ class IterativeRayAimer(BaseRayAimer):
         ex, ey = lx - tx, ly - ty
 
         had_initial_nan = bool(be.any(be.isnan(ex)) or be.any(be.isnan(ey)))
-        seed_residual = _max_abs_residual(ex, ey)
+        seed_residual = max_abs_residual(ex, ey)
 
         full_indices = be.arange_indices(num_rays)
 
@@ -555,7 +536,7 @@ class IterativeRayAimer(BaseRayAimer):
         num_converged = int(converged_mask.sum())
         report = SolveReport(
             seed_residual=seed_residual,
-            final_residual=_max_abs_residual(ex, ey),
+            final_residual=max_abs_residual(ex, ey),
             converged=bool(be.all(converged)),
             iterations=self.last_iterations,
             num_rays=num_rays,
@@ -571,12 +552,7 @@ class IterativeRayAimer(BaseRayAimer):
         seed: tuple,
         launch: tuple,
         converged: Any,
-        wavelengths: Any,
-        stop_idx: int,
-        is_inf: bool,
-        tx: Any,
-        ty: Any,
-        param: LaunchParameterization | None,
+        target: StopTarget,
     ) -> tuple:
         """Give a solved launch state the derivative of the solution.
 
@@ -589,8 +565,7 @@ class IterativeRayAimer(BaseRayAimer):
             seed: Seed state ``(x, y, z, L, M, N)`` of the solve, with its graph.
             launch: Solved launch state, without a graph.
             converged: Per-ray mask of the rays that met the tolerance.
-            wavelengths, stop_idx, is_inf, tx, ty, param: See
-                :meth:`_solve_loop`.
+            target: The problem that was solved.
 
         Returns:
             tuple: The launch state with the same values and the derivative.
@@ -598,15 +573,18 @@ class IterativeRayAimer(BaseRayAimer):
         idx = be.arange_indices(len(converged))[converged]
         if len(idx) == 0:
             return launch
+        wavelengths, stop_idx, is_inf = (
+            target.wavelengths,
+            target.stop_idx,
+            target.is_inf,
+        )
         if getattr(wavelengths, "shape", None) and len(wavelengths) == len(converged):
             wavelengths = wavelengths[idx]
-        if param is None:
-            param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-        bound = param.bind(*(v[idx] for v in seed))
+        bound = target.param.bind(*(v[idx] for v in seed))
 
         with torch.no_grad():
             xi, eta = bound.project(*(v[idx] for v in launch))
-            scale = self._fd_step_scale(is_inf, tx, ty)
+            scale = self._fd_step_scale(is_inf, target.tx, target.ty)
             J = self._finite_difference_jacobian(
                 bound, xi, eta, wavelengths, stop_idx, is_inf, None, None, scale
             )
@@ -615,7 +593,7 @@ class IterativeRayAimer(BaseRayAimer):
         wavelengths = be.copy(be.as_array_1d(wavelengths))
         rays = self._trace_subset(*bound.launch(xi, eta), wavelengths, stop_idx, is_inf)
         lx, ly = self._get_local_stop_coords(rays, stop_idx)
-        step = solve_2x2(*J, lx - tx[idx], ly - ty[idx])
+        step = solve_2x2(*J, lx - target.tx[idx], ly - target.ty[idx])
 
         corrected = []
         for value, new in zip(
