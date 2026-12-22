@@ -377,7 +377,7 @@ Extend Optiland
    * - ship my extension as an installable plugin?
      - :doc:`developers_guide/plugin_packages`
    * - understand Optiland's internals before contributing?
-     - :doc:`developers_guide/architecture`
+     - :doc:`developers_guide/codebase_tour`
 
 ----
 

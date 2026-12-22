@@ -154,7 +154,7 @@ class PupilMapCache:
     def nearest(self, Hx: float, Hy: float) -> PupilMap | None:
         """Return the cached map whose field is nearest in (Hx, Hy).
 
-        Used for field-marching warm starts (D8): a newly requested field
+        Used for field-marching warm starts: a newly requested field
         with no cached entry seeds its chief solve from the closest field
         already solved, rather than a cold paraxial guess.
         """

@@ -83,8 +83,7 @@ class TestResolveSequence:
         assert [v.reverse for v in views] == [False, False, False]
 
     def test_ghost_example_from_spec_is_valid(self):
-        # SPEC_multi_sequence_20260731.md section 3.3's motivating example:
-        # a two-bounce ghost between surfaces 2 and 3.
+        # A two-bounce ghost between surfaces 2 and 3.
         surfaces = _build_chain([AIR, GLASS_A, GLASS_B, AIR, AIR])
         views = resolve_sequence(
             surfaces, [0, 1, 2, (3, "reflect"), (2, "reflect"), 3, 4]

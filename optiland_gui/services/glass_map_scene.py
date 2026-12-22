@@ -1,8 +1,7 @@
 """Scene builder for the glass map.
 
 A pure function that turns the glass table, a palette and the design rows
-into the JSON-ready dict every ``MapSurface`` consumes. See
-``SPEC_materials_GUI_20261214.md`` section 8.2.
+into the JSON-ready dict every ``MapSurface`` consumes.
 """
 
 from __future__ import annotations

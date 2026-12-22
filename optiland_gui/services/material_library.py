@@ -12,7 +12,6 @@ This module has no Qt dependency except :class:`GlassIndexLoader`. It holds
 
 Glass data comes from ``optiland.materials.GlassTable`` when it exists, else
 from a slow path over ``MaterialRegistry`` (see :func:`load_glass_frame`).
-See ``SPEC_materials_GUI_20261214.md`` sections 10.5 and 10.6.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 Sub-sequences are alternative traversal orders over the same ``Surface``
 objects of an ``Optic`` (ghost paths, reverse traces, sub-component views).
-See ``SPEC_multi_sequence_20260731.md`` for the full design.
+See ``docs/developers_guide/sequences_framework.rst`` for the full design.
 
 Kramer Harrison, 2026
 """

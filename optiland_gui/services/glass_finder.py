@@ -5,8 +5,7 @@ glasses for two or three glass elements, at any positions, so that the group
 keeps its power contribution, zeroes the axial colour of the system and, for
 three elements, also zeroes the secondary spectrum. All elements are treated as
 thin lenses in air, evaluated at the primary wavelength for power and at the
-d/F/C/g lines for dispersion. See ``SPEC_materials_GUI_20261214.md`` section
-9.3 and 9.4.
+d/F/C/g lines for dispersion.
 
 Notation, for element ``k`` with marginal ray height ``y_k``, thin-lens power
 ``phi_k``, Abbe number ``V_k`` and relative partial dispersion ``P_k`` (PgF)::

@@ -4,8 +4,6 @@ The user picks a file and a target catalog, reviews the parsed glasses in a
 table with an n(lambda) plot, and commits. Files are written to
 ``<root>/<catalog>/`` (``~/.optiland/catalogs`` by default) and registered
 with ``MaterialRegistry``. Parsing runs in a worker thread.
-
-See ``SPEC_materials_GUI_20261214.md`` section 10.6.
 """
 
 from __future__ import annotations

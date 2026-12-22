@@ -682,13 +682,13 @@ class LensEditor(QWidget):
         self.tableWidget.installEventFilter(self)
         self.tableWidget.setContextMenuPolicy(Qt.CustomContextMenu)
 
-        # ScrollPerPixel for smooth scrolling (SPEC §4.6)
+        # ScrollPerPixel for smooth scrolling
         self.tableWidget.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.tableWidget.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
 
         self.tableWidget.setVerticalHeader(_HeatHeader(self))
 
-        # Accent focus delegate (SPEC §4.1)
+        # Accent focus delegate
         self._focus_delegate = _AccentFocusDelegate(self)
         self.tableWidget.setItemDelegate(self._focus_delegate)
 

@@ -1,9 +1,7 @@
-"""Phase 4 validation matrix: existing analyses over a SequencedOptic
-(SPEC_multi_sequence_20260731.md phase 4).
+"""Existing analyses over a SequencedOptic.
 
-Per the SPEC, this phase is expected to be test-only: SpotDiagram and MTF
-read `optic.trace`/`optic.trace_generic`/`optic.surfaces`/`optic.image_surface`,
-all of which SequencedOptic already exposes, so they should work unmodified.
+SpotDiagram and MTF read `optic.trace`/`optic.trace_generic`/`optic.surfaces`/
+`optic.image_surface`, all of which SequencedOptic already exposes, so they should work unmodified.
 """
 
 from __future__ import annotations

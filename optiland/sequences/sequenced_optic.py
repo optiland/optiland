@@ -7,7 +7,7 @@ untouched, and exposes ``surfaces`` as a
 
 Ray definition (conjugates, aperture stop, aiming) always comes from the
 base optic's own nominal sequence — a sub-sequence defines traversal only.
-Per-sequence first-order analysis is out of scope for v1 (SPEC §4, phase 5).
+Per-sequence first-order analysis is not supported.
 
 Kramer Harrison, 2026
 """

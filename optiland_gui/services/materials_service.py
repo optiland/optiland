@@ -1,13 +1,10 @@
 """Service behind the Materials workspace.
 
-P0 interface: signals and method signatures are frozen here. W2 implements
-the state, the design rows, selection sync, palette and compensation edits,
-RAW glass substitution and GUI-state persistence. ``request_preview``,
-``run_finder``, ``set_vary``, ``make_real`` and power-preserving ``apply``
-are implemented later (W5 and W6) and raise ``NotImplementedError`` for now.
-See ``SPEC_materials_GUI_20261214.md`` sections 7 and 9-10.
+It holds the design rows, the focused surface, the palette and the compensation
+mode, and applies glass substitutions to the lens. Previews and the glass finder
+run in the calculation worker.
 
-Integration facts recorded in P0 (use these, do not re-discover):
+How it connects to the rest of the GUI:
 
 * GUI state: implement the ``GuiStateSection`` protocol
   (``optiland_gui.services.gui_state``) with ``name = "materials"`` and
