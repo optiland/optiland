@@ -283,6 +283,7 @@ class TestRoundTripOffsetAperture:
         encoder._encode_physical_aperture(
             lines,
             {"CLAP": OffsetRadialAperture(r_min=0, r_max=5)},
+            idx=1,
         )
 
         assert len(lines) == 1
