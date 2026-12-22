@@ -42,6 +42,7 @@ from optiland.nonsequential.ir.interpreter import (
 )
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.ir.medium_ir import MediumIR
+from optiland.nonsequential.ir.path_filter_ir import PathFilterIR
 from optiland.nonsequential.ir.scene_ir import (
     IR_SCHEMA_VERSION,
     REFERENCE_ONLY_KINDS,
@@ -68,6 +69,7 @@ __all__ = [
     "BsdfIR",
     "EmitterIR",
     "MediumIR",
+    "PathFilterIR",
     "PrimitiveIR",
     "RngContract",
     "SamplingPolicy",

@@ -13,6 +13,7 @@ import numpy as np
 from optiland.backend.utils import is_torch_tensor
 from optiland.nonsequential.ir.bsdf_ir import BsdfIR
 from optiland.nonsequential.ir.medium_ir import MediumIR
+from optiland.nonsequential.ir.path_filter_ir import PathFilterIR
 from optiland.nonsequential.ir.tables import AngularSpectralTable, SpectralTable
 
 # Primitive geometry kinds this revamp's lowering knows how to produce.
@@ -228,6 +229,12 @@ class SensorIR:
             unchanged. Implemented as of PR10; mirrors the live detector's
             ``BaseDetector.absorb``.
         name: Human-readable label.
+        path_filter: The detector accumulates only rays whose path signature
+            matches this expression; ``None`` accumulates every ray. A
+            non-matching ray still ends at an absorbing sensor. Sensors with
+            equal ``to_world`` and extent each see every ray arriving there
+            if at least one of them has a filter, and every ray ends there
+            if any of them absorbs.
     """
 
     id: int
@@ -237,6 +244,7 @@ class SensorIR:
     primitive_id: int | None = None
     absorb: bool = True
     name: str = ""
+    path_filter: PathFilterIR | None = None
 
 
 @dataclass(frozen=True)
@@ -384,6 +392,7 @@ _IR_TYPES: dict[str, type] = {
     "EmitterIR": EmitterIR,
     "SensorIR": SensorIR,
     "MediumIR": MediumIR,
+    "PathFilterIR": PathFilterIR,
     "BsdfIR": BsdfIR,
     "RngContract": RngContract,
     "SamplingPolicy": SamplingPolicy,
@@ -420,6 +429,9 @@ def _from_jsonable(value: Any) -> Any:
                 "emitters",
                 "sensors",
                 "boundary_primitive_ids",
+                "operands",
+                "primitive_ids",
+                "events",
             ):
                 restored = tuple(restored)
             kwargs[name] = restored

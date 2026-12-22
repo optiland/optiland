@@ -131,11 +131,17 @@ def ir_requires_grad(ir: SceneIR) -> bool:
     return walk(ir)
 
 
+def _check_paths(backend: TracerBackend, needs_paths: bool) -> list[Unsupported]:
+    if not needs_paths or backend.supports_paths:
+        return []
+    return [Unsupported("paths", "path signatures and path filters are not supported")]
+
+
 def _check(
-    backend: TracerBackend, ir: SceneIR, requires_grad: bool
+    backend: TracerBackend, ir: SceneIR, requires_grad: bool, needs_paths: bool
 ) -> list[Unsupported]:
     lo, hi = backend.supported_ir_versions
-    problems: list[Unsupported] = []
+    problems = _check_paths(backend, needs_paths)
     if not lo <= ir.schema_version <= hi:
         problems.append(
             Unsupported(
@@ -168,6 +174,7 @@ def resolve_backend(
     backend: TracerBackend | str | None,
     scene: NSQScene,
     seed: int | None = None,
+    needs_paths: bool = False,
 ) -> tuple[TracerBackend, str]:
     """Resolve the ``backend=`` argument to an instance and an engine note.
 
@@ -176,6 +183,7 @@ def resolve_backend(
             None (the reference engine for the active ``optiland.backend``).
         scene: The scene about to be traced.
         seed: RNG seed forwarded to a backend built from a name.
+        needs_paths: Whether the trace needs path signatures.
 
     Returns:
         ``(backend, note)``; ``note`` is a one-line explanation of the choice
@@ -186,7 +194,7 @@ def resolve_backend(
             Raised before any ray is traced, listing every unsupported node.
         ValueError: Unknown backend name.
     """
-    resolved, note, _ = resolve_backend_with_ir(backend, scene, seed)
+    resolved, note, _ = resolve_backend_with_ir(backend, scene, seed, needs_paths)
     return resolved, note
 
 
@@ -194,6 +202,7 @@ def resolve_backend_with_ir(
     backend: TracerBackend | str | None,
     scene: NSQScene,
     seed: int | None = None,
+    needs_paths: bool = False,
 ) -> tuple[TracerBackend, str, SceneIR | None]:
     """:func:`resolve_backend`, plus the IR that the support check lowered.
 
@@ -201,6 +210,7 @@ def resolve_backend_with_ir(
         backend: See :func:`resolve_backend`.
         scene: The scene about to be traced.
         seed: RNG seed forwarded to a backend built from a name.
+        needs_paths: See :func:`resolve_backend`.
 
     Returns:
         ``(backend, note, ir)``; ``ir`` is None if no check needed the scene
@@ -212,7 +222,7 @@ def resolve_backend_with_ir(
         return resolved, note, None
 
     if backend == "auto":
-        return _resolve_auto(scene, seed)
+        return _resolve_auto(scene, seed, needs_paths)
 
     named = isinstance(backend, str)
     instance = get_backend(backend, seed=seed) if named else backend
@@ -221,17 +231,17 @@ def resolve_backend_with_ir(
         from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
 
         ir = lower(scene, strict=False)
-        problems = _check(instance, ir, ir_requires_grad(ir))
-        if problems:
-            raise UnsupportedSceneError(
-                backend if named else type(instance).__name__, problems
-            )
+        problems = _check(instance, ir, ir_requires_grad(ir), needs_paths)
+    else:
+        problems = _check_paths(instance, needs_paths)
     label = backend if named else type(instance).__name__
+    if problems:
+        raise UnsupportedSceneError(label, problems)
     return instance, f"{label} (requested)", ir
 
 
 def _resolve_auto(
-    scene: NSQScene, seed: int | None
+    scene: NSQScene, seed: int | None, needs_paths: bool
 ) -> tuple[TracerBackend, str, SceneIR | None]:
     """Plugins by priority whose ``unsupported()`` is empty, else the reference."""
     plugins = _load_plugins()
@@ -250,7 +260,7 @@ def _resolve_auto(
         key=lambda item: -item[1].priority,
     )
     for name, candidate in candidates:
-        problems = _check(candidate, ir, grad)
+        problems = _check(candidate, ir, grad, needs_paths)
         if not problems:
             skipped_txt = f"; skipped: {'; '.join(skipped)}" if skipped else ""
             return candidate, f"{name} (auto{skipped_txt})", ir

@@ -126,7 +126,9 @@ versions while NSQ is pre-release.
   kind for any other freeform face adapted from a sequential geometry. It is
   listed in ``REFERENCE_ONLY_KINDS``: only the reference engines trace it, a
   plugin's ``unsupported()`` reports it, and it has no JSON form.
-- **5**: reserved for path filters on detectors, which are not merged yet.
+- **5**: ``SensorIR.path_filter`` (``PathFilterIR`` or ``None``): a filter
+  tree over path signatures. A backend without ``supports_paths`` refuses a
+  scene that sets it.
 - **6**: ``EmitterIR.kind`` gains ``"ies"``: a point, disk or rectangle whose
   directions follow a table. Params ``theta`` and ``phi`` [rad, local frame],
   ``intensity`` [1/sr, for unit flux, bilinear between the angles],
@@ -565,6 +567,63 @@ the Torch backend (``be.set_backend("torch")``):
         },
     )
     history = problem.run(steps=60, lr=0.05)
+
+.. _nsq_paths:
+
+17. Path signatures, filters and stray light (C4)
+-------------------------------------------------
+
+``scene.trace(..., paths=True)`` makes both reference engines record the
+*significant events* of every ray while it is traced: Fresnel reflections
+(total internal reflection included), BSDF scatter and mirror reflections.
+Refraction and absorption are implied, so an empty signature is the direct
+path. Each event is one integer, ``primitive_id << 2 | event_type``. The first
+8 are kept per ray (``paths=K`` sets 4 to 16); a longer path is flagged as
+overflowed, and filters then see its first K events. Without ``paths`` or a
+filter the fields do not exist and a trace costs what it did before.
+
+.. code-block:: python
+
+    from optiland.nonsequential.paths import ghost_order, hit, reflected_at
+
+    result = scene.trace(1_000_000, paths=True)
+    print(result.paths.rank("image", top_k=10))   # flux, share, error, path
+
+    config = IrradianceDetectorConfig(path_filter=ghost_order(2) & ~hit("baffle"))
+
+- **Filters** (``ghost_order``, ``reflected_at``, ``scattered_at``, ``hit``,
+  ``nominal``, ``overflowed``, ``exact_path``) combine with ``&``, ``|`` and
+  ``~``. Names are component names (``"L1"``) or surface names
+  (``"L1.front"``). ``hit`` uses one bit per name, at most 64 per scene.
+- **Detectors on the same plane** each see every ray if at least one of them
+  has a filter, so one trace can fill a detector per ghost. Without filters,
+  only the first detector of a stack records a ray, as before.
+- **A rejected ray still ends at an absorbing detector**, and one absorbing
+  detector ends every ray for the whole plane. A rejected ray's flux goes to
+  ``SimulationResult.total_flux_filtered``, so the energy ledger closes.
+- ``path_filter`` is written to the scene JSON and to the IR
+  (``PathFilterIR``).
+
+:mod:`optiland.nonsequential.analysis` builds two analyses on this:
+
+- ``ghost_analysis(optic)`` ranks the ghosts of a sequential lens and images
+  each one. The first pass ranks the paths. The second repeats the same rays,
+  because random numbers are keyed by ray id, with one ``exact_path`` filter
+  per ghost. Best focus is the plane of least RMS radius of the detected rays.
+- ``point_source_transmittance(optic_or_scene, angles_deg)`` sweeps a distant
+  source and splits the detector irradiance into nominal, ghost and scatter.
+
+Both sample reflections with a fixed 15 % probability instead of the Fresnel
+reflectance (``SamplingPolicy(reflect_prob=0.15)``) and correct the ray
+weights. For second-order ghosts of a Cooke triplet this reached the same error
+in about a third of the time of plain Fresnel sampling, and was slightly ahead
+of ray splitting. A lens without mirrors is mounted first: every element gets
+an opaque plate at its edge. The converter's elements float in air, and light
+passing around a small element would otherwise count as signal.
+
+Not covered: a warm-up run that learns where to send rays, and scatter toward
+a chosen target. Deep out-of-field PST of a well-baffled system therefore
+needs many rays.
 
 References
 ----------

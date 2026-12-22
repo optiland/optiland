@@ -614,7 +614,24 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
 
 
 def _serialize_detector(name: str, detector: Any) -> dict:
-    """Serialize a named detector to a JSON-safe dict.
+    """Serialize a named detector, path filter included, to a JSON-safe dict.
+
+    Args:
+        name: Registry name of the detector.
+        detector: Detector object.
+
+    Returns:
+        Dict describing the detector type and parameters. ``"path_filter"``
+        is present only if the detector has one.
+    """
+    d = _serialize_detector_params(name, detector)
+    if detector.path_filter is not None:
+        d["path_filter"] = detector.path_filter.to_dict()
+    return d
+
+
+def _serialize_detector_params(name: str, detector: Any) -> dict:
+    """Serialize a detector's type, placement and own parameters.
 
     Args:
         name: Registry name of the detector.
@@ -770,6 +787,13 @@ def _deserialize_detector(d: dict, scene: NSQScene) -> None:
         raise ValueError(
             f"Unknown detector type '{dtype}' in NSQ JSON. "
             "Expected 'irradiance', 'spectral', 'far_field', or 'ray_database'."
+        )
+
+    if d.get("path_filter") is not None:
+        from optiland.nonsequential.paths import PathFilter  # noqa: PLC0415
+
+        scene.detector_registry._registry[name].path_filter = PathFilter.from_dict(
+            d["path_filter"]
         )
 
 

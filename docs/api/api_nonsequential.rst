@@ -98,6 +98,20 @@ Results
    :undoc-members:
    :show-inheritance:
 
+Paths and path filters
+----------------------
+
+.. automodule:: optiland.nonsequential.paths
+   :members:
+   :show-inheritance:
+
+Stray-light analysis
+--------------------
+
+.. automodule:: optiland.nonsequential.analysis
+   :members:
+   :imported-members:
+
 Diagnostics
 -----------
 

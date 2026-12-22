@@ -24,9 +24,14 @@ from optiland.nonsequential._utils import (
     get_detector_names,
 )
 from optiland.nonsequential.backends._intersect import SceneIntersector
+from optiland.nonsequential.detectors.dispatch import (
+    detector_absorb_mask,
+    intersect_detectors,
+)
 from optiland.nonsequential.diagnostics import build_diagnostics
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.path_recording import PathRecorder
+from optiland.nonsequential.paths import PathTracker, make_tracker
 from optiland.nonsequential.sampling import russian_roulette
 
 if TYPE_CHECKING:
@@ -140,6 +145,8 @@ class TraceContext:
         t_start: Trace start time.
         intersector: Batched nearest-hit intersection over the scene's
             components, with transforms and parameters cached for this trace.
+        path_tracker: Path-signature state, or ``None`` when neither
+            ``paths`` nor any detector path filter asks for signatures.
     """
 
     scene: NSQScene
@@ -154,6 +161,7 @@ class TraceContext:
     num_rays_total: int
     t_start: float
     intersector: SceneIntersector
+    path_tracker: PathTracker | None = None
     stats: TraceStats = field(default_factory=TraceStats)
     ids: RayIdCounter = field(default_factory=RayIdCounter)
     _bounding_scale: float | None = None
@@ -198,6 +206,7 @@ def begin_trace(
     num_rays: int,
     record_paths: bool | int,
     limits: tuple[int, float, int],
+    paths: bool | int = False,
 ) -> TraceContext:
     """Reset the scene and build the context for a new trace.
 
@@ -207,6 +216,7 @@ def begin_trace(
         num_rays: Total rays to launch.
         record_paths: Path-recording request.
         limits: ``(max_depth, min_flux_fraction, batch_size)``.
+        paths: Path-signature request; see ``TracerBackend.trace``.
 
     Returns:
         The initialised :class:`TraceContext`.
@@ -252,6 +262,9 @@ def begin_trace(
         num_rays_total=num_rays_total,
         t_start=t_start,
         intersector=intersector,
+        path_tracker=make_tracker(
+            scene, ir, get_detector_names(scene), paths, num_rays_total
+        ),
     )
 
 
@@ -282,8 +295,64 @@ def source_batches(ctx: TraceContext) -> Iterator[tuple[NSQRayBundle, str]]:
             # of the source's ray budget. A no-op when batch == the budget.
             if batch != source_num_rays:
                 rays.flux = rays.flux * (batch / source_num_rays)
+            if ctx.path_tracker is not None:
+                ctx.path_tracker.start(rays)
             yield rays, source_name
             source_remaining -= batch
+
+
+def nearest_detector_hits(
+    rays: NSQRayBundle, ctx: TraceContext
+) -> tuple[Any, Any, np.ndarray]:
+    """Each ray's nearest detector hit for one bounce.
+
+    Args:
+        rays: Current ray bundle.
+        ctx: Trace context.
+
+    Returns:
+        ``(t_min, hit_normals, detector_indices)``; see
+        :func:`~optiland.nonsequential.detectors.dispatch.intersect_detectors`.
+    """
+    active = None if ctx.path_tracker is None else ctx.path_tracker.plane_leaders
+    return intersect_detectors(rays, ctx.scene.detectors, active)
+
+
+def detector_record_masks(
+    rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext
+) -> Iterator[np.ndarray]:
+    """Yield, per detector in scene order, the rays it records this bounce.
+
+    Args:
+        rays: Current ray bundle, flux already attenuated up to the detectors.
+        hits: Hits of this bounce.
+        ctx: Trace context.
+
+    Yields:
+        One NumPy boolean mask of shape (N,) per detector.
+    """
+    if ctx.path_tracker is not None:
+        yield from ctx.path_tracker.detector_masks(rays, hits.det_first, hits.det_idx)
+        return
+    for di in range(len(ctx.scene.detectors)):
+        yield hits.det_first & (hits.det_idx == di)
+
+
+def absorbed_at_detector(hits: BounceHits, ctx: TraceContext) -> np.ndarray:
+    """Rays that end at the detector they hit this bounce.
+
+    Args:
+        hits: Hits of this bounce.
+        ctx: Trace context.
+
+    Returns:
+        NumPy boolean mask, shape (N,).
+    """
+    if ctx.path_tracker is not None:
+        absorb = ctx.path_tracker.absorb_mask(hits.det_idx)
+    else:
+        absorb = detector_absorb_mask(hits.det_idx, ctx.scene.detectors)
+    return np.asarray(hits.det_first) & absorb
 
 
 def apply_roulette(rays: NSQRayBundle, ctx: TraceContext) -> None:
@@ -399,6 +468,14 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         scene, ctx.num_rays_total
     )
 
+    # With path filters a detector may end a ray it does not record, and
+    # detectors sharing a plane may each read the same ray, so the per-detector
+    # sums no longer say what was tapped. The tracker booked it ray by ray.
+    total_flux_filtered = 0.0
+    if ctx.path_tracker is not None and ctx.path_tracker.has_filters:
+        total_flux_tapped = ctx.path_tracker.tapped_flux
+        total_flux_filtered = ctx.path_tracker.filtered_flux
+
     total_flux_lost = stats.total_flux_depth_killed + stats.total_flux_rr_killed
 
     # Every launched watt ends up detected at a detector that removed the
@@ -411,6 +488,7 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         abs(
             total_flux_in
             - (total_flux_detected - total_flux_tapped)
+            - total_flux_filtered
             - total_flux_absorbed
             - total_flux_coating
             - stats.total_flux_bulk_absorbed
@@ -450,6 +528,7 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         total_flux_in=total_flux_in,
         total_flux_detected=total_flux_detected,
         total_flux_tapped=total_flux_tapped,
+        total_flux_filtered=total_flux_filtered,
         total_flux_absorbed=total_flux_absorbed,
         total_flux_coating=total_flux_coating,
         total_flux_bulk_absorbed=stats.total_flux_bulk_absorbed,
@@ -459,4 +538,5 @@ def finalize_trace(ctx: TraceContext) -> SimulationResult:
         trace_time_sec=t_end - ctx.t_start,
         ray_paths=ray_paths,
         diagnostics=diagnostics,
+        paths=None if ctx.path_tracker is None else ctx.path_tracker.result,
     )

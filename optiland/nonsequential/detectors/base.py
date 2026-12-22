@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.geometry.base import AABB, ComponentGeometry
+    from optiland.nonsequential.paths import PathFilter
     from optiland.nonsequential.ray_bundle import NSQRayBundle
 
 
@@ -42,7 +43,13 @@ class BaseDetector(ABC):
         name: Optional human-readable label.
         absorb: Whether a hit terminates the ray. False => the ray is
             recorded and passes through unaffected.
+        path_filter: Records only the rays whose path matches, see
+            :mod:`optiland.nonsequential.paths`. ``None`` (the default)
+            records every ray. A rejected ray still ends at an absorbing
+            detector.
     """
+
+    path_filter: PathFilter | None = None
 
     def __init__(
         self,
