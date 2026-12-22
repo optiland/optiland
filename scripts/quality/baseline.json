@@ -332,11 +332,10 @@
   },
   "optiland/geometries/nurbs/nurbs_geometry.py": {
    "PLR0913": 6,
-   "PLR0915": 1,
-   "lines": 1061
+   "lines": 940
   },
   "optiland/geometries/nurbs/nurbs_geometry.py::NurbsGeometry": {
-   "lines": 1027
+   "lines": 887
   },
   "optiland/geometries/odd_asphere.py": {
    "PLR0913": 1
@@ -757,12 +756,11 @@
   },
   "optiland/rays/ray_aiming/iterative.py": {
    "PLC0415": 1,
-   "PLR0913": 5,
-   "PLR0915": 1,
-   "lines": 859
+   "PLR0913": 3,
+   "lines": 737
   },
   "optiland/rays/ray_aiming/iterative.py::IterativeRayAimer": {
-   "lines": 808
+   "lines": 690
   },
   "optiland/rays/ray_aiming/parameterization.py": {
    "PLR0913": 3
@@ -776,14 +774,13 @@
    "PLC0415": 1
   },
   "optiland/rays/ray_aiming/robust.py": {
-   "C901": 1,
    "PLR0913": 6,
-   "PLR0915": 2,
+   "PLR0915": 1,
    "SLF001": 12,
-   "lines": 1263
+   "lines": 1198
   },
   "optiland/rays/ray_aiming/robust.py::RobustRayAimer": {
-   "lines": 965
+   "lines": 900
   },
   "optiland/rays/ray_generator.py": {
    "PLR0913": 1,
