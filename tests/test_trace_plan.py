@@ -59,7 +59,7 @@ from .utils import assert_bits_equal
 def calls(monkeypatch):
     """The results of the calls of trace_with_plan, in order.
 
-    SurfaceGroup looks up trace_with_plan in its module at each call, so the
+    The trace looks up trace_with_plan in its module at each call, so the
     spy replaces the module attribute.
     """
     results = []

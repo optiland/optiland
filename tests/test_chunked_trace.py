@@ -65,7 +65,7 @@ def small_parts(monkeypatch):
 def calls(monkeypatch):
     """The results of the calls of trace_in_parts, in order.
 
-    SurfaceGroup looks up trace_in_parts in its module at each trace, so the
+    The trace looks up trace_in_parts in its module at each call, so the
     spy replaces the module attribute.
     """
     results = []

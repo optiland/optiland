@@ -866,10 +866,10 @@
    "C901": 1,
    "PLR0913": 1,
    "SLF001": 3,
-   "lines": 1067
+   "lines": 1051
   },
   "optiland/surfaces/surface_group.py::SurfaceGroup": {
-   "lines": 1015
+   "lines": 999
   },
   "optiland/thin_film/analysis.py": {
    "BLE001": 2,

@@ -45,6 +45,15 @@ Two facts about floating-point arithmetic limit what a fast path can do:
 Overview
 --------
 
+``optiland/surfaces/_trace_paths.py`` chooses how rays go through the surfaces.
+It holds two lists of paths, in the order they are tried. ``FULL_TRACE`` has
+the compiled trace plan, the trace in parts, the loop with host copies and the
+loop. ``RESUMED_TRACE``, for resumed partial traces, has the compiled trace
+plan and the loop. A path returns True if it has traced the rays. If it returns
+False, the rays are unchanged and the next path runs. The loop over
+``Surface.trace`` is last and traces everything. The tests of the order are in
+``tests/test_trace_paths.py``.
+
 .. list-table::
    :header-rows: 1
    :widths: 20 26 28 26
@@ -101,7 +110,7 @@ Overview
        switches it off.
    * - Host-value scope of a CUDA trace
      - ``optiland/_host_values.py`` and
-       ``optiland/surfaces/surface_group.py``
+       ``optiland/surfaces/_trace_paths.py``
      - The generic trace in ``SurfaceGroup.trace`` of rays on a CUDA
        device
      - Spy on ``optiland._host_values._copy`` to count the copies. Set the
@@ -227,10 +236,10 @@ faster than the whole bundle. So ``trace_in_parts`` runs only on Windows
 tests set ``_ENABLED`` to True, so that they test the parts on each
 platform.
 
-``SurfaceGroup._trace_surfaces`` calls ``trace_in_parts`` when the compiled
-trace plan (see below) returns False. The reference is the loop over the
-surfaces in ``SurfaceGroup._trace_surfaces``. It runs on the other backends
-and each time ``trace_in_parts`` returns False. The domain is in
+A full trace calls ``trace_in_parts`` when the compiled trace plan (see below)
+returns False. The reference is the loop over the surfaces (``_loop`` in
+``optiland/surfaces/_trace_paths.py``). It runs on the other backends and each
+time ``trace_in_parts`` returns False. The domain is in
 ``_allowed_types``:
 
 - the NumPy backend, and rays of exactly the type ``RealRays`` whose arrays
@@ -290,11 +299,10 @@ The compiled trace plan
 The generic trace runs each step of each surface as NumPy operations on the
 whole bundle. For a small bundle, the Python work of the steps costs more
 than the arithmetic. For a large bundle, each step reads and writes arrays
-of the bundle size. ``SurfaceGroup._trace_surfaces`` therefore first calls
-``trace_with_plan`` (``optiland/surfaces/_trace_plan.py``). In its domain,
-one compiled kernel (``optiland/backend/numpy_backend/_trace_kernel.py``)
-traces the rays through all surfaces, so the Python cost is paid once per
-trace.
+of the bundle size. A trace therefore first calls ``trace_with_plan``
+(``optiland/surfaces/_trace_plan.py``). In its domain, one compiled kernel
+(``optiland/backend/numpy_backend/_trace_kernel.py``) traces the rays through
+all surfaces, so the Python cost is paid once per trace.
 
 At each trace, ``trace_with_plan`` reads the live objects and builds a plan:
 two small tables with one row per surface, an integer table (the kind of
@@ -417,9 +425,9 @@ record is a row of one array per name, so a record keeps that array alive.
 With ``record=False``, it calls ``Surface.reset``. When it returns False
 before the kernel runs, the records are unchanged. Only the tolerance floor
 of an even asphere gives False after the kernel, and the records of the
-previous trace are then released. After each False,
-``SurfaceGroup._trace_surfaces`` resets the records. The surfaces before
-``skip`` are reset before the plan.
+previous trace are then released. After each False, a full trace resets the
+records before it tries the parts. ``SurfaceGroup._trace_surfaces`` resets the
+surfaces before ``skip`` before the plan.
 
 Propagation past the image surface
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -482,12 +490,11 @@ snapshot at the first surface k that the variable changes, in
 ``_trace_from``. ``_trace`` always loops over the surfaces itself, because
 it copies the ray state before each surface.
 
-``_trace_from`` traces the surfaces from k with the plan
-(``_resume_with_plan``), with the propagation past the image surface as the
-final step. It calls ``trace_with_plan`` directly, so that the surfaces
-before k keep their records: ``SurfaceGroup.trace(rays, skip=k)`` would
-reset them. Outside the domain of the plan, or when the tolerance floor of
-an even asphere applies, ``_trace_from`` runs its loop over the surfaces.
+``_trace_from`` traces the surfaces from k on the paths of ``RESUMED_TRACE``:
+first the plan, with the propagation past the image surface as the final step.
+It does not call ``SurfaceGroup.trace(rays, skip=k)``, which would reset the
+records of the surfaces before k. Outside the domain of the plan, or when the
+tolerance floor of an even asphere applies, the loop over the surfaces runs.
 The loop resets the records that the plan has released. The tests are in
 ``tests/test_resume_plan.py``.
 
@@ -727,13 +734,13 @@ Host-value scope (CUDA)
 The trace checks some tensor values in Python, with ``bool()`` or
 ``math.isinf()``. On a CUDA device, each such check copies the value to the
 host, and the copy waits until the device has done all queued work (a CUDA
-synchronization). ``SurfaceGroup._trace_surfaces`` therefore opens a
-host-value scope (``optiland/_host_values.py``) around the loop of the
-generic trace when the rays are on a CUDA device. The scope copies the
+synchronization). A full trace therefore opens a host-value scope
+(``optiland/_host_values.py``) around the loop of the generic trace when the
+rays are on a CUDA device (``_loop_with_host_copies``). The scope copies the
 values of these checks to the host in one device-to-host copy, and the
 checks read the copies.
 
-``_host_value_scope`` in ``optiland/surfaces/surface_group.py`` collects
+``_host_value_scope`` in ``optiland/surfaces/_trace_paths.py`` collects
 the values:
 
 - the rotation angles of each coordinate system and of its reference
@@ -813,9 +820,9 @@ How to verify a fast path
 Check which path a trace takes
 ------------------------------
 
-``SurfaceGroup._trace_surfaces`` first calls ``trace_with_plan`` (the
-compiled trace plan) and, if it returns False, ``trace_in_parts``. It looks
-up both functions in their modules at each trace, so a spy on a module
+A full trace first calls ``trace_with_plan`` (the compiled trace plan) and, if
+it returns False, ``trace_in_parts``. ``optiland/surfaces/_trace_paths.py``
+looks up both functions in their modules at each trace, so a spy on a module
 attribute shows which path traced the rays. This spy on
 ``optiland.surfaces._chunked_trace.trace_in_parts`` shows whether a trace
 ran in parts of 65536 rays. The Fresnel coatings put the system outside the
