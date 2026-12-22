@@ -841,7 +841,7 @@ class SurfaceService:
                     write(geometry, new_value)
                 else:
                     setattr(geometry, parameter.attribute, be.array(new_value))
-            except (ValueError, SyntaxError):
+            except (TypeError, ValueError, SyntaxError):
                 continue
 
     def set_surface_geometry_params(self, row: int, params_dict: dict) -> None:
