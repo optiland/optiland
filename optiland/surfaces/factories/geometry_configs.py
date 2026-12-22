@@ -11,7 +11,24 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import optiland.backend as be
-from optiland.surfaces.factories.geometry_descriptors import _default_descriptor
+from optiland.surfaces.factories.geometry_descriptors import (
+    _BICONIC,
+    _CHEBYSHEV,
+    _EVEN_ASPHERE,
+    _FORBES_Q2D,
+    _FORBES_QBFS,
+    _GRATING,
+    _GRID_SAG,
+    _NURBS,
+    _ODD_ASPHERE,
+    _PARAXIAL,
+    _PLANE,
+    _POLYNOMIAL,
+    _STANDARD,
+    _TOROIDAL,
+    _ZERNIKE,
+    _default_descriptor,
+)
 
 if TYPE_CHECKING:
     from optiland._types import ZernikeType
@@ -81,6 +98,7 @@ class StandardConfig(GeometryConfig):
     """Configuration for a standard geometry."""
 
     surface_type: ClassVar[str] = "standard"
+    descriptor = _STANDARD
     radius: float = be.inf
     conic: float = 0.0
 
@@ -90,6 +108,7 @@ class PlaneConfig(GeometryConfig):
     """Configuration for a plane geometry."""
 
     surface_type: ClassVar[str] = "plane"
+    descriptor = _PLANE
 
 
 @dataclass
@@ -97,6 +116,7 @@ class EvenAsphereConfig(GeometryConfig):
     """Configuration for a even_asphere geometry."""
 
     surface_type: ClassVar[str] = "even_asphere"
+    descriptor = _EVEN_ASPHERE
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
@@ -109,6 +129,7 @@ class OddAsphereConfig(GeometryConfig):
     """Configuration for a odd_asphere geometry."""
 
     surface_type: ClassVar[str] = "odd_asphere"
+    descriptor = _ODD_ASPHERE
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
@@ -121,6 +142,7 @@ class PolynomialConfig(GeometryConfig):
     """Configuration for a polynomial geometry."""
 
     surface_type: ClassVar[str] = "polynomial"
+    descriptor = _POLYNOMIAL
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
@@ -133,6 +155,7 @@ class GratingConfig(GeometryConfig):
     """Configuration for a grating geometry."""
 
     surface_type: ClassVar[str] = "grating"
+    descriptor = _GRATING
     radius: float = be.inf
     conic: float = 0.0
     grating_order: int = 0
@@ -145,6 +168,7 @@ class ChebyshevConfig(GeometryConfig):
     """Configuration for a chebyshev geometry."""
 
     surface_type: ClassVar[str] = "chebyshev"
+    descriptor = _CHEBYSHEV
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
@@ -159,6 +183,7 @@ class ZernikeConfig(GeometryConfig):
     """Configuration for a zernike geometry."""
 
     surface_type: ClassVar[str] = "zernike"
+    descriptor = _ZERNIKE
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
@@ -173,6 +198,7 @@ class BiconicConfig(GeometryConfig):
     """Configuration for a biconic geometry."""
 
     surface_type: ClassVar[str] = "biconic"
+    descriptor = _BICONIC
     radius_x: float = be.inf
     radius_y: float = be.inf
     conic_x: float = 0.0
@@ -186,6 +212,7 @@ class ToroidalConfig(GeometryConfig):
     """Configuration for a toroidal geometry."""
 
     surface_type: ClassVar[str] = "toroidal"
+    descriptor = _TOROIDAL
     radius_x: float = be.inf
     radius_y: float = be.inf
     conic: float = 0.0
@@ -199,6 +226,7 @@ class ForbesQbfsConfig(GeometryConfig):
     """Configuration for a forbes_qbfs geometry."""
 
     surface_type: ClassVar[str] = "forbes_qbfs"
+    descriptor = _FORBES_QBFS
     radius: float = be.inf
     conic: float = 0.0
     radial_terms: dict[int, float] = field(default_factory=dict)
@@ -212,6 +240,7 @@ class ForbesQ2dConfig(GeometryConfig):
     """Configuration for a forbes_q2d geometry."""
 
     surface_type: ClassVar[str] = "forbes_q2d"
+    descriptor = _FORBES_Q2D
     radius: float = be.inf
     conic: float = 0.0
     freeform_coeffs: dict[tuple[str, int, int], float] = field(default_factory=dict)
@@ -225,6 +254,7 @@ class NurbsConfig(GeometryConfig):
     """Configuration for a nurbs geometry."""
 
     surface_type: ClassVar[str] = "nurbs"
+    descriptor = _NURBS
     radius: float = be.inf
     conic: float = 0.0
     control_points: list[list[list[float]]] | None = None
@@ -251,6 +281,7 @@ class GridSagConfig(GeometryConfig):
     """Configuration for a grid_sag geometry."""
 
     surface_type: ClassVar[str] = "grid_sag"
+    descriptor = _GRID_SAG
     x_coordinates: list[float] = field(default_factory=list)
     y_coordinates: list[float] = field(default_factory=list)
     sag_values: list[list[float]] = field(default_factory=list)
@@ -263,6 +294,7 @@ class ParaxialConfig(GeometryConfig):
     """Configuration for a paraxial geometry."""
 
     surface_type: ClassVar[str] = "paraxial"
+    descriptor = _PARAXIAL
 
 
 @dataclass

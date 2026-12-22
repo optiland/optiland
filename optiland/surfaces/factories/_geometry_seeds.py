@@ -208,3 +208,8 @@ def _nurbs_kwargs(seed: _Seed) -> dict[str, Any]:
         "n_points_u": NURBS_POINTS,
         "n_points_v": NURBS_POINTS,
     }
+
+
+def _paraxial_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a thin lens without power."""
+    return {**seed.base, "f": float("inf")}
