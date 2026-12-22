@@ -82,7 +82,7 @@ def _float(value: Any, default: float) -> float:
     try:
         array = be.to_numpy(value)
         return float(array.reshape(-1)[0])
-    except Exception:
+    except (TypeError, ValueError, IndexError):
         return default
 
 
