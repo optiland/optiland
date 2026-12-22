@@ -15,6 +15,7 @@ import optiland.backend as be
 from optiland.nonsequential._utils import DEFAULT_BATCH_SIZE
 from optiland.nonsequential.components.registry import ComponentRegistry
 from optiland.nonsequential.detectors.registry import DetectorRegistry
+from optiland.nonsequential.ies_format import read_ies
 from optiland.nonsequential.sources.registry import SourceRegistry
 
 if TYPE_CHECKING:
@@ -199,7 +200,8 @@ class NSQScene:
             name: Unique string name for the source.
             cs: Coordinate system for the source.
             config: Source config dataclass (PointSourceConfig,
-                CollimatedSourceConfig, or ExtendedSourceConfig).
+                CollimatedSourceConfig, ExtendedSourceConfig, or
+                IESSourceConfig).
         """
         source = _build_source(cs, config)
         self.source_registry.add(name, source)
@@ -446,7 +448,7 @@ def _build_source(cs: CoordinateSystem, config) -> object:
     Args:
         cs: Coordinate system for the source.
         config: One of PointSourceConfig, CollimatedSourceConfig,
-            ExtendedSourceConfig.
+            ExtendedSourceConfig, IESSourceConfig.
 
     Returns:
         Constructed source object.
@@ -460,9 +462,11 @@ def _build_source(cs: CoordinateSystem, config) -> object:
     from optiland.nonsequential.sources.configs import (  # noqa: PLC0415
         CollimatedSourceConfig,
         ExtendedSourceConfig,
+        IESSourceConfig,
         PointSourceConfig,
     )
     from optiland.nonsequential.sources.extended import ExtendedSource  # noqa: PLC0415
+    from optiland.nonsequential.sources.ies import IESSource  # noqa: PLC0415
     from optiland.nonsequential.sources.point import PointSource  # noqa: PLC0415
 
     if isinstance(config, PointSourceConfig):
@@ -494,9 +498,20 @@ def _build_source(cs: CoordinateSystem, config) -> object:
             half_angle_deg=config.half_angle_deg,
             medium=getattr(config, "medium", None),
         )
+    if isinstance(config, IESSourceConfig):
+        return IESSource(
+            cs=cs,
+            photometry=read_ies(config.path),
+            spectrum=config.spectrum,
+            emitter=config.emitter,
+            size=config.size,
+            total_flux=config.total_flux,
+            medium=config.medium,
+        )
     raise TypeError(
         f"Unrecognised source config type: {type(config).__name__}. "
-        "Expected PointSourceConfig, CollimatedSourceConfig, or ExtendedSourceConfig."
+        "Expected PointSourceConfig, CollimatedSourceConfig, ExtendedSourceConfig, "
+        "or IESSourceConfig."
     )
 
 

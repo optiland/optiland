@@ -44,6 +44,9 @@ Not serialized
 - Ray databases
 - Mesh geometry file content (only the file path is stored)
 
+The photometry of an IES source is stored in full, so the ``.ies`` file is not
+needed to load the scene.
+
 Kramer Harrison, 2026
 """
 
@@ -430,7 +433,8 @@ def _serialize_source(name: str, source: Any) -> dict:
 
     Args:
         name: Registry name of the source.
-        source: Source object (PointSource, CollimatedSource, or ExtendedSource).
+        source: Source object (PointSource, CollimatedSource, ExtendedSource, or
+            IESSource).
 
     Returns:
         Dict describing the source type and parameters.
@@ -444,6 +448,7 @@ def _serialize_source(name: str, source: Any) -> dict:
     from optiland.nonsequential.sources.extended import (  # noqa: PLC0415
         ExtendedSource,
     )
+    from optiland.nonsequential.sources.ies import IESSource  # noqa: PLC0415
     from optiland.nonsequential.sources.point import PointSource  # noqa: PLC0415
 
     cs_d = _serialize_cs(source.cs)
@@ -493,9 +498,32 @@ def _serialize_source(name: str, source: Any) -> dict:
             "medium": medium,
         }
 
+    if isinstance(source, IESSource):
+        photometry = source.photometry
+        return {
+            "type": "ies",
+            "name": name,
+            "cs": cs_d,
+            "spectrum": spectrum_d,
+            "total_flux": total_flux,
+            "emitter": source.emitter,
+            "size": list(source.size) if source.emitter == "rect" else source.size,
+            "photometry": {
+                "version": photometry.version,
+                "vertical_deg": photometry.vertical_deg.tolist(),
+                "horizontal_deg": photometry.horizontal_deg.tolist(),
+                "candela": photometry.candela.tolist(),
+                "opening_mm": list(photometry.opening_mm),
+                "input_watts": photometry.input_watts,
+                "keywords": photometry.keywords,
+            },
+            "medium": medium,
+        }
+
     raise TypeError(
         f"Cannot serialize source '{name}' of type '{type(source).__name__}'. "
-        "Only PointSource, CollimatedSource, and ExtendedSource are supported."
+        "Only PointSource, CollimatedSource, ExtendedSource, and IESSource are "
+        "supported."
     )
 
 
@@ -554,10 +582,29 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
         )
         scene.add_source(name, cs, config)
 
+    elif stype == "ies":
+        from optiland.nonsequential.ies_format import IESPhotometry  # noqa: PLC0415
+        from optiland.nonsequential.sources.ies import IESSource  # noqa: PLC0415
+
+        data = dict(d["photometry"])
+        for key in ("vertical_deg", "horizontal_deg", "candela"):
+            data[key] = np.asarray(data[key], dtype=np.float64)
+        data["opening_mm"] = tuple(data["opening_mm"])
+        source = IESSource(
+            cs=cs,
+            photometry=IESPhotometry(**data),
+            spectrum=spectrum,
+            emitter=d["emitter"],
+            size=d["size"],
+            total_flux=total_flux,
+            medium=medium,
+        )
+        scene.source_registry.add(name, source)
+
     else:
         raise ValueError(
             f"Unknown source type '{stype}' in NSQ JSON. "
-            "Expected 'point', 'collimated', or 'extended'."
+            "Expected 'point', 'collimated', 'extended', or 'ies'."
         )
 
 

@@ -463,7 +463,7 @@ def test_bspline_face_lowers_to_bspline_sag():
     geom = _bspline()
     scene = _lens_scene(back_geometry=geom)
     ir = lower(scene)
-    assert ir.schema_version == IR_SCHEMA_VERSION == 4
+    assert ir.schema_version == IR_SCHEMA_VERSION == 6
     prim = {p.name: p for p in ir.primitives}["L.back"]
     assert prim.kind == "bspline_sag"
     assert set(prim.params) == {
