@@ -290,10 +290,15 @@ class RayOperand:
             wavelength=wavelength,
         )
 
+        # The recorded rays are global; surface_normal expects the local frame.
+        geometry.cs.localize(rays_at_surface)
+
         # public surface_normal method
         nx, ny, nz = geometry.surface_normal(rays=rays_at_surface)
 
-        return _angle_of_incidence(L_inc, M_inc, N_inc, nx, ny, nz)
+        return _angle_of_incidence(
+            rays_at_surface.L, rays_at_surface.M, rays_at_surface.N, nx, ny, nz
+        )
 
     @staticmethod
     def rms_spot_size(
