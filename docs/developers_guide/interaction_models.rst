@@ -27,7 +27,7 @@ The `ThinLensInteractionModel` is used for paraxial surfaces. It simplifies the 
 AbbeLensInteractionModel
 ------------------------
 
-The `AbbeLensInteractionModel` is a non-paraxial lens model that follows the Abbe sine condition, used for ideal aplanatatic lenses. It can focus a collimated beam to an infinitesimal point on the back focal plane and vice versa.
+The `AbbeLensInteractionModel` is a non-paraxial lens model that follows the Abbe sine condition, used for ideal aplanatic lenses. It can focus a collimated beam to an infinitesimal point on the back focal plane and vice versa.
 
 DiffractiveModel
 ----------------

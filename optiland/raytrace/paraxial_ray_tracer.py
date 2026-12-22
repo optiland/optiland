@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.interactions.abbe_lens_interaction_model import _abbe_ray_matrix
+from optiland.paraxial_path import _is_abbe_lens
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.raytrace.base import BaseRayTracer
 from optiland.surfaces import ObjectSurface
@@ -158,7 +160,11 @@ class ParaxialRayTracer(BaseRayTracer):
             y_, u_ = medium.propagation_model.paraxial_transfer(y_, u_, t)
 
             # reflect or refract
-            if surfs[k].interaction_model.is_reflective:
+            if _is_abbe_lens(surfs[k]):
+                f = f_signs[k] * surfs[k].interaction_model.f
+                A, B, C, D = _abbe_ray_matrix(f, n[k - 1], n[k])
+                y_, u_ = A * y_ + B * u_, C * y_ + D * u_
+            elif surfs[k].interaction_model.is_reflective:
                 if surfs[k].surface_type == "paraxial":
                     f = f_signs[k] * surfs[k].interaction_model.f
                     f = -f if reverse else f
@@ -260,6 +266,16 @@ class ParaxialRayTracer(BaseRayTracer):
         if any(s != 1.0 for s in f_signs):
             sign = be.array(list(f_signs))
             R = be.where(be.isfinite(R), sign * R, R)
+
+        # An Abbe lens is symmetric: it focuses along the direction of travel,
+        # whichever way its local axis points.
+        if f_signs != path.parity_before:
+            f_signs = tuple(
+                parity if _is_abbe_lens(surface) else sign
+                for surface, sign, parity in zip(
+                    surfaces, f_signs, path.parity_before, strict=True
+                )
+            )
 
         if reverse:
             # The reverse transform (flip order, negate radii, mirror

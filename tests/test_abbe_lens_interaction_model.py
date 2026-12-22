@@ -753,8 +753,12 @@ def _create_optical_system(
 
     system.set_aperture(
         aperture_type="float_by_stop_size",
-        value=2 * aperture_radius,
+        value=2 * aperture_radius * n1 * n2 / (n1 + n2),
     )
+    # A stop in the back focal plane would put the entrance pupil at infinity.
+    # This one is imaged to a pupil of radius aperture_radius, f * n1 / n2
+    # behind the lens.
+    stop_distance = f * (1 - n1 * n2**2 / (n1 + n2))
 
     system.surfaces.add(
         index=0,
@@ -767,21 +771,25 @@ def _create_optical_system(
         index=1,
         surface_type="abbe_lens",
         f=f,
-        thickness=f,
+        thickness=stop_distance,
         material=IdealMaterial(n=n2),
-        is_stop=False,
+    )
+    system.surfaces.add(
+        index=2,
+        thickness=f - stop_distance,
+        material=IdealMaterial(n=n2),
+        is_stop=True,
     )
 
     # Screen surface at the back focal plane
     system.surfaces.add(
-        index=2,
+        index=3,
         radius=be.inf,
         material=IdealMaterial(n=n2),
         thickness=0,
-        is_stop=True,
         surface_type="standard",
     )
-    system.surfaces.add(index=3, radius=be.inf, material=IdealMaterial(n=n2))
+    system.surfaces.add(index=4, radius=be.inf, material=IdealMaterial(n=n2))
 
     system.surfaces.surfaces[1].set_semi_aperture(r_max=aperture_radius)
 
@@ -913,3 +921,82 @@ class TestAbbeLensOptimization:
         # The merit value oscillates around a value above zero, indicating
         # that total internal reflection is occurring
         assert be.std(be.array(merit_history[-10:]), axis=0) > 0.2
+
+
+def _single_abbe_lens(n1: float, n2: float, f: float = 20.0) -> optic.Optic:
+    """One Abbe lens between media of index n1 and n2, for an object at infinity."""
+    system = optic.Optic()
+    system.surfaces.add(
+        index=0, thickness=float("inf"), material=IdealMaterial(n1)
+    )
+    system.surfaces.add(
+        index=1,
+        surface_type="abbe_lens",
+        f=f,
+        thickness=f,
+        material=IdealMaterial(n2),
+        is_stop=True,
+    )
+    system.surfaces.add(index=2, material=IdealMaterial(n2))
+    system.set_aperture("EPD", 0.02)
+    system.fields.set_type("angle")
+    system.fields.add(y=0.0)
+    system.wavelengths.add(0.55, is_primary=True)
+    return system
+
+
+@pytest.mark.parametrize("n1, n2", [(1.0, 1.0), (1.0, 1.5), (1.33, 1.0), (1.33, 1.5)])
+class TestAbbeLensFirstOrder:
+    def test_focal_lengths(self, n1: float, n2: float, set_test_backend) -> None:
+        """The focal planes lie at a distance f in any medium."""
+        paraxial = _single_abbe_lens(n1, n2).paraxial
+        assert be.allclose(paraxial.f2(), be.array(20.0 * n2))
+        assert be.allclose(paraxial.f1(), be.array(-20.0 * n1))
+        assert be.allclose(paraxial.F1(), be.array(-20.0))
+        assert be.allclose(paraxial.F2(), be.array(0.0), atol=1e-9)
+
+    def test_f2_matches_a_real_ray(self, n1: float, n2: float, set_test_backend):
+        system = _single_abbe_lens(n1, n2)
+        rays = system.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+        f2 = -0.01 * rays.N[0] / rays.M[0]
+        assert be.allclose(system.paraxial.f2(), f2, rtol=1e-6)
+
+    def test_matrix_matches_trace(self, n1: float, n2: float, set_test_backend):
+        paraxial = _single_abbe_lens(n1, n2).paraxial
+        matrix = paraxial.ray_transfer_matrix(1, 1)
+        for column, (y0, u0) in enumerate([(1.0, 0.0), (0.0, 1.0)]):
+            y, u = paraxial.trace_generic(y0, u0, 0.0, 0.55, skip=1)
+            assert be.allclose(matrix[0, column], y[0, 0])
+            assert be.allclose(matrix[1, column], u[0, 0])
+        determinant = matrix[0, 0] * matrix[1, 1] - matrix[0, 1] * matrix[1, 0]
+        assert be.allclose(determinant, be.array(n1 / n2))
+
+    def test_f2_after_save_and_load(self, n1: float, n2: float, set_test_backend):
+        system = _single_abbe_lens(n1, n2)
+        loaded = optic.Optic.from_dict(system.to_dict())
+        assert be.allclose(loaded.paraxial.f2(), system.paraxial.f2())
+
+
+@pytest.mark.parametrize("rx", [0.0, be.pi])
+@pytest.mark.parametrize("mirror", [False, True])
+def test_paraxial_focus_matches_real_ray(rx: float, mirror: bool, set_test_backend):
+    """The lens focuses along the direction of travel, however it is oriented."""
+    system = optic.Optic()
+    system.surfaces.add(index=0, z=-float("inf"))
+    if mirror:
+        system.surfaces.add(index=1, z=0, material="mirror", is_stop=True)
+    else:
+        system.surfaces.add(index=1, z=-60, is_stop=True)
+    system.surfaces.add(index=2, surface_type="abbe_lens", f=20.0, z=-30, rx=rx)
+    system.surfaces.add(index=3, z=-50 if mirror else -10)
+    system.set_aperture("EPD", 0.02)
+    system.fields.set_type("angle")
+    system.fields.add(y=0.0)
+    system.wavelengths.add(0.55, is_primary=True)
+
+    rays = system.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+    y, u = system.paraxial.trace_generic(0.01, 0.0, -61.0, 0.55)
+    assert be.allclose(y[-1, 0], rays.y[0], atol=1e-9)
+    assert be.allclose(u[-1, 0], rays.M[0] / rays.N[0], rtol=1e-6)
+    matrix = system.paraxial.ray_transfer_matrix(1, 3)
+    assert be.allclose(matrix[0, 0], be.array(0.0), atol=1e-9)

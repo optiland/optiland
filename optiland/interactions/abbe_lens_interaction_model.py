@@ -19,10 +19,31 @@ from optiland.interactions.base import BaseInteractionModel
 
 if TYPE_CHECKING:
     # pragma: no cover
+    from optiland._types import BEArray
     from optiland.coatings import BaseCoating
     from optiland.rays import ParaxialRays, RealRays
     from optiland.scatter import BaseBSDF
     from optiland.surfaces import Surface
+
+
+def _abbe_ray_matrix(
+    f: BEArray, n_in: BEArray, n_out: BEArray
+) -> tuple[BEArray, BEArray, BEArray, BEArray]:
+    """First-order ray matrix of an Abbe lens at the lens plane.
+
+    Both focal planes lie at the distance ``f`` from the lens, whatever the
+    media are. The ray height therefore changes at the lens plane when the
+    media differ from air, unlike at a thin lens.
+
+    Args:
+        f: Focal length. Negative for a beam that travels along -z.
+        n_in: Refractive index before the lens.
+        n_out: Refractive index after the lens.
+
+    Returns:
+        The elements (A, B, C, D) of ``y' = A y + B u`` and ``u' = C y + D u``.
+    """
+    return 1 / n_out, f * n_in - f / n_out, -1 / (n_out * f), 1 / n_out
 
 
 class AbbeLensInteractionModel(BaseInteractionModel):

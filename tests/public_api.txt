@@ -1470,10 +1470,17 @@ optiland.geometries.zernike.ZernikePolynomialGeometry.sag: (self, x, y)
 optiland.geometries.zernike.ZernikePolynomialGeometry.scale: (self, scale_factor)
 optiland.geometries.zernike.ZernikePolynomialGeometry.to_dict: (self)
 optiland.geometries.zernike.ZernikePolynomialGeometry.update_normalization: (self, semi_aperture)
+optiland.interactions.AbbeLensInteractionModel: class(BaseInteractionModel)
 optiland.interactions.BaseInteractionModel: class(ABC)
 optiland.interactions.DiffractiveInteractionModel: class(RefractiveReflectiveModel)
 optiland.interactions.RefractiveReflectiveModel: class(BaseInteractionModel)
 optiland.interactions.ThinLensInteractionModel: class(BaseInteractionModel)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel: class(BaseInteractionModel)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.__init__: (self, parent_surface, focal_length, is_reflective=False, coating=None, bsdf=None)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.flip: (self)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.interact_paraxial_rays: (self, rays)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.interact_real_rays: (self, rays)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.to_dict: (self)
 optiland.interactions.base.BaseInteractionModel: class(ABC)
 optiland.interactions.base.BaseInteractionModel.__init__: (self, parent_surface, is_reflective, coating=None, bsdf=None)
 optiland.interactions.base.BaseInteractionModel.flip: (self)
@@ -3611,6 +3618,8 @@ optiland.surfaces.factories.coating_factory.CoatingFactory.create: staticmethod 
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory: class()
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory.__init__: (self, surface_factory)
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory.create: (self, index, surface_group, **kwargs)
+optiland.surfaces.factories.geometry_configs.AbbeLensConfig: class(GeometryConfig) dataclass [surface_type]
+optiland.surfaces.factories.geometry_configs.AbbeLensConfig.surface_type: field = 'abbe_lens'
 optiland.surfaces.factories.geometry_configs.BiconicConfig: class(GeometryConfig) dataclass [surface_type, radius_x, radius_y, conic_x, conic_y, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.BiconicConfig.conic_x: field = 0.0
 optiland.surfaces.factories.geometry_configs.BiconicConfig.conic_y: field = 0.0
