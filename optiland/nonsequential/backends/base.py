@@ -72,10 +72,19 @@ class TracerBackend(ABC):
       :attr:`~optiland.nonsequential.ir.scene_ir.SceneIR.schema_version` the
       backend accepts.
     * ``priority``: ordering for ``backend="auto"``; higher is tried first.
+    * ``accepts_ir``: True if :meth:`trace` takes a keyword argument
+      ``ir: SceneIR | None = None``. To call :meth:`unsupported`, the registry
+      lowers the scene with ``lower(scene, strict=False)``. A backend that sets
+      this flag receives that same IR and need not lower the scene again. It
+      must still lower the scene itself when ``ir`` is None, which is the case
+      when it is called directly. The IR describes the scene at the time of the
+      call: use it for that trace only, because scenes are mutable. A backend
+      that leaves the flag False is called without the argument.
     """
 
     supported_ir_versions: tuple[int, int] = (IR_SCHEMA_VERSION, IR_SCHEMA_VERSION)
     priority: int = 0
+    accepts_ir: bool = False
 
     def unsupported(self, ir: SceneIR, *, requires_grad: bool) -> list[Unsupported]:
         """List every IR node this backend cannot trace.
