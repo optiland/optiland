@@ -337,6 +337,7 @@ class SequentialGeometryAdapter(ComponentGeometry):
         t_safe = be.where(finite, t, be.zeros_like(t))
         px = ox + t_safe * dx
         py = oy + t_safe * dy
+        pz = oz + t_safe * dz
         in_aperture = (px**2 + py**2) <= self.aperture_radius**2
         hit_mask = finite & (t > eps) & in_aperture
 
@@ -346,8 +347,9 @@ class SequentialGeometryAdapter(ComponentGeometry):
         # Normals from finite points only: a NaN lane would poison gradients.
         px = be.where(hit_mask, px, be.zeros_like(px))
         py = be.where(hit_mask, py, be.zeros_like(py))
+        pz = be.where(hit_mask, pz, be.zeros_like(pz))
         nx, ny, nz = self.geometry.surface_normal(
-            RealRays(px, py, oz, dx, dy, dz, ones, ones)
+            RealRays(px, py, pz, dx, dy, dz, ones, ones)
         )
         n_raw = be.stack([nx, ny, nz], axis=1)
         # Sequential geometries disagree on the sign of the normal (the conic

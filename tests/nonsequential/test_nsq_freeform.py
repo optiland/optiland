@@ -243,6 +243,30 @@ def test_adapter_agrees_with_conic_when_geometry_is_a_conic(set_test_backend):
         assert_allclose(be.to_numpy(a[3])[h], be.to_numpy(c[3])[h], rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("radius", [10.0, -10.0])
+@pytest.mark.parametrize("start", [-50.0, 50.0])
+def test_adapter_normal_does_not_depend_on_the_ray_origin(
+    set_test_backend, radius, start
+):
+    """The normal of a sphere points along its radius, wherever the ray starts.
+
+    A start on the far side of the centre has a z past the widest point of the
+    sphere, but the hit does not.
+    """
+    from optiland.geometries import StandardGeometry
+
+    geometry = StandardGeometry(CoordinateSystem(), radius=radius, conic=0.0)
+    adapter = SequentialGeometryAdapter(geometry, 4.0)
+    x, y = np.array([2.0, -1.0, 0.0]), np.array([1.0, 3.0, 0.0])
+    origins = np.stack([x, y, np.full(3, start)], axis=1)
+    directions = np.tile([0.0, 0.0, -np.sign(start)], (3, 1))
+    _, _, hit, n_geom = adapter.ray_intersect(be.array(origins), be.array(directions))
+    assert np.all(be.to_numpy(hit))
+    n_z = np.sqrt(radius**2 - x**2 - y**2) / abs(radius)
+    expected = np.stack([-x / radius, -y / radius, n_z], axis=1)
+    assert_allclose(n_geom, expected, rtol=0, atol=1e-12)
+
+
 def test_self_intersection_threshold(set_test_backend):
     """A ray leaving the face does not re-accept it, in either direction."""
     adapter = SequentialGeometryAdapter(_bspline(), APERTURE)
