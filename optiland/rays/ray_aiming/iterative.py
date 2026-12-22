@@ -16,9 +16,9 @@ import optiland.backend as be
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays import RealRays
 from optiland.rays.ray_aiming._solve_state import (
+    AcceptedStep,
     SolveState,
     StopTarget,
-    max_abs_residual,
 )
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.parameterization import (
@@ -264,153 +264,18 @@ class IterativeRayAimer(BaseRayAimer):
     def _solve_loop(self, seed: tuple, target: StopTarget, extra_steps: int) -> tuple:
         """Newton/Broyden iteration of :meth:`_solve_core`, without derivative."""
         tol_sq = self.tol**2
-        wavelengths, stop_idx, is_inf = (
-            target.wavelengths,
-            target.stop_idx,
-            target.is_inf,
-        )
-        tx, ty = target.tx, target.ty
-
         state = self._start_solve(seed, target)
         state.extra_steps = extra_steps
         self.last_iterations = 0
         for iteration in range(self.max_iter + extra_steps):
-            idx = state.start_iteration(tol_sq)
-            if idx is None:
+            active = state.start_iteration(tol_sq)
+            if active is None:
                 break
             self.last_iterations = iteration + 1
-            dp1, dp2 = self._newton_step(target, state, idx)
-            ex_curr, ey_curr = state.ex[idx], state.ey[idx]
-            xi, eta = state.xi, state.eta
-
-            # --- Damped update with per-ray backtracking line search ---
-            # A full Newton/Broyden step can overshoot into a region where a
-            # ray misses a surface (NaN error) or the error simply grows.
-            # Halving the step per ray until the error strictly decreases keeps
-            # a single bad step from poisoning a ray into permanent NaN -- the
-            # divergence/NaN failure mode in issue #654. A ray that cannot
-            # improve holds its last finite state (accepted step 0) and is
-            # reported as non-converged rather than as NaN.
-            p1_base = be.copy(xi[idx])
-            p2_base = be.copy(eta[idx])
-
-            old_err_sq = ex_curr**2 + ey_curr**2
-            alpha = be.ones_like(ex_curr)
-            acc_dp1 = be.zeros_like(ex_curr)
-            acc_dp2 = be.zeros_like(ey_curr)
-            acc_ex = be.copy(ex_curr)
-            acc_ey = be.copy(ey_curr)
-            searching = be.ones_like(ex_curr) > 0.0
-
-            for _bt in range(_MAX_BACKTRACK):
-                xi = be.copy(xi)
-                eta = be.copy(eta)
-                xi[idx] = p1_base + alpha * dp1
-                eta[idx] = p2_base + alpha * dp2
-
-                x, y, z, L, M, N = state.bound.launch(xi, eta)
-                rays = self._trace_subset(
-                    x, y, z, L, M, N, wavelengths, stop_idx, is_inf
-                )
-                lx, ly = self._get_local_stop_coords(rays, stop_idx)
-                ex_try = lx[idx] - tx[idx]
-                ey_try = ly[idx] - ty[idx]
-                new_err_sq = ex_try**2 + ey_try**2
-
-                improved = be.logical_and(
-                    searching,
-                    be.logical_and(
-                        be.logical_not(be.isnan(new_err_sq)),
-                        new_err_sq < old_err_sq,
-                    ),
-                )
-                acc_dp1 = be.where(improved, alpha * dp1, acc_dp1)
-                acc_dp2 = be.where(improved, alpha * dp2, acc_dp2)
-                acc_ex = be.where(improved, ex_try, acc_ex)
-                acc_ey = be.where(improved, ey_try, acc_ey)
-                searching = be.logical_and(searching, be.logical_not(improved))
-                if not be.any(searching):
-                    break
-                alpha = alpha * 0.5
-
-            state.stalled = be.copy(state.stalled)
-            state.stalled[idx] = searching
-
-            # Commit the accepted (possibly zero) step for each active ray.
-            xi = be.copy(xi)
-            eta = be.copy(eta)
-            xi[idx] = p1_base + acc_dp1
-            eta[idx] = p2_base + acc_dp2
-            state.xi, state.eta = xi, eta
-
-            # --- Broyden Update (using the accepted step) ---
-            # J += (y - J*s) * s^T / (s^T * s)
-            dEx = acc_ex - ex_curr
-            dEy = acc_ey - ey_curr
-
-            dx = acc_dp1
-            dy = acc_dp2
-
-            # Calculate J*s (using OLD J)
-            J11, J12, J21, J22 = state.jacobian
-            Js_x = J11[idx] * dx + J12[idx] * dy
-            Js_y = J21[idx] * dx + J22[idx] * dy
-
-            Rx = dEx - Js_x
-            Ry = dEy - Js_y
-
-            # Norm sq of step s. The update is skipped entirely for a
-            # zero/unaccepted step (the line search committed nothing) or a
-            # step at round-off level relative to the local parameter scale
-            # -- dividing such a step's residual by its vanishing norm would
-            # amplify pure noise into J. The floor is dtype- and
-            # scale-aware: |s| <= eps_mach * max(S, |xi|, |eta|) is
-            # indistinguishable from rounding of the parameters themselves.
-            norm_sq = dx**2 + dy**2
-            step_ref = be.maximum(
-                be.maximum(be.abs(p1_base), be.abs(p2_base)),
-                state.step_scale,
-            )
-            floor_sq = (machine_eps(dx) * step_ref) ** 2
-            do_update = norm_sq > floor_sq
-            safe_norm_sq = be.where(do_update, norm_sq, be.ones_like(norm_sq))
-            zero_upd = be.zeros_like(norm_sq)
-
-            # Update J (Avoid in-place leaf errors by copying first)
-            J11 = be.copy(J11)
-            J12 = be.copy(J12)
-            J21 = be.copy(J21)
-            J22 = be.copy(J22)
-
-            J11[idx] += be.where(do_update, Rx * dx / safe_norm_sq, zero_upd)
-            J12[idx] += be.where(do_update, Rx * dy / safe_norm_sq, zero_upd)
-            J21[idx] += be.where(do_update, Ry * dx / safe_norm_sq, zero_upd)
-            J22[idx] += be.where(do_update, Ry * dy / safe_norm_sq, zero_upd)
-            state.jacobian = (J11, J12, J21, J22)
-
-            # Write the accepted errors back for the next iteration.
-            ex = be.copy(state.ex)
-            ey = be.copy(state.ey)
-            ex[idx] = acc_ex
-            ey[idx] = acc_ey
-            state.ex, state.ey = ex, ey
-
-        converged = state.ex**2 + state.ey**2 < tol_sq
-        x, y, z, L, M, N = state.bound.launch(state.xi, state.eta)
-        converged_mask = be.to_numpy(converged).reshape(-1)
-        num_converged = int(converged_mask.sum())
-        report = SolveReport(
-            seed_residual=state.seed_residual,
-            final_residual=max_abs_residual(state.ex, state.ey),
-            converged=bool(be.all(converged)),
-            iterations=self.last_iterations,
-            num_rays=state.num_rays,
-            num_converged=num_converged,
-            fallback_used=state.fallback_used,
-            jacobian_refreshes=state.jacobian_refreshes,
-            converged_mask=converged_mask,
-        )
-        return x, y, z, L, M, N, converged, state.had_initial_nan, report
+            newton_step = self._newton_step(target, state, active)
+            accepted = self._line_search(target, state, active, newton_step)
+            state.advance(active, accepted)
+        return state.result(tol_sq, self.last_iterations)
 
     def _start_solve(self, seed: tuple, target: StopTarget) -> SolveState:
         """Trace the seed and measure its Jacobian.
@@ -503,6 +368,63 @@ class IterativeRayAimer(BaseRayAimer):
                 be.logical_and(be.logical_not(solve.valid), still_bad),
             )
         return -solve.x1, -solve.x2
+
+    def _line_search(
+        self, target: StopTarget, state: SolveState, active: Any, step: tuple
+    ) -> AcceptedStep:
+        """Halve the step of each ray until its error strictly decreases.
+
+        A full Newton/Broyden step can overshoot into a region where a ray
+        misses a surface (NaN error) or the error simply grows. The search
+        keeps a single bad step from poisoning a ray into permanent NaN -- the
+        divergence/NaN failure mode in issue #654. A ray that cannot improve
+        holds its last finite state (accepted step 0) and is reported as
+        non-converged rather than as NaN.
+        """
+        d_xi, d_eta = step
+        ex, ey = state.ex[active], state.ey[active]
+        old_err_sq = ex**2 + ey**2
+        xi_base, eta_base = state.xi[active], state.eta[active]
+        tx, ty = target.tx[active], target.ty[active]
+
+        alpha = be.ones_like(ex)
+        acc_xi = be.zeros_like(ex)
+        acc_eta = be.zeros_like(ey)
+        searching = be.ones_like(ex) > 0.0
+
+        for _ in range(_MAX_BACKTRACK):
+            xi = be.copy(state.xi)
+            eta = be.copy(state.eta)
+            xi[active] = xi_base + alpha * d_xi
+            eta[active] = eta_base + alpha * d_eta
+
+            rays = self._trace_subset(
+                *state.bound.launch(xi, eta),
+                target.wavelengths,
+                target.stop_idx,
+                target.is_inf,
+            )
+            lx, ly = self._get_local_stop_coords(rays, target.stop_idx)
+            ex_try = lx[active] - tx
+            ey_try = ly[active] - ty
+            new_err_sq = ex_try**2 + ey_try**2
+
+            improved = be.logical_and(
+                searching,
+                be.logical_and(
+                    be.logical_not(be.isnan(new_err_sq)), new_err_sq < old_err_sq
+                ),
+            )
+            acc_xi = be.where(improved, alpha * d_xi, acc_xi)
+            acc_eta = be.where(improved, alpha * d_eta, acc_eta)
+            ex = be.where(improved, ex_try, ex)
+            ey = be.where(improved, ey_try, ey)
+            searching = be.logical_and(searching, be.logical_not(improved))
+            if not be.any(searching):
+                break
+            alpha = alpha * 0.5
+
+        return AcceptedStep(acc_xi, acc_eta, ex, ey, rejected=searching)
 
     def _implicit_correction(
         self,

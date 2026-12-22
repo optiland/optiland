@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import optiland.backend as be
-from optiland.utils import solve_2x2
+from optiland.rays.ray_aiming.parameterization import SolveReport
+from optiland.utils import machine_eps, solve_2x2
 
 if TYPE_CHECKING:
     from optiland.rays.ray_aiming.parameterization import (
@@ -53,6 +54,23 @@ class StopTarget:
     tx: Any
     ty: Any
     param: LaunchParameterization
+
+
+@dataclass(frozen=True)
+class AcceptedStep:
+    """What the line search accepted, one entry per active ray.
+
+    Attributes:
+        d_xi, d_eta: The step. Zero for a ray that found no improvement.
+        ex, ey: Miss distance at the stop after the step.
+        rejected: Rays that found no improvement.
+    """
+
+    d_xi: Any
+    d_eta: Any
+    ex: Any
+    ey: Any
+    rejected: Any
 
 
 @dataclass
@@ -151,3 +169,72 @@ class SolveState:
         for entry, new in zip(jacobian, entries, strict=True):
             entry[rays] = new
         self.jacobian = jacobian
+
+    def advance(self, active: Any, step: AcceptedStep) -> None:
+        """Take the accepted step, and learn the Jacobian from it."""
+        self._broyden_update(active, step)
+
+        self.stalled = be.copy(self.stalled)
+        self.stalled[active] = step.rejected
+
+        xi, eta, ex, ey = (be.copy(v) for v in (self.xi, self.eta, self.ex, self.ey))
+        xi[active] += step.d_xi
+        eta[active] += step.d_eta
+        ex[active] = step.ex
+        ey[active] = step.ey
+        self.xi, self.eta, self.ex, self.ey = xi, eta, ex, ey
+
+    def _broyden_update(self, active: Any, step: AcceptedStep) -> None:
+        """Rank-1 update ``J += (y - J s) s^T / (s^T s)`` with the step ``s``."""
+        J11, J12, J21, J22 = (entry[active] for entry in self.jacobian)
+        dx, dy = step.d_xi, step.d_eta
+
+        # y - J s: the change of the error that J did not predict.
+        Rx = (step.ex - self.ex[active]) - (J11 * dx + J12 * dy)
+        Ry = (step.ey - self.ey[active]) - (J21 * dx + J22 * dy)
+
+        # Norm sq of step s. The update is skipped entirely for a
+        # zero/unaccepted step (the line search committed nothing) or a
+        # step at round-off level relative to the local parameter scale
+        # -- dividing such a step's residual by its vanishing norm would
+        # amplify pure noise into J. The floor is dtype- and
+        # scale-aware: |s| <= eps_mach * max(S, |xi|, |eta|) is
+        # indistinguishable from rounding of the parameters themselves.
+        norm_sq = dx**2 + dy**2
+        step_ref = be.maximum(
+            be.maximum(be.abs(self.xi[active]), be.abs(self.eta[active])),
+            self.step_scale,
+        )
+        do_update = norm_sq > (machine_eps(dx) * step_ref) ** 2
+        safe_norm_sq = be.where(do_update, norm_sq, be.ones_like(norm_sq))
+        zero = be.zeros_like(norm_sq)
+
+        def corrected(entry: Any, residual: Any, component: Any) -> Any:
+            change = residual * component / safe_norm_sq
+            return entry + be.where(do_update, change, zero)
+
+        entries = (
+            corrected(J11, Rx, dx),
+            corrected(J12, Rx, dy),
+            corrected(J21, Ry, dx),
+            corrected(J22, Ry, dy),
+        )
+        self.replace_jacobian(active, entries)
+
+    def result(self, tol_sq: float, iterations: int) -> tuple:
+        """Launch state, convergence mask, seed NaN flag and report."""
+        converged = self.ex**2 + self.ey**2 < tol_sq
+        converged_mask = be.to_numpy(converged).reshape(-1)
+        report = SolveReport(
+            seed_residual=self.seed_residual,
+            final_residual=max_abs_residual(self.ex, self.ey),
+            converged=bool(be.all(converged)),
+            iterations=iterations,
+            num_rays=self.num_rays,
+            num_converged=int(converged_mask.sum()),
+            fallback_used=self.fallback_used,
+            jacobian_refreshes=self.jacobian_refreshes,
+            converged_mask=converged_mask,
+        )
+        launch = self.bound.launch(self.xi, self.eta)
+        return *launch, converged, self.had_initial_nan, report
