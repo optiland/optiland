@@ -2638,6 +2638,7 @@ optiland.optimization.variable.base.VariableBehavior.get_value: (self)
 optiland.optimization.variable.base.VariableBehavior.inverse_scale: (self, scaled_value)
 optiland.optimization.variable.base.VariableBehavior.release_graph: (self)
 optiland.optimization.variable.base.VariableBehavior.scale: (self, value)
+optiland.optimization.variable.base.VariableBehavior.surface_change: (self)
 optiland.optimization.variable.base.VariableBehavior.update_value: (self, new_value)
 optiland.optimization.variable.base.release_attribute: (owner, name)
 optiland.optimization.variable.base.without_graph: (value)
@@ -2741,6 +2742,7 @@ optiland.optimization.variable.variable.Variable.allowed_attributes: staticmetho
 optiland.optimization.variable.variable.Variable.bounds: property (self)
 optiland.optimization.variable.variable.Variable.release_graph: (self)
 optiland.optimization.variable.variable.Variable.reset: (self)
+optiland.optimization.variable.variable.Variable.surface_change: (self)
 optiland.optimization.variable.variable.Variable.update: (self, new_value)
 optiland.optimization.variable.variable.Variable.value: property (self)
 optiland.optimization.variable.variable_manager.VariableManager: class()
@@ -3348,6 +3350,10 @@ optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.__init__: (self, optic)
 optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.prepare_scalar_sequence: (self, wavelength, *, path=None, reverse=False, operation='scalar paraxial analysis')
 optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.trace: (self, Hy, Py, wavelength)
 optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.trace_generic: (self, y, u, z, wavelength, reverse=False, skip=0, path=None)
+optiland.raytrace.partial_trace.SurfaceChange: class(NamedTuple)  [optic, surface_number, moves_later_surfaces]
+optiland.raytrace.partial_trace.SurfaceChange.moves_later_surfaces: field
+optiland.raytrace.partial_trace.SurfaceChange.optic: field
+optiland.raytrace.partial_trace.SurfaceChange.surface_number: field
 optiland.raytrace.partial_trace.partial_trace_start: (optic, variable)
 optiland.raytrace.real_ray_tracer.RealRayTracer: class(BaseRayTracer)
 optiland.raytrace.real_ray_tracer.RealRayTracer.__init__: (self, optic)

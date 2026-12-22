@@ -233,6 +233,8 @@ layers = [
     "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment : colorimetry : thin_film.analysis : thin_film.core : thin_film.layer : thin_film.stack",
     "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
 ]
+# Methods that draw. They are public API and must reach up to the viewers, so
+# these entries stay.
 ignored_imports = [
     "optiland.multiconfig.multi_configuration -> optiland.visualization",
     "optiland.multiconfig.multi_configuration -> optiland.visualization.themes",
@@ -241,16 +243,6 @@ ignored_imports = [
     "optiland.optic.extended_source_optic -> optiland.visualization.themes",
     "optiland.optic.optic -> optiland.visualization",
     "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.asphere_coeff",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.conic",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.index",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.material",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.polynomial_coeff",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.radius",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.reciprocal_radius",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.thickness",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.variable",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.zernike_coeff",
     "optiland.sources.visualization -> optiland.visualization.base",
 ]
 
