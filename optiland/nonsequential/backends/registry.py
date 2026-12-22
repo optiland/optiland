@@ -186,15 +186,37 @@ def resolve_backend(
             Raised before any ray is traced, listing every unsupported node.
         ValueError: Unknown backend name.
     """
+    resolved, note, _ = resolve_backend_with_ir(backend, scene, seed)
+    return resolved, note
+
+
+def resolve_backend_with_ir(
+    backend: TracerBackend | str | None,
+    scene: NSQScene,
+    seed: int | None = None,
+) -> tuple[TracerBackend, str, SceneIR | None]:
+    """:func:`resolve_backend`, plus the IR that the support check lowered.
+
+    Args:
+        backend: See :func:`resolve_backend`.
+        scene: The scene about to be traced.
+        seed: RNG seed forwarded to a backend built from a name.
+
+    Returns:
+        ``(backend, note, ir)``; ``ir`` is None if no check needed the scene
+        to be lowered.
+    """
     if backend is None:
         resolved = _reference(seed, None)
-        return resolved, f"{type(resolved).__name__} (default for active backend)"
+        note = f"{type(resolved).__name__} (default for active backend)"
+        return resolved, note, None
 
     if backend == "auto":
         return _resolve_auto(scene, seed)
 
     named = isinstance(backend, str)
     instance = get_backend(backend, seed=seed) if named else backend
+    ir = None
     if _overrides_check(instance):
         from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
 
@@ -205,15 +227,18 @@ def resolve_backend(
                 backend if named else type(instance).__name__, problems
             )
     label = backend if named else type(instance).__name__
-    return instance, f"{label} (requested)"
+    return instance, f"{label} (requested)", ir
 
 
-def _resolve_auto(scene: NSQScene, seed: int | None) -> tuple[TracerBackend, str]:
+def _resolve_auto(
+    scene: NSQScene, seed: int | None
+) -> tuple[TracerBackend, str, SceneIR | None]:
     """Plugins by priority whose ``unsupported()`` is empty, else the reference."""
     plugins = _load_plugins()
     if not plugins:
         resolved = _reference(seed, None)
-        return resolved, f"{type(resolved).__name__} (auto: no plugin backends)"
+        note = f"{type(resolved).__name__} (auto: no plugin backends)"
+        return resolved, note, None
 
     from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
 
@@ -228,9 +253,10 @@ def _resolve_auto(scene: NSQScene, seed: int | None) -> tuple[TracerBackend, str
         problems = _check(candidate, ir, grad)
         if not problems:
             skipped_txt = f"; skipped: {'; '.join(skipped)}" if skipped else ""
-            return candidate, f"{name} (auto{skipped_txt})"
+            return candidate, f"{name} (auto{skipped_txt})", ir
         first = problems[0]
         extra = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
         skipped.append(f"{name}: {first.node_path}: {first.reason}{extra}")
     resolved = _reference(seed, grad)
-    return resolved, f"{type(resolved).__name__} (auto; skipped: {'; '.join(skipped)})"
+    note = f"{type(resolved).__name__} (auto; skipped: {'; '.join(skipped)})"
+    return resolved, note, ir

@@ -98,7 +98,10 @@ gradients or the torch backend is active, else ``numpy``);
 *named* plugin that cannot trace the scene raises ``UnsupportedSceneError``
 before any ray is traced, listing every unsupported IR node. A plugin that
 fails to import is skipped with one warning. Each backend declares
-``supported_ir_versions`` and refuses IR outside that range.
+``supported_ir_versions`` and refuses IR outside that range. The support
+check lowers the scene. A backend that sets ``accepts_ir = True`` receives that
+``SceneIR`` as the keyword argument ``ir`` of ``trace()``, so the scene is lowered
+once per trace; the default, ``False``, calls ``trace()`` without it.
 
 .. _nsq_ir_changelog:
 

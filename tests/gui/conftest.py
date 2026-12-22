@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 import optiland.backend as be
+
+# Opening the Materials workspace starts Chromium, which can segfault on headless
+# CI runners. Every window test uses the matplotlib map instead; the web view has
+# its own tests in test_glass_map_view.py, which do not read this variable.
+os.environ["OPTILAND_GUI_NO_WEBENGINE"] = "1"
 
 
 @pytest.fixture(autouse=True)

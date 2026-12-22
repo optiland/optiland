@@ -180,15 +180,19 @@ class NSQTracer:
             SimulationResult.
         """
         from optiland.nonsequential.backends.registry import (  # noqa: PLC0415
-            resolve_backend,
+            resolve_backend_with_ir,
         )
 
         requested = backend or self.backend
+        ir = None
         if requested is None:
             resolved_backend, engine = _default_backend(seed), ""
         else:
-            resolved_backend, note = resolve_backend(requested, self.scene, seed)
+            resolved_backend, note, ir = resolve_backend_with_ir(
+                requested, self.scene, seed
+            )
             engine = note if isinstance(requested, str) else ""
+        extra = {"ir": ir} if resolved_backend.accepts_ir else {}
 
         result = resolved_backend.trace(
             self.scene,
@@ -198,6 +202,7 @@ class NSQTracer:
             batch_size=batch_size,
             seed=seed,
             record_paths=record_paths,
+            **extra,
         )
         if engine:
             result.diagnostics = replace(result.diagnostics, engine=engine)
