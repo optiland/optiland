@@ -17,6 +17,12 @@ autograd graph through the Monte Carlo loop, so you can shape a detector's
 irradiance by calling ``loss.backward()``
 (see :doc:`notebook 11 <nonsequential/11_differentiable_optimization>`).
 
+**Faster, on a GPU.** The separate package
+`optiland-drjit <https://github.com/optiland/optiland-drjit>`_ runs the
+scenes that it supports, unchanged, on an NVIDIA GPU or on the CPU through LLVM,
+forward and with gradients. Trace with ``backend="drjit"``; see :ref:`installation` and the
+:doc:`caustic lens notebook <nonsequential/caustic_freeform>`.
+
 **Already have a lens? Convert it in one line.** Existing sequential Optiland
 designs drop straight into NSQ for stray-light and ghost analysis::
 

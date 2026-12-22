@@ -34,8 +34,8 @@ seams, not one:
 - :mod:`optiland.nonsequential.ir` lowers that scene into a
   ``SceneIR``, a plain-data description (``PrimitiveIR``, ``BsdfIR``,
   ``MediumIR``, ``SamplingPolicy``) with no Python-side per-hit callables.
-  This is the seam a non-reference backend (e.g. a future OptiX or
-  Dr.Jit/Mitsuba backend) consumes; it never has to understand
+  This is the seam a non-reference backend (e.g. ``optiland-drjit`` or a
+  future OptiX backend) consumes; it never has to understand
   :class:`BaseComponent` subclasses or Python dispatch.
 - A :class:`~optiland.nonsequential.backends.base.TracerBackend` *executes*
   the lowered IR. ``NumpyBackend`` and ``TorchBackend`` are *reference
@@ -49,8 +49,11 @@ scene-building code:
 
 - **today** on NumPy (fast forward path),
 - **today** on PyTorch (differentiable),
-- **later** on a high-performance backend (Dr.Jit / Mitsuba, OptiX) via the
-  same ``SceneIR``; only a new ``TracerBackend`` is required.
+- **today** on a GPU or CPU with the separate package
+  `optiland-drjit <https://github.com/optiland/optiland-drjit>`_, which consumes
+  the same ``SceneIR``,
+- **later** on other high-performance backends (Mitsuba, OptiX). Only a new
+  ``TracerBackend`` is required.
 
 :class:`~optiland.nonsequential.tracer.NSQTracer` is a thin coordinator: it
 selects a backend (or accepts one explicitly) and delegates the loop.
@@ -80,9 +83,10 @@ explicitly to :class:`~optiland.nonsequential.tracer.NSQTracer` or
    if a scene sets otherwise, since fixed tensor shapes are required for the
    autograd graph.
 
-There is **no separate GPU array backend.** GPU acceleration in the
+Optiland itself has **no separate GPU array backend.** GPU acceleration in the
 differentiable path comes from PyTorch device placement; the forward NumPy path
-is CPU-batched. A ``benchmarks/nonsequential/`` harness measures rays/sec
+is CPU-batched. The ``optiland-drjit`` plugin compiles the scene into a GPU
+(CUDA) or CPU (LLVM) kernel. A ``benchmarks/nonsequential/`` harness measures rays/sec
 against surface count, ray count, and trace depth for both backends, as a
 baseline for future acceleration work (BVH / batched traversal). Run it with
 ``python -m benchmarks.nonsequential.run``.
@@ -477,8 +481,8 @@ result object with an attached ``total_flux``.
 ``SceneIR`` (see Architecture above) rather than reaching into ``BaseComponent`` subclasses
 directly. A conformance test (drift guard) asserts that every ``BsdfIR`` /
 ``MediumIR`` variant is handled, so a backend that forgets a variant fails a
-test rather than silently mishandling it at runtime. This is the seam for
-Dr.Jit / Mitsuba / OptiX.
+test rather than silently mishandling it at runtime. ``optiland-drjit`` is a
+complete example.
 
 .. _nsq_serialization:
 

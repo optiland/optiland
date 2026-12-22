@@ -130,7 +130,9 @@ Limitations
    attenuated, is not (roadmap #5).
 6. **Gradient-mode memory cap.** The ~1 × 10\ :sup:`5`-ray envelope is a hard
    constraint of the naive autograd strategy. Path Replay Backpropagation
-   (roadmap #3) lifts this cap.
+   (roadmap #3) lifts this cap. The separate package
+   `optiland-drjit <https://github.com/optiland/optiland-drjit>`_ already works
+   this way for the scenes and parameters that it supports.
 7. **No acceleration structure.** Intersection is ``O(rays × surfaces)`` per
    bounce on both backends. This is fine for the scene sizes NSQ targets today,
    but a scaling limit for very high surface-count scenes. A
@@ -160,10 +162,11 @@ Ordered by priority. Each item names the seam or reference paper.
 6. **Polarization**: Stokes tracking through Fresnel coatings, done properly.
 7. **Acceleration structure**: a BVH or batched-traversal scheme, sized
    against the ``benchmarks/nonsequential/`` measurements rather than guessed.
-8. **Dr.Jit / Mitsuba 3 / OptiX backend**: a high-performance
-   :class:`~optiland.nonsequential.backends.base.TracerBackend` plugin that
-   consumes the same ``SceneIR`` as the reference backends. The registry that
-   lets an installed plugin add a backend is in place.
+8. **Mitsuba 3 / OptiX backend**: a further high-performance
+   :class:`~optiland.nonsequential.backends.base.TracerBackend` plugin
+   consuming the same ``SceneIR`` the reference backends interpret. A Dr.Jit
+   backend for GPU and CPU exists as the separate package
+   `optiland-drjit <https://github.com/optiland/optiland-drjit>`_.
 
 Get involved
 ------------
