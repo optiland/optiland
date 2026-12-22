@@ -8,14 +8,63 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import optiland.backend as be
+from optiland.surfaces.factories.geometry_descriptors import _default_descriptor
 
 if TYPE_CHECKING:
     from optiland._types import ZernikeType
+    from optiland.surfaces.factories.geometry_descriptors import GeometryDescriptor
 
 config_registry: dict[str, type[GeometryConfig]] = {}
+
+
+def descriptor_for_type(surface_type: str) -> GeometryDescriptor:
+    """Return the descriptor of a surface type.
+
+    Args:
+        surface_type: The surface type key, e.g. ``"even_asphere"``.
+
+    Returns:
+        The descriptor on the type's configuration class. A type without one
+        is described by its key, a radius and a conic.
+    """
+    config = config_registry.get(surface_type)
+    own = vars(config) if config is not None else {}
+    if getattr(config, "surface_type", None) == surface_type:
+        descriptor = getattr(config, "descriptor", None)
+    elif "surface_type" not in own:
+        # A plugin configuration that extends a built-in one is another type,
+        # so an inherited descriptor does not count.
+        descriptor = own.get("descriptor")
+    else:
+        # A plugin type that borrows the configuration class of a built-in one.
+        descriptor = None
+    if descriptor is not None:
+        return descriptor
+    return _default_descriptor(str(surface_type).replace("_", " ").title())
+
+
+def descriptor_for_geometry(geometry: Any) -> GeometryDescriptor:
+    """Return the descriptor that lists the parameters of a geometry.
+
+    The type of a surface and its geometry can differ: a biconic surface with
+    infinite radii is stored as a plane. This function follows the geometry.
+
+    Args:
+        geometry: Any optiland geometry.
+
+    Returns:
+        The descriptor that names the exact class of the geometry, or else one
+        with a radius, a conic and the shared parameters that it has.
+    """
+    name = type(geometry).__name__
+    for surface_type in config_registry:
+        descriptor = descriptor_for_type(surface_type)
+        if name in descriptor.geometries:
+            return descriptor
+    return _default_descriptor(name, geometry)
 
 
 class GeometryConfig:

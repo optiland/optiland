@@ -81,6 +81,18 @@ class SurfaceFactory:
             )
         _SURFACE_INTERACTION_OVERRIDES[surface_type] = interaction_type
 
+    @classmethod
+    def forced_interaction(cls, surface_type: str) -> str | None:
+        """Return the interaction type that a surface type always uses.
+
+        Args:
+            surface_type: The surface type string key.
+
+        Returns:
+            The interaction model key, or ``None`` if the caller may choose.
+        """
+        return _SURFACE_INTERACTION_OVERRIDES.get(surface_type)
+
     def __init__(self, surface_group):
         self._surface_group = surface_group
 

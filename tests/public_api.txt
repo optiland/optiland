@@ -3733,6 +3733,37 @@ optiland.surfaces.factories.geometry_configs.ZernikeConfig.radius: field = be.in
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.surface_type: field = 'zernike'
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.zernike_type: field = 'fringe'
+optiland.surfaces.factories.geometry_configs.descriptor_for_geometry: (geometry)
+optiland.surfaces.factories.geometry_configs.descriptor_for_type: (surface_type)
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms: class() dataclass(frozen=True) [attribute, layout, label, variable, index_name, unit, tooltip, box_label]
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.attribute: field
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.box_label: field = None
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.index_name: field = 'coeff_index'
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.label: field
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.layout: field
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.tooltip: field = ''
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.unit: field = ''
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.variable: field = None
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor: class() dataclass(frozen=True) [label, geometries, vertex, terms, norms, seed, normalized, by_interaction]
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.by_interaction: field = False
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.geometries: field = ()
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.label: field
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.normalized: field = False
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.norms: field = ()
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.seed: field = None
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.terms: field = None
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.vertex: field = ()
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter: class() dataclass(frozen=True) [key, label, attribute, unit, tooltip, role, write, variable, variable_kwargs, box_label]
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.attribute: field
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.box_label: field = None
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.key: field
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.label: field
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.role: field = None
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.tooltip: field = ''
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.unit: field = ''
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.variable: field = None
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.variable_kwargs: field = field(default_factory=dict)
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.write: field = None
 optiland.surfaces.factories.geometry_factory.GeometryFactory: class()
 optiland.surfaces.factories.geometry_factory.GeometryFactory.create: staticmethod (surface_type, cs, **kwargs)
 optiland.surfaces.factories.geometry_factory.GeometryFactory.register: classmethod (cls, name, create_fn, config_cls, *, overwrite=False)
@@ -3745,6 +3776,7 @@ optiland.surfaces.factories.material_factory.MaterialFactory.create: (self, inde
 optiland.surfaces.factories.surface_factory.SurfaceFactory: class()
 optiland.surfaces.factories.surface_factory.SurfaceFactory.__init__: (self, surface_group)
 optiland.surfaces.factories.surface_factory.SurfaceFactory.create_surface: (self, surface_type, comment, index, is_stop, material, **kwargs)
+optiland.surfaces.factories.surface_factory.SurfaceFactory.forced_interaction: classmethod (cls, surface_type)
 optiland.surfaces.factories.surface_factory.SurfaceFactory.register_surface_interaction: classmethod (cls, surface_type, interaction_type, *, overwrite=False)
 optiland.surfaces.image_surface.ImageSurface: class(Surface)
 optiland.surfaces.image_surface.ImageSurface.__init__: (self, previous_surface, geometry, material_post, aperture=None)
