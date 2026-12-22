@@ -17,6 +17,7 @@ from optiland.apodization import BaseApodization
 from optiland.geometries import StandardGeometry
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
+from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
@@ -470,7 +471,7 @@ class OpticUpdater:
 
         if any(
             surface.surface_type
-            in ["chebyshev", "zernike", "forbes_qbfs", "forbes_q2d"]
+            and descriptor_for_type(surface.surface_type).normalized
             for surface in self.optic.surfaces
         ):
             self.update_paraxial()
