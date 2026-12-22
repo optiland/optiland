@@ -832,6 +832,7 @@ optiland.coatings.ThinFilmCoating.from_dict: classmethod (cls, data)
 optiland.coatings.ThinFilmCoating.jones: property (self)
 optiland.coatings.ThinFilmCoating.to_dict: (self)
 optiland.colorimetry.core.spectrum_to_xyz: (wavelengths, values, illuminant=None, observer='2deg')
+optiland.colorimetry.core.wavelength_to_srgb: (wavelength)
 optiland.colorimetry.core.xyz_to_srgb: (X, Y=None, Z=None)
 optiland.colorimetry.core.xyz_to_xyY: (X, Y=None, Z=None)
 optiland.colorimetry.plotting.plot_cie_1931_chromaticity_diagram: (ax=None, title='CIE 1931 Chromaticity Diagram', color='contour', show_legend=False)
@@ -4282,6 +4283,8 @@ optiland.visualization.base.BaseViewer3D.view: (self, *, dark_mode=False, figsiz
 optiland.visualization.coloring.ColorScale: class() dataclass(frozen=True) [cmap, vmin, vmax, log, label]
 optiland.visualization.coloring.ComponentColorizer: class(ABC)
 optiland.visualization.coloring.ComponentRef: class() dataclass(frozen=True) [kind, surface_indices]
+optiland.visualization.coloring.FieldRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.IntensityRayColorizer: class(RayColorizer)
 optiland.visualization.coloring.PropertyColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.RayBundleRef: class() dataclass(frozen=True) [field_index, field, wavelength_index, wavelength, num_fields, num_wavelengths, is_reference]
 optiland.visualization.coloring.RayColorizer: class(ABC)
@@ -4289,6 +4292,7 @@ optiland.visualization.coloring.ThemeColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.TracedRays: class() dataclass(frozen=True) [x, y, z, intensity, opd]
 optiland.visualization.coloring.UniformColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.UniformRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.WavelengthRayColorizer: class(RayColorizer)
 optiland.visualization.coloring.abbe_number: (optic, ref)
 optiland.visualization.coloring.components.ComponentColorizer: class(ABC)
 optiland.visualization.coloring.components.ComponentColorizer.color_for: (self, ref)
@@ -4309,6 +4313,16 @@ optiland.visualization.coloring.components.UniformColorizer.__init__: (self, col
 optiland.visualization.coloring.components.UniformColorizer.color_for: (self, ref)
 optiland.visualization.coloring.properties.abbe_number: (optic, ref)
 optiland.visualization.coloring.properties.refractive_index: (wavelength=None)
+optiland.visualization.coloring.ray_colorizers.FieldRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.ray_colorizers.FieldRayColorizer.ray_colors: (self, bundle, rays)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer.__init__: (self, scale=None)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer.ray_colors: (self, bundle, rays)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer.scale: property (self)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer.__init__: (self, true_color=True)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer.prepare: (self, optic)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer.ray_colors: (self, bundle, rays)
 optiland.visualization.coloring.rays.RayBundleRef: class() dataclass(frozen=True) [field_index, field, wavelength_index, wavelength, num_fields, num_wavelengths, is_reference]
 optiland.visualization.coloring.rays.RayBundleRef.field: field
 optiland.visualization.coloring.rays.RayBundleRef.field_index: field

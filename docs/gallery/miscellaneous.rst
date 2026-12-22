@@ -22,6 +22,7 @@ or unique functionality of Optiland.
     miscellaneous/themes
     miscellaneous/lens_draw_projection
     miscellaneous/glass_property_coloring
+    miscellaneous/ray_coloring
     miscellaneous/ray_aiming
     miscellaneous/eye
     miscellaneous/zemax_circular_aperture_demo
