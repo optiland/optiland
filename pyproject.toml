@@ -241,8 +241,6 @@ ignored_imports = [
     "optiland.optic.extended_source_optic -> optiland.visualization.themes",
     "optiland.optic.optic -> optiland.visualization",
     "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
-    "optiland.propagation.base -> optiland.surfaces.standard_surface",
-    "optiland.propagation.grin -> optiland.surfaces.standard_surface",
     "optiland.raytrace.partial_trace -> optiland.optimization.variable.asphere_coeff",
     "optiland.raytrace.partial_trace -> optiland.optimization.variable.conic",
     "optiland.raytrace.partial_trace -> optiland.optimization.variable.index",

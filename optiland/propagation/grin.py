@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 import optiland.backend as be
+from optiland.geometries.base import _aperture_aware_distance
 from optiland.propagation.base import BasePropagationModel
 
 if TYPE_CHECKING:
@@ -147,8 +148,6 @@ class GRINPropagation(BasePropagationModel):
         self, rays: RealRays, surface: Surface, record: bool
     ) -> list[_Vector] | None:
         """Integrates rays onto ``surface``; optionally returns sampled points."""
-        from optiland.surfaces.standard_surface import _aperture_aware_distance
-
         entrance = _entrance(surface)
         medium = _medium(entrance)
         to_surface = _frame_map(entrance, surface)

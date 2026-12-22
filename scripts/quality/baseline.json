@@ -1,5 +1,12 @@
 {
- "exceptions": [],
+ "exceptions": [
+  {
+   "path": "optiland/geometries/base.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "Moved unchanged from surfaces/standard_surface.py, which drops by one: _aperture_aware_distance caches its capability check on the surface."
+  }
+ ],
  "counts": {
   "optiland/_cli.py": {
    "BLE001": 1,
