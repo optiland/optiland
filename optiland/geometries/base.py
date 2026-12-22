@@ -9,7 +9,12 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from optiland.rays import RealRays
 
 
 class BaseGeometry(ABC):
@@ -182,3 +187,43 @@ class BaseGeometry(ABC):
 
         # Delegate to the correct subclass's from_dict
         return cls._registry[geometry_type].from_dict(data)
+
+
+def _aperture_aware_distance(surface, rays: RealRays):
+    """Intersection distance from a surface's geometry, aperture-aware when
+    the geometry supports it.
+
+    Geometries whose ``distance`` accepts an ``aperture`` keyword receive the
+    surface's physical aperture so they can prefer intersections on the used
+    region of the surface (see
+    :func:`optiland.geometries.standard._conic_intersection_distance`).
+    Custom geometries with the plain ``distance(rays)`` signature keep
+    working unchanged. The capability check is cached on ``surface``, keyed
+    to the geometry object so a swapped geometry is re-inspected.
+
+    A module-level function rather than a ``Surface`` method so that every
+    surface-like object works without forwarding: ``SurfaceView`` dispatches
+    the tracing kernels through ``type(base_surface)`` bound to itself, and
+    this helper only needs ``surface.geometry`` / ``surface.aperture``, which
+    views resolve through their passthrough properties.
+
+    Args:
+        surface: A surface-like object exposing ``geometry`` and ``aperture``.
+        rays (RealRays): The rays, localized to the surface.
+
+    Returns:
+        be.ndarray: Propagation distance per ray.
+
+    """
+    geometry = surface.geometry
+    cached = getattr(surface, "_distance_capability", None)
+    if cached is None or cached[0] is not geometry:
+        parameters = inspect.signature(geometry.distance).parameters
+        accepts_aperture = "aperture" in parameters or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+        )
+        cached = (geometry, accepts_aperture)
+        surface._distance_capability = cached
+    if cached[1]:
+        return geometry.distance(rays, aperture=surface.aperture)
+    return geometry.distance(rays)

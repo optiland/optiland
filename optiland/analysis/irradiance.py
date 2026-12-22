@@ -287,7 +287,7 @@ class IncoherentIrradiance(BaseAnalysis):
             # Read from cache (assumes trace was done externally or skipping)
             x_g, y_g, z_g, power = surf.x, surf.y, surf.z, surf.intensity
 
-        from optiland.visualization.system.utils import transform
+        from optiland.coordinate_system import transform
 
         x_local, y_local, _ = transform(x_g, y_g, z_g, surf, is_global=True)
 
