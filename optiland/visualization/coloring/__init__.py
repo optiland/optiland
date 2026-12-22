@@ -13,6 +13,11 @@ from optiland.visualization.coloring.components import (
     UniformColorizer,
 )
 from optiland.visualization.coloring.properties import abbe_number, refractive_index
+from optiland.visualization.coloring.ray_colorizers import (
+    FieldRayColorizer,
+    IntensityRayColorizer,
+    WavelengthRayColorizer,
+)
 from optiland.visualization.coloring.rays import (
     RayBundleRef,
     RayColorizer,
@@ -25,6 +30,8 @@ __all__ = [
     "ColorScale",
     "ComponentColorizer",
     "ComponentRef",
+    "FieldRayColorizer",
+    "IntensityRayColorizer",
     "PropertyColorizer",
     "RayBundleRef",
     "RayColorizer",
@@ -32,6 +39,7 @@ __all__ = [
     "TracedRays",
     "UniformColorizer",
     "UniformRayColorizer",
+    "WavelengthRayColorizer",
     "abbe_number",
     "refractive_index",
 ]
