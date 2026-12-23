@@ -2,8 +2,9 @@
 
 This module contains the `AnalysisPanel` widget, which is the primary interface
 for performing and visualizing optical analyses such as spot diagrams, ray fans,
-and MTF plots. It handles dynamic settings generation, plot display, and user
-interactions for all supported analysis types.
+and MTF plots. It is the view: layout, plot display and user interactions. The
+settings are in `AnalysisSettingsForm`, the pages and their rules in
+`AnalysisPages`.
 
 Author: Manuel Fragata Mendes, 2025
 """
@@ -593,6 +594,8 @@ class AnalysisPanel(QWidget):
                 self._clear_layout(sub_layout)
 
     # --- Pages ---
+    # Short names for tests and scripts. The panel itself uses `pages` and
+    # `settings_form`.
     @property
     def analysis_results_pages(self) -> list[AnalysisPage]:
         """The open analysis pages, in the order of their buttons."""
@@ -1042,11 +1045,9 @@ class AnalysisPanel(QWidget):
 
     @Slot(str, str)
     def _analysis_progress(self, page_id, stage):
-        page = self.pages.find(page_id)
-        if page is not None:
-            page["stage"] = stage
-            if page is self.pages.current:
-                self._update_page_status(page)
+        page = self.pages.record_progress(page_id, stage)
+        if page is not None and page is self.pages.current:
+            self._update_page_status(page)
 
     @Slot(str, object)
     def _analysis_finished(self, page_id, result):
@@ -1160,8 +1161,7 @@ class AnalysisPanel(QWidget):
     def _settings_edited(self, *args):
         page = self.pages.current
         if page is not None and page["name"] == self.analysisTypeCombo.currentText():
-            page["settings_dirty"] = True
-            page["draft_settings"] = self.settings_form.capture_draft()
+            self.pages.record_draft(page, self.settings_form.capture_draft())
             self._update_page_status(page)
 
     def closeEvent(self, event):

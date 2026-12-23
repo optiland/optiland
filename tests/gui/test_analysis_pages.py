@@ -92,6 +92,18 @@ def test_pages_are_full_at_the_limit(bench):
     assert bench.pages.is_full
 
 
+def test_clone_does_not_wait_for_the_job_of_the_original(bench):
+    page = bench.run(bench.open())
+    bench.submit(page)
+    page["error"] = "boom"
+    bench.pages.clone(0)
+    assert bench.pages.items[1]["state"] == "succeeded"
+    assert bench.pages.items[1]["error"] == ""
+    bench.submit(bench.open())
+    bench.pages.clone(2)
+    assert bench.pages.items[3]["state"] == "idle"
+
+
 def test_duration_excludes_the_time_in_the_queue(bench):
     page = bench.open()
     request = bench.submit(page)
@@ -175,7 +187,7 @@ def test_an_interrupted_first_run_wants_a_refresh(bench):
 def test_status_text_tells_applied_from_changed_settings(bench):
     page = bench.run(bench.open())
     assert "settings" not in bench.pages.status_text(page)
-    page["settings_dirty"] = True
+    bench.pages.record_draft(page, {"num_points": 32})
     assert bench.pages.status_text(page).endswith("Apply to recalculate")
     bench.submit(page, num_points=32)
     assert bench.pages.status_text(page).endswith("Result uses previous settings")

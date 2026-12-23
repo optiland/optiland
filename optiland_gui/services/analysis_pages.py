@@ -211,6 +211,31 @@ class AnalysisPages:
             page["state"] = state
         return page
 
+    def record_progress(self, page_id: str, stage: str) -> AnalysisPage | None:
+        """Note what a running job is doing.
+
+        Args:
+            page_id: Identifier of the page.
+            stage: Text for the status line.
+
+        Returns:
+            The page, or ``None`` if it was removed.
+        """
+        page = self.find(page_id)
+        if page is not None:
+            page["stage"] = stage
+        return page
+
+    @staticmethod
+    def record_draft(page: AnalysisPage, draft: dict[str, Any]) -> None:
+        """Keep inputs that the user changed but has not applied.
+
+        Args:
+            page: The page that the inputs belong to.
+            draft: The raw input values of the settings form.
+        """
+        page.update(settings_dirty=True, draft_settings=draft)
+
     def record_result(self, page_id: str, result: JobResult) -> AnalysisPage | None:
         """Store what a finished job returned.
 
@@ -293,7 +318,8 @@ class AnalysisPages:
         """Return whether *page* no longer describes the open lens.
 
         This is so when the lens or the backend changed after its result. A page
-        without a result is stale only if its run was cancelled.
+        without a result is stale only if its run was cancelled and the lens
+        changed since.
         """
         result_token = page.get("result_token")
         if result_token is None:

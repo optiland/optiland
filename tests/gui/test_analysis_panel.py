@@ -358,3 +358,24 @@ def test_loading_unknown_analysis_keeps_current_settings(panel):
     with pytest.raises(ValueError, match="supported analysis"):
         panel._apply_loaded_settings_to_ui({"analysis_name": "Unknown analysis"})
     assert panel.current_settings_widgets["num_points"].value() == 16
+
+
+def test_showing_a_page_is_not_a_settings_edit(panel):
+    page = run_page(panel)
+    panel.switch_plot_page(0)
+    assert panel.current_settings_widgets["num_points"].value() == 16
+    assert not page["settings_dirty"]
+    assert "Settings changed" not in panel.dataInfoLabel.text()
+
+
+def test_a_full_panel_refuses_more_pages(panel):
+    from optiland_gui.services.analysis_pages import PAGE_LIMIT
+
+    for _ in range(PAGE_LIMIT):
+        run_page(panel)
+    assert not panel.btnRun.isEnabled()
+    panel._clone_analysis_page(0)
+    assert panel._execute_analysis(None, "Ray Fan", {}, {}) is None
+    assert len(panel.analysis_results_pages) == PAGE_LIMIT
+    messages = [c.args[0] for c in panel.connector.toast_manager.notify.mock_calls]
+    assert messages == ["Close a page before adding another (limit 16)."] * 2
