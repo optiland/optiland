@@ -8,7 +8,14 @@ import pytest
 
 import optiland.backend as be
 from optiland.analysis import RelativeIllumination
-from optiland.design import LensSpec, RequirementResult, SpecReport, Status, _metrics
+from optiland.design import (
+    LensSpec,
+    RequirementResult,
+    SpecReport,
+    Status,
+    _metrics,
+    _mtf,
+)
 from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 from optiland.samples.objectives import CookeTriplet
@@ -181,7 +188,7 @@ def test_broken_system_measures_nothing(set_test_backend, monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("must not measure")
 
-    monkeypatch.setattr(_metrics, "FFTMTF", fail)
+    monkeypatch.setattr(_mtf, "FFTMTF", fail)
     spec = cooke_spec().require("mtf", min=0.1, frequency=10)
     report = spec.evaluate(Optic())
     assert not report.passed
@@ -211,13 +218,13 @@ def test_evaluate_leaves_the_optic_unchanged(set_test_backend):
 
 def test_one_fft_mtf_per_wavelength_and_sampling(set_test_backend, monkeypatch):
     calls = []
-    real = _metrics.FFTMTF
+    real = _mtf.FFTMTF
 
     def counting(optic, **kwargs):
         calls.append((kwargs["wavelength"], kwargs["num_rays"]))
         return real(optic, **kwargs)
 
-    monkeypatch.setattr(_metrics, "FFTMTF", counting)
+    monkeypatch.setattr(_mtf, "FFTMTF", counting)
     spec = cooke_spec()
     spec.require("mtf", min=0.1, frequency=20)
     spec.require("mtf", min=0.1, frequency=50)
@@ -237,7 +244,7 @@ def test_failed_construction_is_not_repeated(set_test_backend, monkeypatch):
         calls.append(1)
         raise ValueError("no frequency axis")
 
-    monkeypatch.setattr(_metrics, "FFTMTF", fail)
+    monkeypatch.setattr(_mtf, "FFTMTF", fail)
     spec = cooke_spec()
     spec.require("mtf", min=0.1, frequency=20)
     spec.require("mtf", min=0.1, frequency=50)
