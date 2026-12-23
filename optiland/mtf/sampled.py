@@ -149,7 +149,7 @@ class SampledMTF:
         # sample count of the wavefront cancels out of the shift.
         self._pupil_bandwidth_y, self._pupil_bandwidth_x = pupil_frequency_steps(
             optic,
-            getattr(field, "coord", field),
+            field,
             self.wavelength,
             num_rays=2,
             retrace_edge_pairs=True,
@@ -189,8 +189,7 @@ class SampledMTF:
 
             1. Retrieving the exit pupil diameter (XPD). If XPD is near zero,
                MTF is 0 for non-zero frequencies and 1 for zero frequency.
-            2. Converting the wavelength to mm.
-            3. For each frequency pair (fx, fy), the OTF is built up as follows:
+            2. For each frequency pair (fx, fy), the OTF is built up as follows:
 
                a. Reading the frequency that spans the pupil diameter along each
                   axis at this field, calibrated at construction.

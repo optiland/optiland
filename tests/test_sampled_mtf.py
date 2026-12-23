@@ -8,9 +8,11 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.materials import IdealMaterial
 from optiland.mtf import FFTMTF, SampledMTF
 from optiland.optic import Optic
 from optiland.optimization.operand import ImageQualityOperand
+from optiland.physical_apertures import RadialAperture
 from optiland.samples.objectives import CookeTriplet
 from tests.utils import assert_allclose
 
@@ -138,9 +140,7 @@ class TestSampledMTF:
 
 def fft_mtf(optic, field, frequency):
     """(tangential, sagittal) FFT MTF at one frequency, on converged sampling."""
-    fft = FFTMTF(
-        optic, fields=[field], wavelength=0.55, num_rays=256, grid_size=1024
-    )
+    fft = FFTMTF(optic, fields=[field], wavelength=0.55, num_rays=256, grid_size=1024)
     return [
         np.interp(frequency, be.to_numpy(freq[0]), be.to_numpy(mtf))
         for freq, mtf in zip((fft.freq_tang, fft.freq_sag), fft.mtf[0], strict=True)
@@ -189,6 +189,65 @@ class TestSampledMTFPupilShift:
             fft_mtf(optic, (0.0, 1.0), 10.0),
             atol=5e-3,
         )
+
+    def test_image_inside_glass(self, set_test_backend):
+        # An ellipsoid with eccentricity 1 / n focuses a collimated beam
+        # without aberration inside the glass. The cutoff is 2 NA / wavelength,
+        # with NA = n sin(theta).
+        n, distance, epd = 1.5, 100.0, 10.0
+        glass = IdealMaterial(n)
+        optic = Optic()
+        optic.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+        optic.surfaces.add(
+            index=1,
+            radius=distance * (n - 1) / n,
+            conic=-1 / n**2,
+            thickness=distance,
+            material=glass,
+            is_stop=True,
+        )
+        optic.surfaces.add(index=2, material=glass)
+        optic.set_aperture(aperture_type="EPD", value=epd)
+        optic.fields.set_type(field_type="angle")
+        optic.fields.add(y=0)
+        optic.wavelengths.add(value=0.55, is_primary=True)
+
+        sag = (epd / 2) ** 2 / (2 * distance * (n - 1) / n)
+        sine = (epd / 2) / math.hypot(epd / 2, distance - sag)
+        cutoff = 2 * n * sine / 0.55e-3
+        phi = math.acos(0.5)
+        expected = 2.0 / math.pi * (phi - math.cos(phi) * math.sin(phi))
+        assert_allclose(
+            sampled_mtf(optic, (0.0, 0.0), 0.5 * cutoff),
+            [expected, expected],
+            atol=5e-3,
+        )
+
+    def test_clipped_edge_ray_falls_back_with_a_warning(self, set_test_backend):
+        # The aperture clips only the outermost rays of the full field, so the
+        # MTF must stay close to that of the open lens.
+        def singlet(aperture):
+            optic = Optic()
+            optic.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+            optic.surfaces.add(
+                index=1, radius=102.4, thickness=3.58, material="N-BK7", is_stop=True
+            )
+            optic.surfaces.add(
+                index=2, radius=-102.4, thickness=98.806, aperture=aperture
+            )
+            optic.surfaces.add(index=3)
+            optic.set_aperture(aperture_type="EPD", value=10.0)
+            optic.fields.set_type(field_type="angle")
+            optic.fields.add(y=0)
+            optic.fields.add(y=10)
+            optic.wavelengths.add(value=0.55, is_primary=True)
+            return optic
+
+        reference = sampled_mtf(singlet(None), (0.0, 1.0), 3.0)
+        clipping = singlet(RadialAperture(r_max=5.0, r_min=0.0))
+        with pytest.warns(UserWarning, match="^MTF tangential frequency axis"):
+            values = sampled_mtf(clipping, (0.0, 1.0), 3.0)
+        assert_allclose(values, reference, atol=5e-3)
 
     def test_telecentric_image_space(self, set_test_backend):
         # A paraboloid with the stop at its focus has its exit pupil at
