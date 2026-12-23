@@ -8,6 +8,7 @@ criterion and compensator uid, never by label.
 
 from __future__ import annotations
 
+import logging
 import math
 import multiprocessing
 import os
@@ -54,6 +55,8 @@ if TYPE_CHECKING:
     from threading import Event
 
     from .job_records import OpticSnapshot
+
+logger = logging.getLogger(__name__)
 
 #: Upper bound of the worker processes of one Monte Carlo run.
 MAX_WORKERS = 8
@@ -177,6 +180,7 @@ def monte_carlo(
         check_cancelled(cancelled)
         if not records:
             raise
+        logger.debug("Monte Carlo stopped early.", exc_info=True)
         error = str(exc) or type(exc).__name__
     publish(force=True)
     records.sort(key=lambda record: record["index"])
@@ -428,6 +432,7 @@ def expand_table(
         try:
             add_default_tolerances(tolerancing, {name: _core_limits(entry)})
         except Exception as exc:
+            logger.debug("Skipped a table entry.", exc_info=True)
             skipped.append(f"{name}: {exc}")
             continue
         if name in _FORM_TYPES and test_wavelength:
@@ -470,6 +475,7 @@ def drawing_import(
                 warnings.simplefilter("always", UserWarning)
                 tolerances_from_drawing(tolerancing, drawing)
         except Exception as exc:
+            logger.debug("Skipped a drawing.", exc_info=True)
             skipped.append(f"{name}: {exc}")
             continue
         skipped.extend(

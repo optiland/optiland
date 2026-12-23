@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import pickle
 import uuid
 from collections import defaultdict, deque
@@ -10,6 +11,8 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from .job_records import BackendConfig, OpticSnapshot
 from .operand_preview_worker import MAX_OPERAND_ROWS
+
+logger = logging.getLogger(__name__)
 
 
 def definition_key(definitions):
@@ -188,6 +191,7 @@ class OperandPreviews(QObject):
                 context=self._key,
             )
         except Exception as error:
+            logger.debug("Could not submit the operand previews.", exc_info=True)
             self._fail(str(error))
             return
         for row in self.rows:

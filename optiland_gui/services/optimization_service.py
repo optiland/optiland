@@ -315,6 +315,7 @@ class OptimizationService(QObject):
             )
             return float(v.variable.get_value())
         except Exception:
+            logger.debug("No current value of a variable.", exc_info=True)
             return None
 
     # ------------------------------------------------------------------
@@ -468,6 +469,7 @@ class OptimizationService(QObject):
             op_inst = Operand(operand_type=op_dict["type"], input_data=input_data)
             return float(op_inst.value)
         except Exception:
+            logger.debug("No current value of an operand.", exc_info=True)
             return None
 
     def get_operand_metadata(self, op_type: str) -> dict:
@@ -566,6 +568,7 @@ class OptimizationService(QObject):
                 **extra,
             )
         except Exception as exc:
+            logger.debug("Variable rejected.", exc_info=True)
             logger.warning(
                 "OptimizationService: skipping variable %s surface %s: %s",
                 vd.get("type"),
@@ -586,6 +589,7 @@ class OptimizationService(QObject):
                 input_data=input_data,
             )
         except Exception as exc:
+            logger.debug("Operand rejected.", exc_info=True)
             logger.warning(
                 "OptimizationService: skipping operand %s: %s", od.get("type"), exc
             )
@@ -765,7 +769,9 @@ class OptimizationService(QObject):
                 self._preview = CandidatePreview(snapshot, self._variables)
             except Exception as exc:
                 # The run validates the same definitions and reports the error.
-                logger.debug("OptimizationService: no candidate preview: %s", exc)
+                logger.debug(
+                    "OptimizationService: no candidate preview: %s", exc, exc_info=True
+                )
             self._request = self._jobs.submit(
                 "optimization",
                 "optiland_gui.services.optimization_jobs:optimize",
@@ -785,6 +791,7 @@ class OptimizationService(QObject):
             )
             self.stateChanged.emit("queued")
         except Exception as exc:
+            logger.debug("Could not start the optimization.", exc_info=True)
             self._emit_error(str(exc))
 
     def _preview_parameters(self) -> dict:
@@ -794,7 +801,9 @@ class OptimizationService(QObject):
             try:
                 layout = dict(self.layout_options_provider())
             except Exception as exc:
-                logger.debug("OptimizationService: no layout options: %s", exc)
+                logger.debug(
+                    "OptimizationService: no layout options: %s", exc, exc_info=True
+                )
         wanted = {k: layout[k] for k in ("num_rays", "distribution") if k in layout}
         return {**wanted, **self.preview_options}
 
@@ -884,6 +893,9 @@ class OptimizationService(QObject):
             try:
                 candidate = data["candidate"].restore()
             except Exception as exc:
+                logger.debug(
+                    "Could not restore the optimized candidate.", exc_info=True
+                )
                 self._emit_error(f"Could not restore the optimized candidate: {exc}")
                 return None
             self._commit(candidate, pickle.loads(request.snapshot.data))
@@ -957,6 +969,7 @@ class OptimizationService(QObject):
             candidate = data["candidate"].restore()
             previous = self._document.capture()
         except Exception as exc:
+            logger.debug("Could not restore the candidate.", exc_info=True)
             logger.warning("OptimizationService: cannot apply candidate: %s", exc)
             return False
         self._candidate = None

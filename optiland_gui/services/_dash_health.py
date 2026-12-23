@@ -6,9 +6,13 @@ Worker-side only. ``optiland_gui.services.dash_tasks`` re-exports
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 import optiland.backend as be
+
+logger = logging.getLogger(__name__)
 
 #: Number of hexapolar rings traced per field for the health checks.
 HEALTH_RINGS = 6
@@ -185,6 +189,7 @@ def _glass_check(optic, surfaces: list) -> dict | None:
         try:
             limits = material.spectral_range("n") if material is not None else None
         except Exception:
+            logger.debug("No spectral range for a glass.", exc_info=True)
             limits = None
         if not limits:
             continue
@@ -281,6 +286,7 @@ def _thin_edges(optic, surfaces, z, footprint) -> list[tuple[int, float]] | None
         try:
             index = float(np.asarray(be.to_numpy(material.n(wavelength))).ravel()[0])
         except Exception:
+            logger.debug("No refractive index for a gap.", exc_info=True)
             continue
         if index <= 1.0 + 1e-9:
             continue

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import logging
 import math
 import time
 from typing import TYPE_CHECKING, Any
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
 
     from optiland.optimization import OptimizationProblem
     from optiland.optimization.state import OptimizationResult, OptimizationState
+
+logger = logging.getLogger(__name__)
 
 #: Minimum seconds between progress messages, so at most 10 per second.
 PROGRESS_INTERVAL = 0.1
@@ -310,6 +313,7 @@ class OptimizeRun:
                 self._cancelled,
             )
         except Exception as exc:
+            logger.debug("No preview of the trial.", exc_info=True)
             check_cancelled(self._cancelled)
             details["preview_error"] = str(exc)
         self._last_preview = time.monotonic()

@@ -16,6 +16,7 @@ the NumPy and the PyTorch backend.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
         ScalarParameter,
     )
 
+logger = logging.getLogger(__name__)
+
 #: Fraction of the bound span within which a value counts as pinned.
 PIN_TOLERANCE = 0.02
 
@@ -55,9 +58,11 @@ def _to_float(value: Any) -> float | None:
         array = be.to_numpy(value)
         return float(array.reshape(-1)[0]) if array.size == 1 else float(array)
     except Exception:
+        logger.debug("No single array value.", exc_info=True)
         try:
             return float(value)
         except Exception:
+            logger.debug("Not a number.", exc_info=True)
             return None
 
 
@@ -116,6 +121,7 @@ class ParameterDescriptor:
         try:
             return self.getter(optic)
         except Exception:
+            logger.debug("Parameter has no value.", exc_info=True)
             return None
 
     def variable_definition(
@@ -440,6 +446,7 @@ def _index_value(optic: Any, row: int) -> float | None:
         wavelength = optic.primary_wavelength
         return _to_float(material.n(wavelength))
     except Exception:
+        logger.debug("No refractive index.", exc_info=True)
         return None
 
 

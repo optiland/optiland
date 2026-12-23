@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
     from optiland_gui.services.calculation_jobs import CalculationJobs
     from optiland_gui.services.document import Document
     from optiland_gui.services.file_service import FileService
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -81,6 +84,7 @@ class FileOperations(QObject):
                 context=operation,
             )
         except Exception as exc:
+            logger.debug("File operation could not start.", exc_info=True)
             self._operations.pop(operation.identifier, None)
             self._notify(f"File operation could not start: {exc}", "error")
             self._changed()
@@ -161,6 +165,7 @@ class FileOperations(QObject):
             self._notify(f"Opened — {Path(operation.path).name}", "info")
             return True
         except Exception as exc:
+            logger.debug("Could not install the loaded document.", exc_info=True)
             self._notify(f"Unable to install loaded document: {exc}", "error")
             return False
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import pickle
 from typing import TYPE_CHECKING
 
@@ -14,6 +15,8 @@ from optiland_gui.services.prepared_optic import PreparedOptic
 if TYPE_CHECKING:
     from optiland_gui.services.calculation_jobs import CalculationJobs
     from optiland_gui.services.document import Document
+
+logger = logging.getLogger(__name__)
 
 
 def wrap_history_state(state: object, gui: dict) -> dict:
@@ -76,6 +79,7 @@ def _same_leaf(first: object, second: object) -> bool:
             return second != second
         return bool(first == second) or pickle.dumps(first) == pickle.dumps(second)
     except Exception:  # incomparable values are treated as different
+        logger.debug("Values cannot be compared.", exc_info=True)
         return False
 
 
@@ -128,6 +132,7 @@ class HistoryService(QObject):
                 context=context,
             )
         except Exception as exc:
+            logger.debug("Could not start the history step.", exc_info=True)
             self.finished.emit("failed", str(exc))
             self.state_changed.emit(self.busy, str(exc))
             return None
@@ -178,6 +183,7 @@ class HistoryService(QObject):
                     self.document.adopt_step(direction, current, result.data.restore())
                     message = f"{direction.title()} applied"
                 except Exception as exc:
+                    logger.debug("Could not apply the history step.", exc_info=True)
                     status, message = "failed", str(exc)
         elif status == "cancelled":
             message = "History preparation cancelled"

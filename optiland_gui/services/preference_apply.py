@@ -134,7 +134,8 @@ class PreferenceApplier(QObject):
                 be.set_backend(name)
             if name == "torch":
                 be.set_precision(self._prefs.get(prefs.PRECISION.key))
-        except Exception as exc:  # noqa: BLE001 - surface any backend failure
+        except Exception as exc:  # surface any backend failure
+            logger.debug("Backend rejected.", exc_info=True)
             logger.warning("Could not switch backend to %s: %s", name, exc)
             self._prefs.set(prefs.BACKEND.key, be.get_backend())
             self._notify(f"Could not switch to {name}: {exc}", "error")
