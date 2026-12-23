@@ -905,15 +905,16 @@ class LensEditor(QWidget):
         if ui_row < 0:
             return
         surface_index = self.map_ui_row_to_surface_index(ui_row)
-        _col_var_type = {
-            self.connector.COL_RADIUS: "radius",
+        self.connector.requestAddOptimizationVariable.emit(
+            surface_index, self._suggested_variable_type(ui_col)
+        )
+
+    def _suggested_variable_type(self, ui_col: int) -> str:
+        """The variable type the Add Variable dialog starts with for a column."""
+        return {
             self.connector.COL_THICKNESS: "thickness",
             self.connector.COL_CONIC: "conic",
-        }
-        suggested_type = _col_var_type.get(ui_col, "radius")
-        self.connector.requestAddOptimizationVariable.emit(
-            surface_index, suggested_type
-        )
+        }.get(ui_col, "radius")
 
     def attach_glass_picker(
         self, widget: QLineEdit, index: QModelIndex, delegate: QStyledItemDelegate
@@ -1584,12 +1585,7 @@ class LensEditor(QWidget):
             )
             ui_col = self.tableWidget.columnAt(pos.x())
             self._add_free_action(menu, surface_index, ui_col)
-            _col_var_type = {
-                self.connector.COL_RADIUS: "radius",
-                self.connector.COL_THICKNESS: "thickness",
-                self.connector.COL_CONIC: "conic",
-            }
-            suggested_type = _col_var_type.get(ui_col, "radius")
+            suggested_type = self._suggested_variable_type(ui_col)
             add_var_action = menu.addAction(
                 "Add as Optimization Variable...  Ctrl+Shift+V"
             )
