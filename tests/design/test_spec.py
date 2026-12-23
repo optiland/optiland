@@ -56,6 +56,7 @@ def test_require_chains_and_appends_after_first_order():
         ({"metric": "rms_spot_um", "min": 2, "max": 1}, "min"),
         ({"metric": "rms_spot_um", "max": math.nan}, "finite"),
         ({"metric": "rms_spot_um", "max": math.inf}, "finite"),
+        ({"metric": "rms_spot_um", "max": 10**400}, "finite"),
         ({"metric": "mtf", "min": 0.3, "frequency": math.inf}, "frequency"),
         ({"metric": "mtf", "min": 0.3, "frequency": -1}, "frequency"),
         ({"metric": "rms_spot_um", "max": 1, "wavelength": 0.55}, "wavelength"),
