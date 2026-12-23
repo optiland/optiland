@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 from .widgets.command_palette import PaletteCommand
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .main_window import MainWindow
 
 
@@ -97,7 +99,7 @@ def _register_tolerancing_commands(window: MainWindow) -> None:
         return
     service, panel = manager.tolerancing_service, manager.tolerancing_panel
 
-    def open_then(action):
+    def open_then(action: Callable[[], object]) -> Callable[[], None]:
         def run() -> None:
             manager.activate_workspace("tolerancing")
             action()
