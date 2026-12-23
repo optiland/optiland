@@ -9,6 +9,7 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import optiland.backend as be
+from optiland.psf._fft_sampling import pupil_frequency_steps
 from optiland.utils import resolve_wavelength
 from optiland.wavefront import Wavefront
 from optiland.zernike import ZernikeFit
@@ -19,16 +20,33 @@ class SampledMTF:
 
     This class calculates the MTF of an optical system from sampled wavefront
     data. It utilizes Zernike polynomial fitting to represent the wavefront
-    aberrations.
+    aberrations. The fit is evaluated on the pupil and on a shifted copy of it,
+    and the OTF is their normalized overlap.
+
+    A spatial frequency ``f`` shifts the pupil, in normalized pupil coordinates
+    (radius 1), by ``2 * f / B`` along one pupil axis. ``B`` is the frequency
+    that corresponds to the full pupil diameter along that axis, at this field:
+    ``n * |du| / wavelength``, where ``du`` is the difference of the direction
+    cosines of the two opposite marginal rays, projected onto the image
+    surface's tangent plane at the chief ray, and ``n`` is the image-space
+    index. It is obtained from the same ray-based calibration as the frequency
+    axes of the FFT MTF. A frequency along image y (tangential) shifts along
+    pupil Y, and one along image x (sagittal) along pupil X, so pupil
+    foreshortening off axis is included.
 
     Note:
-        This class assumes that amplitude variations between the pupil and a
-        shifted version of the pupil can be ignored.
+        Two approximations remain. Amplitude differences between the pupil and
+        its shifted copy are ignored, and the shifted pupil is clipped to the
+        unit circle instead of the vignetted outline, so results for a
+        vignetted or obscured pupil are not reliable. The mapping from pupil
+        coordinates to direction cosines is taken as affine, with each pupil
+        axis mapped onto one image axis, which is approximate for skew fields
+        and strongly tilted systems.
 
     Args:
         optic (Optic): The optical system.
         field (tuple): The field point (Hx, Hy) at which to calculate the MTF.
-        wavelength (str or float): The wavelength (in mm) at which to
+        wavelength (str or float): The wavelength (in µm) at which to
             calculate the MTF. Can be 'primary' to use the optic's primary
             wavelength.
         num_rays (int, optional): The number of rings to trace for the
@@ -43,7 +61,7 @@ class SampledMTF:
     Attributes:
         optic (Optic): The optical system.
         field (tuple): The field point (Hx, Hy).
-        wavelength (float): The wavelength (in mm) used for calculation.
+        wavelength (float): The wavelength (in µm) used for calculation.
         num_rays (int): The number of rays used for wavefront analysis.
         distribution (str): The ray distribution in the pupil.
         zernike_terms (int): The number of Zernike terms for the fit.
@@ -54,6 +72,10 @@ class SampledMTF:
         intensity (be.ndarray): Intensity at each pupil sample point.
         zernike_fit (ZernikeFit): The Zernike fit object.
         P1 (be.ndarray): The complex pupil function.
+        xpd (float): Exit pupil diameter in mm. If zero, the MTF is zero at
+            every non-zero frequency.
+        xpl (float): Exit pupil distance in mm, positive when the pupil lies
+            before the image. Informational; the pupil shift does not use it.
         otf_at_zero (float): The value of the Optical Transfer Function (OTF)
             at zero frequency, equivalent to the sum of intensities.
     """
@@ -68,7 +90,32 @@ class SampledMTF:
         zernike_terms=37,
         zernike_type="fringe",
     ):
-        """Initializes the SampledMTF instance."""
+        """Initializes the SampledMTF instance.
+
+        Traces the wavefront at the field, and the marginal rays that calibrate
+        spatial frequencies to pupil shifts.
+
+        Args:
+            optic (Optic): The optical system.
+            field (tuple): The field point (Hx, Hy), normalized.
+            wavelength (str or float): The wavelength in µm, or 'primary'.
+            num_rays (int, optional): The pupil sampling parameter of the
+                wavefront, interpreted by ``distribution``. Defaults to 128.
+            distribution (str, optional): The pupil distribution. Defaults to
+                'uniform'.
+            zernike_terms (int, optional): The number of Zernike terms of the
+                fit. Defaults to 37.
+            zernike_type (str, optional): The Zernike convention. Defaults to
+                'fringe'.
+
+        Raises:
+            ValueError: If the marginal rays that calibrate a pupil axis cannot
+                be traced.
+
+        Warns:
+            UserWarning: If a marginal ray is clipped or fails to trace, so
+                that the calibration of an axis does not use the full pupil.
+        """
         self.optic = optic
         self.field = field
         self.wavelength = resolve_wavelength(optic, wavelength)
@@ -91,11 +138,22 @@ class SampledMTF:
         self.opd_waves = wf_data.opd
         self.intensity = wf_data.intensity
 
-        # XPD/XPL are used purely as axial distances (pupil-shift ratio
-        # below), never as real-space coordinates, so the unfolded axial
-        # scalar remains valid on folded paths.
+        # XPD/XPL are purely axial distances, never real-space coordinates, so
+        # the unfolded axial scalar remains valid on folded paths.
         self.xpd = self.optic.paraxial.XPD()
         self.xpl = -self.optic.paraxial.XPL()
+
+        # The on-axis XPD and XPL do not describe the foreshortened pupil seen
+        # off axis, so the shift is calibrated with rays at this field. With
+        # two samples across the pupil, one step is the whole diameter. The
+        # sample count of the wavefront cancels out of the shift.
+        self._pupil_bandwidth_y, self._pupil_bandwidth_x = pupil_frequency_steps(
+            optic,
+            getattr(field, "coord", field),
+            self.wavelength,
+            num_rays=2,
+            retrace_edge_pairs=True,
+        )
 
         self.zernike_fit = ZernikeFit(
             self.x_norm,
@@ -134,9 +192,10 @@ class SampledMTF:
             2. Converting the wavelength to mm.
             3. For each frequency pair (fx, fy), the OTF is built up as follows:
 
-               a. Calculating physical shifts in the pupil based on wavelength and
-                  frequency.
-               b. Normalizing these shifts using the XPD radius & exit pupil position.
+               a. Reading the frequency that spans the pupil diameter along each
+                  axis at this field, calibrated at construction.
+               b. Converting each frequency to a shift in normalized pupil
+                  coordinates, ``2 * f / B``.
                c. Determining the shifted normalized coordinates for pupil evaluation.
                d. Evaluating the Optical Path Difference (OPD) at these shifted
                   coordinates using the Zernike polynomial fit of the wavefront.
@@ -153,14 +212,11 @@ class SampledMTF:
         """
         xpd_is_zero = self.xpd == 0.0
 
-        wl_um = self.wavelength
         x_norm = self.x_norm
         y_norm = self.y_norm
         intensity = self.intensity
         P1 = self.P1
         zernike_fit = self.zernike_fit
-
-        wl_mm = wl_um * 1e-3  # Convert wavelength to mm for calculation
 
         mtf_results = []
 
@@ -172,15 +228,9 @@ class SampledMTF:
                     mtf_results.append(0.0)
                 continue
 
-            delta_x_phys = wl_mm * fx
-            delta_y_phys = wl_mm * fy
-
-            if self.xpd == 0.0:
-                mtf_results.append(0.0)
-                continue
-
-            delta_x_norm = self.xpl * delta_x_phys / (self.xpd / 2)
-            delta_y_norm = self.xpl * delta_y_phys / (self.xpd / 2)
+            # The pupil radius is 1, so its diameter is 2.
+            delta_x_norm = 2 * fx / self._pupil_bandwidth_x
+            delta_y_norm = 2 * fy / self._pupil_bandwidth_y
 
             eval_x_shifted_norm = x_norm - delta_x_norm
             eval_y_shifted_norm = y_norm - delta_y_norm

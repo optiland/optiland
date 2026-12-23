@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from optiland.mtf import SampledMTF
+import math
+
+import numpy as np
+import pytest
+
+import optiland.backend as be
+from optiland.mtf import FFTMTF, SampledMTF
+from optiland.optic import Optic
+from optiland.optimization.operand import ImageQualityOperand
 from optiland.samples.objectives import CookeTriplet
 from tests.utils import assert_allclose
 
@@ -63,7 +71,7 @@ class TestSampledMTF:
         mtf_values = sampled_mtf_instance.calculate_mtf(frequencies=freqs)
 
         assert len(mtf_values) == len(freqs)
-        assert_allclose(mtf_values, [0.77596046, 0.77596046, 0.79466559])
+        assert_allclose(mtf_values, [0.77603492, 0.77603492, 0.79473325])
 
     def test_defocused_system_behavior(self, set_test_backend):
         """Test that defocus lowers the MTF compared to a focused system."""
@@ -82,7 +90,7 @@ class TestSampledMTF:
 
         freq = (25.0, 0.0)  # A single non-zero frequency
         mtf_values = sampled_mtf_focused.calculate_mtf(frequencies=[freq])
-        assert_allclose(mtf_values, 0.04456888)
+        assert_allclose(mtf_values, 0.02517194)
 
     def test_calculate_mtf_multiple_calls(self, set_test_backend):
         """Test consistency of calculate_mtf with multiple calls."""
@@ -126,3 +134,114 @@ class TestSampledMTF:
         mtf_values = sampled_mtf_instance.calculate_mtf(frequencies=frequencies)
 
         assert_allclose(mtf_values, expected_mtfs)
+
+
+def fft_mtf(optic, field, frequency):
+    """(tangential, sagittal) FFT MTF at one frequency, on converged sampling."""
+    fft = FFTMTF(
+        optic, fields=[field], wavelength=0.55, num_rays=256, grid_size=1024
+    )
+    return [
+        np.interp(frequency, be.to_numpy(freq[0]), be.to_numpy(mtf))
+        for freq, mtf in zip((fft.freq_tang, fft.freq_sag), fft.mtf[0], strict=True)
+    ]
+
+
+def sampled_mtf(optic, field, frequency):
+    """(tangential, sagittal) sampled MTF at one frequency."""
+    mtf = SampledMTF(optic, field, 0.55)
+    values = mtf.calculate_mtf([(0.0, frequency), (frequency, 0.0)])
+    return [float(be.to_numpy(value)) for value in values]
+
+
+class TestSampledMTFPupilShift:
+    """The pupil shift of a frequency follows each field and pupil axis."""
+
+    @pytest.mark.parametrize("frequency", [20.0, 50.0])
+    @pytest.mark.parametrize("Hy", [0.0, 0.7, 1.0])
+    def test_matches_fft_mtf(self, set_test_backend, Hy, frequency):
+        optic = CookeTriplet()
+        assert_allclose(
+            sampled_mtf(optic, (0.0, Hy), frequency),
+            fft_mtf(optic, (0.0, Hy), frequency),
+            atol=5e-3,
+        )
+
+    @pytest.mark.parametrize("frequency", [20.0, 50.0])
+    def test_field_in_x_swaps_the_axes(self, set_test_backend, frequency):
+        optic = CookeTriplet()
+        in_x = sampled_mtf(optic, (1.0, 0.0), frequency)
+        assert_allclose(in_x, sampled_mtf(optic, (0.0, 1.0), frequency)[::-1])
+        assert_allclose(in_x, fft_mtf(optic, (1.0, 0.0), frequency), atol=5e-3)
+
+    @pytest.mark.parametrize(
+        ("frequency", "expected"), [(20.0, 0.868996), (50.0, 0.526514)]
+    )
+    def test_on_axis_values(self, set_test_backend, frequency, expected):
+        values = sampled_mtf(CookeTriplet(), (0.0, 0.0), frequency)
+        assert_allclose(values, [expected, expected], atol=1e-3)
+
+    def test_finite_object(self, set_test_backend):
+        optic = CookeTriplet()
+        optic.updater.set_thickness(2000.0, 0)
+        assert_allclose(
+            sampled_mtf(optic, (0.0, 1.0), 10.0),
+            fft_mtf(optic, (0.0, 1.0), 10.0),
+            atol=5e-3,
+        )
+
+    def test_telecentric_image_space(self, set_test_backend):
+        # A paraboloid with the stop at its focus has its exit pupil at
+        # infinity, and is aberration-free on axis.
+        focal_length, diameter = 100.0, 10.0
+        optic = Optic()
+        optic.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+        optic.surfaces.add(index=1, thickness=focal_length, is_stop=True)
+        optic.surfaces.add(
+            index=2,
+            radius=-2 * focal_length,
+            conic=-1.0,
+            thickness=-focal_length,
+            material="mirror",
+        )
+        optic.surfaces.add(index=3)
+        optic.set_aperture(aperture_type="EPD", value=diameter)
+        optic.fields.set_type(field_type="angle")
+        optic.fields.add(y=0)
+        optic.wavelengths.add(value=0.55, is_primary=True)
+
+        cutoff = diameter / (0.55e-3 * focal_length)
+        phi = math.acos(0.5)
+        expected = 2.0 / math.pi * (phi - math.cos(phi) * math.sin(phi))
+        assert_allclose(
+            sampled_mtf(optic, (0.0, 0.0), 0.5 * cutoff),
+            [expected, expected],
+            atol=5e-3,
+        )
+
+
+@pytest.mark.skipif(
+    "torch" not in be.list_available_backends(), reason="Requires the Torch backend"
+)
+@pytest.mark.parametrize("set_test_backend", ["torch"], indirect=True)
+@pytest.mark.parametrize("azimuth", ["tangential", "sagittal"])
+def test_off_axis_operand_gradient(set_test_backend, azimuth):
+    import torch
+
+    def evaluate(radius):
+        optic = CookeTriplet()
+        optic.surfaces[1].geometry.radius = radius
+        return ImageQualityOperand.mtf(
+            optic, 0.0, 1.0, 0.55, 20.0, azimuth, num_rays=32
+        )
+
+    radius0 = float(CookeTriplet().surfaces[1].geometry.radius)
+    radius = torch.tensor(radius0, dtype=torch.float64, requires_grad=True)
+    (gradient,) = torch.autograd.grad(evaluate(radius), radius)
+    assert bool(torch.isfinite(gradient))
+
+    step = 1e-5
+    with torch.no_grad():
+        upper = evaluate(torch.tensor(radius0 + step, dtype=torch.float64))
+        lower = evaluate(torch.tensor(radius0 - step, dtype=torch.float64))
+    assert_allclose(gradient, (upper - lower) / (2 * step), rtol=1e-4)
