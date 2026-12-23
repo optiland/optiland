@@ -296,3 +296,30 @@ _register_mtf(
     COOKE_MTF,
     "OpticStudio 2026 R1.00 (@BHelber)",
 )
+
+
+@case(
+    area="Commercial tools",
+    kind="commercial",
+    quantity="Double Gauss on axis: polychromatic FFT MTF, 10 to 50 cycles/mm",
+    source=f"OpticStudio 2023 R1.02 (@RayPragma), {ISSUE}",
+    tolerance=0.01,
+    why="criterion of #710; pupil sampling differs between tools",
+    unit="",
+)
+def opticstudio_double_gauss_polychromatic_mtf():
+    # Three equally weighted wavelengths. On axis the OTF is real, and here it
+    # is positive, so the polychromatic MTF is the mean of the three.
+    frequencies = [10.0, 20.0, 30.0, 40.0, 50.0]
+    curves = []
+    for wavelength in (0.4861, 0.5876, 0.6563):
+        mtf = FFTMTF(
+            DoubleGauss(),
+            fields=[(0, 0)],
+            wavelength=wavelength,
+            num_rays=128,
+            grid_size=1024,
+        )
+        axis, values = be.to_numpy(mtf.freq_tang[0]), be.to_numpy(mtf.mtf[0][0])
+        curves.append(np.interp(frequencies, axis, values))
+    return np.mean(curves, axis=0), [0.892437, 0.717704, 0.560906, 0.450467, 0.380308]

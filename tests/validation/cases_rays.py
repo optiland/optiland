@@ -240,7 +240,7 @@ def axial_gradient():
     return rays[:, 1], [ref.axial_gradient_height(n0, slope, length, s) for s in inside]
 
 
-def _as_conics(optic, prescription, wavelength) -> list[ref.Conic]:
+def as_conics(optic, prescription, wavelength) -> list[ref.Conic]:
     """The prescription as reference surfaces, with Optiland's glass indices.
 
     Radii, conics and spacings are typed in by the caller. Only the refractive
@@ -292,7 +292,7 @@ HUBBLE = [
 
 def _against_decimal(sample, prescription, starts, angle, wavelength):
     optic = sample()
-    surfaces = _as_conics(optic, prescription, wavelength)
+    surfaces = as_conics(optic, prescription, wavelength)
     # Rays aimed so that a field at `angle` passes near the stop.
     direction = (0.1 * math.tan(angle), math.tan(angle), 1.0)
     actual = trace(optic, starts, direction, wavelength)
@@ -301,14 +301,14 @@ def _against_decimal(sample, prescription, starts, angle, wavelength):
     return actual, expected
 
 
-_DECIMAL = "50-digit decimal ray trace in ``tests/validation/references.py``"
+DECIMAL = "50-digit decimal ray trace in ``tests/validation/references.py``"
 
 
 @case(
     area=AREA,
     kind="independent",
     quantity="Cooke triplet, skew rays at 14°: position, direction and optical path",
-    source=_DECIMAL,
+    source=DECIMAL,
     tolerance=1e-12,
     why=ROUND_OFF,
     unit="mm",
@@ -322,7 +322,7 @@ def cooke_skew_rays():
     area=AREA,
     kind="independent",
     quantity="Double Gauss, skew rays at 10°: position, direction and optical path",
-    source=_DECIMAL,
+    source=DECIMAL,
     tolerance=1e-12,
     why=ROUND_OFF,
     unit="mm",
@@ -336,7 +336,7 @@ def double_gauss_skew_rays():
     area=AREA,
     kind="independent",
     quantity="Hubble, skew rays at 0.15°: position, direction and optical path",
-    source=_DECIMAL,
+    source=DECIMAL,
     tolerance=1e-10,
     why="float64 round-off over a 16 m path",
     unit="mm",
@@ -350,7 +350,7 @@ def hubble_skew_rays():
     area=AREA,
     kind="independent",
     quantity="Hubble at 0.15°: tangential and sagittal focus shifts",
-    source=_DECIMAL + ", neighbouring rays 1e-10 mm apart",
+    source=DECIMAL + ", neighbouring rays 1e-10 mm apart",
     tolerance=1e-6,
     why="finite pupil step of the ``FieldCurvature`` analysis",
     unit="mm",
@@ -359,8 +359,111 @@ def hubble_astigmatic_foci():
     optic = HubbleTelescope()
     curves = FieldCurvature(optic, wavelengths=[0.55], num_points=16).data[0]
     actual = [float(np.ravel(be.to_numpy(c))[-1]) for c in curves[:2]]
-    surfaces = _as_conics(optic, HUBBLE, 0.55)
+    surfaces = as_conics(optic, HUBBLE, 0.55)
     angle, primary = math.radians(0.15), 4910.01016
     chief = (0.0, -primary * math.tan(angle), 0.0)
     direction = (0.0, math.tan(angle), 1.0)
     return actual, ref.astigmatic_foci(chief, direction, surfaces)
+
+
+# ---------------------------------------------------------------------------
+# Aspheric, toroidal and freeform surfaces, and tilts: a single lens whose first
+# surface is the one under test. The coefficients bend rays strongly, but follow
+# no real design. The Newton tolerance of the surfaces is 1e-13 mm, so that it
+# does not limit the comparison. The default of 1e-6 mm does: with it, the
+# optical paths here are wrong by up to 6e-7 mm.
+# ---------------------------------------------------------------------------
+
+GLASS = 1.6
+# Skew rays, up to 13 mm off axis and 7 degrees in angle.
+LENS_STARTS = [(x, y, -5.0) for x in (-9.0, -2.0, 6.0) for y in (-8.0, 1.0, 10.0)]
+LENS_DIRECTION = (0.05, -0.1, 1.0)
+
+
+def _lens_rays(front, sag, placement=None):
+    """Rays through a 6 mm thick lens with ``front`` as its first surface."""
+    placement = placement or {}
+    optic = build(
+        [
+            {"z": 0.0, "material": GLASS, "tol": 1e-13, **front, **placement},
+            {"z": 6.0, "radius": -80.0},
+        ]
+    )
+    tilt = tuple(placement.get(name, 0.0) for name in ("rx", "ry", "rz"))
+    surfaces = [
+        ref.Placed(
+            ref.Sag(0.0, sag, GLASS), placement.get("x", 0), placement.get("y", 0), tilt
+        ),
+        ref.Conic(6.0, 1 / Decimal(-80), 0.0, 1.0),
+        ref.Conic(26.0, Decimal(0), 0.0, 1.0),
+    ]
+    actual = trace(optic, LENS_STARTS, LENS_DIRECTION)
+    return actual, [ref.trace_ray(p, LENS_DIRECTION, surfaces) for p in LENS_STARTS]
+
+
+def _lens_case(quantity):
+    return case(
+        area=AREA,
+        kind="independent",
+        quantity=f"{quantity}, skew rays: position, direction and optical path",
+        source=DECIMAL,
+        tolerance=1e-12,
+        why=ROUND_OFF + ", with ``tol=1e-13``",
+        unit="mm",
+    )
+
+
+EVEN = {"radius": 40.0, "conic": -0.7, "coefficients": [1e-3, -2e-6, 3e-8, -4e-11]}
+EVEN_TERMS = {2: 1e-3, 4: -2e-6, 6: 3e-8, 8: -4e-11}
+
+
+@_lens_case("Even asphere, conic plus r² to r⁸")
+def even_asphere_rays():
+    front = {"surface_type": "even_asphere", **EVEN}
+    return _lens_rays(front, ref.asphere(40.0, -0.7, EVEN_TERMS))
+
+
+@_lens_case("Odd asphere, conic plus r to r⁵")
+def odd_asphere_rays():
+    terms = [2e-3, -5e-4, 3e-5, 2e-7, -1e-8]
+    front = {"surface_type": "odd_asphere", "radius": 40.0, "conic": 0.5}
+    front["coefficients"] = terms
+    return _lens_rays(front, ref.asphere(40.0, 0.5, dict(enumerate(terms, start=1))))
+
+
+@_lens_case("Toroid, radii 30 and -90 mm, conic and y⁴ and y⁶ terms")
+def toroid_rays():
+    front = {"surface_type": "toroidal", "radius_x": 30.0, "radius_y": -90.0}
+    front |= {"conic": -2.0, "toroidal_coeffs_poly_y": [0.0, 3e-6, -1e-8]}
+    return _lens_rays(front, ref.toroid(30.0, -90.0, -2.0, {4: 3e-6, 6: -1e-8}))
+
+
+@_lens_case("Biconic, radii 30 and 55 mm")
+def biconic_rays():
+    front = {"surface_type": "biconic", "radius_x": 30.0, "radius_y": 55.0}
+    front |= {"conic_x": -1.4, "conic_y": 0.8}
+    return _lens_rays(front, ref.biconic(30.0, 55.0, -1.4, 0.8))
+
+
+@_lens_case("XY polynomial freeform, conic plus terms to fourth order")
+def xy_polynomial_rays():
+    terms = {(1, 0): 0.01, (1, 1): 4e-4, (0, 3): 2e-5, (2, 1): -3e-5, (2, 2): 1e-6}
+    table = [[terms.get((i, j), 0.0) for j in range(4)] for i in range(3)]
+    front = {"surface_type": "polynomial", "radius": 50.0, "conic": -0.5}
+    front["coefficients"] = table
+    return _lens_rays(front, ref.xy_polynomial(50.0, -0.5, terms))
+
+
+@_lens_case("Even asphere, decentered in x and y and tilted about all three axes")
+def tilted_asphere_rays():
+    front = {"surface_type": "even_asphere", **EVEN}
+    placement = {"x": 1.5, "y": -0.8, "rx": 0.12, "ry": -0.2, "rz": 0.7}
+    return _lens_rays(front, ref.asphere(40.0, -0.7, EVEN_TERMS), placement)
+
+
+@_lens_case("Biconic, decentered in x and y and tilted about all three axes")
+def tilted_biconic_rays():
+    front = {"surface_type": "biconic", "radius_x": 30.0, "radius_y": 55.0}
+    front |= {"conic_x": -1.4, "conic_y": 0.8}
+    placement = {"x": 1.5, "y": -0.8, "rx": 0.12, "ry": -0.2, "rz": 0.7}
+    return _lens_rays(front, ref.biconic(30.0, 55.0, -1.4, 0.8), placement)

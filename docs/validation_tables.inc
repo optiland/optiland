@@ -65,6 +65,34 @@ Real rays
      - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``, neighbouring rays 1e-10 mm apart
      - 1 × 10\ :sup:`-6` mm: finite pupil step of the ``FieldCurvature`` analysis
      - 2.1 × 10\ :sup:`-8` mm
+   * - Even asphere, conic plus r² to r⁸, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 2.1 × 10\ :sup:`-14` mm
+   * - Odd asphere, conic plus r to r⁵, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 4.3 × 10\ :sup:`-14` mm
+   * - Toroid, radii 30 and -90 mm, conic and y⁴ and y⁶ terms, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 2.1 × 10\ :sup:`-14` mm
+   * - Biconic, radii 30 and 55 mm, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 2.8 × 10\ :sup:`-14` mm
+   * - XY polynomial freeform, conic plus terms to fourth order, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 1.4 × 10\ :sup:`-14` mm
+   * - Even asphere, decentered in x and y and tilted about all three axes, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 2.1 × 10\ :sup:`-14` mm
+   * - Biconic, decentered in x and y and tilted about all three axes, skew rays: position, direction and optical path
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-12` mm: float64 round-off, with ``tol=1e-13``
+     - 5 × 10\ :sup:`-14` mm
 
 First order, aberrations and wavefront
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -97,6 +125,14 @@ First order, aberrations and wavefront
      - **Closed form.** Distance from a sphere to a displaced sphere, along each ray
      - 1 × 10\ :sup:`-8` waves: float64 round-off, in units of a 0.55 µm wave
      - 5.2 × 10\ :sup:`-11` waves
+   * - Hubble at 0.15°: wavefront error at 60 pupil points
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 1 × 10\ :sup:`-7` waves: float64 round-off over a 16 m path, in units of a 0.55 µm wave
+     - 2 × 10\ :sup:`-8` waves
+   * - Hubble at 0.15°: RMS wavefront error over the obscured pupil
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``, Gauss quadrature over the annulus
+     - 1 × 10\ :sup:`-3` waves: pixelated pupil edges, 256 samples across
+     - 4.3 × 10\ :sup:`-4` waves
 
 Diffraction
 ~~~~~~~~~~~
@@ -133,6 +169,10 @@ Diffraction
      - **Closed form.** Hopkins, *Proc. R. Soc. A* **231**, 91 (1955), overlap integral
      - 2 × 10\ :sup:`-3`: pixelated pupil edge, 128 samples across
      - 1.4 × 10\ :sup:`-3`
+   * - Double Gauss on axis, FFT MTF to 60 cycles/mm at three wavelengths
+     - **Independent calculation.** Pupil autocorrelation; optical paths from the 50-digit decimal ray trace in ``tests/validation/references.py``
+     - 5 × 10\ :sup:`-3`: pixelated pupil edge, 128 samples across
+     - 3.6 × 10\ :sup:`-3`
 
 Thin films and glass
 ~~~~~~~~~~~~~~~~~~~~
@@ -225,3 +265,7 @@ Commercial tools
      - **Commercial tool.** OpticStudio 2026 R1.00 (@BHelber), `#710 <https://github.com/optiland/optiland/issues/710>`__
      - 1 × 10\ :sup:`-2`: criterion of #710; pupil sampling differs between tools
      - 6 × 10\ :sup:`-3`
+   * - Double Gauss on axis: polychromatic FFT MTF, 10 to 50 cycles/mm
+     - **Commercial tool.** OpticStudio 2023 R1.02 (@RayPragma), `#710 <https://github.com/optiland/optiland/issues/710>`__
+     - 1 × 10\ :sup:`-2`: criterion of #710; pupil sampling differs between tools
+     - 5.1 × 10\ :sup:`-3`

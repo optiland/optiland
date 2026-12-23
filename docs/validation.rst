@@ -15,13 +15,15 @@ NumPy and PyTorch backends, so a change that breaks agreement fails the build.
    :class: tip
 
    - **Ray tracing** agrees with exact solutions, and with a separate 50-digit
-     ray trace, to the limit of double precision. It agrees with OpticStudio to
-     the last digit OpticStudio printed.
+     ray trace, to the limit of double precision. This includes aspheres,
+     toroids, biconics, XY polynomials and tilted surfaces, when their
+     :ref:`solver tolerance <validation_open>` is tightened. It agrees with
+     OpticStudio to the last digit OpticStudio printed.
    - **First-order properties and Seidel sums** agree with closed forms to
      double precision, and with CODE V to its last printed digit.
    - **PSF and MTF** agree with diffraction theory to about 0.2 % of the peak at
      128 samples across the pupil, and the error falls as sampling increases.
-     Single-wavelength MTF agrees with OpticStudio within 0.01 on two lenses.
+     MTF agrees with OpticStudio within 0.01 on three lenses.
    - **Large parts of Optiland are not covered here**, and there are
      :ref:`open items <validation_open>`. Read the
      :ref:`scope <validation_scope>` before you rely on this page.
@@ -96,6 +98,9 @@ are part of the test suite, in ``tests/test_cross_tool_validation.py``.
 Open items
 ----------
 
+The August 2026 report of a Double Gauss polychromatic MTF up to 0.05 away from
+OpticStudio is closed. Measured again, the largest difference is 0.005.
+
 .. list-table::
    :header-rows: 1
    :widths: 40 60
@@ -108,17 +113,21 @@ Open items
        line, so the error is bounded by the square of ``step_size``, not by its
        fourth power. Use a smaller ``step_size`` in ``GRINPropagation`` if this
        matters to you
+   * - Aspheric and freeform surfaces added with ``surfaces.add`` are intersected
+       to 1 × 10\ :sup:`-6` mm by default, not to double precision
+     - Known cause: the default ``tol`` of these surface types. On the test
+       asphere above, optical paths are wrong by up to 6 × 10\ :sup:`-7` mm, about
+       0.001 waves. Pass ``tol=1e-10`` to ``surfaces.add`` if this matters to you
    * - Hubble tangential field-curvature shift differs by 0.6 % from OpticStudio
      - Optiland gives -1.6751509 mm and OpticStudio -1.6650954 mm. The 50-digit
        ray trace gives -1.6751509 mm. Why OpticStudio differs is unknown; a
        second OpticStudio run would help
-   * - Double Gauss polychromatic on-axis MTF differs from OpticStudio by up to
-       0.05 at 50 cycles/mm
-     - Unresolved. Reported in August 2026, before several MTF fixes, and not
-       measured again since
-   * - Hubble RMS wavefront error differs by 0.26 % from OpticStudio after
-       extrapolation to infinite sampling
-     - Unresolved. Reported in August 2026 and not measured again since
+   * - Hubble RMS wavefront error differs by 0.8 % from OpticStudio
+     - OpticStudio printed 0.29438 waves. The 50-digit ray trace gives 0.29689
+       waves over the obscured pupil, and Optiland approaches that value as
+       sampling increases. Without the obscuration it would be 0.29362 waves.
+       Why OpticStudio differs is unknown. Its sampling was not reported; a second
+       run at higher sampling would help
    * - RMS wavefront error converges slowly with the number of rings, and reads
        several percent high at 32 rings
      - Known cause. The outermost ring of the hexapolar grid has too much weight.
@@ -133,8 +142,7 @@ Scope and limits
 
 **Not covered by an outside reference on this page:**
 
-- toroidal, biconic, polynomial, Chebyshev, Zernike, Forbes, NURBS and
-  grid-sag surfaces, and odd aspheres
+- Chebyshev, Zernike, Forbes, NURBS and grid-sag surfaces
 - off-axis PSFs, and polarized or vectorial diffraction
 - coatings applied during a ray trace, birefringence and scattering
 - radial gradient-index media, and gratings on curved surfaces
@@ -181,10 +189,9 @@ What comes next
 
 In order of how much confidence each step would add:
 
-1. Extend the 50-digit ray trace to aspheres, toroids and tilted or decentered
-   surfaces.
-2. Check off-axis PSFs and the wavefront of real lenses with a direct,
-   high-precision diffraction integral.
+1. Check off-axis PSFs and MTF of real lenses with a direct, high-precision
+   diffraction integral.
+2. Extend the 50-digit ray trace to Chebyshev, Zernike and Forbes surfaces.
 3. Trace polarized rays through coated surfaces and compare with the Fresnel
    equations and thin-film theory.
 4. Check radial gradient-index media, whose ray paths are known exactly.
