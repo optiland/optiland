@@ -6,6 +6,7 @@ import ast
 import json
 import math
 from dataclasses import replace
+from decimal import Decimal
 
 import numpy as np
 import pytest
@@ -40,7 +41,8 @@ def test_references_do_not_use_optiland():
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 0, "relative import in references.py"
             imported.add(node.module.split(".")[0])
-    allowed = {"__future__", "dataclasses", "decimal", "math", "numpy", "scipy"}
+    standard = {"__future__", "collections", "dataclasses", "decimal", "math", "typing"}
+    allowed = standard | {"numpy", "scipy"}
     assert imported <= allowed
 
 
@@ -52,6 +54,22 @@ def test_documentation_tables_are_current():
         assert results["errors"][item.name] <= item.tolerance, item.name
     hint = "run: python -m tests.validation.report"
     assert report.TABLES.read_text(encoding="utf-8") == report.render(results), hint
+
+
+def test_newton_reference_agrees_with_the_quadratic():
+    """The two intersection methods of the reference tracer check each other."""
+    direction = (0.05, -0.1, 1.0)
+    conic = references.Conic(1.0, 1 / Decimal(40), -0.7, 1.6)
+    sphere = references.Conic(1.0, 1 / Decimal(40), 0.0, 1.6)
+    pairs = [
+        (conic, references.asphere(40.0, -0.7, {})),
+        (sphere, references.toroid(40.0, 40.0, 0.0, {})),
+    ]
+    for exact, sag in pairs:
+        for start in cases_rays.LENS_STARTS:
+            newton = references.Sag(1.0, sag, 1.6)
+            expected = references.trace_ray(start, direction, [exact])
+            assert references.trace_ray(start, direction, [newton]) == expected
 
 
 def test_nan_fails_a_case():

@@ -7,9 +7,11 @@ import numpy as np
 import optiland.backend as be
 from optiland.mtf import FFTMTF
 from optiland.psf import FFTPSF, HuygensPSF
+from optiland.samples.objectives import DoubleGauss
 
 from . import references as ref
 from .case import case
+from .cases_rays import DECIMAL, DOUBLE_GAUSS, as_conics
 from .systems import parabola
 
 AREA = "Diffraction"
@@ -143,3 +145,36 @@ def fft_mtf_defocused():
     waves = 2.0
     frequency, mtf, cutoff = _fft_mtf(_defocused(waves))
     return mtf, ref.defocused_mtf(frequency, cutoff, waves)
+
+
+@case(
+    area=AREA,
+    kind="independent",
+    quantity="Double Gauss on axis, FFT MTF to 60 cycles/mm at three wavelengths",
+    source="Pupil autocorrelation; optical paths from the " + DECIMAL,
+    tolerance=5e-3,
+    why=SAMPLING,
+    unit="",
+)
+def double_gauss_axial_mtf():
+    actual, expected = [], []
+    for wavelength in (0.4861, 0.5876, 0.6563):
+        optic = DoubleGauss()
+        surfaces = as_conics(optic, DOUBLE_GAUSS, wavelength)
+        # The aperture is set by the F-number; CODE V confirms the value.
+        edge = float(be.to_numpy(optic.paraxial.EPD())) / 2
+        fan = [
+            ref.trace_ray((0.0, h, -1.0), (0.0, 0.0, 1.0), surfaces)
+            for h in np.linspace(0, edge, 41)
+        ]
+        _, y, _, _, m, _, path = np.array(fan).T
+        mtf = FFTMTF(
+            optic, fields=[(0, 0)], wavelength=wavelength, num_rays=128, grid_size=1024
+        )
+        frequency = be.to_numpy(mtf.freq_tang[0])
+        shown = frequency <= 60
+        actual.append(be.to_numpy(mtf.mtf[0][0])[shown])
+        expected.append(
+            ref.axial_mtf(frequency[shown], wavelength * 1e-3, -m, path - m * y)
+        )
+    return np.concatenate(actual), np.concatenate(expected)

@@ -3,6 +3,7 @@
   "errors": {
     "aplanatic_sphere": 1.3e-13,
     "axial_gradient": 1e-05,
+    "biconic_rays": 2.8e-14,
     "cartesian_ellipsoid": 1.1e-14,
     "cartesian_hyperboloid": 5.7e-14,
     "codev_double_gauss_first_and_third_order": 4.7e-07,
@@ -11,7 +12,9 @@
     "cooke_skew_rays": 7.1e-14,
     "defocused_strehl": 0.002,
     "defocused_wavefront": 5.2e-11,
+    "double_gauss_axial_mtf": 0.0036,
     "double_gauss_skew_rays": 2e-13,
+    "even_asphere_rays": 2.1e-14,
     "fft_mtf_circular": 0.0012,
     "fft_mtf_defocused": 0.0014,
     "fft_psf_airy": 0.0012,
@@ -22,11 +25,15 @@
     "handbook_aspheric_ray": 1.1e-08,
     "handbook_spherical_ray": 2.6e-08,
     "hubble_astigmatic_foci": 2.1e-08,
+    "hubble_rms_wavefront": 0.00043,
     "hubble_skew_rays": 1.8e-11,
+    "hubble_wavefront": 2e-08,
     "huygens_psf_airy": 0.00086,
     "n_bk7_index": 3.7e-06,
+    "odd_asphere_rays": 4.3e-14,
     "opticstudio_cooke_mtf": 0.006,
     "opticstudio_cooke_rays": 4.1e-10,
+    "opticstudio_double_gauss_polychromatic_mtf": 0.0051,
     "opticstudio_double_gauss_rays": 4.9e-10,
     "opticstudio_hubble_rays": 5.4e-10,
     "opticstudio_singlet_mtf": 0.004,
@@ -38,6 +45,10 @@
     "ritchey_chretien": 4.5e-13,
     "spherical_mirror_aberration": 3.6e-14,
     "spherical_mirror_seidels": 6.9e-18,
-    "thick_lens_focal_length": 2.8e-14
+    "thick_lens_focal_length": 2.8e-14,
+    "tilted_asphere_rays": 2.1e-14,
+    "tilted_biconic_rays": 5e-14,
+    "toroid_rays": 2.1e-14,
+    "xy_polynomial_rays": 1.4e-14
   }
 }

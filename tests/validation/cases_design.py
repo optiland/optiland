@@ -7,9 +7,12 @@ import math
 import numpy as np
 
 import optiland.backend as be
+from optiland.samples.telescopes import HubbleTelescope
+from optiland.wavefront import OPD, Wavefront
 
 from . import references as ref
 from .case import case
+from .cases_rays import DECIMAL, HUBBLE, as_conics
 from .systems import build, parabola
 
 AREA = "First order, aberrations and wavefront"
@@ -131,8 +134,6 @@ def ritchey_chretien():
     unit="waves",
 )
 def defocused_wavefront():
-    from optiland.wavefront import Wavefront
-
     focal_length, defocus, epd = 100.0, 0.5, 40.0
     optic = parabola(epd=epd, focal_length=focal_length, defocus=defocus)
     wavefront = Wavefront(optic, num_rays=8, distribution="line_y")
@@ -142,3 +143,63 @@ def defocused_wavefront():
     # Optiland counts the path from the reference sphere to the wavefront.
     expected = -ref.defocus_opd(focal_length, defocus, angles) / 0.55e-3
     return actual, expected
+
+
+EPD, OBSCURATION = 2400.0, 177.80035
+
+
+def hubble_reference_wavefront(x, y) -> np.ndarray:
+    """Wavefront error in waves at pupil points in mm, for the 0.15° field."""
+    primary, slope = 4910.01016, math.tan(math.radians(0.15))
+    # The stop is the primary. Its image in the secondary is the exit pupil.
+    exit_pupil = 1 / (2 / -1349.31166 - 1 / primary)
+    points = [(0.0, -primary * slope, 0.0)]
+    points += [(a, b - primary * slope, 0.0) for a, b in zip(x, y, strict=True)]
+    surfaces = as_conics(HubbleTelescope(), HUBBLE, 0.55)
+    error = ref.wavefront(points, (0.0, slope, 1.0), surfaces, exit_pupil)
+    return error[1:] / 0.55e-3
+
+
+@case(
+    area=AREA,
+    kind="independent",
+    quantity="Hubble at 0.15°: wavefront error at 60 pupil points",
+    source=DECIMAL,
+    tolerance=1e-7,
+    why="float64 round-off over a 16 m path, in units of a 0.55 µm wave",
+    unit="waves",
+)
+def hubble_wavefront():
+    opd = OPD(HubbleTelescope(), (0, 1), 0.55, num_rays=4)
+    data = opd.get_data((0, 1), 0.55)
+    # The central point is behind the obscuration.
+    passed = be.to_numpy(data.intensity) > 0
+    x, y = (
+        be.to_numpy(v)[passed] * EPD / 2
+        for v in (opd.distribution.x, opd.distribution.y)
+    )
+    return be.to_numpy(data.opd)[passed], hubble_reference_wavefront(x, y)
+
+
+@case(
+    area=AREA,
+    kind="independent",
+    quantity="Hubble at 0.15°: RMS wavefront error over the obscured pupil",
+    source=DECIMAL + ", Gauss quadrature over the annulus",
+    tolerance=1e-3,
+    why="pixelated pupil edges, 256 samples across",
+    unit="waves",
+)
+def hubble_rms_wavefront():
+    opd = OPD(HubbleTelescope(), (0, 1), 0.55, num_rays=256, distribution="uniform")
+    # Gauss-Legendre nodes in r^2 and equal steps in angle: exact for a
+    # polynomial wavefront. 6 x 16 and 10 x 24 nodes agree to 1e-12 waves.
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    inner, outer = OBSCURATION**2, (EPD / 2) ** 2
+    r = np.sqrt(inner + (nodes + 1) / 2 * (outer - inner))
+    angle = (np.arange(16) + 0.5) * np.pi / 8
+    x, y = np.outer(np.cos(angle), r).ravel(), np.outer(np.sin(angle), r).ravel()
+    error = hubble_reference_wavefront(x, y).reshape(16, 6)
+    mean = (error @ weights).mean() / 2
+    variance = ((error - mean) ** 2 @ weights).mean() / 2
+    return [_scalar(opd.rms())], [math.sqrt(variance)]
