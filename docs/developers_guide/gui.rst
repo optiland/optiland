@@ -135,6 +135,19 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Displays results, typically as Matplotlib plots, in an embedded canvas.
     *   Supports multiple analysis "pages" (tabs or similar) and cloning of analyses.
     *   Includes features like saving/loading analysis settings.
+    *   The panel is split in three, and is the pattern for other panels:
+
+        *   ``panel.settings_form`` (``AnalysisSettingsForm`` in
+            ``widgets/analysis_settings_form.py``) turns parameters into input widgets and
+            back into values. It reports user edits with one signal, ``edited``. Which
+            parameters an analysis has, and how their text is parsed, is in
+            ``_analysis_params.py``, which uses no widgets.
+        *   ``panel.pages`` (``AnalysisPages`` in ``services/analysis_pages.py``) holds the
+            pages as typed dicts and the rules about them: which page is current, when a
+            result is out of date, when an analysis reruns by itself, the status text and
+            the memory limit. It uses no widgets, so its tests need no window.
+        *   ``AnalysisPanel`` is the view: layout, canvas, dialogs and signals. It asks the
+            other two and draws the answer.
 
 *   **Optimization Panel (`optimization_panel.py`)**:
 
