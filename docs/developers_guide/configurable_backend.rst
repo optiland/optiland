@@ -104,6 +104,14 @@ The PyTorch backend routes operations through `torch.*` and adds configurable de
      be.grad_mode.enable()    # all ops will track gradients
      be.grad_mode.disable()   # disable gradient tracking
 
+- **Copying with** ``copy.deepcopy``
+  PyTorch refuses to deep-copy a tensor that is not a graph leaf, so ``Optic``,
+  ``SurfaceGroup`` and ``Surface`` copy such tensors (for example the
+  semi-apertures set by a paraxial update, or a radius set to ``1 / c``) as
+  detached clones. The copy has the same values but no autograd history, so
+  gradients do not flow from it back to the variables of the original. The
+  original keeps its graph, and leaf tensors keep ``requires_grad``.
+
 Example usage:
 
 .. code:: python

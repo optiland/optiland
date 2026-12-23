@@ -21,7 +21,6 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-import types
 import warnings
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Literal
@@ -42,6 +41,7 @@ from optiland.rays import PolarizationState
 from optiland.raytrace.real_ray_tracer import RealRayTracer
 from optiland.solves import SolveManager
 from optiland.surfaces import ObjectSurface, SurfaceGroup
+from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.wavelength import WavelengthGroup
 
 if TYPE_CHECKING:
@@ -68,38 +68,6 @@ if TYPE_CHECKING:
     from optiland.sequences.steps import RawStep
     from optiland.surfaces.standard_surface import Surface
     from optiland.visualization.coloring import ComponentColorizer, RayColorizer
-
-_NO_STATE = (
-    type,
-    types.ModuleType,
-    types.FunctionType,
-    types.BuiltinFunctionType,
-    types.MethodType,
-)
-
-
-def _seed_detached_copies(root: Any, memo: dict) -> None:
-    """Put a detached clone of each tensor under ``root`` that has autograd history
-    in ``memo``, since ``deepcopy`` refuses such tensors."""
-    stack, seen = [root], set()
-    while stack:
-        obj = stack.pop()
-        if id(obj) in seen or isinstance(obj, _NO_STATE):
-            continue
-        seen.add(id(obj))
-        if be.is_torch_tensor(obj):
-            if obj.grad_fn is not None and id(obj) not in memo:
-                memo[id(obj)] = obj.detach().clone()
-        elif isinstance(obj, dict):
-            stack.extend(obj.values())
-        elif isinstance(obj, list | tuple | set | frozenset):
-            stack.extend(obj)
-        else:
-            stack.extend(getattr(obj, "__dict__", {}).values())
-            for cls in type(obj).__mro__:
-                slots = cls.__dict__.get("__slots__", ())
-                for name in (slots,) if isinstance(slots, str) else slots:
-                    stack.append(getattr(obj, name, None))
 
 
 class Optic:
@@ -211,6 +179,14 @@ class Optic:
     def __deepcopy__(self, memo: dict) -> Optic:
         """Copy the optic, giving tensors with autograd history detached clones.
 
+        On the PyTorch backend, ``copy.deepcopy`` refuses a tensor that is not a
+        graph leaf. Such tensors (for example semi-apertures set by a paraxial
+        update, or a radius computed from another tensor) are therefore copied
+        as detached clones: the copy holds the same values but no autograd
+        history, so gradients do not flow from the copy back to the variables
+        of the original. The original keeps its graph, and leaf tensors keep
+        ``requires_grad``. ``Surface`` and ``SurfaceGroup`` copy the same way.
+
         Args:
             memo (dict): The memo dictionary of the ongoing ``deepcopy``.
 
@@ -218,7 +194,7 @@ class Optic:
             Optic: An independent copy of the optic.
         """
         if be.get_backend() == "torch":
-            _seed_detached_copies(self.__dict__, memo)
+            seed_detached_copies(self.__dict__, memo)
         result = self.__class__.__new__(self.__class__)
         memo[id(self)] = result
         result.__dict__.update(deepcopy(self.__dict__, memo))

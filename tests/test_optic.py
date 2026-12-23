@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -814,3 +816,181 @@ def test_deepcopy_detaches_only_the_copy(set_test_backend):
     radius = copied.surfaces[1].geometry.radius
     assert radius.is_leaf
     assert radius.requires_grad
+
+
+def _torch_leaf(value):
+    """A leaf tensor that requires grad, in the precision of the active backend."""
+    import torch
+
+    dtype = getattr(torch, f"float{be.get_precision()}")
+    return torch.tensor(value, dtype=dtype, requires_grad=True)
+
+
+def _lens_with_tracked_radius():
+    """CookeTriplet whose first radius is 1 / c, with c a leaf tensor (torch only).
+
+    Returns the lens and c. The paraxial update also leaves semi-apertures
+    with autograd history on the torch backend.
+    """
+    lens = CookeTriplet()
+    c = _torch_leaf(1 / 22.0)
+    lens.updater.set_radius(1.0 / c, 1)
+    lens.updater.update_paraxial()
+    return lens, c
+
+
+def _warnings_about_the_copy(record):
+    """The recorded warnings that may come from the copy code.
+
+    PyTorch can emit unrelated warnings once per process (for example about
+    converting a tensor that requires grad to a scalar), so those are left out.
+    """
+    return [
+        w
+        for w in record
+        if "torch" not in Path(w.filename).parts
+        and "requires_grad=True to a scalar" not in str(w.message)
+    ]
+
+
+def test_deepcopy_surface_after_paraxial_update(set_test_backend):
+    """A direct copy of a surface works when its tensors have history (#1302)."""
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+    surface = lens.surfaces[1]
+    radius = float(be.to_numpy(surface.geometry.radius))
+
+    copied = deepcopy(surface)
+
+    assert copied is not surface
+    assert_allclose(copied.semi_aperture, surface.semi_aperture)
+    assert_allclose(copied.geometry.radius, radius)
+    copied.geometry.radius = be.array(2 * radius)
+    assert_allclose(surface.geometry.radius, radius)
+
+
+def test_deepcopy_surface_group_after_paraxial_update(set_test_backend):
+    """A direct copy of a surface group works when its tensors have history."""
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+
+    copied = deepcopy(lens.surfaces)
+
+    assert copied is not lens.surfaces
+    assert len(copied) == len(lens.surfaces)
+    for index, (original, new) in enumerate(zip(lens.surfaces, copied, strict=True)):
+        assert new is not original
+        assert new.geometry is not original.geometry
+        assert new.interaction_model.parent_surface is new
+        if index > 0:
+            assert new.previous_surface is copied[index - 1]
+        if original.semi_aperture is not None:
+            assert_allclose(new.semi_aperture, original.semi_aperture)
+        assert_allclose(new.geometry.radius, original.geometry.radius)
+        assert_allclose(new.thickness, original.thickness)
+
+
+def test_deepcopy_surface_detaches_a_tracked_radius(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens, c = _lens_with_tracked_radius()
+    original_radius = lens.surfaces[1].geometry.radius
+    assert original_radius.grad_fn is not None
+
+    copied = deepcopy(lens.surfaces[1])
+
+    radius = copied.geometry.radius
+    assert_allclose(radius, original_radius)
+    assert radius.grad_fn is None
+    assert not radius.requires_grad
+    assert copied.semi_aperture.grad_fn is None
+    # The original keeps its graph: a loss built from it still reaches c.
+    loss = original_radius**2
+    loss.backward()
+    assert_allclose(c.grad, -2 / c.detach() ** 3)
+
+
+def test_deepcopy_surface_group_detaches_a_tracked_radius(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens, c = _lens_with_tracked_radius()
+    original_radius = lens.surfaces[1].geometry.radius
+
+    copied = deepcopy(lens.surfaces)
+
+    radius = copied[1].geometry.radius
+    assert_allclose(radius, original_radius)
+    assert radius.grad_fn is None
+    assert not radius.requires_grad
+    assert copied[1].semi_aperture.grad_fn is None
+    loss = original_radius**2
+    loss.backward()
+    assert_allclose(c.grad, -2 / c.detach() ** 3)
+
+
+def test_deepcopy_surface_keeps_a_leaf_radius_as_a_leaf(set_test_backend):
+    """A leaf tensor is copied as a new leaf that still requires grad."""
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens = CookeTriplet()
+    radius = _torch_leaf(30.0)
+    lens.updater.set_radius(radius, 2)
+    lens.updater.update_paraxial()
+    assert lens.surfaces[1].semi_aperture.grad_fn is not None
+
+    for copied in (deepcopy(lens.surfaces[2]), deepcopy(lens.surfaces)[2]):
+        new_radius = copied.geometry.radius
+        assert_allclose(new_radius, radius)
+        assert new_radius.is_leaf
+        assert new_radius.requires_grad
+        assert new_radius.data_ptr() != radius.data_ptr()
+
+
+def test_deepcopy_surface_group_keeps_a_shared_tensor_shared(set_test_backend):
+    """One tensor with history that is used twice is one tensor in the copy.
+
+    The copy of a surface group follows the copy of the whole optic.
+    """
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens = CookeTriplet()
+    shared = 2.0 * _torch_leaf(3.0)
+    lens.surfaces[1].semi_aperture = shared
+    lens.surfaces[2].semi_aperture = shared
+
+    from_group = deepcopy(lens.surfaces)
+    from_optic = deepcopy(lens).surfaces
+
+    for copied in (from_group, from_optic):
+        assert copied[1].semi_aperture is copied[2].semi_aperture
+        assert copied[1].semi_aperture is not shared
+        assert copied[1].semi_aperture.grad_fn is None
+        assert_allclose(copied[1].semi_aperture, shared)
+
+
+def test_deepcopy_with_autograd_history_emits_no_warning(set_test_backend):
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        deepcopy(lens)
+        deepcopy(lens.surfaces)
+        deepcopy(lens.surfaces[1])
+
+    assert _warnings_about_the_copy(record) == []
+
+
+def test_add_optic_with_autograd_history_on_the_right(set_test_backend):
+    """``lens + other`` copies the surfaces of ``other`` one by one."""
+    lens = CookeTriplet()
+    other = CookeTriplet()
+    other.updater.update_paraxial()
+
+    combined = lens + other
+
+    assert len(combined.surfaces) == len(lens.surfaces) + len(other.surfaces) - 2
+    assert_allclose(
+        combined.surfaces[len(lens.surfaces) - 1].geometry.radius,
+        other.surfaces[1].geometry.radius,
+    )
