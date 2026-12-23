@@ -2,7 +2,7 @@
   "measured": "2026-12-23",
   "errors": {
     "aplanatic_sphere": 1.3e-13,
-    "axial_gradient": 1e-05,
+    "axial_gradient": 1.2e-13,
     "biconic_rays": 2.8e-14,
     "cartesian_ellipsoid": 1.1e-14,
     "cartesian_hyperboloid": 5.7e-14,
