@@ -281,17 +281,16 @@ class AnalysisPanel(QWidget):
         self.setObjectName("AnalysisPanel")
         gui_plot_utils.apply_gui_matplotlib_styles()
 
-        self.pages = AnalysisPages()
+        # Look the clock up on each call, so that tests can replace it.
+        self.pages = AnalysisPages(
+            connector.document_state, clock=lambda: time.monotonic()
+        )
         self.active_mpl_canvas_widget = None
         self.active_mpl_toolbar_widget = None
         self.motion_notify_cid = None
         # Mapping of display name → class, built from the registry at init.
         self._analysis_class_map: dict[str, type] = {}
         self.runner = connector.analysis_runner
-        self._result_budget = 128 * 1024 * 1024
-        self._last_durations: dict[str, float] = {}
-        self._run_start_times: dict[str, float] = {}
-        self._in_flight_auto_runs: set[str] = set()
         self._plot_content_widget: QWidget | None = None
         self.running_spinner: RingSpinner | None = None
         self.running_state_label: QLabel | None = None
@@ -676,7 +675,7 @@ class AnalysisPanel(QWidget):
                 cancel_on_document_change=True,
             )
             if page is not None:
-                self._in_flight_auto_runs.add(page["page_id"])
+                self.pages.auto_runs.add(page["page_id"])
                 self.switch_plot_page(len(self.pages.items) - 1)
 
     def update_theme(self, theme="dark"):
@@ -1091,89 +1090,36 @@ class AnalysisPanel(QWidget):
 
     @Slot(str, str)
     def _analysis_state_changed(self, page_id, state):
-        if state == "running" and page_id in self._run_start_times:
-            self._run_start_times[page_id] = time.monotonic()
-        for index, page in enumerate(self.pages.items):
-            if page["page_id"] == page_id:
-                page["state"] = state
-                if index == self.pages.current_index:
-                    self._update_page_status(page)
-                    if state == "cancelled" and not page.get("prepared"):
-                        self.display_plot_page(index, update_settings=False)
-                break
+        page = self.pages.record_state(page_id, state)
+        if page is not None and page is self.pages.current:
+            self._update_page_status(page)
+            if state == "cancelled" and not page.get("prepared"):
+                self.display_plot_page(self.pages.current_index, update_settings=False)
         self._update_analysis_controls()
 
     @Slot(str, str)
     def _analysis_progress(self, page_id, stage):
-        for index, page in enumerate(self.pages.items):
-            if page["page_id"] == page_id:
-                page["stage"] = stage
-                if index == self.pages.current_index:
-                    self._update_page_status(page)
-                break
+        page = self.pages.find(page_id)
+        if page is not None:
+            page["stage"] = stage
+            if page is self.pages.current:
+                self._update_page_status(page)
 
     @Slot(str, object)
     def _analysis_finished(self, page_id, result):
-        was_auto = page_id in self._in_flight_auto_runs
-        self._in_flight_auto_runs.discard(page_id)
-        start_time = self._run_start_times.pop(page_id, None)
-        page = next((p for p in self.pages.items if p["page_id"] == page_id), None)
+        page = self.pages.record_result(page_id, result)
         if page is None:
             return
-        # Ignore late auto-run completions whose document token is already superseded.
-        is_auto_request = was_auto or getattr(
-            result.request, "cancel_on_document_change", False
-        )
-        if (
-            is_auto_request
-            and result.status == "succeeded"
-            and result.request.document != self.connector.document_state.token
-        ):
-            page["state"] = "cancelled"
-            if self.pages.items.index(page) == self.pages.current_index:
-                self.display_plot_page(self.pages.current_index, update_settings=False)
-            self._update_analysis_controls()
-            return
-        page["state"] = result.status
-        page["error"] = result.error if result.status == "failed" else ""
-        if result.status == "succeeded":
-            if start_time is not None:
-                self._last_durations[page["name"]] = max(
-                    0.0, time.monotonic() - start_time
-                )
-            retained = {
-                id(p.get("prepared")): p.get("size_bytes", 0)
-                for p in self.pages.items
-                if p is not page
-            }
-            size = result.data["size_bytes"]
-            if sum(retained.values()) + size > self._result_budget:
-                page["state"] = "failed"
-                page["error"] = (
-                    "Analysis result budget exceeded (128 MiB); "
-                    "close completed pages and retry."
-                )
-            else:
-                page.update(
-                    prepared=result.data["plot"],
-                    size_bytes=size,
-                    result_token=result.request.document,
-                    result_backend=result.request.snapshot.backend,
-                    result_summary=result.data["summary"],
-                    warnings=result.data.get("warnings", []),
-                    result_settings=copy.deepcopy(result.request.parameters),
-                    figsize=result.data["plot"]["figsize"],
-                )
         if page["error"]:
             self._notify_analysis_error(page["error"].splitlines()[-1])
         # Completion must never switch the user's current page or overwrite edits.
-        if self.pages.items.index(page) == self.pages.current_index:
+        if page is self.pages.current:
             self.display_plot_page(self.pages.current_index, update_settings=False)
         self._update_analysis_controls()
 
     def get_last_duration(self, analysis_name: str) -> float | None:
         """Return the last recorded wall-clock duration in seconds, if any."""
-        return self._last_durations.get(analysis_name)
+        return self.pages.last_duration(analysis_name)
 
     def _is_page_stale(self, page: dict) -> bool:
         """Return ``True`` if *page* has a result or request that is out of date."""
@@ -1243,9 +1189,9 @@ class AnalysisPanel(QWidget):
 
     def _cancel_in_flight_auto_runs(self) -> None:
         """Cancel any in-flight auto-runs so stale results cannot land."""
-        for page_id in list(self._in_flight_auto_runs):
+        for page_id in list(self.pages.auto_runs):
             self.runner.cancel(page_id)
-        self._in_flight_auto_runs.clear()
+        self.pages.auto_runs.clear()
 
     def _should_auto_refresh(self, page: dict) -> bool:
         """Return ``True`` when *page* should rerun automatically after an edit."""
@@ -1255,7 +1201,7 @@ class AnalysisPanel(QWidget):
         if not self._is_page_stale(page):
             return False
         threshold = float(prefs.get("compute/auto_refresh_threshold_s"))
-        last_duration = self._last_durations.get(page["name"])
+        last_duration = self.pages.last_duration(page["name"])
         # If an initial auto-pick was interrupted before completing, rerun it.
         if page.get("result_token") is None:
             return self._is_optic_valid_for_analysis(self.connector.get_optic())
@@ -1276,7 +1222,7 @@ class AnalysisPanel(QWidget):
         )
         if executed is None:
             return False
-        self._in_flight_auto_runs.add(page["page_id"])
+        self.pages.auto_runs.add(page["page_id"])
         self._update_page_status(page)
         self._sync_stale_overlay(page)
         return True
@@ -1422,22 +1368,9 @@ class AnalysisPanel(QWidget):
         except Exception as exc:
             self._notify_analysis_error(str(exc))
             return None
-        updates = {
-            "constructor_args_used": copy.deepcopy(
-                request.parameters["constructor_args"]
-            ),
-            "view_args": copy.deepcopy(view_args or {}),
-            "state": "queued",
-            "error": "",
-            "requested_token": request.document,
-        }
-        if not preserve_draft:
-            updates["settings_dirty"] = False
-            updates["draft_settings"] = None
-        page.update(updates)
+        self.pages.record_request(page, request, keep_draft=preserve_draft)
         if new_page:
             self.pages.items.append(page)
-        self._run_start_times[page["page_id"]] = time.monotonic()
         self._update_analysis_controls()
         return page
 

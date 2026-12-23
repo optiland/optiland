@@ -11,7 +11,15 @@ import uuid
 from typing import TYPE_CHECKING, Any, TypedDict
 
 if TYPE_CHECKING:
-    from optiland_gui.services.job_records import BackendConfig, DocumentToken
+    from collections.abc import Callable
+
+    from optiland_gui.services.calculation_jobs import DocumentState
+    from optiland_gui.services.job_records import (
+        BackendConfig,
+        DocumentToken,
+        JobRequest,
+        JobResult,
+    )
 
 #: The most pages that can be open.
 PAGE_LIMIT = 16
@@ -44,12 +52,27 @@ class AnalysisPage(TypedDict, total=False):
 
 
 class AnalysisPages:
-    """The open analysis pages and which one is current."""
+    """The open analysis pages and which one is current.
 
-    def __init__(self) -> None:
+    Args:
+        document_state: Gives the current revision of the open lens.
+        clock: Returns the time in seconds, to measure how long a run takes.
+    """
+
+    def __init__(
+        self, document_state: DocumentState, clock: Callable[[], float]
+    ) -> None:
+        self._document_state = document_state
+        self._clock = clock
         self.items: list[AnalysisPage] = []
         #: Position of the current page, or -1 for none.
         self.current_index = -1
+        #: The most memory that the results of all pages may use, in bytes.
+        self.result_budget = 128 * 1024 * 1024
+        #: Identifiers of pages with a run that the user did not ask for.
+        self.auto_runs: set[str] = set()
+        self._start_times: dict[str, float] = {}
+        self._durations: dict[str, float] = {}
 
     @property
     def current(self) -> AnalysisPage | None:
@@ -116,3 +139,115 @@ class AnalysisPages:
         # -1 when the last page is gone.
         self.current_index = min(self.current_index, len(self.items) - 1)
         return removed
+
+    def record_request(
+        self, page: AnalysisPage, request: JobRequest, *, keep_draft: bool = False
+    ) -> None:
+        """Note that a run of *page* was submitted.
+
+        Args:
+            page: The page. It does not have to be among the open pages yet.
+            request: The submitted job.
+            keep_draft: Keep inputs that the user has not applied.
+        """
+        page.update(
+            constructor_args_used=copy.deepcopy(request.parameters["constructor_args"]),
+            view_args=copy.deepcopy(request.parameters["view_args"]),
+            state="queued",
+            error="",
+            requested_token=request.document,
+        )
+        if not keep_draft:
+            page.update(settings_dirty=False, draft_settings=None)
+        self._start_times[page["page_id"]] = self._clock()
+
+    def record_state(self, page_id: str, state: str) -> AnalysisPage | None:
+        """Note a new job state.
+
+        Args:
+            page_id: Identifier of the page.
+            state: The state that the runner reports.
+
+        Returns:
+            The page, or ``None`` if it was removed.
+        """
+        if state == "running" and page_id in self._start_times:
+            # Measure from here: the time in the queue is not part of the run.
+            self._start_times[page_id] = self._clock()
+        page = self.find(page_id)
+        if page is not None:
+            page["state"] = state
+        return page
+
+    def record_result(self, page_id: str, result: JobResult) -> AnalysisPage | None:
+        """Store what a finished job returned.
+
+        A failed or cancelled run keeps the previous result.
+
+        Args:
+            page_id: Identifier of the page.
+            result: The result of the job.
+
+        Returns:
+            The page, or ``None`` if it was removed.
+        """
+        was_auto = page_id in self.auto_runs
+        self.auto_runs.discard(page_id)
+        start_time = self._start_times.pop(page_id, None)
+        page = self.find(page_id)
+        if page is None:
+            return None
+        succeeded = result.status == "succeeded"
+        is_auto = was_auto or result.request.cancel_on_document_change
+        if succeeded and is_auto and self._is_superseded(result.request):
+            page["state"] = "cancelled"
+            return page
+        page["state"] = result.status
+        page["error"] = result.error if result.status == "failed" else ""
+        if succeeded:
+            if start_time is not None:
+                self._durations[page["name"]] = max(0.0, self._clock() - start_time)
+            self._store_result(page, result)
+        return page
+
+    def _is_superseded(self, request: JobRequest) -> bool:
+        """Return whether the lens changed after *request* was made."""
+        return request.document != self._document_state.token
+
+    def _store_result(self, page: AnalysisPage, result: JobResult) -> None:
+        """Keep a completed result, or fail the page if there is no room for it."""
+        # Clones share their data, so count each result once.
+        retained = {
+            id(p.get("prepared")): p.get("size_bytes", 0)
+            for p in self.items
+            if p is not page
+        }
+        size = result.data["size_bytes"]
+        if sum(retained.values()) + size > self.result_budget:
+            page["state"] = "failed"
+            page["error"] = (
+                "Analysis result budget exceeded (128 MiB); "
+                "close completed pages and retry."
+            )
+            return
+        page.update(
+            prepared=result.data["plot"],
+            size_bytes=size,
+            result_token=result.request.document,
+            result_backend=result.request.snapshot.backend,
+            result_summary=result.data["summary"],
+            warnings=result.data.get("warnings", []),
+            result_settings=copy.deepcopy(result.request.parameters),
+            figsize=result.data["plot"]["figsize"],
+        )
+
+    def last_duration(self, name: str) -> float | None:
+        """Return how long the last run of an analysis took, in seconds.
+
+        Args:
+            name: Display name of the analysis.
+
+        Returns:
+            The duration, or ``None`` if no run has completed.
+        """
+        return self._durations.get(name)

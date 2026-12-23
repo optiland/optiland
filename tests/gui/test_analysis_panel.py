@@ -134,7 +134,7 @@ def test_result_retention_is_bounded_without_dropping_previous_data(panel):
     retained = page["prepared"]
     panel._execute_analysis(None, page["name"], {"num_points": 32}, {}, page=page)
     oversized = result_data()
-    oversized["size_bytes"] = panel._result_budget + 1
+    oversized["size_bytes"] = panel.pages.result_budget + 1
     jobs.complete(page["page_id"], oversized)
     assert page["state"] == "failed"
     assert page["prepared"] is retained
