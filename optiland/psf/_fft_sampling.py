@@ -203,7 +203,7 @@ def _usable_edge_differences(
                 difference = retraced
             elif finite[pair].all():
                 warnings.warn(
-                    f"FFT MTF {axis} frequency axis at field {tuple(field)}: no "
+                    f"MTF {axis} frequency axis at field {tuple(field)}: no "
                     "reduced pupil fraction gives an unclipped pair, so the axis "
                     "comes from the clipped full-pupil edge rays.",
                     UserWarning,
@@ -246,7 +246,7 @@ def _retrace_edge_pair(
             continue
         optic.image_surface.geometry.cs.localize(rays)
         warnings.warn(
-            f"FFT MTF {axis} frequency axis at field {tuple(field)}: an edge "
+            f"MTF {axis} frequency axis at field {tuple(field)}: an edge "
             "ray is clipped or failed to trace, so the axis comes from rays at "
             f"pupil fraction {fraction}.",
             UserWarning,
