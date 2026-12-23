@@ -158,6 +158,7 @@ class LayoutController:
                         "warning",
                     )
                 return False
+            self._window.panel_manager.adopt_new_docks(stored.state)
             # A layout saved on a larger monitor must not leave the
             # window taller or wider than this screen.
             self._window.fit_to_screen()

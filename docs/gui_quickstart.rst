@@ -175,6 +175,10 @@ Opening a system or switching to **Design** displays the main editing workspace:
         aperture/field/wavelength setup and, when operands exist, the merit
         function; **Open** on a card jumps to the full view. Values are
         computed in the background and refresh shortly after each edit.
+    *   **Requirements** (a tab next to Dash): the limits the lens must meet, such as focal
+        length, spot size or MTF. Choose **Start from this lens**, then **Add requirement**.
+        Each row shows the value and how far it is from its limit. The list is saved with the
+        lens, and can also be saved to and opened from a JSON file.
     *   **Design**: Lens Data Editor above the Surface Inspector, beside the
         System Viewer above System Properties.
     *   **Analysis**, **Optimization** and **Scripts**: the System Viewer and

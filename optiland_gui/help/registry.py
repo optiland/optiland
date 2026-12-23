@@ -234,6 +234,32 @@ _ENTRIES: dict[str, HelpEntry] = {
     "sysprops.polarization.phase_y": _e(
         "Phase of Ey", "Phase of the y component.", "degrees"
     ),
+    # ---- Requirements ------------------------------------------------------
+    "requirements.panel": _e(
+        "Requirements",
+        "Limits that the lens must meet, checked again after every change. "
+        "They are saved with the lens.",
+    ),
+    "requirements.row": _e(
+        "Requirement",
+        "The thick side of the gauge is allowed and the tick is the limit. "
+        "A disc meets the limit, a diamond misses it and an arrowhead is off "
+        "the scale.",
+    ),
+    "requirements.form": _e(
+        "Edit requirement",
+        "Press Enter to accept the values or Escape to leave them unchanged.",
+    ),
+    "requirements.add": _e(
+        "Add requirement",
+        "Choose what to limit, such as spot size, MTF or distortion, and set "
+        "the lowest or highest value allowed.",
+    ),
+    "requirements.start": _e(
+        "Start from this lens",
+        "Uses the focal length, F-number and field of the open lens as the first "
+        "requirements. Add image quality limits next.",
+    ),
     # ---- Rail ---------------------------------------------------------------
     "rail.home": _e(
         "Home", "Recent files, the sample gallery and getting started links."

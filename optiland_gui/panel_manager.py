@@ -25,8 +25,11 @@ from PySide6.QtWidgets import (
 
 from .analysis_panel import AnalysisPanel
 from .dash_panel import DashPanel
+from .dock_adoption import show_tab_bars, tab_if_unknown
 from .lens_editor import LensEditor
 from .optimization_panel import OptimizationPanel
+from .requirements_panel import RequirementsPanel
+from .services.requirements_service import RequirementsService
 from .surface_inspector import SurfaceInspector
 from .surface_interaction import SurfaceInteractionState
 from .system_properties_panel import SystemPropertiesPanel
@@ -361,7 +364,18 @@ class PanelManager:
         self.dash_panel = DashPanel(self.connector)
         self.dash_dock = self._create_dock(self.dash_panel, "DashDock", "Dash")
         self.register_dock("dash", self.dash_dock)
-        self.register_workspace("dash", WorkspaceSpec("Dash", "dash", focus="dash"))
+        service = self.requirements_service = RequirementsService(self.connector)
+        self.requirements_panel = RequirementsPanel(service)
+        self.requirements_dock = self._create_dock(
+            self.requirements_panel, "RequirementsDock", "Requirements"
+        )
+        # Not the panel's show event: Qt also shows the docks of hidden tabs.
+        self.requirements_dock.visibilityChanged.connect(service.set_active)
+        self.register_dock("requirements", self.requirements_dock)
+        self.register_workspace(
+            "dash",
+            WorkspaceSpec("Dash", Tabs(("dash", "requirements")), focus="dash"),
+        )
         self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
 
         self._create_home_panel()
@@ -766,6 +780,7 @@ class PanelManager:
         try:
             if not self.main_window.restoreState(state):
                 return False
+            self.adopt_new_docks(state)
             term_state = settings.value(
                 self._auto_layout_key(name, size_class, "terminal_state")
             )
@@ -779,6 +794,12 @@ class PanelManager:
         finally:
             self._restoring_auto_layout = False
         return True
+
+    def adopt_new_docks(self, state: QByteArray | bytes | bytearray) -> None:
+        """Place docks that a restored layout is too old to know."""
+        docks = self.dock_registry()
+        pair = docks.get("requirements"), docks.get("dash")
+        tab_if_unknown(self.main_window, state, *pair)
 
     def clear_saved_auto_layouts(
         self, workspace: str | None = None, size_class: SizeClass | None = None
@@ -973,9 +994,10 @@ class PanelManager:
                 self.sidebar.show()
                 for key in self._keys(layout):
                     docks[key].show()
+                self._park_unused_docks(layout, spec.focus, docks)
+                # Last: hiding a parked tab brings its neighbour to the front.
                 self._raise_tabs(layout, docks)
                 docks[spec.focus].raise_()
-                self._park_unused_docks(layout, spec.focus, docks)
                 self._reset_terminal_docks()
             self.current_workspace = name
             self._remember_workspace(name)
@@ -983,6 +1005,7 @@ class PanelManager:
                 self.apply_workspace_sizes()
             else:
                 self._applied_state = window.saveState()
+            show_tab_bars(window)
             if name == "materials" and getattr(self, "materials_panel", None):
                 self.materials_panel.activate()
                 remembered = getattr(self, "_materials_strip_remembered", None)
@@ -1270,6 +1293,7 @@ class PanelManager:
         self.python_terminal.set_theme(theme_name)
         self.optimization_panel.update_theme(theme_name)
         self.dash_panel.set_theme(theme_name)
+        self.requirements_panel.set_theme(theme_name)
         materials = getattr(self, "materials_panel", None)
         if materials is not None:
             materials.set_theme(theme_name)
