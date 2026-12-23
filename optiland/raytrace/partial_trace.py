@@ -23,7 +23,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
@@ -35,12 +35,28 @@ if TYPE_CHECKING:
 _UPSTREAM_AIMING_MODES = ("paraxial", "iterative")
 
 
+class SurfaceChange(NamedTuple):
+    """The one surface of an optic that a variable changes.
+
+    Attributes:
+        optic: The optic that the variable belongs to.
+        surface_number: The index of the changed surface.
+        moves_later_surfaces: Whether the surfaces after it move with it, as
+            they do for a thickness.
+    """
+
+    optic: Optic
+    surface_number: int
+    moves_later_surfaces: bool
+
+
 def partial_trace_start(optic: Optic, variable: Any) -> int | None:
     """Surface index where a trace may resume after ``variable`` changes.
 
     Args:
         optic: The optic whose trace would be resumed.
-        variable: An optimization ``Variable`` or its behavior object.
+        variable: An optimization ``Variable`` or its behavior object. Its
+            ``surface_change`` method says which surface it changes.
 
     Returns:
         The index ``s`` of the one surface the variable mutates when all five
@@ -48,79 +64,25 @@ def partial_trace_start(optic: Optic, variable: Any) -> int | None:
         taken before the change. None when any rule fails or the case is not
         recognized, meaning a full trace.
     """
-    behavior = _behavior(variable)
-    if getattr(behavior, "optic", None) is not optic:
+    # Looked up on the type: a wrapper that forwards attributes to a variable may
+    # change more than that variable does.
+    report = getattr(type(variable), "surface_change", None)
+    change = report(variable) if report is not None else None
+    if change is None or change.optic is not optic:
         return None
-    s = _mutated_surface(behavior)
-    if s is None or not 0 < s < len(optic.surfaces.surfaces):
+    s = change.surface_number
+    if isinstance(s, bool) or not isinstance(s, int):
+        return None
+    if not 0 < s < len(optic.surfaces.surfaces):
         return None
     eligible = (
         _no_upstream_pickup_or_solve(optic, s)
         and _after_stop_with_upstream_aperture(optic, s)
         and _field_is_object_side(optic)
         and _aiming_is_upstream(optic)
-        and _coordinates_unaffected(optic, s, behavior)
+        and _coordinates_unaffected(optic, s, change.moves_later_surfaces)
     )
     return s if eligible else None
-
-
-def _behavior(variable: Any) -> Any:
-    """The variable behavior behind a ``Variable`` wrapper (or itself)."""
-    from optiland.optimization.variable.variable import Variable
-
-    return variable.variable if isinstance(variable, Variable) else variable
-
-
-def _single_surface_types() -> tuple[type, ...]:
-    """Variable behaviors that mutate only the surface they name.
-
-    Radius, conic, asphere / polynomial / Zernike coefficients, the thickness
-    after the surface, and the material after the surface. Matched by exact
-    type: subclasses may mutate more and fall back to a full trace.
-    """
-    from optiland.optimization.variable.asphere_coeff import AsphereCoeffVariable
-    from optiland.optimization.variable.conic import ConicVariable
-    from optiland.optimization.variable.index import IndexVariable
-    from optiland.optimization.variable.material import MaterialVariable
-    from optiland.optimization.variable.polynomial_coeff import (
-        PolynomialCoeffVariable,
-    )
-    from optiland.optimization.variable.radius import RadiusVariable
-    from optiland.optimization.variable.reciprocal_radius import (
-        ReciprocalRadiusVariable,
-    )
-    from optiland.optimization.variable.thickness import ThicknessVariable
-    from optiland.optimization.variable.zernike_coeff import ZernikeCoeffVariable
-
-    return (
-        RadiusVariable,
-        ReciprocalRadiusVariable,
-        ConicVariable,
-        AsphereCoeffVariable,
-        PolynomialCoeffVariable,
-        ZernikeCoeffVariable,
-        ThicknessVariable,
-        MaterialVariable,
-        IndexVariable,
-    )
-
-
-def _mutated_surface(behavior: Any) -> int | None:
-    """Rule 1 (first half): the one surface a variable mutates, if known.
-
-    Args:
-        behavior: A variable behavior object.
-
-    Returns:
-        The surface index, or None when the variable type is not known to
-        mutate exactly one surface.
-    """
-    if type(behavior) not in _single_surface_types():
-        return None
-    s = getattr(behavior, "surface_number", None)
-    if isinstance(s, bool) or not isinstance(s, int):
-        return None
-    return s
 
 
 def _solve_first_written_surface(solve: Any) -> int:
@@ -242,7 +204,7 @@ def _aiming_is_upstream(optic: Optic) -> bool:
     return True
 
 
-def _coordinates_unaffected(optic: Optic, s: int, behavior: Any) -> bool:
+def _coordinates_unaffected(optic: Optic, s: int, moves_later_surfaces: bool) -> bool:
     """Rule 5: no coordinate system or geometry upstream of ``s`` is affected.
 
     Surfaces before ``s`` must not share a geometry or a coordinate system
@@ -254,13 +216,11 @@ def _coordinates_unaffected(optic: Optic, s: int, behavior: Any) -> bool:
     Args:
         optic: The optic.
         s: The surface the variable mutates.
-        behavior: The variable behavior object.
+        moves_later_surfaces: Whether the surfaces after ``s`` move with it.
 
     Returns:
         True when nothing upstream of ``s`` can move or change shape.
     """
-    from optiland.optimization.variable.thickness import ThicknessVariable
-
     surfaces = list(optic.surfaces.surfaces)
     downstream_geometries = {id(surface.geometry) for surface in surfaces[s:]}
     downstream_cs = {id(surface.geometry.cs) for surface in surfaces[s:]}
@@ -273,7 +233,7 @@ def _coordinates_unaffected(optic: Optic, s: int, behavior: Any) -> bool:
                 return False
             cs = getattr(cs, "reference_cs", None)
 
-    if type(behavior) is ThicknessVariable:
+    if moves_later_surfaces:
         return _upstream_positions_stable(surfaces, s)
     return True
 

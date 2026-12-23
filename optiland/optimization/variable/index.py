@@ -41,6 +41,8 @@ class IndexVariable(VariableBehavior):
 
     """
 
+    _moves_later_surfaces = False
+
     D_LINE = 0.5875618  # D-line wavelength in microns
 
     def __init__(self, optic, surface_number, wavelength, scaler=None, **kwargs):

@@ -832,6 +832,7 @@ optiland.coatings.ThinFilmCoating.from_dict: classmethod (cls, data)
 optiland.coatings.ThinFilmCoating.jones: property (self)
 optiland.coatings.ThinFilmCoating.to_dict: (self)
 optiland.colorimetry.core.spectrum_to_xyz: (wavelengths, values, illuminant=None, observer='2deg')
+optiland.colorimetry.core.wavelength_to_srgb: (wavelength)
 optiland.colorimetry.core.xyz_to_srgb: (X, Y=None, Z=None)
 optiland.colorimetry.core.xyz_to_xyY: (X, Y=None, Z=None)
 optiland.colorimetry.plotting.plot_cie_1931_chromaticity_diagram: (ax=None, title='CIE 1931 Chromaticity Diagram', color='contour', show_legend=False)
@@ -852,6 +853,7 @@ optiland.coordinate_system.CoordinateSystem.to_dict: (self)
 optiland.coordinate_system.CoordinateSystem.x: property (self) | setter (self, value)
 optiland.coordinate_system.CoordinateSystem.y: property (self) | setter (self, value)
 optiland.coordinate_system.CoordinateSystem.z: property (self) | setter (self, value)
+optiland.coordinate_system.transform: (x, y, z, surface, is_global=True)
 optiland.database.generate_csv_database.generate_database: (output_file)
 optiland.design.StartingPoint: class() dataclass [optic, metrics, flags, n_elements, glasses, rank, specs]
 optiland.design.StartingPoint.draw: (self, *args, **kwargs)
@@ -1469,10 +1471,17 @@ optiland.geometries.zernike.ZernikePolynomialGeometry.sag: (self, x, y)
 optiland.geometries.zernike.ZernikePolynomialGeometry.scale: (self, scale_factor)
 optiland.geometries.zernike.ZernikePolynomialGeometry.to_dict: (self)
 optiland.geometries.zernike.ZernikePolynomialGeometry.update_normalization: (self, semi_aperture)
+optiland.interactions.AbbeLensInteractionModel: class(BaseInteractionModel)
 optiland.interactions.BaseInteractionModel: class(ABC)
 optiland.interactions.DiffractiveInteractionModel: class(RefractiveReflectiveModel)
 optiland.interactions.RefractiveReflectiveModel: class(BaseInteractionModel)
 optiland.interactions.ThinLensInteractionModel: class(BaseInteractionModel)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel: class(BaseInteractionModel)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.__init__: (self, parent_surface, focal_length, is_reflective=False, coating=None, bsdf=None)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.flip: (self)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.interact_paraxial_rays: (self, rays)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.interact_real_rays: (self, rays)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.to_dict: (self)
 optiland.interactions.base.BaseInteractionModel: class(ABC)
 optiland.interactions.base.BaseInteractionModel.__init__: (self, parent_surface, is_reflective, coating=None, bsdf=None)
 optiland.interactions.base.BaseInteractionModel.flip: (self)
@@ -2637,6 +2646,7 @@ optiland.optimization.variable.base.VariableBehavior.get_value: (self)
 optiland.optimization.variable.base.VariableBehavior.inverse_scale: (self, scaled_value)
 optiland.optimization.variable.base.VariableBehavior.release_graph: (self)
 optiland.optimization.variable.base.VariableBehavior.scale: (self, value)
+optiland.optimization.variable.base.VariableBehavior.surface_change: (self)
 optiland.optimization.variable.base.VariableBehavior.update_value: (self, new_value)
 optiland.optimization.variable.base.release_attribute: (owner, name)
 optiland.optimization.variable.base.without_graph: (value)
@@ -2740,6 +2750,7 @@ optiland.optimization.variable.variable.Variable.allowed_attributes: staticmetho
 optiland.optimization.variable.variable.Variable.bounds: property (self)
 optiland.optimization.variable.variable.Variable.release_graph: (self)
 optiland.optimization.variable.variable.Variable.reset: (self)
+optiland.optimization.variable.variable.Variable.surface_change: (self)
 optiland.optimization.variable.variable.Variable.update: (self, new_value)
 optiland.optimization.variable.variable.Variable.value: property (self)
 optiland.optimization.variable.variable_manager.VariableManager: class()
@@ -3269,8 +3280,9 @@ optiland.rays.ray_aiming.parameterization.LaunchParameterization.for_optic: clas
 optiland.rays.ray_aiming.parameterization.LaunchParameterization.is_infinite: field
 optiland.rays.ray_aiming.parameterization.LaunchParameterization.u: field
 optiland.rays.ray_aiming.parameterization.LaunchParameterization.v: field
-optiland.rays.ray_aiming.parameterization.SolveReport: class() dataclass(frozen=True) [seed_residual, final_residual, converged, iterations, num_rays, num_converged, fallback_used, jacobian_refreshes]
+optiland.rays.ray_aiming.parameterization.SolveReport: class() dataclass(frozen=True) [seed_residual, final_residual, converged, iterations, num_rays, num_converged, fallback_used, jacobian_refreshes, converged_mask]
 optiland.rays.ray_aiming.parameterization.SolveReport.converged: field
+optiland.rays.ray_aiming.parameterization.SolveReport.converged_mask: field = field(default=None, compare=False, repr=False)
 optiland.rays.ray_aiming.parameterization.SolveReport.fallback_used: field = False
 optiland.rays.ray_aiming.parameterization.SolveReport.final_residual: field
 optiland.rays.ray_aiming.parameterization.SolveReport.iterations: field
@@ -3347,6 +3359,10 @@ optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.__init__: (self, optic)
 optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.prepare_scalar_sequence: (self, wavelength, *, path=None, reverse=False, operation='scalar paraxial analysis')
 optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.trace: (self, Hy, Py, wavelength)
 optiland.raytrace.paraxial_ray_tracer.ParaxialRayTracer.trace_generic: (self, y, u, z, wavelength, reverse=False, skip=0, path=None)
+optiland.raytrace.partial_trace.SurfaceChange: class(NamedTuple)  [optic, surface_number, moves_later_surfaces]
+optiland.raytrace.partial_trace.SurfaceChange.moves_later_surfaces: field
+optiland.raytrace.partial_trace.SurfaceChange.optic: field
+optiland.raytrace.partial_trace.SurfaceChange.surface_number: field
 optiland.raytrace.partial_trace.partial_trace_start: (optic, variable)
 optiland.raytrace.real_ray_tracer.RealRayTracer: class(BaseRayTracer)
 optiland.raytrace.real_ray_tracer.RealRayTracer.__init__: (self, optic)
@@ -3604,9 +3620,13 @@ optiland.surfaces.factories.coating_factory.CoatingFactory.create: staticmethod 
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory: class()
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory.__init__: (self, surface_factory)
 optiland.surfaces.factories.coordinate_system_factory.CoordinateSystemFactory.create: (self, index, surface_group, **kwargs)
+optiland.surfaces.factories.geometry_configs.AbbeLensConfig: class(GeometryConfig) dataclass [surface_type]
+optiland.surfaces.factories.geometry_configs.AbbeLensConfig.descriptor: field = _ABBE_LENS
+optiland.surfaces.factories.geometry_configs.AbbeLensConfig.surface_type: field = 'abbe_lens'
 optiland.surfaces.factories.geometry_configs.BiconicConfig: class(GeometryConfig) dataclass [surface_type, radius_x, radius_y, conic_x, conic_y, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.BiconicConfig.conic_x: field = 0.0
 optiland.surfaces.factories.geometry_configs.BiconicConfig.conic_y: field = 0.0
+optiland.surfaces.factories.geometry_configs.BiconicConfig.descriptor: field = _BICONIC
 optiland.surfaces.factories.geometry_configs.BiconicConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.BiconicConfig.radius_x: field = be.inf
 optiland.surfaces.factories.geometry_configs.BiconicConfig.radius_y: field = be.inf
@@ -3615,6 +3635,7 @@ optiland.surfaces.factories.geometry_configs.BiconicConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter, norm_x, norm_y]
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.ChebyshevConfig.descriptor: field = _CHEBYSHEV
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.norm_x: field = None
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.norm_y: field = None
@@ -3624,12 +3645,14 @@ optiland.surfaces.factories.geometry_configs.ChebyshevConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.descriptor: field = _EVEN_ASPHERE
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.surface_type: field = 'even_asphere'
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, freeform_coeffs, norm_radius, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.descriptor: field = _FORBES_Q2D
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.freeform_coeffs: field = field(default_factory=dict)
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.norm_radius: field = None
@@ -3638,6 +3661,7 @@ optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.surface_type: field
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, radial_terms, norm_radius, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.descriptor: field = _FORBES_QBFS
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.norm_radius: field = None
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.radial_terms: field = field(default_factory=dict)
@@ -3647,12 +3671,14 @@ optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.GeometryConfig: class()
 optiland.surfaces.factories.geometry_configs.GratingConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, grating_order, grating_period, groove_orientation_angle]
 optiland.surfaces.factories.geometry_configs.GratingConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.GratingConfig.descriptor: field = _GRATING
 optiland.surfaces.factories.geometry_configs.GratingConfig.grating_order: field = 0
 optiland.surfaces.factories.geometry_configs.GratingConfig.grating_period: field = be.inf
 optiland.surfaces.factories.geometry_configs.GratingConfig.groove_orientation_angle: field = 0.0
 optiland.surfaces.factories.geometry_configs.GratingConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.GratingConfig.surface_type: field = 'grating'
 optiland.surfaces.factories.geometry_configs.GridSagConfig: class(GeometryConfig) dataclass [surface_type, x_coordinates, y_coordinates, sag_values, tol, max_iter]
+optiland.surfaces.factories.geometry_configs.GridSagConfig.descriptor: field = _GRID_SAG
 optiland.surfaces.factories.geometry_configs.GridSagConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.GridSagConfig.sag_values: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.GridSagConfig.surface_type: field = 'grid_sag'
@@ -3662,6 +3688,7 @@ optiland.surfaces.factories.geometry_configs.GridSagConfig.y_coordinates: field 
 optiland.surfaces.factories.geometry_configs.NurbsConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, control_points, weights, u_knots, v_knots, nurbs_norm_x, nurbs_norm_y, nurbs_x_center, nurbs_y_center, u_degree, v_degree, n_points_u, n_points_v, tol, max_iter, max_stall]
 optiland.surfaces.factories.geometry_configs.NurbsConfig.conic: field = 0.0
 optiland.surfaces.factories.geometry_configs.NurbsConfig.control_points: field = None
+optiland.surfaces.factories.geometry_configs.NurbsConfig.descriptor: field = _NURBS
 optiland.surfaces.factories.geometry_configs.NurbsConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.NurbsConfig.max_stall: field = 12
 optiland.surfaces.factories.geometry_configs.NurbsConfig.n_points_u: field = 5
@@ -3681,27 +3708,33 @@ optiland.surfaces.factories.geometry_configs.NurbsConfig.weights: field = None
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.OddAsphereConfig.descriptor: field = _ODD_ASPHERE
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.surface_type: field = 'odd_asphere'
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.ParaxialConfig: class(GeometryConfig) dataclass [surface_type]
+optiland.surfaces.factories.geometry_configs.ParaxialConfig.descriptor: field = _PARAXIAL
 optiland.surfaces.factories.geometry_configs.ParaxialConfig.surface_type: field = 'paraxial'
 optiland.surfaces.factories.geometry_configs.PlaneConfig: class(GeometryConfig) dataclass [surface_type]
+optiland.surfaces.factories.geometry_configs.PlaneConfig.descriptor: field = _PLANE
 optiland.surfaces.factories.geometry_configs.PlaneConfig.surface_type: field = 'plane'
 optiland.surfaces.factories.geometry_configs.PolynomialConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.PolynomialConfig.descriptor: field = _POLYNOMIAL
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.surface_type: field = 'polynomial'
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.StandardConfig: class(GeometryConfig) dataclass [surface_type, radius, conic]
 optiland.surfaces.factories.geometry_configs.StandardConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.StandardConfig.descriptor: field = _STANDARD
 optiland.surfaces.factories.geometry_configs.StandardConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.StandardConfig.surface_type: field = 'standard'
 optiland.surfaces.factories.geometry_configs.ToroidalConfig: class(GeometryConfig) dataclass [surface_type, radius_x, radius_y, conic, toroidal_coeffs_poly_y, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.ToroidalConfig.descriptor: field = _TOROIDAL
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.radius_x: field = be.inf
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.radius_y: field = be.inf
@@ -3711,12 +3744,44 @@ optiland.surfaces.factories.geometry_configs.ToroidalConfig.toroidal_coeffs_poly
 optiland.surfaces.factories.geometry_configs.ZernikeConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter, norm_radius, zernike_type]
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.ZernikeConfig.descriptor: field = _ZERNIKE
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.norm_radius: field = None
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.surface_type: field = 'zernike'
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.tol: field = 1e-06
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.zernike_type: field = 'fringe'
+optiland.surfaces.factories.geometry_configs.descriptor_for_geometry: (geometry)
+optiland.surfaces.factories.geometry_configs.descriptor_for_type: (surface_type)
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms: class() dataclass(frozen=True) [attribute, layout, label, variable, index_name, unit, tooltip, box_label]
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.attribute: field
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.box_label: field = None
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.index_name: field = 'coeff_index'
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.label: field
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.layout: field
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.tooltip: field = ''
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.unit: field = ''
+optiland.surfaces.factories.geometry_descriptors.CoefficientTerms.variable: field = None
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor: class() dataclass(frozen=True) [label, geometries, vertex, terms, norms, seed, normalized, by_interaction]
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.by_interaction: field = False
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.geometries: field = ()
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.label: field
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.normalized: field = False
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.norms: field = ()
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.seed: field = None
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.terms: field = None
+optiland.surfaces.factories.geometry_descriptors.GeometryDescriptor.vertex: field = ()
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter: class() dataclass(frozen=True) [key, label, attribute, unit, tooltip, role, write, variable, variable_kwargs, box_label]
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.attribute: field
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.box_label: field = None
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.key: field
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.label: field
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.role: field = None
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.tooltip: field = ''
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.unit: field = ''
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.variable: field = None
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.variable_kwargs: field = field(default_factory=dict)
+optiland.surfaces.factories.geometry_descriptors.ScalarParameter.write: field = None
 optiland.surfaces.factories.geometry_factory.GeometryFactory: class()
 optiland.surfaces.factories.geometry_factory.GeometryFactory.create: staticmethod (surface_type, cs, **kwargs)
 optiland.surfaces.factories.geometry_factory.GeometryFactory.register: classmethod (cls, name, create_fn, config_cls, *, overwrite=False)
@@ -3729,6 +3794,7 @@ optiland.surfaces.factories.material_factory.MaterialFactory.create: (self, inde
 optiland.surfaces.factories.surface_factory.SurfaceFactory: class()
 optiland.surfaces.factories.surface_factory.SurfaceFactory.__init__: (self, surface_group)
 optiland.surfaces.factories.surface_factory.SurfaceFactory.create_surface: (self, surface_type, comment, index, is_stop, material, **kwargs)
+optiland.surfaces.factories.surface_factory.SurfaceFactory.forced_interaction: classmethod (cls, surface_type)
 optiland.surfaces.factories.surface_factory.SurfaceFactory.register_surface_interaction: classmethod (cls, surface_type, interaction_type, *, overwrite=False)
 optiland.surfaces.image_surface.ImageSurface: class(Surface)
 optiland.surfaces.image_surface.ImageSurface.__init__: (self, previous_surface, geometry, material_post, aperture=None)
@@ -3753,6 +3819,8 @@ optiland.surfaces.standard_surface.Surface.material_post: property (self) | sett
 optiland.surfaces.standard_surface.Surface.material_pre: property (self)
 optiland.surfaces.standard_surface.Surface.previous_surface: property (self) | setter (self, surface)
 optiland.surfaces.standard_surface.Surface.reset: (self)
+optiland.surfaces.standard_surface.Surface.semi_aperture_is_derived: property (self)
+optiland.surfaces.standard_surface.Surface.set_derived_semi_aperture: (self, r_max)
 optiland.surfaces.standard_surface.Surface.set_fresnel_coating: (self)
 optiland.surfaces.standard_surface.Surface.set_semi_aperture: (self, r_max)
 optiland.surfaces.standard_surface.Surface.to_dict: (self)
@@ -4264,6 +4332,8 @@ optiland.visualization.base.BaseViewer3D.view: (self, *, dark_mode=False, figsiz
 optiland.visualization.coloring.ColorScale: class() dataclass(frozen=True) [cmap, vmin, vmax, log, label]
 optiland.visualization.coloring.ComponentColorizer: class(ABC)
 optiland.visualization.coloring.ComponentRef: class() dataclass(frozen=True) [kind, surface_indices]
+optiland.visualization.coloring.FieldRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.IntensityRayColorizer: class(RayColorizer)
 optiland.visualization.coloring.MeritSensitivityColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.PropertyColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.RayBundleRef: class() dataclass(frozen=True) [field_index, field, wavelength_index, wavelength, num_fields, num_wavelengths, is_reference]
@@ -4272,6 +4342,7 @@ optiland.visualization.coloring.ThemeColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.TracedRays: class() dataclass(frozen=True) [x, y, z, intensity, opd]
 optiland.visualization.coloring.UniformColorizer: class(ComponentColorizer)
 optiland.visualization.coloring.UniformRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.WavelengthRayColorizer: class(RayColorizer)
 optiland.visualization.coloring.abbe_number: (optic, ref)
 optiland.visualization.coloring.components.ComponentColorizer: class(ABC)
 optiland.visualization.coloring.components.ComponentColorizer.color_for: (self, ref)
@@ -4297,6 +4368,16 @@ optiland.visualization.coloring.merit_sensitivity.MeritSensitivityColorizer.prep
 optiland.visualization.coloring.merit_sensitivity.MeritSensitivityColorizer.scale: property (self)
 optiland.visualization.coloring.properties.abbe_number: (optic, ref)
 optiland.visualization.coloring.properties.refractive_index: (wavelength=None)
+optiland.visualization.coloring.ray_colorizers.FieldRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.ray_colorizers.FieldRayColorizer.ray_colors: (self, bundle, rays)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer.__init__: (self, scale=None)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer.ray_colors: (self, bundle, rays)
+optiland.visualization.coloring.ray_colorizers.IntensityRayColorizer.scale: property (self)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer: class(RayColorizer)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer.__init__: (self, true_color=True)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer.prepare: (self, optic)
+optiland.visualization.coloring.ray_colorizers.WavelengthRayColorizer.ray_colors: (self, bundle, rays)
 optiland.visualization.coloring.rays.RayBundleRef: class() dataclass(frozen=True) [field_index, field, wavelength_index, wavelength, num_fields, num_wavelengths, is_reference]
 optiland.visualization.coloring.rays.RayBundleRef.field: field
 optiland.visualization.coloring.rays.RayBundleRef.field_index: field

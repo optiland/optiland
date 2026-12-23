@@ -45,30 +45,15 @@ Surfaces are combined into a **Surface Group**, which manages a collection of su
 - Aggregates ray trace history from all surfaces, providing a complete picture of the ray paths.
 - Exposes methods for adding, removing, and modifying surfaces in the system.
 
-.. tip::
-   The Surface Group allows efficient iteration over multiple surfaces, simplifying complex ray tracing operations.
-
 Surface Factories
 -----------------
 
-To streamline surface creation, Optiland uses a multi-factory pattern, with distinct factories for different components:
+``surfaces.add()`` builds a surface from plain arguments. Behind it, one factory creates each part:
 
 - **SurfaceFactory**: The main factory that orchestrates the creation of `Surface` objects.
 - **GeometryFactory**: Creates different geometry types (e.g., `StandardGeometry`, `ToroidalGeometry`).
 - **MaterialFactory**: Handles the creation of materials.
 - **CoatingFactory**: Manages the creation of coatings.
-
-This granular approach makes the system more modular and extensible.
-
-Extensibility
--------------
-
-The surface framework is designed for extensibility:
-
-- Custom geometries, coatings, or aperture definitions can be added by subclassing existing components. These may be added to any surface instance.
-- The factories can be extended to handle new component types.
-
-For more detailed information on surface geometry and coatings, see their dedicated sections in this guide.
 
 How to Extend This
 ------------------

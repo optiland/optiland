@@ -16,8 +16,8 @@ times the time of the whole bundle, and with that memory kept, it was not
 faster than the whole bundle. So the parts run only on Windows
 (``_ENABLED``). macOS was not measured; it traces the whole bundle.
 
-The reference is the loop over the surfaces in
-``SurfaceGroup._trace_surfaces``. It runs for other backends and whenever
+The reference is the loop over the surfaces (``_loop`` in
+``optiland.surfaces._trace_paths``). It runs for other backends and whenever
 ``trace_in_parts`` returns False. The parts must give the bits of that loop
 on the whole bundle, so they are traced only in a domain where each ray is
 traced independently of the other rays. ``_can_trace_in_parts`` checks it:

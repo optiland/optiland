@@ -5,6 +5,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import sys
 from dataclasses import replace
 
 import pytest
@@ -76,8 +77,8 @@ def plugin(monkeypatch):
 
 def test_schema_version_defaults_and_round_trips():
     ir = lower(_scene())
-    assert ir.schema_version == IR_SCHEMA_VERSION == 4
-    assert scene_ir_from_dict(scene_ir_to_dict(ir)).schema_version == 4
+    assert ir.schema_version == IR_SCHEMA_VERSION == 6
+    assert scene_ir_from_dict(scene_ir_to_dict(ir)).schema_version == 6
     assert replace(ir, schema_version=7).schema_version == 7
     assert isinstance(ir, SceneIR)
 
@@ -177,3 +178,64 @@ def test_auto_without_plugins_uses_reference(monkeypatch, set_test_backend):
 def test_instance_backend_unchanged_and_no_engine_line():
     result = _scene().trace(num_rays=100, seed=0, backend=NumpyBackend(seed=0))
     assert "engine:" not in result.report()
+
+
+@pytest.fixture
+def lowered(monkeypatch):
+    """The IRs that ``lower()`` returns to the registry, in call order."""
+    from optiland.nonsequential.ir import lower as lower_module
+
+    calls = []
+
+    def counting(*args, **kwargs):
+        calls.append(lower(*args, **kwargs))
+        return calls[-1]
+
+    monkeypatch.setattr(sys.modules[lower_module.__module__], "lower", counting)
+    return calls
+
+
+class _IRPlugin(_Plugin):
+    """Fake plugin that opts in to the IR of the support check."""
+
+    accepts_ir = True
+    received: list = []  # noqa: RUF012
+
+    def trace(self, *args, ir=None, **kwargs):
+        type(self).received.append(ir)
+        return super().trace(*args, **kwargs)
+
+
+@pytest.fixture
+def ir_plugin(monkeypatch):
+    _IRPlugin.refuse, _IRPlugin.received = [], []
+    monkeypatch.setattr(registry, "_plugin_classes", {"fake": _IRPlugin})
+    return _IRPlugin
+
+
+@pytest.mark.parametrize("request_as", ["name", "auto", "instance"])
+def test_opted_in_backend_receives_the_checked_ir(ir_plugin, lowered, request_as):
+    backend = {"name": "fake", "auto": "auto", "instance": ir_plugin()}[request_as]
+    _scene().trace(num_rays=10, seed=0, backend=backend)
+    assert len(lowered) == 1
+    assert ir_plugin.received == [lowered[0]]
+
+
+def test_ir_is_not_reused_after_the_scene_changes(ir_plugin):
+    scene = _scene()
+    scene.trace(num_rays=10, seed=0, backend="fake")
+    scene.detectors[0].cs.z = 20.0
+    scene.trace(num_rays=10, seed=0, backend="fake")
+    assert [ir.sensors[0].to_world[2, 3] for ir in ir_plugin.received] == [10.0, 20.0]
+
+
+def test_backend_without_the_flag_is_not_given_an_ir(plugin, monkeypatch):
+    seen = {}
+
+    def trace(self, *args, **kwargs):
+        seen.update(kwargs)
+        return NumpyBackend.trace(self, *args, **kwargs)
+
+    monkeypatch.setattr(plugin, "trace", trace)
+    _scene().trace(num_rays=10, seed=0, backend="fake")
+    assert seen and "ir" not in seen

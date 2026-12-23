@@ -441,6 +441,9 @@ class Optic:
 
         """
         self.aperture = make_system_aperture(aperture_type, value)
+        for surface in self.surfaces:
+            if surface.semi_aperture_is_derived:
+                surface.semi_aperture = None
 
     @deprecated("optic.fields.set_type()")
     def set_field_type(self, field_type: FieldType):

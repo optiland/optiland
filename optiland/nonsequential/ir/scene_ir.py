@@ -13,6 +13,7 @@ import numpy as np
 from optiland.backend.utils import is_torch_tensor
 from optiland.nonsequential.ir.bsdf_ir import BsdfIR
 from optiland.nonsequential.ir.medium_ir import MediumIR
+from optiland.nonsequential.ir.path_filter_ir import PathFilterIR
 from optiland.nonsequential.ir.tables import AngularSpectralTable, SpectralTable
 
 # Primitive geometry kinds this revamp's lowering knows how to produce.
@@ -43,12 +44,12 @@ REFERENCE_ONLY_KINDS: frozenset[str] = frozenset({"sag_newton"})
 # field would become redundant -- it has not been folded in yet.
 ComponentKind = Literal["refractive", "reflective", "absorbing"]
 
-EmitterKind = Literal["point", "collimated", "extended"]
+EmitterKind = Literal["point", "collimated", "extended", "ies"]
 
 SensorKind = Literal["irradiance", "spectral", "far_field", "ray_database"]
 
 
-IR_SCHEMA_VERSION: int = 4
+IR_SCHEMA_VERSION: int = 6
 """Current :class:`SceneIR` schema version.
 
 Bumped on any field change to the IR dataclasses; each bump gets a line in
@@ -188,6 +189,10 @@ class EmitterIR:
         to_world: ``(4, 4)`` homogeneous local -> global transform.
         params: Kind-specific parameters, including ``total_flux`` and the
             ``spectrum`` dict (``{"wavelengths": [...], "weights": [...]}``).
+            Kind ``"ies"`` holds the arrays of
+            :class:`~optiland.nonsequential.sources.ies.IntensityTable` and the
+            emitting area: ``aperture_radius`` for a disk, ``width`` (local x)
+            and ``height`` (local y) for a rectangle, all ``None`` for a point.
         medium_id: Index into ``SceneIR.media`` for the medium the source is
             embedded in, or ``None`` for vacuum.
         name: Human-readable label.
@@ -224,6 +229,12 @@ class SensorIR:
             unchanged. Implemented as of PR10; mirrors the live detector's
             ``BaseDetector.absorb``.
         name: Human-readable label.
+        path_filter: The detector accumulates only rays whose path signature
+            matches this expression; ``None`` accumulates every ray. A
+            non-matching ray still ends at an absorbing sensor. Sensors with
+            equal ``to_world`` and extent each see every ray arriving there
+            if at least one of them has a filter, and every ray ends there
+            if any of them absorbs.
     """
 
     id: int
@@ -233,6 +244,7 @@ class SensorIR:
     primitive_id: int | None = None
     absorb: bool = True
     name: str = ""
+    path_filter: PathFilterIR | None = None
 
 
 @dataclass(frozen=True)
@@ -380,6 +392,7 @@ _IR_TYPES: dict[str, type] = {
     "EmitterIR": EmitterIR,
     "SensorIR": SensorIR,
     "MediumIR": MediumIR,
+    "PathFilterIR": PathFilterIR,
     "BsdfIR": BsdfIR,
     "RngContract": RngContract,
     "SamplingPolicy": SamplingPolicy,
@@ -416,6 +429,9 @@ def _from_jsonable(value: Any) -> Any:
                 "emitters",
                 "sensors",
                 "boundary_primitive_ids",
+                "operands",
+                "primitive_ids",
+                "events",
             ):
                 restored = tuple(restored)
             kwargs[name] = restored

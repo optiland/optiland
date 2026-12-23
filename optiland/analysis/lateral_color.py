@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import optiland.backend as be
-from optiland.visualization.system.utils import transform
+from optiland.coordinate_system import transform
 
 from .base import BaseAnalysis
 

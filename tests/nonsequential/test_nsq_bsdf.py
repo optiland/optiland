@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.backend.utils import to_numpy
 from optiland.nonsequential import (
     HarveyShackBSDF,
     LambertianBSDF,
@@ -552,3 +553,106 @@ class TestBsdfLobeMediumTracking:
         assert 0.3 < frac < 0.7, "Expected a genuine ~50/50 split"
         np.testing.assert_allclose(rays.n_current[entered_glass], glass_n)
         np.testing.assert_allclose(rays.n_current[~entered_glass], 1.0)
+
+
+class TestLobeAtARefractiveInterface:
+    """A lobe is centred on the incident ray, not on its Fresnel branch."""
+
+    INDEX = 1.5
+
+    def _scatter(self, bsdf, theta_deg, *, from_glass=False):
+        """Send tilted rays onto a flat interface where every ray scatters.
+
+        Returns:
+            Directions after the interaction; the interface normal is z and the
+            rays arrive with N > 0 and M = sin(theta).
+        """
+        from optiland.coordinate_system import CoordinateSystem
+        from optiland.materials import IdealMaterial
+        from optiland.nonsequential import VACUUM, NSQMaterial, RefractiveComponent
+        from optiland.nonsequential.components.geometry.analytic.plane import (
+            PlaneGeometry,
+        )
+        from optiland.nonsequential.ir.bsdf_ir import BsdfIR
+        from optiland.nonsequential.ray_bundle import NSQRayBundle
+
+        glass = NSQMaterial(optiland_material=IdealMaterial(n=self.INDEX))
+        front, back = (glass, VACUUM) if from_glass else (VACUUM, glass)
+        comp = RefractiveComponent(
+            cs=CoordinateSystem(),
+            geometry=PlaneGeometry(),
+            material_front=front,
+            material_back=back,
+            bsdf=bsdf,
+            scatter_fraction=1.0,
+        )
+        n = 20_000
+        theta = np.radians(theta_deg)
+        rays = NSQRayBundle(
+            x=np.zeros(n),
+            y=np.zeros(n),
+            z=np.full(n, -1.0),
+            L=np.zeros(n),
+            M=np.full(n, np.sin(theta)),
+            N=np.full(n, np.cos(theta)),
+            flux=np.ones(n),
+            wavelength=np.full(n, 0.55),
+            n_current=np.full(n, self.INDEX if from_glass else 1.0),
+            bounce=np.zeros(n, dtype=np.int32),
+            alive=np.ones(n, dtype=bool),
+            ray_id=np.arange(n, dtype=np.int64),
+        )
+        if be.get_backend() == "torch":
+            from optiland.nonsequential.backends.torch_backend import TorchBackend
+
+            rays = TorchBackend()._ensure_torch_bundle(rays)
+        comp.interact(
+            rays,
+            be.full((n,), float(1.0 / np.cos(theta))),
+            be.array(np.tile([0.0, 0.0, -1.0], (n, 1))),
+            be.array(np.ones(n, dtype=bool)),
+            # scatter_fraction is clamped to 1 - 1e-6. With this seed, no ray
+            # is among the one in 1e6 that skips the lobe.
+            NSQRng(6),
+            BsdfIR(kind="harvey_shack", params={}),
+            be.array(np.tile([0.0, 0.0, 1.0], (n, 1))),
+        )
+        return np.stack([to_numpy(c) for c in (rays.L, rays.M, rays.N)], axis=1)
+
+    @pytest.mark.parametrize("theta", [0.0, 30.0, 60.0])
+    def test_reflective_lobe_surrounds_the_mirror_direction(
+        self, set_test_backend, theta
+    ):
+        """No ray crosses the interface, whatever its Fresnel draw."""
+        dirs = self._scatter(HarveyShackBSDF(b0=1.0, l0=1e-4, s=4.0), theta)
+        assert (dirs[:, 2] < 0.0).all()
+        assert np.median(dirs[:, 1]) == pytest.approx(
+            np.sin(np.radians(theta)), abs=1e-3
+        )
+
+    @pytest.mark.parametrize("theta", [0.0, 30.0, 60.0])
+    def test_transmissive_lobe_surrounds_the_refracted_direction(
+        self, set_test_backend, theta
+    ):
+        """Every ray crosses the interface, bent by Snell's law."""
+        bsdf = HarveyShackBSDF(b0=1.0, l0=1e-4, s=4.0, transmissive_fraction=1.0)
+        dirs = self._scatter(bsdf, theta)
+        assert (dirs[:, 2] > 0.0).all()
+        assert np.median(dirs[:, 1]) == pytest.approx(
+            np.sin(np.radians(theta)) / self.INDEX, abs=1e-3
+        )
+
+    def test_transmissive_lobe_beyond_the_critical_angle(self, set_test_backend):
+        """Without a refracted ray, the lobe surrounds the incident direction."""
+        bsdf = HarveyShackBSDF(b0=1.0, l0=1e-4, s=4.0, transmissive_fraction=1.0)
+        dirs = self._scatter(bsdf, 60.0, from_glass=True)
+        assert (dirs[:, 2] > 0.0).all()
+        assert np.median(dirs[:, 1]) == pytest.approx(
+            np.sin(np.radians(60.0)), abs=1e-3
+        )
+
+    def test_specular_lobe_mirrors_every_ray(self):
+        """A mirror lobe on glass is a mirror."""
+        dirs = self._scatter(SpecularBRDF(), 30.0)
+        expected = [0.0, np.sin(np.radians(30.0)), -np.cos(np.radians(30.0))]
+        np.testing.assert_allclose(dirs, np.tile(expected, (len(dirs), 1)), atol=1e-6)

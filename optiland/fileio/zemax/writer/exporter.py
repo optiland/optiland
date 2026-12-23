@@ -34,8 +34,8 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
         filepath: Destination path (should end in ``.zmx``).
 
     Raises:
-        NotImplementedError: If the optic contains a surface type not yet
-            supported by the writer.
+        NotImplementedError: If the optic contains a surface type or a surface
+            aperture not yet supported by the writer.
         ValueError: If a coordinate system cannot be decomposed into
             COORDBRK surfaces.
     """

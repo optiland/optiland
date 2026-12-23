@@ -1042,7 +1042,7 @@ def test_mirrored_lens(n1, n2, f, d, set_test_backend):
     lens.surfaces.add(
         index=3,
         surface_type="paraxial",
-        f=-f,
+        f=f,
         thickness=0.0,
         material=IdealMaterial(n1),
         is_stop=False,
@@ -1121,7 +1121,7 @@ def _get_paraxial_items(paraxial: Paraxial):
                 },
                 {
                     "surface_type": "paraxial",
-                    "f": -50,
+                    "f": 50,
                     "is_stop": False,
                     "thickness": 0.0,
                     "material": IdealMaterial(1.5),
@@ -1190,7 +1190,7 @@ def _get_paraxial_items(paraxial: Paraxial):
                 },
                 {
                     "surface_type": "paraxial",
-                    "f": 50,
+                    "f": -50,
                     "is_stop": False,
                     "thickness": 0.0,
                     "material": IdealMaterial(1.5),

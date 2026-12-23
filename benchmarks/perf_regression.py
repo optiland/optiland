@@ -260,6 +260,26 @@ def scenario_iterative_aiming() -> Operation:
     return op
 
 
+def scenario_robust_aiming() -> Operation:
+    """Aim a pupil fan at three fields with a new robust aimer each time.
+
+    A new aimer has no stored pupil maps, so each call solves the chief ray and
+    the edge rays of every field before it solves the fan.
+    """
+    import optiland.backend as be
+    from optiland.rays.ray_aiming import create_ray_aimer
+
+    optic = _lens_stack("bench-spherical")
+    Px, Py = be.zeros(1024), be.linspace(-1.0, 1.0, 1024)
+
+    def op():
+        aimer = create_ray_aimer("robust", optic, max_iter=50, tol=1e-9)
+        for hy in (0.0, 0.5, 1.0):
+            aimer.aim_rays((0.0, hy), 0.55, (Px, Py))
+
+    return op
+
+
 def scenario_first_order_ops() -> Operation:
     """Repeated scalar first-order queries (path construction cost)."""
     optic = _lens_stack("bench-spherical")
@@ -863,6 +883,7 @@ SCENARIOS = {
     "surfaces_trace_conic_oap": scenario_surfaces_trace_conic_oap,
     "optic_trace_generation": scenario_optic_trace_generation,
     "iterative_aiming": scenario_iterative_aiming,
+    "robust_aiming": scenario_robust_aiming,
     "first_order_ops": scenario_first_order_ops,
     "optimization_merit": scenario_optimization_merit,
     "surfaces_trace_large": scenario_surfaces_trace_large,

@@ -4,19 +4,24 @@ Non-Sequential Ray Tracing
 ===========================
 
 The Optiland **non-sequential (NSQ) engine** is a Monte Carlo ray tracer for
-illumination design, stray light analysis, and non-imaging optics. Unlike the
-sequential tracer — where surfaces are numbered and rays always traverse them
-in order — the NSQ engine lets rays propagate freely through a 3-D scene,
-bouncing, refracting, and scattering on any surface they encounter.
+illumination design, stray light analysis, and non-imaging optics. In the
+sequential tracer, surfaces are numbered and rays always traverse them in order.
+The NSQ engine lets rays propagate freely through a 3-D scene, bouncing,
+refracting, and scattering on any surface they encounter.
 
-**Two engines, two jobs.** NSQ runs forward on **NumPy** (1e7+ rays — the real
-illumination and stray-light workflow) *and* differentiably on **PyTorch**
-(``be.set_backend("torch")``, ~1e5 rays at depth 16 — optimization and ML
-layers). The same scene-building code drives both; switching the active
-``optiland.backend`` selects the engine. The forward path is for production
-analysis; the torch path builds a full autograd graph through the Monte Carlo
-loop so you can shape a detector's irradiance by calling ``loss.backward()``
+**Two engines, two jobs.** NSQ runs forward on **NumPy** (1e7+ rays) for illumination
+and stray-light analysis, and differentiably on **PyTorch**
+(``be.set_backend("torch")``, ~1e5 rays at depth 16) for optimization and ML
+layers. The same scene-building code drives both. The torch path builds a full
+autograd graph through the Monte Carlo loop, so you can shape a detector's
+irradiance by calling ``loss.backward()``
 (see :doc:`notebook 11 <nonsequential/11_differentiable_optimization>`).
+
+**Faster, on a GPU.** The separate package
+`optiland-drjit <https://github.com/optiland/optiland-drjit>`_ runs the
+scenes that it supports, unchanged, on an NVIDIA GPU or on the CPU through LLVM,
+forward and with gradients. Trace with ``backend="drjit"``; see :ref:`installation` and the
+:doc:`caustic lens notebook <nonsequential/caustic_freeform>`.
 
 **Already have a lens? Convert it in one line.** Existing sequential Optiland
 designs drop straight into NSQ for stray-light and ghost analysis::
@@ -26,8 +31,8 @@ designs drop straight into NSQ for stray-light and ghost analysis::
 
 .. note::
 
-   **Pre-release.** NSQ has never shipped in a tagged Optiland release, so the
-   API may still change without a deprecation cycle. See
+   **Pre-release.** NSQ is part of Optiland since v0.6.3, but its API may still
+   change between versions without a deprecation cycle. See
    :ref:`nsq_limitations_and_roadmap` (canonical) for the capability envelope,
    known limitations (notably zero visibility gradients), and the development
    roadmap. See :ref:`nsq_validation_report` for the closed-form benchmarks and
@@ -35,11 +40,11 @@ designs drop straight into NSQ for stray-light and ghost analysis::
 
 .. rubric:: When to use the NSQ engine
 
-* **Illumination design** — uniform lighting, LED arrays, light-pipe uniformity
-* **Stray light / ghost analysis** — Fresnel reflections, inter-lens ghosts
-* **Scatter modelling** — diffuse coatings, rough mirrors (Harvey–Shack ABg model)
-* **Non-imaging optics** — solar concentrators, parabolic reflectors
-* **Detector characterisation** — encircled energy, spot diagrams, far-field patterns
+* **Illumination design**: uniform lighting, LED arrays, light-pipe uniformity
+* **Stray light / ghost analysis**: Fresnel reflections, inter-lens ghosts
+* **Scatter modelling**: diffuse coatings, rough mirrors (Harvey–Shack ABg model)
+* **Non-imaging optics**: solar concentrators, parabolic reflectors
+* **Detector characterisation**: encircled energy, spot diagrams, far-field patterns
 
 .. rubric:: Sequential vs. non-sequential
 
@@ -104,7 +109,7 @@ not fixed or when you care about where stray light lands.
      - Parallel beam; ``tophat`` or ``gaussian`` spatial profile
    * - ``ExtendedSource``
      - ``ExtendedSourceConfig``
-     - Rectangular Lambertian emitter; width × height
+     - Rectangular or circular emitter; uniform cone or Lambertian emission
 
 **Components**
 
@@ -124,8 +129,8 @@ not fixed or when you care about where stray light lands.
    * - ``Mirror``
      - ``MirrorConfig``
      - Conic reflective surface; conic=0 (sphere), -1 (paraboloid).
-       ``reflectance`` is **required** — a constant, a wavelength-dependent
-       callable, or a coating; there is no implicit perfect-mirror default.
+       ``reflectance`` is **required**: a constant, a wavelength-dependent
+       callable, or a coating. There is no implicit perfect-mirror default.
 
 **Detectors**
 
@@ -138,16 +143,16 @@ not fixed or when you care about where stray light lands.
      - Result class
    * - ``IrradianceDetector``
      - ``IrradianceDetectorConfig``
-     - ``IrradianceMap`` — 2-D spatial flux map [W/mm²]
+     - ``IrradianceMap``: 2-D spatial flux map [W/mm²]
    * - ``FarFieldDetector``
      - ``FarFieldDetectorConfig``
-     - ``FarFieldPattern`` — angular (θ, φ) intensity [W/sr]
+     - ``FarFieldPattern``: angular (θ, φ) intensity [W/sr]
    * - ``SpectralDetector``
      - ``SpectralDetectorConfig``
-     - ``SpectralResult`` — per-wavelength irradiance map
+     - ``SpectralResult``: per-wavelength irradiance map
    * - ``RayDatabaseDetector``
      - ``RayDatabaseConfig``
-     - ``RayDatabase`` — full phase-space record
+     - ``RayDatabase``: full phase-space record
 
 **BSDFs (Surface Scatter)**
 
@@ -181,14 +186,14 @@ engine uses, so the two engines agree on R. Attach one via
 ``SurfaceConfig(coating=...)`` on a lens/doublet face; with no coating, a
 refractive surface falls back to bare Fresnel. A glass with a nonzero
 extinction coefficient ``k`` attenuates flux automatically via Beer-Lambert
-absorption over its path length — no extra configuration needed. See
+absorption over its path length; no extra configuration needed. See
 :doc:`notebook 5 <nonsequential/05_surface_scattering>`.
 
 **Diagnostics**
 
 Every trace's ``result.diagnostics`` flags depth-truncated flux, Russian-
 roulette loss, unreached geometry, and undersampled detectors. Call
-``print(result.report())`` after every trace — it is the fastest way to
+``print(result.report())`` after every trace: it is the fastest way to
 catch a misconfigured scene before trusting its numbers. See
 :doc:`notebook 6 <nonsequential/06_simulation_diagnostics>`.
 
@@ -235,7 +240,7 @@ carried over, defaulted, estimated, or dropped.
 
 This quickstart runs on the NumPy forward engine. To get gradients, call
 ``be.set_backend("torch")`` before building the scene and optimize scene
-parameters with ``loss.backward()`` — see
+parameters with ``loss.backward()``. See
 :doc:`notebook 11 <nonsequential/11_differentiable_optimization>`.
 
 Examples
@@ -251,6 +256,7 @@ Examples
    nonsequential/06_simulation_diagnostics
    nonsequential/07_multi_source_illumination
    nonsequential/08_stray_light_analysis
+   nonsequential/ghost_analysis
    nonsequential/09_reflective_systems
    nonsequential/10_advanced_topics
    nonsequential/11_differentiable_optimization

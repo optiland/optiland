@@ -1,10 +1,9 @@
 r"""Non-Sequential Raytracing for Optiland.
 
-.. warning:: **Pre-release — not yet part of a tagged Optiland version.**
+.. warning:: **Pre-release.**
 
-   NSQ has never shipped in an official release, so the public API may still
-   change without a deprecation cycle. Once it ships in a tagged release the
-   usual Optiland API-stability guarantee applies. Differentiability is
+   NSQ is part of Optiland since v0.6.3, but its public API may still change
+   between versions without a deprecation cycle. Differentiability is
    interior-correct for refractive/reflective surfaces; *visibility
    gradients* are not yet supported (see Limitations and Roadmap below).
 
@@ -58,8 +57,9 @@ Public API (selected)::
         # Scene & tracer
         NSQScene, NSQTracer, SimulationResult,
         # Sources
-        CollimatedSource, ExtendedSource, PointSource, Spectrum,
+        CollimatedSource, ExtendedSource, IESSource, PointSource, Spectrum,
         PointSourceConfig, CollimatedSourceConfig, ExtendedSourceConfig,
+        IESSourceConfig,
         # Components (raw)
         AbsorbingComponent, RefractiveComponent, ReflectiveComponent,
         # Compound components
@@ -316,6 +316,8 @@ from optiland.nonsequential.sources import (
     CollimatedSourceConfig,
     ExtendedSource,
     ExtendedSourceConfig,
+    IESSource,
+    IESSourceConfig,
     PointSource,
     PointSourceConfig,
     SourceRegistry,
@@ -346,6 +348,8 @@ __all__ = [
     "CollimatedSourceConfig",
     "ExtendedSource",
     "ExtendedSourceConfig",
+    "IESSource",
+    "IESSourceConfig",
     "PointSource",
     "PointSourceConfig",
     "SourceRegistry",

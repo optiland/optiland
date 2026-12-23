@@ -39,6 +39,8 @@ class ReciprocalRadiusVariable(VariableBehavior):
          to radius.
     """
 
+    _moves_later_surfaces = False
+
     def __init__(self, optic, surface_number, scaler=None, **kwargs):
         if scaler is None:
             scaler = LinearScaler(factor=10.0)

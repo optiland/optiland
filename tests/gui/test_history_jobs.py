@@ -78,7 +78,7 @@ def test_public_restoration_failure_is_transactional(
         assert candidate is not original
         raise ValueError("candidate update failed")
 
-    monkeypatch.setattr(connector, "_initialize_optic_structure", reject)
+    monkeypatch.setattr(connector.document, "initialize", reject)
     with pytest.raises(ValueError, match="candidate update failed"):
         if method == "undo":
             connector.undo()
@@ -184,7 +184,7 @@ def test_real_worker_undo_redo_keeps_public_dictionary_history(
         pytest.fail("History adoption reconstructed optics on the GUI thread")
 
     monkeypatch.setattr(Optic, "from_dict", reject_reconstruction)
-    monkeypatch.setattr(c, "_initialize_optic_structure", reject_reconstruction)
+    monkeypatch.setattr(c.document, "initialize", reject_reconstruction)
     wait_for(qapp, lambda: not c.history.busy)
     assert statuses == ["succeeded"]
     assert c.get_optic() is not old

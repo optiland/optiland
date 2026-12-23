@@ -262,3 +262,43 @@ def xyz_to_srgb(
             return scaled
 
     return (clip_and_scale(r), clip_and_scale(g), clip_and_scale(b))
+
+
+def wavelength_to_srgb(wavelength: float) -> tuple[float, float, float]:
+    """
+    sRGB color of a monochromatic wavelength (µm), normalized to max channel = 1.
+
+    Spectral colors lie outside the sRGB gamut, so negative channels are clipped to
+    zero. The result shows the hue only: how bright the eye sees the wavelength is
+    lost in the normalization.
+
+    Args:
+        wavelength: Wavelength in micrometers, within 0.38-0.78.
+
+    Returns:
+        (r, g, b), each in [0, 1], with the largest channel equal to 1.
+
+    Raises:
+        ValueError: If the wavelength is outside the range of the CIE 1931 data.
+    """
+    nm = wavelength * 1000.0
+    min_nm, max_nm = WAVELENGTHS_STD[0], WAVELENGTHS_STD[-1]
+    if not min_nm <= nm <= max_nm:
+        raise ValueError(
+            f"Wavelength {wavelength} µm is outside the visible range "
+            f"({min_nm / 1000}-{max_nm / 1000} µm)."
+        )
+
+    X, Y, Z = (
+        float(_interpolate_spectrum(WAVELENGTHS_STD, cmf, [nm], kind="linear")[0])
+        for cmf in zip(*CIE_1931_2DEG, strict=True)
+    )
+
+    # xyz_to_srgb clips at 1 and truncates to 8 bits, so the raw data would come out
+    # black near the ends of the spectrum, and too large a scale would clip the peak
+    # channel and shift the hue. No coefficient of its matrix exceeds 3.25, so with
+    # this sum every channel stays below 1 and well above the 8-bit step.
+    scale = 100.0 / (3.25 * (X + Y + Z))
+    r, g, b = (float(c) for c in xyz_to_srgb(X * scale, Y * scale, Z * scale))
+    peak = max(r, g, b)
+    return r / peak, g / peak, b / peak

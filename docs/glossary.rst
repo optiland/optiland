@@ -24,13 +24,13 @@ methods for adding, removing, and modifying surfaces.
 Surface
 -------
 
-Represents a single optical interface — a lens element, mirror, image plane, grating, etc. Each
+Represents a single optical interface: one face of a lens, a mirror, a grating or the image plane. Each
 surface is composed of:
 
 - **Geometry**: The mathematical shape (e.g., planar, spherical, aspheric, freeform).
 - **Material**: Refractive index and extinction coefficient on each side.
 - **Coating**: Optional thin-film stack modifying reflection, transmission, or polarization.
-- **Interaction model**: How rays interact — refraction, reflection, diffraction, or a custom phase profile.
+- **Interaction model**: How rays interact: refraction, reflection, diffraction, or a custom phase profile.
 - **Physical aperture**: Optional mask defining the clear aperture.
 - **BSDF**: Bidirectional scattering distribution function for surface scatter.
 
@@ -153,7 +153,7 @@ which carries gradients (see *detached-sample / attached-weight*).
 BSDF
 ----
 
-Bidirectional Scattering Distribution Function — the model that determines how a surface scatters
+Bidirectional Scattering Distribution Function: the model that determines how a surface scatters
 incident light into outgoing directions (e.g. specular, Lambertian, Harvey–Shack roughness, or
 tabulated measured data).
 

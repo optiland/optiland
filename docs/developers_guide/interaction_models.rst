@@ -24,6 +24,11 @@ ThinLensInteractionModel
 
 The `ThinLensInteractionModel` is used for paraxial surfaces. It simplifies the surface to an ideal thin lens with a given focal length.
 
+AbbeLensInteractionModel
+------------------------
+
+The `AbbeLensInteractionModel` is a non-paraxial lens model that follows the Abbe sine condition, used for ideal aplanatic lenses. It can focus a collimated beam to an infinitesimal point on the back focal plane and vice versa.
+
 DiffractiveModel
 ----------------
 
@@ -32,13 +37,7 @@ The `DiffractiveModel` is used for surfaces with diffraction gratings. It calcul
 PhaseInteractionModel
 ---------------------
 
-The `PhaseInteractionModel` is a powerful and flexible model that can be used to create surfaces with arbitrary phase profiles. It uses the Strategy pattern to delegate the phase calculation to a `BasePhaseProfile` object. This allows you to create custom phase profiles by subclassing `BasePhaseProfile` and implementing the `get_phase` and `get_gradient` methods.
-
-The `PhaseInteractionModel` can be used to create a wide variety of optical components, such as:
-
-- Lenses with complex aspheric or freeform surfaces
-- Diffractive optical elements (DOEs)
-- Metasurfaces
+The `PhaseInteractionModel` adds an arbitrary phase profile to a surface, which makes it the model for diffractive optical elements (DOEs) and metasurfaces. The phase itself comes from a `BasePhaseProfile` object. To define your own profile, subclass `BasePhaseProfile` and implement the `get_phase` and `get_gradient` methods.
 
 To create a surface with a phase profile, you need to create a `BasePhaseProfile` object and pass it to the `SurfaceFactory` using the `phase_profile` argument. The `interaction_type` will be automatically set to `phase`.
 

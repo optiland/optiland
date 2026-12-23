@@ -15,6 +15,7 @@ import optiland.backend as be
 from optiland.nonsequential._utils import DEFAULT_BATCH_SIZE
 from optiland.nonsequential.components.registry import ComponentRegistry
 from optiland.nonsequential.detectors.registry import DetectorRegistry
+from optiland.nonsequential.ies_format import read_ies
 from optiland.nonsequential.sources.registry import SourceRegistry
 
 if TYPE_CHECKING:
@@ -199,7 +200,8 @@ class NSQScene:
             name: Unique string name for the source.
             cs: Coordinate system for the source.
             config: Source config dataclass (PointSourceConfig,
-                CollimatedSourceConfig, or ExtendedSourceConfig).
+                CollimatedSourceConfig, ExtendedSourceConfig, or
+                IESSourceConfig).
         """
         source = _build_source(cs, config)
         self.source_registry.add(name, source)
@@ -255,6 +257,7 @@ class NSQScene:
         seed: int | None = None,
         backend: TracerBackend | str | None = None,
         record_paths: bool | int = False,
+        paths: bool | int = False,
     ) -> SimulationResult:
         """Run the Monte Carlo simulation and return results.
 
@@ -283,6 +286,12 @@ class NSQScene:
                 large trace stays cheap while still yielding a bounded
                 sample for visualization/diagnosis, e.g.
                 ``scene.trace(num_rays=10_000_000, record_paths=1_000)``.
+            paths: ``True`` tracks each ray's path signature (its Fresnel
+                reflections, scatters and mirror reflections, in order) and
+                fills ``result.paths``. An ``int`` from 4 to 16 sets how many
+                events are kept per ray (default 8). Detectors with a
+                ``path_filter`` turn tracking on by themselves. See
+                :mod:`optiland.nonsequential.paths`.
 
         Returns:
             SimulationResult with per-detector results and statistics.
@@ -298,6 +307,7 @@ class NSQScene:
             batch_size=batch_size,
             seed=seed,
             record_paths=record_paths,
+            paths=paths,
         )
 
     def view(
@@ -446,7 +456,7 @@ def _build_source(cs: CoordinateSystem, config) -> object:
     Args:
         cs: Coordinate system for the source.
         config: One of PointSourceConfig, CollimatedSourceConfig,
-            ExtendedSourceConfig.
+            ExtendedSourceConfig, IESSourceConfig.
 
     Returns:
         Constructed source object.
@@ -460,9 +470,11 @@ def _build_source(cs: CoordinateSystem, config) -> object:
     from optiland.nonsequential.sources.configs import (  # noqa: PLC0415
         CollimatedSourceConfig,
         ExtendedSourceConfig,
+        IESSourceConfig,
         PointSourceConfig,
     )
     from optiland.nonsequential.sources.extended import ExtendedSource  # noqa: PLC0415
+    from optiland.nonsequential.sources.ies import IESSource  # noqa: PLC0415
     from optiland.nonsequential.sources.point import PointSource  # noqa: PLC0415
 
     if isinstance(config, PointSourceConfig):
@@ -494,9 +506,20 @@ def _build_source(cs: CoordinateSystem, config) -> object:
             half_angle_deg=config.half_angle_deg,
             medium=getattr(config, "medium", None),
         )
+    if isinstance(config, IESSourceConfig):
+        return IESSource(
+            cs=cs,
+            photometry=read_ies(config.path),
+            spectrum=config.spectrum,
+            emitter=config.emitter,
+            size=config.size,
+            total_flux=config.total_flux,
+            medium=config.medium,
+        )
     raise TypeError(
         f"Unrecognised source config type: {type(config).__name__}. "
-        "Expected PointSourceConfig, CollimatedSourceConfig, or ExtendedSourceConfig."
+        "Expected PointSourceConfig, CollimatedSourceConfig, ExtendedSourceConfig, "
+        "or IESSourceConfig."
     )
 
 
@@ -534,7 +557,7 @@ def _build_detector(cs: CoordinateSystem, config) -> object:
     )
 
     if isinstance(config, IrradianceDetectorConfig):
-        return IrradianceDetector(
+        detector = IrradianceDetector(
             cs=cs,
             width=config.width,
             height=config.height,
@@ -544,9 +567,9 @@ def _build_detector(cs: CoordinateSystem, config) -> object:
             splat_sigma=config.splat_sigma,
             absorb=config.absorb,
         )
-    if isinstance(config, SpectralDetectorConfig):
+    elif isinstance(config, SpectralDetectorConfig):
         wl_bins = be.linspace(config.wl_min, config.wl_max, config.num_bins + 1)
-        return SpectralDetector(
+        detector = SpectralDetector(
             cs=cs,
             width=config.width,
             height=config.height,
@@ -557,21 +580,21 @@ def _build_detector(cs: CoordinateSystem, config) -> object:
             splat_sigma=config.splat_sigma,
             absorb=config.absorb,
         )
-    if isinstance(config, FarFieldDetectorConfig):
-        return FarFieldDetector(
+    elif isinstance(config, FarFieldDetectorConfig):
+        detector = FarFieldDetector(
             cs=cs,
             theta_max_deg=90.0,
             num_bins_theta=config.num_theta,
             num_bins_phi=config.num_phi,
             absorb=config.absorb,
         )
-    if isinstance(config, RayDatabaseConfig):
+    elif isinstance(config, RayDatabaseConfig):
         from optiland.nonsequential.components.geometry.analytic.plane import (  # noqa: PLC0415
             FinitePlaneGeometry,
         )
 
         geometry = FinitePlaneGeometry(width=config.width, height=config.height)
-        return RayDatabaseDetector(
+        detector = RayDatabaseDetector(
             cs=cs,
             geometry=geometry,
             # 0 ("unlimited", the config default) maps to RayDatabaseDetector's
@@ -581,4 +604,7 @@ def _build_detector(cs: CoordinateSystem, config) -> object:
             max_rays=config.max_rays if config.max_rays > 0 else None,
             absorb=config.absorb,
         )
-    raise TypeError(f"Unrecognised detector config type: {type(config).__name__}.")
+    else:
+        raise TypeError(f"Unrecognised detector config type: {type(config).__name__}.")
+    detector.path_filter = config.path_filter
+    return detector

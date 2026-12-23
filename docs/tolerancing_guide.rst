@@ -74,8 +74,7 @@ compensators:
 - With ``min_val`` or ``max_val``, any value inside the range is acceptable and
   the compensators only act outside it.
 
-Four operands were added with the tolerancing rework, because tolerance
-specifications are usually stated with them. They are computed by real ray
+Tolerance specifications are often stated with these four operands. They are computed by real ray
 tracing at one field point and wavelength:
 
 .. list-table::

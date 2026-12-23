@@ -327,9 +327,9 @@ class RecoveryService(QObject):
         from optiland_gui.services.material_library import embed_in_gui
 
         connector = self.connector
-        payload = connector._capture_optic_state()
+        payload = connector.document.capture()
         payload["gui"] = connector.gui_state.capture()
-        embed_in_gui(payload["gui"], connector._optic)
+        embed_in_gui(payload["gui"], connector.document.optic)
         source = connector.get_current_filepath()
         name = os.path.basename(source) if source else "Untitled"
         return {

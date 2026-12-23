@@ -3,7 +3,16 @@
 OPD, PSF, and MTF
 =================
 
-This section contains examples of the analysis of the optical path difference (OPD), point spread function (PSF), and modulation transfer function (MTF) of an optical system. These examples are intended to be illustrative and not exhaustive. For a complete list of available functions and classes, please refer to the `Optiland` API.
+The wave-optics side of image quality: the optical path difference (OPD), the point
+spread function (PSF) and the modulation transfer function (MTF).
+
+**Which method?** The FFT methods are fast and are the usual choice. The
+matrix-multiply DFT (MM DFT) gives the same kind of result on an image grid that you
+choose. The Huygens-Fresnel methods sum a wavelet from every pupil point directly.
+They are slower, but do not rely on the approximations behind the FFT. The vectorial versions
+include polarization. The geometric MTF ignores diffraction, so use it only when the
+lens is far from the diffraction limit. :doc:`../examples/Tutorial_2d_OPD_PSF_and_MTF_Calculations`
+introduces all of these step by step.
 
 Optical Path Difference (OPD)
 ------------------------------

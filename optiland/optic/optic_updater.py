@@ -17,6 +17,7 @@ from optiland.apodization import BaseApodization
 from optiland.geometries import StandardGeometry
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
+from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
@@ -436,13 +437,14 @@ class OpticUpdater:
         # 1 / cos(tilt) of the paraxial height.
         obliquity = self.optic.surfaces.obliquity
         for k, surface in enumerate(self.optic.surfaces):
-            r_max = (ya[k] + yb[k]) / obliquity[k]
-            if surface.aperture is not None:
-                extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
-                if be.isfinite(be.array(extent_max)):
-                    r_max = be.max(be.array([r_max, extent_max]))
+            if surface.semi_aperture is None or surface.semi_aperture_is_derived:
+                r_max = (ya[k] + yb[k]) / obliquity[k]
+                if surface.aperture is not None:
+                    extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
+                    if be.isfinite(be.array(extent_max)):
+                        r_max = be.max(be.array([r_max, extent_max]))
 
-            surface.set_semi_aperture(r_max=r_max)
+                surface.set_derived_semi_aperture(r_max)
             self.update_normalization(surface)
 
     def update_normalization(self, surface) -> None:
@@ -469,7 +471,7 @@ class OpticUpdater:
 
         if any(
             surface.surface_type
-            in ["chebyshev", "zernike", "forbes_qbfs", "forbes_q2d"]
+            and descriptor_for_type(surface.surface_type).normalized
             for surface in self.optic.surfaces
         ):
             self.update_paraxial()

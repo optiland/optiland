@@ -224,7 +224,8 @@ html_css_files = [
 html_last_updated_fmt = "%Y-%m-%d"
 html_show_sourcelink = True
 html_sourcelink_suffix = ""  # link to the real .ipynb / .rst sources
-html_sidebars = {"index": [], "404": []}
+# Pages without child pages get no (empty) section navigation.
+html_sidebars = {"index": [], "404": [], "functionalities": [], "validation": []}
 
 html_theme_options = {
     "logo": {

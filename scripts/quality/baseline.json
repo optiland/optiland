@@ -1,5 +1,18 @@
 {
- "exceptions": [],
+ "exceptions": [
+  {
+   "path": "optiland/geometries/base.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "Moved unchanged from surfaces/standard_surface.py, which drops by one: _aperture_aware_distance caches its capability check on the surface."
+  },
+  {
+   "path": "optiland/surfaces/_trace_paths.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "Moved unchanged from surfaces/surface_group.py, which drops by one: _host_value_scope asks the material whether the epoch memoizes k."
+  }
+ ],
  "counts": {
   "optiland/_cli.py": {
    "BLE001": 1,
@@ -319,11 +332,10 @@
   },
   "optiland/geometries/nurbs/nurbs_geometry.py": {
    "PLR0913": 6,
-   "PLR0915": 1,
-   "lines": 1061
+   "lines": 940
   },
   "optiland/geometries/nurbs/nurbs_geometry.py::NurbsGeometry": {
-   "lines": 1027
+   "lines": 887
   },
   "optiland/geometries/odd_asphere.py": {
    "PLR0913": 1
@@ -697,11 +709,8 @@
    "BLE001": 2,
    "SLF001": 1
   },
-  "optiland/propagation/base.py": {
-   "PLC0415": 1
-  },
   "optiland/propagation/grin.py": {
-   "PLC0415": 4
+   "PLC0415": 2
   },
   "optiland/psf/base.py": {
    "PLR0913": 4,
@@ -747,12 +756,11 @@
   },
   "optiland/rays/ray_aiming/iterative.py": {
    "PLC0415": 1,
-   "PLR0913": 5,
-   "PLR0915": 1,
-   "lines": 859
+   "PLR0913": 3,
+   "lines": 737
   },
   "optiland/rays/ray_aiming/iterative.py::IterativeRayAimer": {
-   "lines": 808
+   "lines": 690
   },
   "optiland/rays/ray_aiming/parameterization.py": {
    "PLR0913": 3
@@ -766,14 +774,13 @@
    "PLC0415": 1
   },
   "optiland/rays/ray_aiming/robust.py": {
-   "C901": 1,
    "PLR0913": 6,
-   "PLR0915": 2,
+   "PLR0915": 1,
    "SLF001": 12,
-   "lines": 1263
+   "lines": 1198
   },
   "optiland/rays/ray_aiming/robust.py::RobustRayAimer": {
-   "lines": 965
+   "lines": 900
   },
   "optiland/rays/ray_generator.py": {
    "PLR0913": 1,
@@ -794,7 +801,7 @@
    "PLR0913": 1
   },
   "optiland/raytrace/partial_trace.py": {
-   "PLC0415": 23
+   "PLC0415": 12
   },
   "optiland/raytrace/real_ray_tracer.py": {
    "PLR0913": 3,
@@ -850,16 +857,16 @@
   },
   "optiland/surfaces/standard_surface.py": {
    "PLR0913": 1,
-   "SLF001": 2
+   "SLF001": 1
   },
   "optiland/surfaces/surface_group.py": {
    "C901": 1,
    "PLR0913": 1,
-   "SLF001": 4,
-   "lines": 1122
+   "SLF001": 3,
+   "lines": 1051
   },
   "optiland/surfaces/surface_group.py::SurfaceGroup": {
-   "lines": 1015
+   "lines": 999
   },
   "optiland/thin_film/analysis.py": {
    "BLE001": 2,
@@ -998,7 +1005,7 @@
   "optiland_gui/analysis_panel.py": {
    "BLE001": 4,
    "PLR0913": 1,
-   "SLF001": 8,
+   "SLF001": 5,
    "lines": 2142
   },
   "optiland_gui/analysis_panel.py::AnalysisPanel": {
@@ -1072,12 +1079,10 @@
    "PLC0415": 2
   },
   "optiland_gui/optiland_connector.py": {
-   "PLC0415": 1,
-   "SLF001": 2,
-   "lines": 961
+   "lines": 806
   },
   "optiland_gui/optiland_connector.py::OptilandConnector": {
-   "lines": 909
+   "lines": 763
   },
   "optiland_gui/optimization_panel.py": {
    "PLC0415": 3,
@@ -1152,8 +1157,7 @@
   "optiland_gui/services/file_service.py": {
    "BLE001": 5,
    "PLC0415": 4,
-   "PLR0913": 1,
-   "SLF001": 10
+   "PLR0913": 1
   },
   "optiland_gui/services/file_tasks.py": {
    "PLC0415": 2
@@ -1172,8 +1176,7 @@
    "BLE001": 2
   },
   "optiland_gui/services/history_service.py": {
-   "BLE001": 3,
-   "SLF001": 6
+   "BLE001": 3
   },
   "optiland_gui/services/job_records.py": {
    "PLC0415": 4
@@ -1209,11 +1212,10 @@
    "BLE001": 4,
    "C901": 1,
    "PLC0415": 4,
-   "SLF001": 7,
-   "lines": 811
+   "lines": 803
   },
   "optiland_gui/services/materials_service.py::MaterialsService": {
-   "lines": 726
+   "lines": 724
   },
   "optiland_gui/services/operand_preview_worker.py": {
    "BLE001": 1
@@ -1228,7 +1230,6 @@
   "optiland_gui/services/optimization_service.py": {
    "BLE001": 9,
    "PLC0415": 10,
-   "SLF001": 8,
    "lines": 1192
   },
   "optiland_gui/services/optimization_service.py::OptimizationService": {
@@ -1244,27 +1245,21 @@
   "optiland_gui/services/recovery.py": {
    "BLE001": 1,
    "PLC0415": 3,
-   "SLF001": 4
+   "SLF001": 2
   },
   "optiland_gui/services/surface_parameters.py": {
-   "BLE001": 4,
-   "SLF001": 3,
-   "lines": 1073
+   "BLE001": 4
   },
   "optiland_gui/services/surface_service.py": {
    "BLE001": 7,
    "PLC0415": 8,
-   "SLF001": 64,
-   "lines": 1028
+   "lines": 986
   },
   "optiland_gui/services/surface_service.py::SurfaceService": {
-   "lines": 1001
-  },
-  "optiland_gui/services/surface_types.py": {
-   "BLE001": 1
+   "lines": 926
   },
   "optiland_gui/services/system_service.py": {
-   "SLF001": 5
+   "SLF001": 1
   },
   "optiland_gui/services/thumbnails.py": {
    "BLE001": 6,
@@ -1300,7 +1295,7 @@
   },
   "optiland_gui/surface_inspector.py": {
    "PLC0415": 1,
-   "lines": 728
+   "lines": 721
   },
   "optiland_gui/system_properties_panel.py": {
    "BLE001": 1,

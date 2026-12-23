@@ -32,6 +32,10 @@ For each ``GLAS <name> <solve> <?> <nd> <vd> ...`` line:
    on the ``GLAS`` line, and an ``OptilandMaterialWarning`` names the surface
    and glass. If the line has no nd/vd, import fails with ``ValueError``.
 
+OpticStudio often writes nd = 1.5 and vd = 40 beside the name of a catalog
+glass, whatever the glass is. Beside a name, that pair counts as no nd/vd. An
+explicit model glass with those values is kept.
+
 A glass modelled with vd = 0 is undispersed and becomes an ``IdealMaterial``.
 
 A ``GCAT`` catalog that is not in the material database (see
@@ -106,6 +110,10 @@ Export
 ``AGFMaterial`` to ``GCAT`` and records nd/vd on every ``GLAS`` line, so a
 saved file reloads to the same glasses. A ``Material`` created without a reference exports the glass catalog
 it resolved to.
+
+A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
+union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
+written.
 
 Pickups
 -------

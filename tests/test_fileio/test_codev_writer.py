@@ -1390,7 +1390,7 @@ def _lens_with_materials(*materials) -> Optic:
 def _n_at_written_wavelengths(mat) -> list[float]:
     import optiland.backend as be
 
-    return [float(be.to_numpy(mat.n(nm / 1000.0))) for nm in (656.3, 587.6, 486.1)]
+    return [be.to_numpy(mat.n(nm / 1000.0)).item() for nm in (656.3, 587.6, 486.1)]
 
 
 class TestPrivateGlass:
@@ -1892,7 +1892,9 @@ def _thi(lines: list[str]) -> list[float]:
 
 
 def _gcs_z(optic: Optic) -> list[float]:
-    return [float(s.geometry.cs.position_in_gcs[2]) for s in optic.surfaces]
+    return [
+        be.to_numpy(s.geometry.cs.position_in_gcs[2]).item() for s in optic.surfaces
+    ]
 
 
 class TestThicknessFromGlobalZ:
@@ -2736,7 +2738,7 @@ class TestGlassWavelengthRange:
         assert "BK7" not in " ".join(line for line in lines if line.startswith("S "))
         assert _glass_token(_surface_lines(lines)[0]) == "'OPT1'"
         n = [
-            float(be.to_numpy(Material("N-BK7", "schott").n(w)))
+            be.to_numpy(Material("N-BK7", "schott").n(w)).item()
             for w in sorted((0.5876, wavelength), reverse=True)
         ]
         row = next(line for line in lines if line.startswith("  'OPT1'"))

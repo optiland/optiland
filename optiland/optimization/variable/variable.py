@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from optiland._suggest import options_hint
 from optiland.optimization.variable.abbe import AbbeVariable
 from optiland.optimization.variable.asphere_coeff import AsphereCoeffVariable
+from optiland.optimization.variable.base import VariableBehavior
 from optiland.optimization.variable.chebyshev_coeff import ChebyshevCoeffVariable
 from optiland.optimization.variable.conic import ConicVariable
 from optiland.optimization.variable.decenter import DecenterVariable
@@ -42,6 +43,7 @@ from optiland.optimization.variable.zernike_coeff import ZernikeCoeffVariable
 
 if TYPE_CHECKING:
     from optiland.optimization.scaling.base import Scaler
+    from optiland.raytrace.partial_trace import SurfaceChange
 
 
 class Variable:
@@ -218,6 +220,15 @@ class Variable:
             unscaled_value = be.ravel(unscaled_value)[0]
 
         self.variable.update_value(unscaled_value)
+
+    def surface_change(self) -> SurfaceChange | None:
+        """Report which surface an update of this variable changes.
+
+        See ``VariableBehavior.surface_change``.
+        """
+        if not isinstance(self.variable, VariableBehavior):
+            return None
+        return self.variable.surface_change()
 
     def release_graph(self):
         """Drop the autograd graph that the last update left in the optic.

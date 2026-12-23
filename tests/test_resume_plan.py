@@ -46,7 +46,7 @@ RESUMED = (
 def calls(monkeypatch):
     """The results of the calls of trace_with_plan, in order.
 
-    RealRayTracer looks up trace_with_plan in its module at each call, so
+    The trace looks up trace_with_plan in its module at each call, so
     the spy replaces the module attribute.
     """
     results = []

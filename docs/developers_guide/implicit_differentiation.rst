@@ -6,17 +6,17 @@ Implicit Differentiation
 Optiland solves three problems iteratively that sit in the middle of the
 differentiable ray-tracing path:
 
-1. **Ray-surface intersection** — finding the propagation distance ``t`` at
+1. **Ray-surface intersection**: finding the propagation distance ``t`` at
    which a ray meets a non-analytic surface (:class:`NewtonRaphsonGeometry`).
-2. **Real image height fields** — finding the object-space field parameters
+2. **Real image height fields**: finding the object-space field parameters
    whose traced chief ray lands on a requested image height
    (:class:`RealImageHeightField`).
-3. **Ray aiming** — finding the launch point or direction of a ray that lands
+3. **Ray aiming**: finding the launch point or direction of a ray that lands
    on a requested point of the stop (:class:`IterativeRayAimer`, which the
    robust aimer also uses for its final solve).
 
-All three are root-finding problems. Differentiating them naively — by letting
-autograd record every Newton iteration — makes the graph grow linearly with
+All three are root-finding problems. Differentiating them naively (by letting
+autograd record every Newton iteration) makes the graph grow linearly with
 the iteration count. With ``max_iter=100`` and a large ray batch, that
 dominates memory and dwarfs the cost of the actual optics (issue #335).
 
@@ -57,7 +57,7 @@ Because :math:`F \approx 0` at convergence, the forward value is essentially
 unchanged, but the expression now carries the correct first derivative.
 Detaching the denominator is deliberate: a first derivative does not require
 differentiating the inverse Jacobian. For regular rays the detached
-denominator is used *unclipped* — regularity guarantees it is safely above
+denominator is used *unclipped*: regularity guarantees it is safely above
 the singularity threshold, so the returned derivative is the exact
 first-order physics, never a floored surrogate.
 
@@ -67,9 +67,9 @@ normal, denominator) is finite; :math:`|n_z|` is above a dtype-aware
 threshold, so the surface is a numerically valid local height function; and
 :math:`|F_t|` is above a dtype- and scale-aware threshold, so the root is
 simple. Rejected rays keep their detached primal forward value, are **never**
-evaluated through a grad-attached residual branch — PyTorch can propagate
+evaluated through a grad-attached residual branch (PyTorch can propagate
 ``NaN`` through the backward pass from an invalid branch even when it is
-later masked by ``where`` — and therefore contribute exactly zero gradient to
+later masked by ``where``) and therefore contribute exactly zero gradient to
 shared trainable parameters. Regular rays in the same batch remain fully
 differentiable. Rejections are reported by one grouped ``RuntimeWarning``
 per call, split by category (non-converged, non-finite, tangent/grazing,
@@ -92,7 +92,7 @@ reciprocal Frobenius-condition estimate
 :math:`\rho_F = |\det\mathbf A| / \lVert\mathbf A\rVert_F^2` falls to
 round-off level (:math:`\rho_F \le C\,\epsilon_{\mathrm{dtype}}`). A global
 unit or magnification rescaling of the Jacobian therefore never changes the
-singular/non-singular classification — a well-conditioned but
+singular/non-singular classification: a well-conditioned but
 small-magnitude matrix such as :math:`10^{-3}\mathbf I` is accepted in every
 dtype. The linear solve itself operates on the normalized system
 :math:`\mathbf A\,\Delta\mathbf q = \mathbf R / s`, which avoids
@@ -141,7 +141,7 @@ What this guarantees
 
 **First derivatives only.** Double backward runs and stays finite, so these
 geometries compose into larger graphs, but the second derivative is not
-guaranteed to match the unrolled Newton system — the detached denominator is
+guaranteed to match the unrolled Newton system: the detached denominator is
 exactly what makes it differ. Treat first order as the contract.
 
 **Forward values are preserved within solver tolerance**, not bitwise. The
@@ -177,10 +177,10 @@ answer:
   zero gradient. One grouped ``RuntimeWarning`` reports the counts,
   iteration count and worst residual by category. Regular rays in the same
   batch remain differentiable.
-- **Near-singular denominators** may be floored — sign-preserving, with the
+- **Near-singular denominators** may be floored (sign-preserving, with the
   dtype- and scale-aware threshold
-  :math:`\tau = C\,\epsilon_{\mathrm{dtype}}\max(1, |s_xL| + |s_yM| + |N|)`
-  — but only inside the *graph-free primal numerical solver*, where the
+  :math:`\tau = C\,\epsilon_{\mathrm{dtype}}\max(1, |s_xL| + |s_yM| + |N|)`)
+  but only inside the *graph-free primal numerical solver*, where the
   floor is a step-size safeguard. Preserving the sign matters: replacing a
   small negative denominator with a positive constant reverses the Newton
   step. A root whose true sensitivity is singular is **excluded** from
@@ -204,7 +204,7 @@ any cache to a geometry.
 
 Because the primal solve deliberately runs inside ``torch.no_grad()``, the
 *first* call into a lazily-built cache can happen while grad recording is
-disabled. A tensor stacked under ``no_grad`` is permanently detached — calling
+disabled. A tensor stacked under ``no_grad`` is permanently detached; calling
 ``requires_grad_(True)`` on the original coefficients afterwards cannot
 reconnect it. The differentiable correction then reuses that detached cache,
 the residual still depends on the ray coordinates, everything looks healthy,
@@ -237,23 +237,23 @@ may require grad.
 Testing changes to these paths
 ------------------------------
 
-A gradient that is merely *nonzero* proves very little — a detached
+A gradient that is merely *nonzero* proves very little: a detached
 intermediate usually still produces a plausible-looking number. Compare
 against finite differences, and check the finite-difference estimate is itself
 stable at two step sizes before trusting it:
 
-- ``tests/test_nr_implicit_diff_distance.py`` — AD/FD for the scalar solve.
-- ``tests/test_nr_implicit_diff_singular_roots.py`` — the singular-root
+- ``tests/test_nr_implicit_diff_distance.py``: AD/FD for the scalar solve.
+- ``tests/test_nr_implicit_diff_singular_roots.py``: the singular-root
   policy: mixed valid/invalid batches, tangent roots, ``n_z`` validity.
-- ``tests/test_nr_implicit_diff_chebyshev.py`` — sag/normal consistency,
+- ``tests/test_nr_implicit_diff_chebyshev.py``: sag/normal consistency,
   endpoint behavior and implicit AD/FD for normalized Chebyshev surfaces.
-- ``tests/test_field_jacobian_condition.py`` — scale invariance of the
+- ``tests/test_field_jacobian_condition.py``: scale invariance of the
   2x2 condition test and the normalized solve.
-- ``tests/test_nr_implicit_diff_forbes_cache.py`` — cache lifecycle and
+- ``tests/test_nr_implicit_diff_forbes_cache.py``: cache lifecycle and
   repeated backward.
-- ``tests/test_real_image_height_implicit_diff.py`` — field solve accuracy,
+- ``tests/test_real_image_height_implicit_diff.py``: field solve accuracy,
   cross-coupling, AD/FD, VJP block-diagonal verification and graph size.
-- ``tests/test_nr_implicit_diff_graph_complexity.py`` — graph size versus
+- ``tests/test_nr_implicit_diff_graph_complexity.py``: graph size versus
   the executed primal iteration count.
 
 References

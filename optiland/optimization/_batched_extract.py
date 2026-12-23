@@ -77,8 +77,12 @@ def _extract_aoi(surface_group, input_data, ray_index):
         wavelength=wavelength,
     )
 
+    # The recorded rays are global; surface_normal expects the local frame.
+    geometry.cs.localize(rays_at_surface)
     nx, ny, nz = geometry.surface_normal(rays=rays_at_surface)
-    return _angle_of_incidence(L_inc, M_inc, N_inc, nx, ny, nz)
+    return _angle_of_incidence(
+        rays_at_surface.L, rays_at_surface.M, rays_at_surface.N, nx, ny, nz
+    )
 
 
 # Operand type -> reader of its value from a batched trace_generic result

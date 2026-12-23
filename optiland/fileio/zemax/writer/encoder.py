@@ -20,6 +20,7 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
     SpiderAperture,
+    UnclippedAperture,
     UnionAperture,
 )
 
@@ -144,6 +145,7 @@ class ZemaxFileEncoder:
             A list of strings, one per line of the output file.
 
         Raises:
+            NotImplementedError: If a surface aperture has no Zemax record.
             ValueError: If nonempty wavelength data has an explicitly invalid
                 primary index, including None, a non-integer, or an out-of-range value.
         """
@@ -252,9 +254,9 @@ class ZemaxFileEncoder:
         for idx in sorted(self._model.surfaces.keys()):
             raw = self._model.surfaces[idx]
             lines.append(f"SURF {idx}")
-            self._encode_surface(lines, raw)
+            self._encode_surface(lines, raw, idx)
 
-    def _encode_surface(self, lines: list[str], raw: dict[str, Any]) -> None:
+    def _encode_surface(self, lines: list[str], raw: dict[str, Any], idx: int) -> None:
         surf_type = raw.get("TYPE", "STANDARD")
         lines.append(f"  TYPE {surf_type}")
 
@@ -271,7 +273,7 @@ class ZemaxFileEncoder:
         self._encode_conic(lines, raw)
         self._encode_glass_line(lines, raw)
         self._encode_diameter(lines, raw)
-        self._encode_physical_aperture(lines, raw)
+        self._encode_physical_aperture(lines, raw, idx)
         self._encode_parameters(lines, raw)
 
     def _encode_thickness(self, lines: list[str], raw: dict[str, Any]) -> None:
@@ -296,9 +298,12 @@ class ZemaxFileEncoder:
         if diam is not None:
             lines.append(f"  DIAM {_fmt(float(diam))}")
 
-    def _encode_physical_aperture(self, lines: list[str], raw: dict[str, Any]) -> None:
+    def _encode_physical_aperture(
+        self, lines: list[str], raw: dict[str, Any], idx: int
+    ) -> None:
         clap = raw.get("CLAP")
-        if clap is None:
+        # An unclipped aperture is a drawing outline: it blocks no rays.
+        if clap is None or isinstance(clap, UnclippedAperture):
             return
         obscuration = _obscuration(clap)
         shape = _shape(clap)
@@ -317,6 +322,12 @@ class ZemaxFileEncoder:
         elif hasattr(clap, "r_min"):
             lines.append(f"  CLAP {_fmt(float(clap.r_min))} {_fmt(float(clap.r_max))}")
             _encode_offset(lines, _offset(clap))
+        else:
+            # Leaving it out would save a lens that clips no rays here.
+            raise NotImplementedError(
+                f"Surface {idx}: aperture type '{type(clap).__name__}' "
+                "is not supported by the Zemax writer."
+            )
 
     def _encode_parameters(self, lines: list[str], raw: dict[str, Any]) -> None:
         for i in range(1, 17):

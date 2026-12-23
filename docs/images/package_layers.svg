@@ -13,7 +13,7 @@
 
   <rect class="box" x="70" y="76" width="770" height="60" rx="6" fill="#E0F2FE"/>
   <text class="name" x="86" y="111">Output and extras</text>
-  <text class="pkg" x="236" y="101">visualization, fileio, prescription, iso10110, samples, ml, design, mcp</text>
+  <text class="pkg" x="236" y="101">visualization, fileio, prescription, samples, ml, design, mcp</text>
   <text class="pkg" x="236" y="121">nonsequential (a separate engine)</text>
 
   <rect class="box" x="70" y="144" width="770" height="44" rx="6" fill="#E0F2FE"/>
@@ -22,11 +22,11 @@
 
   <rect class="box" x="70" y="196" width="770" height="44" rx="6" fill="#E0F2FE"/>
   <text class="name" x="86" y="223">Optimization</text>
-  <text class="pkg" x="236" y="223">optimization, thin_film</text>
+  <text class="pkg" x="236" y="223">optimization</text>
 
   <rect class="box" x="70" y="248" width="770" height="44" rx="6" fill="#E0F2FE"/>
   <text class="name" x="86" y="275">Analysis</text>
-  <text class="pkg" x="236" y="275">analysis, wavefront, psf, mtf, physical_optics, multiconfig, diagnostics</text>
+  <text class="pkg" x="236" y="275">analysis, wavefront, psf, mtf, physical_optics, multiconfig, diagnostics, iso10110</text>
 
   <rect class="box" x="70" y="300" width="770" height="60" rx="6" fill="#BAE6FD"/>
   <text class="name" x="86" y="335">System</text>
@@ -37,7 +37,7 @@
   <text class="name" x="86" y="413">Building blocks</text>
   <text class="pkg" x="236" y="393">geometries, materials, coatings, interactions, propagation, rays</text>
   <text class="pkg" x="236" y="413">fields, wavelength, aperture, physical_apertures, distribution, apodization</text>
-  <text class="pkg" x="236" y="433">coordinate_system, phase, zernike, jones, scatter, environment</text>
+  <text class="pkg" x="236" y="433">coordinate_system, phase, zernike, jones, scatter, environment, colorimetry</text>
 
   <rect class="box" x="70" y="456" width="770" height="60" rx="6" fill="#E2E8F0"/>
   <text class="name" x="86" y="491">Foundation</text>
@@ -47,5 +47,5 @@
   <line x1="36" y1="20" x2="36" y2="506" stroke="#64748B" stroke-width="2"/>
   <path d="M30,504 L36,516 L42,504 Z" fill="#64748B"/>
   <text x="24" y="268" fill="#334155" font-size="13" text-anchor="middle" transform="rotate(-90 24 268)">imports go down only</text>
-  <text class="pkg" x="70" y="544">Modules in one layer may import each other.</text>
+  <text class="pkg" x="70" y="544">Modules in one layer may import each other. thin_film spans three layers: building blocks, optimization and tolerancing.</text>
 </svg>

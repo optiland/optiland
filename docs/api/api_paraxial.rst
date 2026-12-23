@@ -21,7 +21,7 @@ object-space quantities are measured relative to the first physical surface
   ``2`` denotes image space.
 
 When the entrance pupil is needed on the same axial coordinate as surface
-positions — for instance to compare it against object or surface positions —
+positions (for instance to compare it against object or surface positions)
 use :py:meth:`~paraxial.Paraxial.entrance_pupil_axial_position`, which
 re-anchors ``EPL()`` in one place (``entrance_pupil_z`` is its deprecated
 legacy alias). Internally, every ray-aiming, ray-tracing, and aperture

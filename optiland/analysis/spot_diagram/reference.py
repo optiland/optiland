@@ -111,7 +111,7 @@ class ChiefRayReference(SpotReferenceStrategy):
         coordinates: str,
     ) -> list[tuple[BEArray, BEArray]]:
         """Computes centers from chief ray (Px=0, Py=0) intersections."""
-        from optiland.visualization.system.utils import transform
+        from optiland.coordinate_system import transform
 
         centers = []
         for H_x, H_y in fields:

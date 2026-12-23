@@ -17,11 +17,7 @@ A geometry is defined by:
   - Rotation: `rx`, `ry`, `rz` (Euler angles or equivalent rotation representation)
   - Reference Coordinate System: Enables nested or relative transformations.
 
-- **Geometry-Specific Parameters**: Additional attributes tailored to the surface type. For example:
-
-- **StandardGeometry**: This class in `standard.py` handles spherical and conic surfaces.
-- **Aspheric Geometries**: Implemented in `even_asphere.py` and `odd_asphere.py`.
-  - **Custom Geometries**: User-defined parameters. This flexibility allows for a wide range of surface shapes, including freeforms.
+- **Geometry-Specific Parameters**: The attributes that describe the shape, such as the radius and conic constant of a ``StandardGeometry`` or the coefficients of an ``EvenAsphere``.
 
 .. note::
     Geometries are defined in their local coordinate systems. They are then transformed based on their `CoordinateSystem` argument, which specifies their position and orientation in the global coordinate space.
@@ -116,7 +112,7 @@ synchronization around the timed operation.
 Supported Geometry Types
 ------------------------
 
-Optiland includes a wide range of built-in geometries:
+The built-in geometries are:
 
 - **Standard**: Handles spherical and conic surfaces.
 - **Planes**: Flat surfaces with infinite or finite extent.
@@ -127,22 +123,11 @@ Optiland includes a wide range of built-in geometries:
 - **PlaneGrating and StandardGrating**: Surfaces with diffraction gratings.
 - **Polynomial and Chebyshev**: Useful for advanced freeform optical systems.
 - **Zernike Surfaces**: Represented by Zernike polynomials. For a detailed mathematical description of the Zernike geometry, see the `Zernike Geometry Mathematics Reference <https://github.com/optiland/optiland/blob/master/docs/references/zernike_description.md>`_.
-- **Forbes Surfaces**: As described in the corresponding `Forbes Surface` gallery example, these surfaces are defined following the convention by the papers: [1] G. W. Forbes, “Manufacturability estimates for optical aspheres,” Opt. Express 19(10), 9923–9941 (2011) and [2] G. W. Forbes, "Characterizing the shape of freeform optics," Opt. Express 20, 2483-2499 (2012). The `qpoly.py` module in `optiland\geometries\forbes` was adapted from the implementation in the `prysm <https://github.com/brandondube/prysm?tab=readme-ov-file>` package.
-- **NURBS**: Non-Uniform Rational B-Splines for highly flexible freeform surfaces. See the NURBS Freeform Optics gallery example (:ref:`gallery_freeforms`) for usage.
+- **Forbes Surfaces**: Q-type aspheres (``forbes_qbfs``) and freeforms (``forbes_q2d``), following G. W. Forbes, "Manufacturability estimates for optical aspheres," Opt. Express 19(10), 9923–9941 (2011) and G. W. Forbes, "Characterizing the shape of freeform optics," Opt. Express 20, 2483–2499 (2012). See the :doc:`gallery example </gallery/freeform/forbes_surface>`. The ``qpoly.py`` module in ``optiland/geometries/forbes`` was adapted from the `prysm <https://github.com/brandondube/prysm>`_ package.
+- **Grid Sag**: A sag map sampled on a regular grid.
+- **B-Spline Sag**: ``BSplineSagGeometry``, a sag surface defined by B-spline coefficients. It has no ``surface_type`` name yet and is mainly used for freeform optimization in the non-sequential engine (:doc:`example </gallery/nonsequential/caustic_freeform>`).
+- **NURBS**: Non-Uniform Rational B-Splines for freeform surfaces. See the NURBS Freeform Optics gallery example (:ref:`gallery_freeforms`) for usage.
 - **Custom Geometries**: Users can easily extend the framework by subclassing the `BaseGeometry` (analytical geometries) or `NewtonRaphsonGeometry` (iterative geometries) classes.
-
-Extensibility
--------------
-
-Adding new geometries is straightforward:
-
-1. Subclass the `BaseGeometry` base class or the `NewtonRaphsonGeometry` class.
-2. For `BaseGeometry` implement the `distance(rays)`, `sag(x, y)` and `surface_normal(rays)` methods. For `NewtonRaphsonGeometry` implement the `sag(x, y)` and `_surface_normal(x, y)` methods.
-3. Optionally, define additional parameters in the constructor for the geometry's specific shape.
-
-
-.. tip::
-   See the **Surface Overview** section for how geometries integrate with surfaces.
 
 How to Extend This
 ------------------

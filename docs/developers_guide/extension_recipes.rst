@@ -64,12 +64,19 @@ loads again. ``BaseGeometry.from_dict`` finds the class by its name and calls it
 
 - ``optiland/surfaces/factories/geometry_configs.py``: add a ``GeometryConfig`` dataclass
   with the accepted arguments and a ``surface_type`` class variable. It registers itself.
+- ``optiland/surfaces/factories/geometry_descriptors.py``: add a ``GeometryDescriptor``
+  and set it as ``descriptor`` on that dataclass. It names the parameters, the
+  coefficients and the start values of the type. The GUI reads all of these from it, so
+  the type needs no edit in ``optiland_gui``. Only a new way to store coefficients
+  needs an entry in ``optiland_gui/services/coefficient_layouts.py``. A type without a
+  descriptor shows a radius, a conic and, if its geometry has them, the grating values
+  and the normalization radius.
 - ``optiland/surfaces/factories/geometry_factory.py``: add a ``_create_my_geometry``
   function and its ``geometry_mapper`` entry.
 - ``optiland/_types.py``: add the string to the surface type literal.
 
 A geometry in a separate package calls ``GeometryFactory.register`` instead (see
-``optiland/plugins.py``).
+``optiland/plugins.py``). Its configuration class can have a ``descriptor`` too.
 
 **Step 6:** Add tests in ``tests/test_geometries/test_my_geometry.py`` using both backends.
 
@@ -82,15 +89,6 @@ geometry types itself, so a type that it does not know is missing there.
 
    * - Place
      - Needed for
-   * - ``optiland_gui/services/surface_service.py``:
-       ``AVAILABLE_SURFACE_TYPES``, ``EXTRA_PARAM_MAP`` and the branches on
-       ``surface_type``
-     - Choosing the type and editing its parameters in the GUI
-   * - ``optiland_gui/services/surface_types.py``: the ``_*_kwargs`` builders and
-       ``_GEOMETRY_TYPES``
-     - Changing a surface to or from the type in the GUI
-   * - ``optiland_gui/services/surface_parameters.py``
-     - Parameter rows of the GUI surface inspector
    * - ``optiland/fileio/zemax/``, ``codev/``, ``oslo/``
      - Import from and export to these formats
    * - ``optiland/iso10110/_geometry.py``
@@ -178,7 +176,7 @@ If you only need to define a sag function and let Newton-Raphson handle the inte
            ...
 
        def _surface_normal(self, x, y):
-           # return (nx, ny, nz) at (x, y) — used internally
+           # return (nx, ny, nz) at (x, y), used internally
            ...
 
 **Step 2 onward:** Same as Recipe 1, steps 3-5.
@@ -257,7 +255,7 @@ subclass ``ToleranceType`` in ``optiland/tolerancing/registry.py``, implement ``
 :doc:`tolerancing_framework`. The steps below cover the lower-level perturbations.
 
 **Step 1:** Optiland's ``Perturbation`` class (``optiland/tolerancing/perturbation.py``) is not
-subclassed per error type — it wraps an existing optimization ``Variable`` (selected by a
+subclassed per error type: it wraps an existing optimization ``Variable`` (selected by a
 ``variable_type`` string, e.g. ``"radius"``) and draws new values from a ``sampler``. To model a
 new *kind* of randomization, subclass ``BaseSampler`` and implement ``sample()``:
 
@@ -274,7 +272,7 @@ new *kind* of randomization, subclass ``BaseSampler`` and implement ``sample()``
            ...
 
 If instead you need to perturb a parameter that has no existing optimization variable, add a new
-variable type via ``VariableBehavior``/``Variable`` (see :doc:`optimization_framework`) — the
+variable type via ``VariableBehavior``/``Variable`` (see :doc:`optimization_framework`); the
 tolerancing framework reuses that system directly.
 
 **Step 2:** Register the perturbation on a ``Tolerancing`` instance:

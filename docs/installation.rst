@@ -84,6 +84,26 @@ Once PyTorch is installed, switch backends in your code:
    be.set_backend("torch")
    be.set_device("cuda")   # or "cpu"
 
+Fast non-sequential tracing with Dr.Jit
+---------------------------------------
+
+The separate package `optiland-drjit <https://github.com/optiland/optiland-drjit>`_
+traces non-sequential scenes on an NVIDIA GPU, or on the CPU through LLVM:
+
+.. code-block:: console
+
+   pip install optiland-drjit
+
+Existing scenes need no change. Choose the backend when you trace:
+
+.. code-block:: python
+
+   result = scene.trace(num_rays=10_000_000, backend="drjit")
+
+``backend="auto"`` uses the plugin where it supports the scene, and Optiland's
+own engine otherwise. The CPU target needs the LLVM shared library. The README
+of the package lists what is supported.
+
 Installing from source
 ----------------------
 

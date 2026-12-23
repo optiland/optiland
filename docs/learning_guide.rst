@@ -203,12 +203,12 @@ These are exploratory examples rather than production recipes.
 .. toctree::
    :maxdepth: 1
 
-   Tutorial 9a: Predicting Lens Performance (RMS Spot Size) Using Random Forest <examples/Tutorial_9a_Predicting_Lens_Performance_with_Random_Forest>
-   Tutorial 9b: Classifying and Predicting Ray Path Failures with Machine Learning <examples/Tutorial_9b_Classifying_Ray_Path_Failures_with_Machine_Learning>
-   Tutorial 9c: Building a Deep Learning Neural Network Surrogate for Double Gauss Ray Tracing <examples/Tutorial_9c_Deep_Learning_Surrogate_for_Double_Gauss_Ray_Tracing>
-   Tutorial 9d: Optimizing Aspheric Singlet Lenses using Reinforcement Learning <examples/Tutorial_9d_Optimizing_Aspheric_Singlets_via_Reinforcement_Learning>
-   Tutorial 9e: Wavefront Map Super-Resolution Using Generative Adversarial Networks (SR-GAN) <examples/Tutorial_9e_Wavefront_Super_Resolution_via_Generative_Adversarial_Networks>
-   Tutorial 9f: Predicting Physical Lens Misalignments from Optical Spot Diagrams <examples/Tutorial_9f_Predicting_Physical_Lens_Misalignments_from_Spot_Diagrams>
+   Tutorial 9a: Predicting RMS Spot Size with a Random Forest <examples/Tutorial_9a_Predicting_Lens_Performance_with_Random_Forest>
+   Tutorial 9b: Classifying Ray Path Failures <examples/Tutorial_9b_Classifying_Ray_Path_Failures_with_Machine_Learning>
+   Tutorial 9c: A Neural Network Surrogate for Ray Tracing <examples/Tutorial_9c_Deep_Learning_Surrogate_for_Double_Gauss_Ray_Tracing>
+   Tutorial 9d: Optimizing Aspheric Singlets with Reinforcement Learning <examples/Tutorial_9d_Optimizing_Aspheric_Singlets_via_Reinforcement_Learning>
+   Tutorial 9e: Wavefront Super-Resolution with a GAN <examples/Tutorial_9e_Wavefront_Super_Resolution_via_Generative_Adversarial_Networks>
+   Tutorial 9f: Predicting Lens Misalignments <examples/Tutorial_9f_Predicting_Physical_Lens_Misalignments_from_Spot_Diagrams>
 
 
 10. Non-Sequential & Illumination :bdg-secondary:`elective`
@@ -219,8 +219,8 @@ These are exploratory examples rather than production recipes.
 Optiland's differentiable **non-sequential (NSQ)** engine handles illumination
 design, stray light, ghost analysis and non-imaging optics, where light moves
 freely through a 3-D scene instead of following a fixed list of surfaces.
-Start with the on-ramp tutorial below, then continue with the 11-notebook
-gallery deep dive (sources, components, detectors, scattering, diagnostics,
+Start with the on-ramp tutorial below, then continue with the
+non-sequential gallery (sources, components, detectors, scattering, diagnostics,
 multi-source illumination, stray light, reflective systems, advanced topics
 and differentiable optimization).
 
@@ -229,7 +229,7 @@ and differentiable optimization).
 
    Tutorial 10a: Non-Sequential & Illumination <examples/Tutorial_10a_Non_Sequential_and_Illumination>
 
-* :ref:`NSQ gallery deep dive (notebooks 01-11) <gallery_nonsequential>`
+* :ref:`NSQ gallery deep dive (13 notebooks) <gallery_nonsequential>`
 * :ref:`NSQ limitations and roadmap <nsq_limitations_and_roadmap>`
 
 

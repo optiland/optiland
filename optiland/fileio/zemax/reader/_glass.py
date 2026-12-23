@@ -27,6 +27,10 @@ from optiland.materials.registry import MaterialRegistry
 # comparison against the Nd recorded on a GLAS line.
 _WL_D = 0.5875618
 
+# The nd and vd OpticStudio writes beside the name of a catalog glass, whatever the
+# glass is (N-BK7 too), so they say nothing about it.
+_PLACEHOLDER_ND_VD = (1.5, 40.0)
+
 # A six-digit MIL glass number, e.g. 517642 or 517.642: nd 1.517, vd 64.2.
 _MIL_NUMBER = re.compile(r"(\d{3})\.?(\d{3})")
 
@@ -116,6 +120,18 @@ def catalog_candidates(name: str, catalogs: GlassCatalogs) -> list[BaseMaterial]
     return candidates
 
 
+def is_placeholder(surf: dict[str, Any]) -> bool:
+    """Whether the GLAS line holds OpticStudio's placeholder instead of nd/vd.
+
+    Args:
+        surf: The raw surface data with the GLAS line's index and abbe.
+
+    Returns:
+        True for nd = 1.5 and vd = 40.
+    """
+    return (surf.get("index"), surf.get("abbe")) == _PLACEHOLDER_ND_VD
+
+
 def model_glass_values(
     name: str, surf: dict[str, Any]
 ) -> tuple[float | None, float | None, bool]:
@@ -150,8 +166,9 @@ def closest_to_line(
     A name can exist in several declared catalogs (e.g. "F2" in Schott
     and Hikari), and a .zmx file lists catalogs only once for the whole
     file. The nd/vd that OpticStudio and the writer store on the GLAS line
-    identify which one a surface used. Without nd/vd, or on a tie, the
-    first catalog in GCAT order wins.
+    identify which one a surface used. Without nd/vd (or with OpticStudio's
+    placeholder, see ``is_placeholder``), or on a tie, the first catalog in
+    GCAT order wins.
 
     Args:
         candidates: The materials sharing the glass name, in GCAT order.

@@ -28,7 +28,7 @@ def test_invalid_candidate_keeps_document_history_path_and_modified(
     def invalid(*args, **kwargs):
         raise ValueError("candidate validation failed")
 
-    monkeypatch.setattr(connector, "_initialize_optic_structure", invalid)
+    monkeypatch.setattr(connector.document, "initialize", invalid)
     argument = (
         minimal_optic if method == "load_from_object" else str(tmp_path / "input.zmx")
     )

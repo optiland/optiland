@@ -218,27 +218,24 @@ name = "Core layers"
 type = "layers"
 containers = ["optiland"]
 exhaustive = true
+# thin_film spans three layers, so its modules are placed one by one. The package
+# itself has no layer. Its __init__ is checked through coatings, which imports it.
+exhaustive_ignores = ["thin_film"]
 # Highest layer first. " : " lets the modules of one layer import each other.
 layers = [
     "__main__",
     "_cli",
-    "visualization : iso10110 : prescription : fileio : samples : ml : design : mcp : nonsequential",
-    "tolerancing",
-    "optimization : thin_film",
-    "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics",
+    "visualization : prescription : fileio : samples : ml : design : mcp : nonsequential",
+    "tolerancing : thin_film.tolerancing",
+    "optimization : thin_film.optimization",
+    "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics : iso10110",
     "surfaces : raytrace : paraxial : aberrations : optic : pickup : solves : sources : sequences",
-    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment",
+    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment : colorimetry : thin_film.analysis : thin_film.core : thin_film.layer : thin_film.stack",
     "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
 ]
+# Methods that draw. They are public API and must reach up to the viewers, so
+# these entries stay.
 ignored_imports = [
-    "optiland.analysis.footprint -> optiland.visualization.system.utils",
-    "optiland.analysis.irradiance -> optiland.visualization.system.utils",
-    "optiland.analysis.lateral_color -> optiland.visualization.system.utils",
-    "optiland.analysis.spot_diagram.core -> optiland.visualization.system.utils",
-    "optiland.analysis.spot_diagram.reference -> optiland.visualization.system.utils",
-    "optiland.coatings -> optiland.thin_film",
-    "optiland.coatings -> optiland.thin_film.core",
-    "optiland.jones -> optiland.thin_film.core",
     "optiland.multiconfig.multi_configuration -> optiland.visualization",
     "optiland.multiconfig.multi_configuration -> optiland.visualization.themes",
     "optiland.optic.extended_source_optic -> optiland.visualization.system.rays",
@@ -246,24 +243,20 @@ ignored_imports = [
     "optiland.optic.extended_source_optic -> optiland.visualization.themes",
     "optiland.optic.optic -> optiland.visualization",
     "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
-    "optiland.propagation.base -> optiland.surfaces.standard_surface",
-    "optiland.propagation.grin -> optiland.surfaces.standard_surface",
-    "optiland.psf.huygens_fresnel -> optiland.visualization.system.utils",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.asphere_coeff",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.conic",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.index",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.material",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.polynomial_coeff",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.radius",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.reciprocal_radius",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.thickness",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.variable",
-    "optiland.raytrace.partial_trace -> optiland.optimization.variable.zernike_coeff",
     "optiland.sources.visualization -> optiland.visualization.base",
-    "optiland.thin_film.tolerancing.monte_carlo -> optiland.tolerancing._plotting",
-    "optiland.thin_film.tolerancing.sensitivity_analysis -> optiland.tolerancing._plotting",
-    "optiland.thin_film.tolerancing.sensitivity_analysis -> optiland.tolerancing.perturbation",
-    "optiland.tolerancing.iso10110_bridge -> optiland.iso10110.elements",
+]
+
+[[tool.importlinter.contracts]]
+name = "Thin film layers"
+type = "layers"
+containers = ["optiland.thin_film"]
+# Fails on a new thin_film module: add it here and to "Core layers".
+exhaustive = true
+layers = [
+    "tolerancing",
+    "optimization",
+    "analysis : stack",
+    "core : layer",
 ]
 
 [[tool.importlinter.contracts]]

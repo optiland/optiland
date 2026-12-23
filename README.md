@@ -100,7 +100,7 @@ Optiland is developed in the open by optical engineers, researchers and students
 
 - **Starting points:** generate ranked lens starting points from F/#, field and focal length with [protolens](https://github.com/optiland/protolens) (`optiland[design]`).
 - **Modeling:** spherical, conic, aspheric, freeform, grating and phase surfaces, refractive or reflective.
-- **Ray tracing:** paraxial and real rays, with polarization, birefringence and thin-film coatings.
+- **Ray tracing:** paraxial and real rays, with polarization and thin-film coatings.
 - **Non-sequential (pre-release):** differentiable illumination, stray-light and ghost analysis.
 - **Multi-sequence (beta):** ghost paths, reverse traces and sub-component views over the same surfaces.
 - **Analysis:** spot diagrams, ray fans, wavefront maps, Zernike fits, PSF, MTF, distortion and more.
@@ -211,7 +211,8 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
   - [ ] GUI integration
   - [ ] Volumetric scattering (beyond the Beer–Lambert absorption already implemented)
   - [ ] Polarization (Stokes through Fresnel)
-  - [ ] Dr.Jit / Mitsuba 3 / OptiX backend
+  - [x] Dr.Jit GPU/CPU backend, as the separate package [optiland-drjit](https://github.com/optiland/optiland-drjit)
+  - [ ] Mitsuba 3 / OptiX backend
 - [x] **Multi-Sequence Ray Tracing** (beta) - ghost paths, reverse traces, and sub-component views as alternate traversal orders over the same surfaces. Per-sequence first-order analysis, a visualization overlay, and a ghost-enumeration helper are follow-ups.
 - [x] **Scalar Physical Optics** (Gaussian beams, angular spectrum propagation)
   - [ ] Physical optics propagation through full systems (diffraction, beam clipping)

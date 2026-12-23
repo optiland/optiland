@@ -299,3 +299,17 @@ each boundary for refraction, paraxial transfer and drawn path samples (see
 test for GRIN. A spatial law attached to the default homogeneous propagator is
 not a supported GRIN configuration, and homogeneous-only exporters reject
 custom propagation.
+
+Derivation of the glass models
+------------------------------
+
+These notebooks derive the dispersion models behind ``AbbeMaterial`` and
+``ModelMaterial``, including the fits to catalog glasses. They are background
+reading: you do not need them to use either class.
+
+.. toctree::
+   :maxdepth: 1
+
+   AbbeMaterial: statistical dispersion model <../references/AbbeMaterial_Model_Building>
+   ModelMaterial: visible dispersion <../references/Visible_Routing>
+   ModelMaterial: infrared partial dispersion <../references/IR_Routing>

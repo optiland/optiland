@@ -12,15 +12,18 @@ from optiland_gui.services.optimization_service import OptimizationService
 @pytest.fixture()
 def mock_connector(minimal_optic):
     conn = MagicMock()
-    conn._optic = minimal_optic
-    conn._capture_optic_state.return_value = {}
-    conn._undo_redo_manager = MagicMock()
+    conn.optic = minimal_optic
+    conn.capture.return_value = {}
     return conn
 
 
 @pytest.fixture()
 def service(mock_connector):
-    return OptimizationService(mock_connector)
+    return OptimizationService(
+        mock_connector,
+        mock_connector.calculation_jobs,
+        lambda *args: mock_connector.toast_manager.notify(*args),
+    )
 
 
 class TestOptimizationService:
