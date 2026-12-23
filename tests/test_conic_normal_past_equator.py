@@ -15,6 +15,7 @@ import pytest
 import optiland.backend as be
 import optiland.surfaces._chunked_trace as chunked
 import optiland.surfaces._trace_plan as plan
+from optiland.backend.numpy_backend import _trace_kernel as kernel
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries import EvenAsphere, SagErrorGeometry, StandardGeometry
 from optiland.materials import IdealMaterial
@@ -180,6 +181,30 @@ def test_sag_error_base_normals_use_the_sag_sheet(set_test_backend: None) -> Non
     for coefficients in (np.zeros(9), np.eye(9)[4] * 1e-9):
         geometry = SagErrorGeometry(base, be.array(coefficients), 5.0)
         assert_allclose(_np(geometry._surface_normal(x, y)), want, rtol=0, atol=1e-7)
+
+
+@pytest.mark.parametrize("compiled", [True, False], ids=["compiled", "python"])
+@pytest.mark.parametrize("radius", [5.0, -5.0])
+def test_kernel_normal_function(compiled: bool, radius: float) -> None:
+    """``_conic_normal`` of the kernel gives ``StandardGeometry.surface_normal``.
+
+    It runs compiled and as the Python function that numba compiles, which is the
+    only one of the two that a debugger or the coverage tool can follow.
+    """
+    be.set_backend("numpy")
+    k = 0.5
+    points = _ellipsoid_points(radius, k, THETAS, np.deg2rad(33.0))
+    row = np.zeros(1 + max(kernel.RADIUS, kernel.ONE_PLUS_K, kernel.RADIUS_SQUARED))
+    row[kernel.RADIUS] = radius
+    row[kernel.ONE_PLUS_K] = 1 + k
+    row[kernel.RADIUS_SQUARED] = radius * radius
+    normal = tuple(np.empty_like(THETAS) for _ in range(3))
+    function = kernel._conic_normal
+    (function if compiled else function.py_func)(points, normal, row, THETAS.size)
+    geometry = StandardGeometry(CoordinateSystem(), radius=radius, conic=k)
+    want = geometry.surface_normal(_rays(*points, *np.ones((5, THETAS.size))))
+    assert_allclose(np.stack(normal), _np(want), rtol=0, atol=1e-12)
+    assert np.any(normal[2] > 0) and np.any(normal[2] < 0)
 
 
 def _kernel_and_generic(monkeypatch: pytest.MonkeyPatch, build, make_rays) -> tuple:
