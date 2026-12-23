@@ -3,7 +3,7 @@
 Extension Recipes
 =================
 
-Step-by-step recipes for the 8 most common Optiland contribution scenarios. Each recipe lists the
+Step-by-step recipes for the 9 most common Optiland contribution scenarios. Each recipe lists the
 file to create, what to subclass, which methods to implement, and where to register.
 
 For the full architecture context behind each recipe, follow the cross-links to the relevant
@@ -356,3 +356,51 @@ the component should appear in the standard ``lens.draw()`` output.
 **Step 3:** Add tests in ``tests/test_visualization/``.
 
 See :doc:`visualization_framework` for the full viewer architecture.
+
+----
+
+Recipe 9: Add a Metric for Design Requirements
+------------------------------------------------
+
+**Scenario:** Let a :class:`~optiland.design.LensSpec` put a limit on another quantity of a lens.
+
+**Step 1:** Write a function that takes an optic and the options, and returns one ``Sample`` per
+field, wavelength or surface that it looked at. Use the existing analysis or operand for the
+calculation:
+
+.. code-block:: python
+
+   from optiland.design import Metric, Sample, metric_registry
+   from optiland.optimization.operand.operand import operand_registry
+
+   def pupil_diameter(optic):
+       value = operand_registry.get("XPD")(optic)
+       return [Sample(float(value))]
+
+**Step 2:** Register it. Put the unit in the name if there is one, and list every option with its
+default (``REQUIRED`` if it has none):
+
+.. code-block:: python
+
+   metric_registry.register(
+       Metric(
+           "exit_pupil_mm",
+           "mm",
+           "Paraxial diameter of the exit pupil.",
+           pupil_diameter,
+           options={},
+           label="Exit pupil diameter",
+       )
+   )
+
+For a metric that belongs in Optiland, add the entry to ``optiland/design/_metrics.py`` and to the
+table in :ref:`design_spec_metrics`.
+
+**Step 3:** Return a NaN sample, with the reason in ``detail``, for anything that cannot be
+measured. The report turns it into an ``ERROR``. Never skip such a field: the lens would look
+better than it is.
+
+**Step 4:** Add tests in ``tests/design/test_metrics.py``. Compare the value with its source, and
+test a lens whose rays fail.
+
+See :doc:`../decisions/requirements_as_data` for the reasons behind these rules.

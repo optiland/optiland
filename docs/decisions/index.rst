@@ -30,6 +30,8 @@ page before you propose to change one of these.
      - Another surface order is a set of views, not a second trace loop.
    * - :doc:`nonsequential_scene_ir`
      - The non-sequential engine is separate, and its backends read plain data.
+   * - :doc:`requirements_as_data`
+     - A spec holds limits and gives a verdict; it is not a merit function.
    * - :doc:`gui_worker_processes`
      - Long GUI calculations run in another process.
    * - :doc:`quality_ratchet`
@@ -51,5 +53,6 @@ replaced, say so at the top of its page and link to the new one.
    chief_ray_calibrated_aiming
    sequences_as_views
    nonsequential_scene_ir
+   requirements_as_data
    gui_worker_processes
    quality_ratchet

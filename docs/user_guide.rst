@@ -102,6 +102,13 @@ most.
       Tolerances and their units, compensators, sensitivity, inverse
       sensitivity and Monte Carlo analyses, and ISO 10110 drawings.
 
+   .. grid-item-card:: Design Requirements Guide
+      :link: design_spec_guide
+      :link-type: doc
+
+      State what a lens must achieve, and get a pass or fail verdict with
+      margins for any lens.
+
    .. grid-item-card:: GUI Quickstart
       :link: gui_quickstart
       :link-type: doc
@@ -121,8 +128,8 @@ most.
       :link: command_line
       :link-type: doc
 
-      Show version and backends, check a saved lens file and install the
-      agent skill without opening the GUI.
+      Show version and backends, check a saved lens file, judge it
+      against a spec and install the agent skill without opening the GUI.
 
 .. toctree::
    :hidden:
@@ -148,6 +155,7 @@ most.
    :maxdepth: 1
    :caption: Guides
 
+   design_spec_guide
    optimization_guide
    optimization_merit_constraints
    tolerancing_guide
