@@ -155,6 +155,11 @@ class UndoRedoManager(QObject):
         """
         return self._step("redo", current_state_for_undo)
 
+    @property
+    def depth(self) -> int:
+        """The number of states available to undo."""
+        return len(self._undo_stack)
+
     def can_undo(self) -> bool:
         """Return ``True`` if there are states available to undo."""
         return bool(self._undo_stack)

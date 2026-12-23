@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from optiland.optic import Optic
+    from optiland_gui.services.calculation_jobs import CalculationJobs
+    from optiland_gui.services.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +85,9 @@ class OptimizationService(QObject):
     """Manages definitions and accepts owned candidates on the GUI thread.
 
     Args:
-        connector: The :class:`~optiland_gui.optiland_connector.OptilandConnector`
-            instance that owns this service.
+        document: The open document.
+        jobs: The queue that runs the optimizer.
+        notify: Shows a toast: ``notify(message, severity)``.
     """
 
     progressChanged = Signal(dict)
@@ -99,6 +102,9 @@ class OptimizationService(QObject):
     outcomeChanged = Signal(dict)
     #: The definitions were replaced by a file load, undo or surface remap.
     definitionsRestored = Signal()
+    #: :meth:`remove_variables` dropped entries. The single-entry methods do not
+    #: emit; their caller does.
+    variablesRemoved = Signal()
 
     #: Section of the GUI state saved with the lens.
     name = "optimization"
@@ -253,9 +259,13 @@ class OptimizationService(QObject):
     # Construction
     # ------------------------------------------------------------------
 
-    def __init__(self, connector: object) -> None:
-        super().__init__(connector if isinstance(connector, QObject) else None)
-        self._connector = connector
+    def __init__(
+        self, document: Document, jobs: CalculationJobs, notify: Callable[..., None]
+    ) -> None:
+        super().__init__(document if isinstance(document, QObject) else None)
+        self._document = document
+        self._jobs = jobs
+        self._notify = notify
         self._variables: list[dict] = []
         self._operands: list[dict] = []
         self._optimizer: dict = {"optimizer": None, "settings": {}}
@@ -273,7 +283,6 @@ class OptimizationService(QObject):
         #: Returns the System Viewer's ``num_rays``/``distribution``, so the
         #: live preview draws the same ray set as the layout.
         self.layout_options_provider: Callable[[], dict] | None = None
-        jobs = connector.calculation_jobs
         jobs.progress.connect(self._on_progress)
         jobs.finished.connect(self._on_finished)
         jobs.state_changed.connect(self._on_state_changed)
@@ -469,6 +478,17 @@ class OptimizationService(QObject):
         if 0 <= index < len(self._variables):
             self._variables.pop(index)
 
+    def remove_variables(self, indices: list[int]) -> None:
+        """Remove variables as part of another edit's undo step.
+
+        Args:
+            indices: Zero-based indices, in any order.
+        """
+        for index in sorted(indices, reverse=True):
+            self.remove_variable(index)
+        if indices:
+            self.variablesRemoved.emit()
+
     def get_variables(self) -> list[dict]:
         """Return a shallow copy of the variable list."""
         return list(self._variables)
@@ -504,7 +524,7 @@ class OptimizationService(QObject):
         Returns:
             The current float value, or ``None`` if retrieval fails.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         if optic is None:
             return None
         try:
@@ -641,7 +661,7 @@ class OptimizationService(QObject):
     def _resolve_wavelength(self, wave_val: str | float) -> float | str:
         """Resolve 'primary' to the actual wavelength float."""
         if wave_val == "primary":
-            optic = self._connector._optic
+            optic = self._document.optic
             if optic is not None:
                 return float(optic.primary_wavelength)
         return wave_val
@@ -662,7 +682,7 @@ class OptimizationService(QObject):
 
     def get_operand_current_value(self, op_dict: dict) -> float | None:
         """Read the current physical value for an operand from the live optic."""
-        optic = self._connector._optic
+        optic = self._document.optic
         if optic is None:
             return None
         try:
@@ -793,9 +813,7 @@ class OptimizationService(QObject):
             logger.warning(
                 "OptimizationService: skipping operand %s: %s", od.get("type"), exc
             )
-            tm = getattr(self._connector, "toast_manager", None)
-            if tm:
-                tm.notify(f"Operand '{od.get('type')}' skipped: {exc}", "warning")
+            self._notify(f"Operand '{od.get('type')}' skipped: {exc}", "warning")
 
     # ------------------------------------------------------------------
     # Optimizer catalog
@@ -950,7 +968,7 @@ class OptimizationService(QObject):
             return
 
         self._callbacks = (on_progress, on_finished, on_error)
-        optic = self._connector._optic
+        optic = self._document.optic
         if optic is None:
             self._emit_error("Open an optical system before running optimization.")
             return
@@ -972,7 +990,7 @@ class OptimizationService(QObject):
             except Exception as exc:
                 # The run validates the same definitions and reports the error.
                 logger.debug("OptimizationService: no candidate preview: %s", exc)
-            self._request = self._connector.calculation_jobs.submit(
+            self._request = self._jobs.submit(
                 "optimization",
                 "optiland_gui.services.optimization_jobs:optimize",
                 snapshot,
@@ -987,7 +1005,7 @@ class OptimizationService(QObject):
                     "preview": self._preview_parameters(),
                 },
                 cancel_on_document_change=False,
-                context={"edit_token": self._connector.document_state.edit_token},
+                context={"edit_token": self._document.state.edit_token},
             )
             self.stateChanged.emit("queued")
         except Exception as exc:
@@ -1009,7 +1027,7 @@ class OptimizationService(QObject):
         if self._request is not None:
             self._stopping = True
             self.stateChanged.emit("cancelling")
-            self._connector.calculation_jobs.cancel_target("optimization")
+            self._jobs.cancel_target("optimization")
 
     @Slot(object, str)
     def _on_state_changed(self, request: JobRequest, state: str) -> None:
@@ -1082,9 +1100,8 @@ class OptimizationService(QObject):
             restored, in which case the run has failed.
         """
         current = (
-            self._connector.calculation_jobs.is_current(request)
-            and request.context["edit_token"]
-            == self._connector.document_state.edit_token
+            self._jobs.is_current(request)
+            and request.context["edit_token"] == self._document.state.edit_token
             and self._definitions_match(request)
         )
         if current and data["converged"]:
@@ -1094,7 +1111,7 @@ class OptimizationService(QObject):
                 self._emit_error(f"Could not restore the optimized candidate: {exc}")
                 return None
             self._commit(candidate, pickle.loads(request.snapshot.data))
-            self._applied_edit_token = self._connector.document_state.edit_token
+            self._applied_edit_token = self._document.state.edit_token
             self.outcomeChanged.emit(self._outcome("applied", data))
             return "Optimization converged and was applied."
         self._candidate = data
@@ -1111,10 +1128,8 @@ class OptimizationService(QObject):
         )
 
     def _commit(self, candidate: Optic, previous: dict) -> None:
-        self._connector._optic = candidate
-        self._connector._undo_redo_manager.add_state(previous)
-        self._connector.set_modified(True)
-        self._connector.notify_change("replacement")
+        self._document.optic = candidate
+        self._document.commit(previous, "replacement")
 
     def _outcome(self, state: str, data: dict) -> dict:
         return {
@@ -1140,7 +1155,7 @@ class OptimizationService(QObject):
         """``True`` if the document was edited since the retained run started."""
         return (
             self._candidate is not None
-            and self._connector.document_state.edit_token != self._candidate_edit_token
+            and self._document.state.edit_token != self._candidate_edit_token
         )
 
     @property
@@ -1148,8 +1163,8 @@ class OptimizationService(QObject):
         """``True`` while the last applied result is still the newest edit."""
         return (
             self._applied_edit_token is not None
-            and self._connector.document_state.edit_token == self._applied_edit_token
-            and self._connector._undo_redo_manager.can_undo()
+            and self._document.state.edit_token == self._applied_edit_token
+            and self._document.undo_stack.can_undo()
         )
 
     def apply_candidate(self) -> bool:
@@ -1164,14 +1179,14 @@ class OptimizationService(QObject):
         data = self._candidate
         try:
             candidate = data["candidate"].restore()
-            previous = self._connector._capture_optic_state()
+            previous = self._document.capture()
         except Exception as exc:
             logger.warning("OptimizationService: cannot apply candidate: %s", exc)
             return False
         self._candidate = None
         self.candidateAvailable.emit(False)
         self._commit(candidate, previous)
-        self._applied_edit_token = self._connector.document_state.edit_token
+        self._applied_edit_token = self._document.state.edit_token
         self.outcomeChanged.emit(self._outcome("applied", data))
         return True
 

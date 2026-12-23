@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import pickle
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 import optiland.backend as be
 from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.prepared_optic import PreparedOptic
+
+if TYPE_CHECKING:
+    from optiland_gui.services.calculation_jobs import CalculationJobs
+    from optiland_gui.services.document import Document
 
 
 def wrap_history_state(state: object, gui: dict) -> dict:
@@ -75,40 +80,43 @@ def _same_leaf(first: object, second: object) -> bool:
 
 
 class HistoryService(QObject):
-    """Keep the current design usable while a detached history model is prepared."""
+    """Keep the current design usable while a detached history model is prepared.
+
+    Args:
+        document: The open document.
+        jobs: The queue that prepares the optic of a step.
+    """
 
     state_changed = Signal(bool, str)
     finished = Signal(str, str)
     target = "document-history"
 
-    def __init__(self, connector):
-        super().__init__(connector)
-        self.connector = connector
-        self.jobs = connector.calculation_jobs
+    def __init__(self, document: Document, jobs: CalculationJobs) -> None:
+        super().__init__(document)
+        self.document = document
+        self.jobs = jobs
         self.request = None
         self.busy = False
         self.jobs.finished.connect(self._finished)
 
     def submit(self, direction):
-        manager = self.connector._undo_redo_manager
-        state = manager.peek(direction)
-        if state is None:
+        manager = self.document.undo_stack
+        entry = manager.peek(direction)
+        if entry is None:
             return None
-        optic_state, gui = split_history_state(state)
-        if gui is not None and same_state(
-            optic_state, self.connector._capture_optic_state()
-        ):
-            self._apply_gui_only(direction)
+        before = self.document.capture()
+        if self.document.is_setup_step(entry, before):
+            self._apply_setup_step(direction, before)
             return None
         try:
-            current = OpticSnapshot.capture(self.connector.get_optic())
+            current = OpticSnapshot.capture(self.document.optic)
             snapshot = OpticSnapshot(
-                pickle.dumps(optic_state, protocol=5), current.backend
+                pickle.dumps(split_history_state(entry)[0], protocol=5), current.backend
             )
             context = (
-                self.connector.document_state.edit_token,
+                self.document.state.edit_token,
                 manager.revision,
-                state,
+                entry,
                 direction,
                 pickle.loads(current.data),
             )
@@ -127,12 +135,12 @@ class HistoryService(QObject):
         self.state_changed.emit(True, f"Preparing {direction}…")
         return self.request
 
-    def _apply_gui_only(self, direction: str) -> None:
+    def _apply_setup_step(self, direction: str, current: dict) -> None:
         """Apply a step that leaves the lens alone, without a worker job."""
         if self.request is not None:
             self.request, self.busy = None, False
             self.cancel()
-        self.connector._apply_gui_history(direction)
+        self.document.apply_setup_step(direction, current)
         message = f"{direction.title()} applied"
         self.state_changed.emit(False, message)
         self.finished.emit("succeeded", message)
@@ -147,7 +155,7 @@ class HistoryService(QObject):
             return True
         token, revision, expected, direction, _current = result.request.context
         return (
-            token != self.connector.document_state.edit_token
+            token != self.document.state.edit_token
             or revision != manager.revision
             or manager.peek(direction) is not expected
         )
@@ -159,24 +167,15 @@ class HistoryService(QObject):
         self.request = None
         status, message = result.status, result.error
         if status == "succeeded":
-            _token, _revision, expected, direction, current = result.request.context
-            manager = self.connector._undo_redo_manager
-            if self._is_stale(result, manager):
+            *_, direction, current = result.request.context
+            if self._is_stale(result, self.document.undo_stack):
                 status = "stale"
                 message = "History was not applied because the design changed."
             else:
                 try:
                     if not isinstance(result.data, PreparedOptic):
                         raise ValueError("Invalid prepared history result.")
-                    candidate = result.data.restore()
-                    # No signal dispatch or event processing occurs between the
-                    # ownership check, stack move and owned model assignment.
-                    manager.move(direction, current, notify=False)
-                    self.connector._optic = candidate
-                    self.connector.notify_change("replacement")
-                    self.connector._restore_gui_state(split_history_state(expected)[1])
-                    self.connector.set_modified(True)
-                    manager.emit_availability()
+                    self.document.adopt_step(direction, current, result.data.restore())
                     message = f"{direction.title()} applied"
                 except Exception as exc:
                     status, message = "failed", str(exc)

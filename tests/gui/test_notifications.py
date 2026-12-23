@@ -41,7 +41,7 @@ class TestFileServiceNoQMessageBox:
         original = conn.get_optic()
         token = conn.document_state.edit_token
         capture = MagicMock(side_effect=RuntimeError("capture failed"))
-        monkeypatch.setattr(conn, "_capture_optic_state", capture)
+        monkeypatch.setattr(conn.document, "capture", capture)
         destination = tmp_path / "out.json"
         destination.write_bytes(b"previous valid contents")
 

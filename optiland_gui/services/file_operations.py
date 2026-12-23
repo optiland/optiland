@@ -6,11 +6,17 @@ import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from optiland_gui.services.job_records import BackendConfig
 from optiland_gui.services.prepared_optic import PreparedOptic
+
+if TYPE_CHECKING:
+    from optiland_gui.services.calculation_jobs import CalculationJobs
+    from optiland_gui.services.document import Document
+    from optiland_gui.services.file_service import FileService
 
 
 @dataclass
@@ -30,10 +36,12 @@ class FileOperations(QObject):
     candidate_conflict = Signal(str, str)
     completed = Signal()
 
-    def __init__(self, service, connector):
-        super().__init__(connector)
-        self.service, self.connector = service, connector
-        self.jobs = connector.calculation_jobs
+    def __init__(
+        self, service: FileService, document: Document, jobs: CalculationJobs
+    ) -> None:
+        super().__init__(document)
+        self.service, self.document = service, document
+        self.jobs = jobs
         self._operations = {}
         self._candidate = None
         self._latest_open = None
@@ -54,7 +62,7 @@ class FileOperations(QObject):
             os.path.abspath(path),
             file_format
             or ("zemax" if str(path).lower().endswith(".zmx") else "optiland"),
-            self.connector.document_state.edit_token,
+            self.document.state.edit_token,
         )
         self._latest_open = operation.identifier
         self._operations[operation.identifier] = operation
@@ -105,7 +113,7 @@ class FileOperations(QObject):
             and not self._closing
             and identifier == self._latest_open
         ):
-            if operation.edit_token != self.connector.document_state.edit_token:
+            if operation.edit_token != self.document.state.edit_token:
                 self._candidate = operation, result.data
                 self.candidate_conflict.emit(identifier, operation.path)
             else:
@@ -126,7 +134,7 @@ class FileOperations(QObject):
         if (
             self._closing
             or operation.identifier != self._latest_open
-            or self.connector.document_state.edit_token != expected_edit_token
+            or self.document.state.edit_token != expected_edit_token
         ):
             self._notify(
                 "The current document changed again; "
@@ -140,7 +148,7 @@ class FileOperations(QObject):
             # Install the owned worker model without repeating material lookup,
             # normalization or optical solves on the GUI thread.
             candidate = snapshot.restore()
-            if self.connector.document_state.edit_token != expected_edit_token:
+            if self.document.state.edit_token != expected_edit_token:
                 return False
             native = operation.file_format == "optiland"
             self.service._publish_candidate(

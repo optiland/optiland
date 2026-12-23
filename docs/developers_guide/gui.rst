@@ -66,10 +66,10 @@ Optiland Connector (`optiland_connector.py`)
 
 The `OptilandConnector` is a vital QObject that acts as a bridge between the GUI and the Optiland backend.
 
-*   **`Optic` Object Management**: It holds and manages the instance of the `Optic` class, which represents the current optical system.
+*   **`Optic` Object Management**: `connector.document` is the `Document` (`services/document.py`). It holds the `Optic` that represents the current optical system, the undo history and the "unsaved changes" flag. The connector forwards to it and to the services.
 *   **Signal Emission**: Emits Qt signals when the optical system is loaded (`opticLoaded`), modified (`opticChanged`), or when specific parts like surface data or count change. GUI panels connect to these signals to refresh their views.
 *   **Data Access and Modification**: Provides methods for GUI components to safely access data from the `Optic` object (e.g., `get_surface_data`, `get_column_headers`) and to modify it (e.g., `set_surface_data`, `add_surface`).
-*   **Undo/Redo**: Delegates undo and redo operations to an `UndoRedoManager` instance.
+*   **Undo/Redo**: Delegates undo and redo to the `Document`, which keeps the steps in an `UndoRedoManager`.
 *   **File Operations**: Handles loading and saving of optical systems in Optiland's JSON format.
 
 Core Panels
@@ -403,7 +403,20 @@ Developing for the Optiland GUI generally involves the following:
     *   Use Qt Designer (optional) or create UI elements programmatically.
     *   Employ layouts (QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout) for responsive and well-organized UIs.
     *   Follow existing patterns for styling and theming. New widgets should respect the application's theme.
-4.  **Undo/Redo**: For actions that modify the optical system, ensure they are compatible with the `UndoRedoManager`. This usually involves capturing the state of the `Optic` object before a change and adding it to the undo stack via `OptilandConnector._undo_redo_manager.add_state(old_optic_state_dict)`.
+4.  **Undo/Redo**: For actions that modify the optical system, ensure they are compatible with the `UndoRedoManager`. Capture the state before the change, change the lens, then commit. This records one undo step, sets the modified flag and emits the change signals:
+
+    .. code-block:: python
+
+        document = connector.document
+        before = document.capture()
+        try:
+            document.optic.updater.set_radius(50.0, 1)
+            document.optic.updater.update()
+            document.commit(before, surface_indices=(1,))
+        except Exception:
+            document.restore(before)
+            raise
+
 5.  **Modularity**: Aim to keep panels self-contained and focused on specific functionalities.
 
 **Example Workflow for Adding a New Panel:**

@@ -68,7 +68,10 @@ def test_removing_term_drops_its_variable(qapp, aspheric):
     sp.set_free(aspheric, _descriptor(aspheric, 1, "coeff:2"), True)
     sp.set_free(aspheric, _descriptor(aspheric, 1, "coeff:0"), True)
     assert len(aspheric.get_optimization_variables()) == 2
+    changed = []
+    aspheric.optimizationVariablesChanged.connect(lambda: changed.append(True))
     aspheric.remove_coefficient_term(1)
+    assert changed == [True]
     remaining = aspheric.get_optimization_variables()
     assert [v["coeff_number"] for v in remaining] == [0]
 
