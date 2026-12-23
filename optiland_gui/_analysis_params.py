@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_type_hints
+
+from . import gui_plot_utils
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -100,3 +102,80 @@ def apply_param_overrides(
     if override is None:
         return annotation, default_value
     return override(annotation, default_value)
+
+
+def prepare_param_details(param_name, param_info, default_override=None):
+    """Prepares the label, default value, and annotation for a parameter."""
+    label_text = param_name.replace("_", " ").title() + ":"
+    default_value = (
+        default_override if default_override is not None else param_info.get("default")
+    )
+
+    annotation = resolve_annotation(param_info.get("annotation"), default_value)
+    annotation, default_value = apply_param_overrides(
+        param_name, annotation, default_value
+    )
+    return label_text, default_value, annotation
+
+
+def get_analysis_params(analysis_class):
+    """Gets constructor and view parameters for a given analysis class."""
+    try:
+        module = inspect.getmodule(analysis_class)
+        resolved_hints = get_type_hints(
+            analysis_class.__init__, globalns=getattr(module, "__dict__", None)
+        )
+    except (TypeError, NameError):
+        resolved_hints = {}
+
+    init_params = gui_plot_utils.get_analysis_parameters(analysis_class)
+    for name, info in init_params.items():
+        # Only overwrite with the resolved hint when it was actually resolved;
+        # otherwise keep the raw annotation (may be a forward-ref string).
+        resolved = resolved_hints.get(name)
+        if resolved is not None:
+            info["annotation"] = resolved
+
+    view_params = {}
+    if hasattr(analysis_class, "view") and callable(analysis_class.view):
+        view_sig = inspect.signature(analysis_class.view)
+        view_arg_defaults = {
+            "add_airy_disk": (bool, False),
+            "cmap": (str, "inferno"),
+            "normalize": (bool, True),
+            "cross_section": (str, ""),
+        }
+        for arg, (arg_type, default) in view_arg_defaults.items():
+            if arg in view_sig.parameters and arg not in init_params:
+                view_params[arg] = {"default": default, "annotation": arg_type}
+
+    return init_params, view_params
+
+
+def parse_tuple_str(s, expected_type=float, expected_len=2):
+    if not s or not isinstance(s, str):
+        return None
+    try:
+        parts = tuple(map(expected_type, s.split(",")))
+        return parts if len(parts) == expected_len else None
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_max_freq(text):
+    """Parses an integer frequency, keeping the text when it is not one."""
+    try:
+        return int(text)
+    except (ValueError, TypeError):
+        return text  # Return text on failure
+
+
+def parse_cross_section(text):
+    """Parses a cross-section string (e.g., 'cross-x, 128')."""
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) == 2 and parts[0].lower() in ["cross-x", "cross-y"]:
+        try:
+            return (parts[0].lower(), int(parts[1]))
+        except ValueError:
+            pass  # Fall through to return the original text
+    return text

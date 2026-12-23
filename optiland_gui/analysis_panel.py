@@ -13,13 +13,12 @@ from __future__ import annotations
 import ast
 import contextlib
 import copy
-import inspect
 import json
 import time
 import uuid
 from enum import Enum
 from functools import partial
-from typing import TYPE_CHECKING, Literal, get_args, get_origin, get_type_hints
+from typing import TYPE_CHECKING, Literal, get_args, get_origin
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -87,7 +86,13 @@ from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 
 from . import gui_plot_utils
-from ._analysis_params import apply_param_overrides, resolve_annotation
+from ._analysis_params import (
+    get_analysis_params,
+    parse_cross_section,
+    parse_max_freq,
+    parse_tuple_str,
+    prepare_param_details,
+)
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
 from .services.preferences import Pref, preferences, register_pref
@@ -758,21 +763,6 @@ class AnalysisPanel(QWidget):
             widget = QLineEdit(text)
         return widget
 
-    def _prepare_param_details(self, param_name, param_info, default_override=None):
-        """Prepares the label, default value, and annotation for a parameter."""
-        label_text = param_name.replace("_", " ").title() + ":"
-        default_value = (
-            default_override
-            if default_override is not None
-            else param_info.get("default")
-        )
-
-        annotation = resolve_annotation(param_info.get("annotation"), default_value)
-        annotation, default_value = apply_param_overrides(
-            param_name, annotation, default_value
-        )
-        return label_text, default_value, annotation
-
     def _create_widget_for_param(self, param_name, annotation, default_value):
         """Factory function to create the appropriate widget for a parameter."""
         widget = None
@@ -825,7 +815,7 @@ class AnalysisPanel(QWidget):
         if param_name == "kwargs":
             return
 
-        label_text, default_value, annotation = self._prepare_param_details(
+        label_text, default_value, annotation = prepare_param_details(
             param_name, param_info, default_value_override
         )
         widget = self._create_widget_for_param(param_name, annotation, default_value)
@@ -867,39 +857,6 @@ class AnalysisPanel(QWidget):
         if isinstance(widget, QDoubleSpinBox) and param_name == "pixel_pitch":
             widget.setDecimals(9)
 
-    def _get_analysis_params(self, analysis_class):
-        """Gets constructor and view parameters for a given analysis class."""
-        try:
-            module = inspect.getmodule(analysis_class)
-            resolved_hints = get_type_hints(
-                analysis_class.__init__, globalns=getattr(module, "__dict__", None)
-            )
-        except (TypeError, NameError):
-            resolved_hints = {}
-
-        init_params = gui_plot_utils.get_analysis_parameters(analysis_class)
-        for name, info in init_params.items():
-            # Only overwrite with the resolved hint when it was actually resolved;
-            # otherwise keep the raw annotation (may be a forward-ref string).
-            resolved = resolved_hints.get(name)
-            if resolved is not None:
-                info["annotation"] = resolved
-
-        view_params = {}
-        if hasattr(analysis_class, "view") and callable(analysis_class.view):
-            view_sig = inspect.signature(analysis_class.view)
-            view_arg_defaults = {
-                "add_airy_disk": (bool, False),
-                "cmap": (str, "inferno"),
-                "normalize": (bool, True),
-                "cross_section": (str, ""),
-            }
-            for arg, (arg_type, default) in view_arg_defaults.items():
-                if arg in view_sig.parameters and arg not in init_params:
-                    view_params[arg] = {"default": default, "annotation": arg_type}
-
-        return init_params, view_params
-
     def _update_settings_ui(self, analysis_name: str):
         """Updates the settings panel with widgets for the selected analysis."""
         while self.settings_form_layout.rowCount() > 0:
@@ -911,7 +868,7 @@ class AnalysisPanel(QWidget):
             self.settings_form_layout.addRow(QLabel("No settings available."))
             return
 
-        init_params, view_params = self._get_analysis_params(analysis_class)
+        init_params, view_params = get_analysis_params(analysis_class)
 
         for param_name, param_info in init_params.items():
             self._add_setting_widget(param_name, param_info)
@@ -1762,15 +1719,6 @@ class AnalysisPanel(QWidget):
         is_visible = self.settings_area_widget.isVisible()
         self.settings_area_widget.setVisible(not is_visible)
 
-    def _parse_tuple_str(self, s, expected_type=float, expected_len=2):
-        if not s or not isinstance(s, str):
-            return None
-        try:
-            parts = tuple(map(expected_type, s.split(",")))
-            return parts if len(parts) == expected_len else None
-        except (ValueError, TypeError):
-            return None
-
     def _get_value_from_spinbox(self, widget):
         """Extracts the value from a QSpinBox or QDoubleSpinBox."""
         if widget.property("allowNone") and widget.value() == widget.minimum():
@@ -1808,29 +1756,15 @@ class AnalysisPanel(QWidget):
         if not text:
             return None
         parsers = {
-            "max_freq": self._parse_max_freq,
-            "field": partial(
-                self._parse_tuple_str, expected_type=float, expected_len=2
-            ),
-            "pupil": partial(
-                self._parse_tuple_str, expected_type=float, expected_len=2
-            ),
-            "res": partial(self._parse_tuple_str, expected_type=int, expected_len=2),
-            "px_size": partial(
-                self._parse_tuple_str, expected_type=int, expected_len=2
-            ),
-            "cross_section": self._parse_cross_section,
+            "max_freq": parse_max_freq,
+            "field": partial(parse_tuple_str, expected_type=float, expected_len=2),
+            "pupil": partial(parse_tuple_str, expected_type=float, expected_len=2),
+            "res": partial(parse_tuple_str, expected_type=int, expected_len=2),
+            "px_size": partial(parse_tuple_str, expected_type=int, expected_len=2),
+            "cross_section": parse_cross_section,
         }
         parser = parsers.get(param_name)
         return text if parser is None else parser(text)
-
-    @staticmethod
-    def _parse_max_freq(text):
-        """Parses an integer frequency, keeping the text when it is not one."""
-        try:
-            return int(text)
-        except (ValueError, TypeError):
-            return text  # Return text on failure
 
     def _validate_all_inputs(self):
         """Validates all input widgets in the current settings panel.
@@ -1862,16 +1796,6 @@ class AnalysisPanel(QWidget):
                 if not (-1.0001 <= v <= 1.0001):
                     return f"'{param_name}' coord {v} outside [-1, 1]."
         return None
-
-    def _parse_cross_section(self, text):
-        """Parses a cross-section string (e.g., 'cross-x, 128')."""
-        parts = [p.strip() for p in text.split(",")]
-        if len(parts) == 2 and parts[0].lower() in ["cross-x", "cross-y"]:
-            try:
-                return (parts[0].lower(), int(parts[1]))
-            except ValueError:
-                pass  # Fall through to return the original text
-        return text
 
     @staticmethod
     def _is_optic_valid_for_analysis(optic) -> bool:
