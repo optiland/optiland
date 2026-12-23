@@ -32,6 +32,11 @@ from optiland_gui.services.history_service import (
     split_history_state,
     wrap_history_state,
 )
+from optiland_gui.services.model_initialization import (
+    DEFAULT_WAVELENGTH_UM,
+    create_default_structure,
+    ensure_valid_structure,
+)
 from optiland_gui.services.optimization_service import OptimizationService
 from optiland_gui.services.surface_service import SurfaceService
 from optiland_gui.services.system_service import SystemService
@@ -86,7 +91,7 @@ class OptilandConnector(QObject):
     COL_CONIC = 5
     COL_SEMI_DIAMETER = 6
 
-    DEFAULT_WAVELENGTH_UM = 0.550
+    DEFAULT_WAVELENGTH_UM = DEFAULT_WAVELENGTH_UM
 
     # ------------------------------------------------------------------
     # Construction
@@ -242,54 +247,6 @@ class OptilandConnector(QObject):
     # Internal helpers (shared by services via self._connector)
     # ------------------------------------------------------------------
 
-    def _create_new_optic_structure(self, optic: Optic) -> None:
-        """Populate *optic* with a default 3-surface structure.
-
-        Args:
-            optic: The optic to initialise.
-        """
-        optic.surfaces.clear()
-        optic.wavelengths.wavelengths.clear()
-        optic.surfaces.add(
-            index=0,
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=float("inf"),
-            comment="Object",
-            material="Air",
-        )
-        optic.surfaces.add(
-            index=1,
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=20.0,
-            comment="Stop",
-            material="Air",
-            is_stop=True,
-        )
-        optic.surfaces.add(
-            index=2,
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=0.0,
-            comment="Image",
-            material="Air",
-        )
-        optic.wavelengths.add(self.DEFAULT_WAVELENGTH_UM, is_primary=True, unit="um")
-        optic.fields.set_type("angle")
-        optic.fields.add(y=0)
-        optic.set_aperture("EPD", 10.0)
-
-    def _ensure_valid_optic_structure(self, optic: Optic) -> None:
-        """Ensure a loaded optic has a minimally valid structure.
-
-        Args:
-            optic: The optic to validate and repair if necessary.
-        """
-        from optiland_gui.services.model_initialization import ensure_valid_structure
-
-        ensure_valid_structure(optic, self.DEFAULT_WAVELENGTH_UM)
-
     def _initialize_optic_structure(
         self,
         optic_instance: Optic,
@@ -303,9 +260,9 @@ class OptilandConnector(QObject):
                 created; otherwise the existing structure is validated.
         """
         if is_specific_new_system:
-            self._create_new_optic_structure(optic_instance)
+            create_default_structure(optic_instance)
         else:
-            self._ensure_valid_optic_structure(optic_instance)
+            ensure_valid_structure(optic_instance)
         optic_instance.updater.update()
 
     def _capture_optic_state(self) -> dict:
