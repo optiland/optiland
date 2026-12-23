@@ -41,6 +41,8 @@ The tolerancing framework centers around the following classes:
 
 - **InverseSensitivity**: This class searches, for each tolerance and each side, the largest deviation that keeps chosen operands within an allowed change from their compensated nominal values.
 
+- **AsBuiltMeritBlock**: A residual block for the optimization framework. It turns the tolerances and compensators into the expected square of the as-built RMS wavefront error, from the nominal rays only (see :ref:`tolerancing_as_built`).
+
 - **MonteCarlo**: This class performs stochastic simulations by applying random perturbations to system variables. The results provide insights into the statistical robustness of the design under realistic tolerances. Seeded runs spawn one generator per trial from ``numpy.random.SeedSequence``, which is also what makes a run split over ``workers`` processes equal to a serial run.
 
 Supporting modules: ``tolerancing.registry`` (``ToleranceType`` and ``tolerance_registry``), ``tolerancing.types`` (the built-in types), ``tolerancing.distributions``, ``tolerancing.presets`` (``add_default_tolerances``), ``tolerancing.iso10110_bridge`` and ``tolerancing.compensator`` (``CompensatorOptimizer`` and ``QuickFocusCompensator``). The index and Abbe tolerances wrap the glass in an ``OffsetMaterial`` and the irregularity tolerance wraps the geometry in a ``SagErrorGeometry``, so the nominal objects are never modified.
@@ -98,6 +100,29 @@ deviation is applied in the right order, and ``units`` for result tables:
 
 
    tolerance_registry.register("wedge", WedgeTolerance)
+
+``Tolerancing.rebind()`` takes a changed design as the new nominal by running the
+constructor again with its original arguments. So the constructor must read the nominal state
+from the optic and must not change the optic.
+
+To make the type usable in ``AsBuiltMeritBlock``, also implement ``path_change(path)``: the
+change of the optical path of each ray per unit deviation, to first order. ``path`` is a
+``RayPath`` (``optiland/tolerancing/ray_path.py``) with the nominal rays and the common
+deviations. The wedge above, in degrees, is a rotation about the vertex of its surface:
+
+.. code-block:: python
+
+       def path_change(self, path):
+           number = self.surface_number
+           axis = path.axis(number, "x", tilt_order=True)
+           per_radian = path.rotate(number, number, axis, path.vertex(number))
+           return per_radian * math.pi / 180
+
+This is Fermat's principle: to first order the path does not depend on where the ray goes, so
+a surface point that moves by :math:`\boldsymbol\delta` changes it by
+:math:`(n_1 \mathbf{d}_1 - n_2 \mathbf{d}_2) \cdot \boldsymbol\delta`, with the ray
+directions :math:`\mathbf{d}` before and after the surface. Test a new type against traces of
+the perturbed lens, as ``tests/tolerancing/test_as_built_merit.py`` does.
 
 The new type is then available as ``Tolerancing.add_tolerance("wedge", 0.01,
 surface_number=2)`` and in every analysis. It is placed by ``add_default_tolerances``
