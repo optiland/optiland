@@ -1,6 +1,12 @@
 {
  "exceptions": [
   {
+   "path": "optiland/_cli.py",
+   "metric": "PLC0415",
+   "limit": 11,
+   "reason": "The CLI imports what one subcommand needs inside its handler, so that --help and the other commands do not pay for it; evaluate adds LensSpec and the lens loader."
+  },
+  {
    "path": "optiland/geometries/base.py",
    "metric": "SLF001",
    "limit": 1,

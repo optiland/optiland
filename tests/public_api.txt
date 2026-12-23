@@ -855,6 +855,67 @@ optiland.coordinate_system.CoordinateSystem.y: property (self) | setter (self, v
 optiland.coordinate_system.CoordinateSystem.z: property (self) | setter (self, value)
 optiland.coordinate_system.transform: (x, y, z, surface, is_global=True)
 optiland.database.generate_csv_database.generate_database: (output_file)
+optiland.design.LensSpec: class() dataclass [efl, fno, hfov, max_ttl, min_bfd, efl_tol, fno_tol, requirements]
+optiland.design.LensSpec.__post_init__: (self)
+optiland.design.LensSpec.all_requirements: (self)
+optiland.design.LensSpec.efl: field
+optiland.design.LensSpec.efl_tol: field = 0.01
+optiland.design.LensSpec.evaluate: (self, optic)
+optiland.design.LensSpec.fno: field
+optiland.design.LensSpec.fno_tol: field = 0.02
+optiland.design.LensSpec.from_dict: classmethod (cls, data)
+optiland.design.LensSpec.hfov: field
+optiland.design.LensSpec.load: classmethod (cls, path)
+optiland.design.LensSpec.max_ttl: field = None
+optiland.design.LensSpec.min_bfd: field = None
+optiland.design.LensSpec.require: (self, metric, *, min=None, max=None, **options)
+optiland.design.LensSpec.requirements: field = field(default_factory=list)
+optiland.design.LensSpec.save: (self, path)
+optiland.design.LensSpec.to_dict: (self)
+optiland.design.Metric: class() dataclass(frozen=True) [name, unit, description, measure, options, operands, label]
+optiland.design.Metric.__post_init__: (self)
+optiland.design.Metric.description: field
+optiland.design.Metric.label: field = ''
+optiland.design.Metric.measure: field
+optiland.design.Metric.name: field
+optiland.design.Metric.operands: field = None
+optiland.design.Metric.options: field
+optiland.design.Metric.unit: field
+optiland.design.MetricRegistry: class()
+optiland.design.MetricRegistry.__contains__: (self, name)
+optiland.design.MetricRegistry.__init__: (self)
+optiland.design.MetricRegistry.__iter__: (self)
+optiland.design.MetricRegistry.get: (self, name)
+optiland.design.MetricRegistry.register: (self, metric)
+optiland.design.Requirement: class() dataclass(frozen=True) [metric, min, max, options]
+optiland.design.Requirement.__post_init__: (self)
+optiland.design.Requirement.max: field = None
+optiland.design.Requirement.metric: field
+optiland.design.Requirement.min: field = None
+optiland.design.Requirement.options: field = field(default_factory=dict)
+optiland.design.RequirementResult: class() dataclass(frozen=True) [requirement, unit, status, value, margin, relative_margin, worst, message]
+optiland.design.RequirementResult.margin: field
+optiland.design.RequirementResult.message: field = ''
+optiland.design.RequirementResult.relative_margin: field
+optiland.design.RequirementResult.requirement: field
+optiland.design.RequirementResult.status: field
+optiland.design.RequirementResult.unit: field
+optiland.design.RequirementResult.value: field
+optiland.design.RequirementResult.worst: field
+optiland.design.Sample: class() dataclass(frozen=True) [value, field, wavelength, detail]
+optiland.design.Sample.detail: field = None
+optiland.design.Sample.field: field = None
+optiland.design.Sample.value: field
+optiland.design.Sample.wavelength: field = None
+optiland.design.SpecReport: class(Sequence)
+optiland.design.SpecReport.__getitem__: (self, index) | (self, index) | (self, index)
+optiland.design.SpecReport.__init__: (self, spec, results, diagnostics, optic)
+optiland.design.SpecReport.__len__: (self)
+optiland.design.SpecReport.__str__: (self)
+optiland.design.SpecReport.passed: property (self)
+optiland.design.SpecReport.summary: (self)
+optiland.design.SpecReport.to_dict: (self)
+optiland.design.SpecReport.worst: property (self)
 optiland.design.StartingPoint: class() dataclass [optic, metrics, flags, n_elements, glasses, rank, specs]
 optiland.design.StartingPoint.draw: (self, *args, **kwargs)
 optiland.design.StartingPoint.flags: field
@@ -873,6 +934,10 @@ optiland.design.StartingPoints.__iter__: (self)
 optiland.design.StartingPoints.__len__: (self)
 optiland.design.StartingPoints.__repr__: (self)
 optiland.design.StartingPoints.summary: (self)
+optiland.design.Status: class(Enum)  []
+optiland.design.Status.ERROR: field = 'error'
+optiland.design.Status.FAIL: field = 'fail'
+optiland.design.Status.PASS: field = 'pass'
 optiland.design.starting_points: (fno, hfov, efl, *, n=8, n_elements=None, max_ttl=None, min_bfd=None, catalogs=None, effort='auto', seed=None, device=None)
 optiland.diagnostics.Diagnostic: class() dataclass(frozen=True) [severity, code, message, fix, where, doc_url]
 optiland.diagnostics.DiagnosticReport: class()

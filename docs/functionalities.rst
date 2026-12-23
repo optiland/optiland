@@ -37,6 +37,10 @@ starting lenses from f-number, field and focal length, using the optional
 `protolens <https://github.com/optiland/protolens>`_ model
 (``pip install "optiland[design]"``). See :doc:`api/api_design`.
 
+**Design requirements.** :class:`optiland.design.LensSpec` states what a lens
+must achieve and judges any lens against it, with a margin and the worst field
+for every requirement. See :doc:`design_spec_guide`.
+
 Analysis Tools
 --------------
 

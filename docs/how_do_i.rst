@@ -35,6 +35,8 @@ Build a system
      - :doc:`Tutorial 1e: Design a Doublet End to End <examples/Tutorial_1e_Design_a_Doublet_End_to_End>`
    * - get lens starting points from F/#, field and focal length?
      - :doc:`api/api_design` (``pip install "optiland[design]"``)
+   * - check whether a lens meets its requirements?
+     - ``LensSpec(...).evaluate(lens)``, see :doc:`design_spec_guide`
    * - build a simple singlet?
      - :doc:`gallery/basic_lenses/singlet`
    * - build a cemented doublet?
