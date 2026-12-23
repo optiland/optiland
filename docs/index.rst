@@ -162,12 +162,12 @@ What Optiland does
 .. grid:: 1 1 2 2
    :gutter: 3
 
-   .. grid-item-card:: Validation against OpticStudio and CODE V
+   .. grid-item-card:: Validation against independent references
       :link: validation
       :link-type: doc
 
-      First-order properties, aberrations and real rays compared with
-      commercial tools on four reference systems.
+      Rays, aberrations, PSF and MTF compared with exact solutions, published
+      ray traces, OpticStudio and CODE V, on every change.
 
    .. grid-item-card:: Try Optiland in your browser
       :link: try_it

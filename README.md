@@ -231,7 +231,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 - [ ] **CAD Export** (STEP/IGES solid body generation)
 - [ ] **Interferogram Analysis** (Experimental data import and phase unwrapping)
 - [ ] **Cost Estimator** (Glass density & volume pricing heuristics)
-- [ ] **Automatically checked validation tables** ([#1309](https://github.com/optiland/optiland/issues/1309), reference data collected in [#710](https://github.com/optiland/optiland/issues/710))
+- [x] **Automatically checked validation tables** ([#1309](https://github.com/optiland/optiland/issues/1309), reference data collected in [#710](https://github.com/optiland/optiland/issues/710))
 
 Have an idea that is not listed? Open an issue and let's discuss it.
 
