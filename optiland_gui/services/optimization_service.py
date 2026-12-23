@@ -102,7 +102,8 @@ class OptimizationService(QObject):
     outcomeChanged = Signal(dict)
     #: The definitions were replaced by a file load, undo or surface remap.
     definitionsRestored = Signal()
-    #: A surface edit removed variables that lost their parameter.
+    #: :meth:`remove_variables` dropped entries. The single-entry methods do not
+    #: emit; their caller does.
     variablesRemoved = Signal()
 
     #: Section of the GUI state saved with the lens.
@@ -481,9 +482,9 @@ class OptimizationService(QObject):
         """Remove variables as part of another edit's undo step.
 
         Args:
-            indices: Zero-based indices, highest first.
+            indices: Zero-based indices, in any order.
         """
-        for index in indices:
+        for index in sorted(indices, reverse=True):
             self.remove_variable(index)
         if indices:
             self.variablesRemoved.emit()

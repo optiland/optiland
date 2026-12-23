@@ -6,11 +6,17 @@ import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from optiland_gui.services.job_records import BackendConfig
 from optiland_gui.services.prepared_optic import PreparedOptic
+
+if TYPE_CHECKING:
+    from optiland_gui.services.calculation_jobs import CalculationJobs
+    from optiland_gui.services.document import Document
+    from optiland_gui.services.file_service import FileService
 
 
 @dataclass
@@ -30,7 +36,9 @@ class FileOperations(QObject):
     candidate_conflict = Signal(str, str)
     completed = Signal()
 
-    def __init__(self, service, document, jobs):
+    def __init__(
+        self, service: FileService, document: Document, jobs: CalculationJobs
+    ) -> None:
         super().__init__(document)
         self.service, self.document = service, document
         self.jobs = jobs

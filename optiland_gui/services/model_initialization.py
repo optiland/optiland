@@ -49,7 +49,7 @@ def create_default_structure(optic: Optic) -> None:
     optic.set_aperture("EPD", 10.0)
 
 
-def ensure_valid_structure(optic, default_wavelength=DEFAULT_WAVELENGTH_UM):
+def ensure_valid_structure(optic):
     """Supply the minimal structure expected by existing GUI model services."""
     if optic.surfaces.num_surfaces < 2:
         optic.surfaces.clear()
@@ -70,7 +70,7 @@ def ensure_valid_structure(optic, default_wavelength=DEFAULT_WAVELENGTH_UM):
             material="Air",
         )
     if optic.wavelengths.num_wavelengths == 0:
-        optic.wavelengths.add(default_wavelength, is_primary=True, unit="um")
+        optic.wavelengths.add(DEFAULT_WAVELENGTH_UM, is_primary=True, unit="um")
     elif not any(wavelength.is_primary for wavelength in optic.wavelengths):
         optic.wavelengths.wavelengths[0].is_primary = True
     if optic.aperture is None:

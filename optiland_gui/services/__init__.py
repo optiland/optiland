@@ -2,9 +2,10 @@
 
 This package contains focused service classes extracted from ``OptilandConnector``
 following the single-responsibility principle. Each service handles one domain of
-the GUI's business logic. A service that edits the lens receives the
-:class:`~optiland_gui.services.document.Document` first, then only the other parts it
-uses.
+the GUI's business logic. A service that edits the lens for the connector receives
+the :class:`~optiland_gui.services.document.Document` first, then only the other
+parts it uses. Services that a panel creates, such as ``MaterialsService``, receive
+the connector.
 """
 
 from __future__ import annotations

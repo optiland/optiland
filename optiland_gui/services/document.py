@@ -26,7 +26,7 @@ from optiland_gui.services.history_service import (
 )
 from optiland_gui.services.model_initialization import (
     create_default_structure,
-    ensure_valid_structure,
+    initialize_loaded_optic,
 )
 from optiland_gui.undo_redo_manager import UndoRedoManager
 
@@ -57,6 +57,8 @@ class Document(QObject):
             entries that are preferences, so undo and redo leave them alone.
     """
 
+    # Panels listen to the connector's signals of the same name: these two do not
+    # fire when a script emits on the connector.
     opticLoaded = Signal()
     opticChanged = Signal()
     modifiedStateChanged = Signal(bool)
@@ -201,9 +203,9 @@ class Document(QObject):
         """
         if blank:
             create_default_structure(optic)
+            optic.updater.update()
         else:
-            ensure_valid_structure(optic)
-        optic.updater.update()
+            initialize_loaded_optic(optic)
 
     def capture(self) -> dict:
         """Capture an owned prescription without normalization or optical solves.

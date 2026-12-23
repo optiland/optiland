@@ -10,7 +10,6 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
@@ -34,8 +33,6 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from optiland.optic import Optic
-
-logger = logging.getLogger(__name__)
 
 __all__ = [
     "OptilandConnector",
@@ -201,7 +198,7 @@ class OptilandConnector(QObject):
         return self._optic
 
     # ------------------------------------------------------------------
-    # Internal helpers (shared by services via self._connector)
+    # Kept for panels and tests; new code uses ``self.document``
     # ------------------------------------------------------------------
 
     def _initialize_optic_structure(

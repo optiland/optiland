@@ -69,7 +69,7 @@ The `OptilandConnector` is a vital QObject that acts as a bridge between the GUI
 *   **`Optic` Object Management**: `connector.document` is the `Document` (`services/document.py`). It holds the `Optic` that represents the current optical system, the undo history and the "unsaved changes" flag. The connector forwards to it and to the services.
 *   **Signal Emission**: Emits Qt signals when the optical system is loaded (`opticLoaded`), modified (`opticChanged`), or when specific parts like surface data or count change. GUI panels connect to these signals to refresh their views.
 *   **Data Access and Modification**: Provides methods for GUI components to safely access data from the `Optic` object (e.g., `get_surface_data`, `get_column_headers`) and to modify it (e.g., `set_surface_data`, `add_surface`).
-*   **Undo/Redo**: Delegates undo and redo operations to an `UndoRedoManager` instance.
+*   **Undo/Redo**: Delegates undo and redo to the `Document`, which keeps the steps in an `UndoRedoManager`.
 *   **File Operations**: Handles loading and saving of optical systems in Optiland's JSON format.
 
 Core Panels
@@ -409,9 +409,13 @@ Developing for the Optiland GUI generally involves the following:
 
         document = connector.document
         before = document.capture()
-        document.optic.updater.set_radius(50.0, 1)
-        document.optic.updater.update()
-        document.commit(before, surface_indices=(1,))
+        try:
+            document.optic.updater.set_radius(50.0, 1)
+            document.optic.updater.update()
+            document.commit(before, surface_indices=(1,))
+        except Exception:
+            document.restore(before)
+            raise
 
 5.  **Modularity**: Aim to keep panels self-contained and focused on specific functionalities.
 

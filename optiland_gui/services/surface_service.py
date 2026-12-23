@@ -963,15 +963,11 @@ class SurfaceService:
             return False
         after = {d.key for d in describe_surface(self._document.optic, row)}
         variables = self._optimization.get_variables()
-        stale = sorted(
-            (
-                state.index
-                for d in before
-                if d.key not in after
-                and (state := free_state(variables, d)) is not None
-            ),
-            reverse=True,
-        )
+        stale = [
+            state.index
+            for d in before
+            if d.key not in after and (state := free_state(variables, d)) is not None
+        ]
         # Part of the edit's history step, which already holds the variables.
         self._optimization.remove_variables(stale)
         return True

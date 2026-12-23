@@ -175,7 +175,8 @@ signals.
 
 A change goes one way: a panel calls the connector, a service changes the
 ``Optic`` and commits it to the document, the connector emits a signal, and all
-panels that show that data refresh. Long calculations run in a separate worker process. See :doc:`gui`.
+panels that show that data refresh. Long calculations run in a separate worker
+process. See :doc:`gui`.
 
 A reading order
 ---------------
