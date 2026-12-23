@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from optiland.materials.base import BaseMaterial
 from optiland.prescription._formatting import fmt_float, fmt_infinity, safe_eval
 from optiland.prescription.document import Section, TableBlock, TextBlock
 from optiland.prescription.sections.base import BaseSection
@@ -180,7 +181,7 @@ def _vd_str(surface: Surface) -> str:
         return "—"
     if not hasattr(mat, "abbe"):
         return "—"
-    return safe_eval(lambda: mat.abbe(), infinity=False)
+    return safe_eval(lambda: BaseMaterial._abbe_number(mat), infinity=False)
 
 
 def _semi_aperture_str(surface: Surface) -> str:

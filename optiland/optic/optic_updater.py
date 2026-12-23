@@ -16,10 +16,39 @@ from optiland._suggest import options_hint
 from optiland.apodization import BaseApodization
 from optiland.geometries import StandardGeometry
 from optiland.materials import IdealMaterial
+from optiland.materials.model_material import ModelMaterial
+from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray, ScalarOrArray
     from optiland.materials.base import BaseMaterial
     from optiland.rays import PolarizationState
+
+
+def _scalar_keeping_grad(value: ScalarOrArray) -> float | BEArray:
+    """Convert ``value`` to a float, except for a torch tensor on the torch backend.
+
+    On the torch backend, a torch tensor is returned as a 0-d tensor that stays in
+    the autograd graph, so that the gradient of an optimization variable reaches
+    the material that is built from it. On the NumPy backend, and for every other
+    input, the value is converted with ``float()``, as before.
+
+    Args:
+        value: A number, a 0-d array or a size-1 torch tensor.
+
+    Returns:
+        The value as a float, or as a 0-d tensor when the input is a tensor on the
+        torch backend.
+
+    Raises:
+        RuntimeError: On the torch backend, if a tensor with more than one element
+            is given (the reshape to 0-d fails).
+        TypeError: For any other input that ``float()`` rejects, exactly as before
+            (for example an array with more than one element).
+    """
+    if be.get_backend() == "torch" and be.is_torch_tensor(value):
+        return be.reshape(value, ())
+    return float(value)
 
 
 class OpticUpdater:
@@ -109,17 +138,176 @@ class OpticUpdater:
                 z = z + (t_prev if hasattr(t_prev, "detach") else be.array(t_prev))
                 surfaces[k].geometry.cs.z = be.array(z)
 
-    def set_index(self, value: float, surface_number: int) -> None:
-        """Set the index of refraction of a surface.
+    def _read_dpgf(self, material, surface_number: int) -> float:
+        """
+        Read dPgF value from a material instance.
+        """
+        if hasattr(material, "dPgf"):
+            return float(material.dPgf)  # type: ignore[attr-defined]
+        if hasattr(material, "dPgF"):
+            dpgf_attr = material.dPgF  # type: ignore[attr-defined]
+            if callable(dpgf_attr):
+                dpgf_value = dpgf_attr()
+                if hasattr(dpgf_value, "item"):
+                    return float(dpgf_value.item())  # type: ignore[attr-defined]
+                return float(dpgf_value)  # type: ignore[arg-type]
+            return float(dpgf_attr)
+        return float(self.optic.surfaces.dPgF()[surface_number])
+
+    def _get_material_params(self, surface_number: int) -> dict[str, float | None]:
+        """
+        Get current material parameters for a surface.
+
+        This intentionally reads from the current optic state every call so optimization
+        iterations always update from the latest material state.
+
+        Returns:
+            dict[str, float | None]: A dictionary containing the material parameters:
+                - "nd": Refractive index at d-line (0.5875618 micrometers).
+                - "vd": Abbe number.
+                - "dPgF": deviation of the g–F partial dispersion from the
+                normal-glass line.
+                - "P_ref": Optional reference partial dispersion at lambda_ref.
+                - "lambda_ref": The optional wavelength corresponding to P_ref in um.
+        """
+        material = self.optic.surfaces[surface_number].material_post
+
+        lambda_ref: float | None
+
+        try:
+            primary_wavelength = float(self.optic.primary_wavelength)
+        except ValueError:
+            # lambda_ref only matters for the infrared anchor. Without a primary
+            # wavelength (for example while assembling a prescription) the model
+            # glass uses the visible route, so leave both anchors unset.
+            lambda_ref = None
+        else:
+            # If the primary wavelength is above the maximum visible wavelength, we use
+            # the Infrared Routing. lambda_ref is set to 1.55 micrometers which is
+            # wavelength used to train the infrared regression matrix. Otherwise, we use
+            # the Visible Routing and lambda_ref is set to None.
+            lambda_ref = (
+                ModelMaterial.IR_REF_WTH
+                if primary_wavelength > ModelMaterial.MAX_VISIBLE_WTH
+                else None
+            )
+
+        # Branch for ModelMaterial which has explicit nd, vd, dPgF attributes
+        if isinstance(material, ModelMaterial):
+            nd = _scalar_keeping_grad(material.nd)
+            vd = _scalar_keeping_grad(material.vd)
+            dpgf = self._read_dpgf(material, surface_number)
+
+            if material.p_ref is not None:
+                P_ref = material.p_ref
+                lambda_ref = (
+                    material.lambda_ref
+                    if material.lambda_ref is not None
+                    else ModelMaterial.IR_REF_WTH
+                )
+            elif lambda_ref is None:
+                P_ref = None
+            else:
+                P_ref = float(material.P_ref(wavelength=lambda_ref))
+
+        elif isinstance(material, IdealMaterial):
+            nd = float(be.to_numpy(material.index).item())
+            vd = None
+            dpgf = None
+            P_ref = None
+            lambda_ref = None
+
+        else:  # Fallback to reading from optic if material is not ModelMaterial
+            nd = float(self.optic.surfaces.n(wavelength=0.5875618)[surface_number])
+            vd = float(self.optic.surfaces.abbe()[surface_number])
+            dpgf = float(self.optic.surfaces.dPgF()[surface_number])
+            P_ref = (
+                None
+                if lambda_ref is None
+                else float(be.to_numpy(material.P_ref(wavelength=lambda_ref)).item())
+            )
+
+        return {
+            "nd": nd,
+            "vd": vd,
+            "dPgF": dpgf,
+            "P_ref": P_ref,
+            "lambda_ref": lambda_ref,
+        }
+
+    def set_index(
+        self, value: float, surface_number: int, wavelength: float | None = None
+    ) -> None:
+        """Set the refractive index of a surface.
+
+        With ``wavelength=None`` (the default) the surface's post-material is
+        replaced by a ``ModelMaterial`` anchored at the d-line (0.5875618 um),
+        so the index varies with wavelength according to the material's fitted
+        dispersion, within the model's fit error. The conversion needs an Abbe
+        number: an ``IdealMaterial`` cannot become a ``ModelMaterial``, so such
+        a surface keeps a constant index even on this path.
+
+        Passing ``wavelength`` restores the previous behavior and replaces the
+        post-material with an ``IdealMaterial`` holding a constant index at all
+        wavelengths. The value is only used to select that branch; it is not
+        evaluated as a wavelength, so ``value`` is the index everywhere.
 
         Args:
-            value (float): The new refractive index value.
+            value (float): The new refractive index (dimensionless).
+            surface_number (int): The index of the surface whose *post-material*
+                (material after the surface) will be updated. This also updates
+                the *pre-material* of the subsequent surface.
+            wavelength (float | None): Selects the constant-index
+                (``IdealMaterial``) path when not None; ignored otherwise.
+                Defaults to None.
+
+        See Also:
+            ``ModelMaterial`` and these example notebooks:
+            ``docs/examples/Tutorial_3g_Model_Glass_Nd_Vd_Optimization.ipynb``,
+            ``docs/references/IR_Routing.ipynb``,
+            ``docs/references/Visible_Routing.ipynb``.
+        """
+        params = self._get_material_params(surface_number)
+        # IdealMaterial can not be converted to ModelMaterial
+        if wavelength is None and params["vd"] is not None:
+            new_material = ModelMaterial(
+                nd=_scalar_keeping_grad(value),
+                vd=params["vd"],
+                dPgF=params["dPgF"],
+                P_ref=params.get("P_ref", None),
+                lambda_ref=params.get("lambda_ref", None),
+            )
+            self.set_material(new_material, surface_number)
+            return
+        else:
+            new_material = IdealMaterial(n=_scalar_keeping_grad(value))
+            self.set_material(new_material, surface_number)
+
+    def set_abbe(self, value: float, surface_number: int) -> None:
+        """Set the Abbe number (Vd) of a surface by updating its material.
+
+        Args:
+            value (float): The new Abbe number value.
             surface_number (int): The index of the surface whose *post-material*
                 (material after the surface) will be updated. This also updates
                 the *pre-material* of the subsequent surface.
 
         """
-        new_material = IdealMaterial(n=value, k=0)
+        params = self._get_material_params(surface_number)
+
+        if params["vd"] is None:
+            raise ValueError(
+                f"Surface {surface_number} does not have a defined vd to update. "
+                "Ensure the material is not an IdealMaterial first."
+            )
+
+        new_material = ModelMaterial(
+            nd=params["nd"],
+            vd=_scalar_keeping_grad(value),
+            dPgF=params["dPgF"],
+            P_ref=params.get("P_ref", None),
+            lambda_ref=params.get("lambda_ref", None),
+        )
         self.set_material(new_material, surface_number)
 
     def set_material(self, material: BaseMaterial, surface_number: int) -> None:
@@ -219,6 +407,8 @@ class OpticUpdater:
         for surf_idx in range(num_surfaces):
             surface = self.optic.surfaces[surf_idx]
             surface.geometry.scale(scale_factor)
+            if surface.mirror_thickness is not None:
+                surface.mirror_thickness *= scale_factor
 
             if surf_idx != num_surfaces - 1 and not be.isinf(thicknesses[surf_idx]):
                 self.set_thickness(thicknesses[surf_idx] * scale_factor, surf_idx)
@@ -247,13 +437,14 @@ class OpticUpdater:
         # 1 / cos(tilt) of the paraxial height.
         obliquity = self.optic.surfaces.obliquity
         for k, surface in enumerate(self.optic.surfaces):
-            r_max = (ya[k] + yb[k]) / obliquity[k]
-            if surface.aperture is not None:
-                extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
-                if be.isfinite(be.array(extent_max)):
-                    r_max = be.max(be.array([r_max, extent_max]))
+            if surface.semi_aperture is None or surface.semi_aperture_is_derived:
+                r_max = (ya[k] + yb[k]) / obliquity[k]
+                if surface.aperture is not None:
+                    extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
+                    if be.isfinite(be.array(extent_max)):
+                        r_max = be.max(be.array([r_max, extent_max]))
 
-            surface.set_semi_aperture(r_max=r_max)
+                surface.set_derived_semi_aperture(r_max)
             self.update_normalization(surface)
 
     def update_normalization(self, surface) -> None:
@@ -280,7 +471,7 @@ class OpticUpdater:
 
         if any(
             surface.surface_type
-            in ["chebyshev", "zernike", "forbes_qbfs", "forbes_q2d"]
+            and descriptor_for_type(surface.surface_type).normalized
             for surface in self.optic.surfaces
         ):
             self.update_paraxial()
@@ -303,7 +494,11 @@ class OpticUpdater:
         require_global_z_geometry(self.optic.surfaces, "image_solve")
 
         ya, ua = self.optic.paraxial.marginal_ray()
-        offset = float(ya[-1, 0] / ua[-1, 0])
+        # Moving the image surface slides it along the last gap, so the height
+        # changes at the gap's slope ua[-2]. ua[-1] is the slope after
+        # refraction into the image surface's own material, which differs
+        # whenever that material is not the medium of the last gap.
+        offset = float(ya[-1, 0] / ua[-2, 0])
         surfaces = self.optic.surfaces
         old_z = float(surfaces[-1].geometry.cs.z)
         surfaces[-1].geometry.cs.z = be.array(old_z - offset)
@@ -314,7 +509,8 @@ class OpticUpdater:
     def flip(self):
         """Flips the optical system, reversing the order of surfaces (excluding
         object and image planes), their geometries, and materials. Pickups and
-        solves referencing surface indices are updated accordingly.
+        solves referencing surface indices are updated accordingly; thickness
+        pickups follow gap order.
         The new first optical surface (originally the last) is placed at z=0.0.
         """
         if self.optic.surfaces.num_surfaces < 3:
@@ -338,9 +534,16 @@ class OpticUpdater:
                 return num_surfaces - 1 - old_idx
             return old_idx  # Should not happen if indices are valid
 
+        def remap_gap_func(old_idx):
+            # The gap after surface k moves to n-2-k (SurfaceGroup.flip); object
+            # distance (0) and the gaps from n-2 on stay.
+            if 1 <= old_idx <= num_surfaces - 3:
+                return num_surfaces - 2 - old_idx
+            return old_idx
+
         # 3. Handle Pickups
         if self.optic.pickups and len(self.optic.pickups.pickups) > 0:
-            self.optic.pickups.remap_surface_indices(remap_index_func)
+            self._remap_pickup_indices(remap_index_func, remap_gap_func)
 
         # 4. Handle Solves
         if (
@@ -353,6 +556,25 @@ class OpticUpdater:
 
         # 5. Update Optic instance
         self.update()
+
+    def _remap_pickup_indices(self, remap_index_func, remap_gap_func):
+        """Remaps the source and target indices of all pickups after a flip.
+
+        A thickness pickup refers to the gap after its surface, so it is
+        remapped with ``remap_gap_func``; every other pickup is remapped with
+        ``remap_index_func``.
+
+        Args:
+            remap_index_func (callable): Maps an old surface index to the new one.
+            remap_gap_func (callable): Maps an old gap index to the new one.
+        """
+        for pickup in self.optic.pickups.pickups:
+            if pickup.attr_type == "thickness":
+                func = remap_gap_func
+            else:
+                func = remap_index_func
+            pickup.source_surface_idx = func(pickup.source_surface_idx)
+            pickup.target_surface_idx = func(pickup.target_surface_idx)
 
     def set_apodization(
         self, apodization: BaseApodization | str | dict = None, **kwargs

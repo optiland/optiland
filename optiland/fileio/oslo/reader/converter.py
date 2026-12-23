@@ -7,103 +7,37 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import cmath
 import math
+import re
 import warnings
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.coatings import CartesianJonesCoating
 from optiland.fields.field_types import ObjectHeightField
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.oslo.constants import (
-    DEFAULT_WAVELENGTHS_UM,
     OBJECT_INFINITY_THRESHOLD,
     THICKNESS_INFINITY_THRESHOLD,
 )
+from optiland.fileio.oslo.reader._materials import (  # noqa: F401
+    _MANUFACTURER_PREFIXES,
+    _OSLO_GLASS_FALLBACK,
+    _MaterialResolverMixin,
+)
+from optiland.fileio.oslo.reader.apertures import physical_aperture
 from optiland.fileio.oslo.reader.configurations import select_configuration
 from optiland.fileio.oslo.reader.coordinates import surface_coordinates
 from optiland.fileio.oslo.reader.geometry import surface_geometry
 from optiland.fileio.oslo.reader.parser import OsloDataParser
 from optiland.fileio.oslo.reader.pickups import resolve_pickups
 from optiland.fileio.oslo.reader.solves import SOLVES, apply_solve, check_solve
-from optiland.fileio.oslo.syntax import decode_text, tokenize
 from optiland.fileio.oslo.validation import validate_object_na
-from optiland.materials import (
-    AbbeMaterial,
-    BaseMaterial,
-    IdealMaterial,
-    MatchPolicy,
-    Material,
-)
+from optiland.materials import BaseMaterial, IdealMaterial, Material
 from optiland.optic import Optic
 from optiland.phase import LinearGratingPhaseProfile
-from optiland.physical_apertures import RadialAperture
-
-# ---------------------------------------------------------------------------
-# Fallback glass catalog for OSLO glass names not in the refractiveindex.info
-# database.  Values are (nd, Vd) sourced from Schott, Ohara, and CDGM
-# historical datasheets.  Used only when Material() lookup fails entirely.
-# ---------------------------------------------------------------------------
-_OSLO_GLASS_FALLBACK: dict[str, tuple[float, float]] = {
-    # --- Barium crown / flint ---
-    "BAF13": (1.6670, 48.64),
-    "BAF53": (1.7012, 41.47),
-    "BAFN10": (1.6700, 47.21),
-    "BAFN11": (1.6670, 48.45),
-    "BALF51": (1.6035, 60.56),
-    "BALKN3": (1.5180, 58.90),
-    # --- Barium dense flint ---
-    "BASF10": (1.7076, 30.05),
-    "BASF51": (1.6692, 45.00),
-    "BASF52": (1.7432, 39.17),
-    "BASF56": (1.7847, 43.97),
-    # --- Borosilicate crown ---
-    "BK3": (1.4970, 66.10),
-    # --- Fluorite crown ---
-    "FK1": (1.4678, 67.81),
-    # --- Crown flint ---
-    "KF3": (1.5143, 56.47),
-    "KZF6": (1.5193, 41.87),
-    "KZFN1": (1.5688, 45.43),
-    "KZFSN5": (1.5979, 42.08),
-    # --- Lanthanum flint ---
-    "LAF13": (1.7880, 47.46),
-    "LAFN24": (1.7040, 39.10),
-    "LAFN28": (1.8052, 25.43),
-    # --- Lanthanum crown ---
-    "LAK28": (1.7880, 47.35),
-    "LAK31": (1.6935, 53.20),
-    "LAKN6": (1.6400, 60.10),
-    "LAKN12": (1.6779, 55.30),
-    "LAKN13": (1.6935, 53.20),
-    "LAKN16": (1.7130, 53.83),
-    # --- Lanthanum dense flint ---
-    "LASF8": (1.7847, 26.09),
-    "LASFN31": (1.8830, 40.78),
-    # --- Light flint ---
-    "LLF7": (1.5750, 41.47),
-    # --- Dense flint ---
-    "SF16": (1.6200, 36.35),
-    "SF17": (1.6517, 33.82),
-    "SF18": (1.7215, 29.24),
-    "SF53": (1.7280, 28.68),
-    "SF62": (1.5163, 64.06),
-    "SF63": (1.5677, 42.84),
-    # --- Crown glasses ---
-    "SK19": (1.6667, 41.99),
-    "SKN18": (1.6385, 55.45),
-    # --- Dense crown ---
-    "SSK51": (1.6030, 38.03),
-    "SSKN5": (1.6582, 44.84),
-    # --- Special / thallium-free ---
-    "TIF1": (1.5860, 41.45),
-    # --- Short-flint crown ---
-    "ZKN7": (1.5082, 65.49),
-}
-
-# Manufacturer prefixes used in OSLO glass names that should be stripped before
-# retrying the lookup (e.g. H_LAF2 → LAF2, O_PBH1 → PBH1).
-_MANUFACTURER_PREFIXES = ("H_", "O_", "P_", "J_", "E_", "K_")
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -111,7 +45,7 @@ if TYPE_CHECKING:
     from optiland.fileio.oslo.model import OsloDataModel
 
 
-class OsloToOpticConverter(BaseOpticReader):
+class OsloToOpticConverter(_MaterialResolverMixin, BaseOpticReader):
     """Converts an OsloDataModel into an Optic object.
 
     Args:
@@ -306,26 +240,38 @@ class OsloToOpticConverter(BaseOpticReader):
 
             self._configure_surface(idx, surf_data, has_coord_transform)
 
-    def _configure_surface(
-        self, index: int, data: dict[str, Any], has_coord_transform: bool
-    ) -> None:
-        scale = self.data.units
-        surface_params = surface_geometry(data, scale)
+    @staticmethod
+    def _material_lookup(name: str, **kwargs: Any) -> Material:
+        """Look a name up in the material database."""
+        return Material(name, **kwargs)
+
+    def _report(self, message: str, stacklevel: int) -> None:
+        """Raise ``message`` as an error in strict mode, otherwise warn.
+
+        Args:
+            message: Text of the error or warning.
+            stacklevel: Warning stack level, counted from this method.
+        """
+        if self.strict:
+            raise ValueError(message)
+        warnings.warn(message, UserWarning, stacklevel=stacklevel)
+
+    def _check_low_order_sag(self, index: int, data: dict[str, Any]) -> None:
+        """Report low-order asphere terms that native paraxial analysis ignores."""
         # Native scalar traces use the base radius only. Constant, linear and
         # quadratic sag terms can change the vertex, normal or paraxial power.
         low_order = {"ASR": (1,), "ARA": (1, 2), "ASX": tuple(range(6))}
         if any(data.get(f"AS{i}", 0) for i in low_order.get(data.get("ASP"), ())):
-            message = (
+            self._report(
                 f"OSLO asphere at surface {index} has low-order sag terms ignored "
                 "by native paraxial analysis; real-ray geometry is retained, but "
-                "paraxial pupils, fields and solves may be inaccurate"
+                "paraxial pupils, fields and solves may be inaccurate",
+                stacklevel=5,
             )
-            if self.strict:
-                raise ValueError(message)
-            warnings.warn(message, UserWarning, stacklevel=3)
-        surface_params["index"] = index
-        surface_params["is_stop"] = data.get("AST", False)
 
+    @staticmethod
+    def _surface_thickness(index: int, data: dict[str, Any]) -> float:
+        """Return a surface thickness in lens units, mapping huge values to inf."""
         th = data.get("TH", 0.0)
         # Object conjugates have a documented cutoff below the large sentinel
         # used for other distances (sometimes saved as 9.9999999996e+09).
@@ -334,27 +280,52 @@ class OsloToOpticConverter(BaseOpticReader):
         )
         if abs(th) >= infinity_threshold:
             th = be.inf if th > 0 else -be.inf
+        return th
+
+    def _apply_perfect_imagery(
+        self, data: dict[str, Any], params: dict[str, Any], scale: float
+    ) -> None:
+        """Map a PFL perfect-imagery surface to a paraxial thin lens."""
+        if "PFL" not in data:
+            return
+        self._report(
+            "OSLO PFL perfect imagery is approximated by a paraxial thin lens",
+            stacklevel=5,
+        )
+        params["surface_type"] = "paraxial"
+        params["f"] = data["PFL"] * scale
+
+    @staticmethod
+    def _apply_grating(
+        data: dict[str, Any], params: dict[str, Any], scale: float
+    ) -> None:
+        """Map GSP/GOR grating spacing and order to a linear phase profile."""
+        if "GSP" not in data and "GOR" not in data:
+            return
+        spacing, order = data.get("GSP", 0.0), data.get("GOR", 1)
+        if int(order) != order or spacing < 0 or (spacing == 0 and order != 0):
+            raise ValueError(
+                "OSLO GSP requires positive spacing and GOR an integer order"
+            )
+        if spacing and order:
+            params["phase_profile"] = LinearGratingPhaseProfile(
+                spacing * scale, angle=math.pi / 2, order=int(order)
+            )
+
+    def _configure_surface(
+        self, index: int, data: dict[str, Any], has_coord_transform: bool
+    ) -> None:
+        scale = self.data.units
+        surface_params = surface_geometry(data, scale)
+        self._check_low_order_sag(index, data)
+        surface_params["index"] = index
+        surface_params["is_stop"] = data.get("AST", False)
+
+        th = self._surface_thickness(index, data)
         surface_params["thickness"] = th * scale
 
-        # Is paraxial?
-        if "PFL" in data:
-            message = "OSLO PFL perfect imagery is approximated by a paraxial thin lens"
-            if self.strict:
-                raise ValueError(message)
-            warnings.warn(message, UserWarning, stacklevel=3)
-            surface_params["surface_type"] = "paraxial"
-            surface_params["f"] = data["PFL"] * scale
-
-        if "GSP" in data or "GOR" in data:
-            spacing, order = data.get("GSP", 0.0), data.get("GOR", 1)
-            if int(order) != order or spacing < 0 or (spacing == 0 and order != 0):
-                raise ValueError(
-                    "OSLO GSP requires positive spacing and GOR an integer order"
-                )
-            if spacing and order:
-                surface_params["phase_profile"] = LinearGratingPhaseProfile(
-                    spacing * scale, angle=math.pi / 2, order=int(order)
-                )
+        self._apply_perfect_imagery(data, surface_params, scale)
+        self._apply_grating(data, surface_params, scale)
 
         # Handle material
         material_raw = data.get("material", "AIR")
@@ -362,12 +333,23 @@ class OsloToOpticConverter(BaseOpticReader):
             material_raw, data.get("glass_wavelengths")
         )
 
-        if (
-            data.get("aperture_checked")
-            and self.data.settings.get("aperture_check", True)
-            and data.get("AP", 0.0) > 0
-        ):
-            surface_params["aperture"] = RadialAperture(r_max=data["AP"] * scale)
+        if any(re.fullmatch(r"J[AP][ABCD]", key) for key in data):
+            if index == 0:
+                raise ValueError("OSLO Jones elements on the object are not mapped")
+            # Program Reference pp. 106-107: amplitudes, phase in degrees,
+            # identity defaults and an unchanged local Z field component.
+            surface_params["coating"] = CartesianJonesCoating(
+                *(
+                    data.get(f"JA{entry}", 1.0 if entry in "AD" else 0.0)
+                    * cmath.exp(1j * math.radians(data.get(f"JP{entry}", 0.0)))
+                    for entry in "ABCD"
+                )
+            )
+
+        aperture_data = self._neutral_aperture_holes(index, data, surface_params)
+        surface_params["aperture"] = physical_aperture(
+            aperture_data, scale, self.data.settings.get("aperture_check", True)
+        )
 
         if has_coord_transform:
             surface_params.pop("thickness")
@@ -377,160 +359,59 @@ class OsloToOpticConverter(BaseOpticReader):
         if has_coord_transform:
             self.optic.surfaces[index].thickness = th * scale
 
-    def _resolve_material(
-        self, material_raw: str, wavelengths: list[float] | None = None
-    ) -> Any:
-        if material_raw == "AIR":
-            return "air"
-        if material_raw == "RFL":
-            return "mirror"
+    @staticmethod
+    def _is_vacuum(material: Any) -> bool:
+        """Return True for an ideal material with n = 1 and k = 0."""
+        return (
+            type(material) is IdealMaterial
+            and material.n(0.55).item() == 1
+            and material.k(0.55).item() == 0
+        )
 
-        if material_raw.startswith("GLA "):
-            rest = material_raw[4:].strip()
-            parts = tokenize(rest)
-            if not parts:
-                return "air"
+    @classmethod
+    def _is_plain_air_plane(
+        cls, previous: Any, data: dict[str, Any], params: dict[str, Any]
+    ) -> bool:
+        """Return True for a standard flat air surface that follows vacuum."""
+        material = params["material"]
+        if not (isinstance(material, str) and material == "air"):
+            return False
+        if not cls._is_vacuum(previous):
+            return False
+        is_flat = (
+            params["surface_type"] == "standard"
+            and math.isinf(params["radius"])
+            and "phase_profile" not in params
+        )
+        return is_flat and not any(re.fullmatch(r"J[AP][ABCD]", key) for key in data)
 
-            name = ""
-            # Modeled glass (e.g. GLA MOD G1 1.6489 1.662...).
-            modeled = parts[0].upper() == "MOD"
-            if modeled:
-                parts = parts[1:]
-            if not parts:
-                raise ValueError("GLA MOD requires refractive-index data")
-            try:
-                float(parts[0])
-            except ValueError:
-                name, parts = decode_text(parts[0]), parts[1:]
-            if not parts:
-                if modeled:
-                    raise ValueError("GLA MOD requires refractive-index data")
-                # Catalog glass (e.g. GLA BK7).
-                return self._resolve_catalog_glass(name)
-            # Direct indices (e.g. GLA 1.573 1.573 1.573), or index data
-            # remaining after a named/model-glass prefix.
-            indices = [float(value) for value in parts]
-            if any(value <= 0 for value in indices):
-                raise ValueError(
-                    f"OSLO glass {name!r} requires positive refractive indices"
-                )
-            if modeled and len(indices) == 2:
-                # Interactive model glass (e.g. GLA MOD 1.6 50) specifies
-                # refractive index and Abbe number.
-                # Saved legacy MOD records instead contain explicit index samples.
-                if self.strict:
-                    raise ValueError("GLA MOD index/Abbe dispersion is approximate")
-                warnings.warn(
-                    "OSLO GLA MOD index/Abbe uses Optiland's Buchdahl model",
-                    UserWarning,
-                    stacklevel=3,
-                )
-                return AbbeMaterial(*indices, model="buchdahl")
-            if len(set(indices)) == 1:
-                return IdealMaterial(indices[0])
-            wavelengths = wavelengths or list(DEFAULT_WAVELENGTHS_UM)
-            if len(indices) != len(wavelengths):
-                raise ValueError(f"OSLO glass {name!r} index/wavelength counts differ")
-            # Retain the existing public reader's d/F/C Abbe approximation.
-            # Exact arbitrary sampled dispersion is a separate material feature.
-            message = "OSLO direct-index dispersion uses an approximate Abbe model"
-            if self.strict:
-                raise ValueError(message)
-            warnings.warn(message, UserWarning, stacklevel=3)
-            if len(indices) >= 3 and indices[1] != indices[2]:
-                abbe = (indices[0] - 1) / (indices[1] - indices[2])
-                if abbe > 0:
-                    return AbbeMaterial(indices[0], abbe, model="buchdahl")
-            return IdealMaterial(indices[0])
+    def _neutral_aperture_holes(
+        self, index: int, data: dict[str, Any], surface_params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Retain undeviated holes only on plain air-to-air planes.
 
-        return "air"
-
-    def _validate_catalog_references(self) -> None:
-        """Report all missing names together before constructing the optic."""
-        missing = {}
-        for surface in self.data.surfaces.values():
-            raw = surface.get("material", "AIR")
-            parts = tokenize(raw)
-            if len(parts) != 2 or parts[0] != "GLA" or parts[1].upper() == "MOD":
-                continue
-            try:
-                float(parts[1])
-                continue
-            except ValueError:
-                name = decode_text(parts[1])
-            key = name.casefold()
-            if key not in self.material_overrides:
-                missing[key] = name
-        if self.strict and missing:
-            raise ValueError(
-                "OSLO glasses could not be resolved from material bindings: "
-                + ", ".join(sorted(missing.values(), key=str.casefold))
-                + ". Provide material_overrides."
-            )
-
-    def _resolve_catalog_glass(self, name: str) -> Any:
-        """Prefer caller bindings and material data before permissive fallback."""
-        if name.casefold() in self.material_overrides:
-            return deepcopy(self.material_overrides[name.casefold()])
-        if name.casefold() not in self._warned_missing_catalogs:
-            warnings.warn(
-                f"OSLO glass {name!r} has no definition in material bindings; "
-                "using database/approximation fallback",
-                UserWarning,
-                stacklevel=3,
-            )
-            self._warned_missing_catalogs.add(name.casefold())
-
-        # OSLO requires unique glass names across its installed catalogs. The
-        # refractiveindex.info catalog has broader family names and author data;
-        # strict import cannot silently accept a fuzzy or ambiguous identity.
-        # https://lambdares.com/support-posts/editing-glass-catalogs
-        # Step 1 – direct DB lookup.
-        try:
-            return Material(name, match_policy=MatchPolicy.WARN)
-        except ValueError:
-            pass
-
-        # Step 2 – strip manufacturer prefix and retry.
-        for prefix in _MANUFACTURER_PREFIXES:
-            if name.upper().startswith(prefix):
-                base = name[len(prefix) :]
-                try:
-                    material = Material(base)
-                    message = (
-                        f"OSLO glass {name!r} requires a manufacturer-prefix "
-                        "substitution; "
-                        "provide material_overrides to specify its catalog identity"
-                    )
-                    warnings.warn(message, UserWarning, stacklevel=3)
-                    return material
-                except ValueError:
-                    pass
-                # Also check the fallback table for the base name.
-                if base.upper() in _OSLO_GLASS_FALLBACK:
-                    nd, vd = _OSLO_GLASS_FALLBACK[base.upper()]
-                    return self._fallback_material(name, nd, vd)
-                break
-
-        # Step 3 – built-in OSLO fallback table.
-        entry = _OSLO_GLASS_FALLBACK.get(name.upper())
-        if entry is not None:
-            nd, vd = entry
-            return self._fallback_material(name, nd, vd)
-
-        # Step 4 – cannot resolve; warn and fall back to air.
-        warnings.warn(
-            f"OSLO glass '{name}' could not be resolved and will be treated as "
-            "air. Provide material_overrides with a verified catalog definition.",
-            UserWarning,
+        Their interior and exterior have identical interaction, so retaining
+        a drawing outline is exact. Other holes require per-ray interaction
+        and media decisions that a transmitting aperture cannot represent.
+        """
+        apertures = data.get("special_apertures", {})
+        if not any(spec.get("AAC") == 1 for spec in apertures.values()):
+            return data
+        previous = self.optic.surfaces[index - 1].material_post if index else None
+        neutral = self._is_plain_air_plane(previous, data, surface_params)
+        if neutral:
+            return data
+        self._report(
+            f"OSLO undeviated hole at surface {index} requires a plain air-to-air "
+            "plane; powered, reflecting and polarization interactions are not mapped",
             stacklevel=4,
         )
-        return "air"
-
-    def _fallback_material(self, name: str, nd: float, vd: float) -> AbbeMaterial:
-        message = f"OSLO glass {name!r} uses approximate historical Abbe dispersion"
-        warnings.warn(message, UserWarning, stacklevel=4)
-        return AbbeMaterial(nd, vd, model="buchdahl")
+        return {
+            **data,
+            "special_apertures": {
+                key: spec for key, spec in apertures.items() if spec.get("AAC") != 1
+            },
+        }
 
     def _configure_aperture(self) -> None:
         aperture_data = self.data.aperture or {"EPD": 2.0}
@@ -582,40 +463,57 @@ class OsloToOpticConverter(BaseOpticReader):
                 raise ValueError("NAP cannot define an aperture for an afocal system")
             self.optic.set_aperture("EPD", target / reduced_slope)
 
+    def _gaussian_field(self, y_coords: list[float]) -> tuple[str, list[float]]:
+        """Convert a Gaussian image height to an angle or object height."""
+        height = y_coords[0] * self.data.units
+        if self.optic.object_surface.is_infinite:
+            return "angle", [
+                math.degrees(math.atan(height / float(self.optic.paraxial.f2())))
+            ]
+        return "object_height", [
+            height / float(self.optic.paraxial.magnification()) / self.data.units
+        ]
+
+    def _scaled_field_coordinates(
+        self, field_type: str, y_coords: list[float]
+    ) -> tuple[str, list[float]]:
+        """Map OSLO field values to Optiland's field type and units."""
+        # If object is at infinity, ObjectHeightField is invalid in Optiland.
+        # OSLO often uses OBH even for infinite objects, encoding the angle.
+        # OSLO OBH sign convention: negative means below axis - take abs().
+        if field_type == "object_height" and self.optic.object_surface.is_infinite:
+            distance = self.data.surfaces[0].get("TH", 1e10)
+            return "angle", [
+                abs(float(be.degrees(be.arctan(y / distance)))) for y in y_coords
+            ]
+        if field_type == "angle":
+            # ANG is always positive in OSLO for the max half-angle.
+            return field_type, [abs(y) for y in y_coords]
+        return field_type, [y * self.data.units for y in y_coords]
+
+    def _add_field_points(
+        self, field_type: str, points: dict[Any, Any], maximum: float
+    ) -> None:
+        """Add the explicit field table, given as fractions of the maximum field."""
+        for point in points.values():
+            coords = dict(point)
+            for axis in ("x", "y"):
+                fraction = point[axis]
+                coords[axis] = (
+                    math.degrees(math.atan(fraction * math.tan(math.radians(maximum))))
+                    if field_type == "angle"
+                    else fraction * maximum
+                )
+            self.optic.fields.add(**coords)
+
     def _configure_fields(self) -> None:
         field_data = self.data.fields
         field_type = field_data.get("type", "angle")
         y_coords = field_data.get("y", [0.0])
 
         if field_type == "gaussian_image_height":
-            height = y_coords[0] * self.data.units
-            if self.optic.object_surface.is_infinite:
-                field_type = "angle"
-                y_coords = [
-                    math.degrees(math.atan(height / float(self.optic.paraxial.f2())))
-                ]
-            else:
-                field_type = "object_height"
-                y_coords = [
-                    height
-                    / float(self.optic.paraxial.magnification())
-                    / self.data.units
-                ]
-
-        # If object is at infinity, ObjectHeightField is invalid in Optiland.
-        # OSLO often uses OBH even for infinite objects, encoding the angle.
-        # OSLO OBH sign convention: negative means below axis - take abs().
-        if field_type == "object_height" and self.optic.object_surface.is_infinite:
-            field_type = "angle"
-            distance = self.data.surfaces[0].get("TH", 1e10)
-            y_coords = [
-                abs(float(be.degrees(be.arctan(y / distance)))) for y in y_coords
-            ]
-        elif field_type == "angle":
-            # ANG is always positive in OSLO for the max half-angle.
-            y_coords = [abs(y) for y in y_coords]
-        else:
-            y_coords = [y * self.data.units for y in y_coords]
+            field_type, y_coords = self._gaussian_field(y_coords)
+        field_type, y_coords = self._scaled_field_coordinates(field_type, y_coords)
 
         # The reference field must stay below 90 degrees even in OSLO's
         # separate WARM mode (Program Reference p. 215). Our ordinary field
@@ -627,19 +525,7 @@ class OsloToOpticConverter(BaseOpticReader):
         self.optic.fields.set_type(field_type)
 
         if "points" in field_data:
-            maximum = y_coords[0]
-            for point in field_data["points"].values():
-                coords = dict(point)
-                for axis in ("x", "y"):
-                    fraction = point[axis]
-                    coords[axis] = (
-                        math.degrees(
-                            math.atan(fraction * math.tan(math.radians(maximum)))
-                        )
-                        if field_type == "angle"
-                        else fraction * maximum
-                    )
-                self.optic.fields.add(**coords)
+            self._add_field_points(field_type, field_data["points"], y_coords[0])
             if self.optic.fields.num_fields:
                 return
 
@@ -653,49 +539,62 @@ class OsloToOpticConverter(BaseOpticReader):
 
     def _apply_solves(self) -> None:
         """Apply surface-specific solves, retaining saved values on warned failures."""
-        applied = []
+        applied: list[tuple[int, str, float]] = []
         for index in sorted(self.data.surfaces):
             for command in SOLVES:
-                data = self.data.surfaces[index]
-                if command not in data:
-                    continue
-                saved = self.optic.to_dict()
-                saved_surfaces = deepcopy(self.data.surfaces)
-                target = data[command]
-                try:
-                    apply_solve(self.optic, index, command, target, self.data.units)
-                    key = "TH" if command in {"PY", "PYC", "EC"} else "RD"
-                    surface = self.optic.surfaces[index]
-                    value = (
-                        surface.thickness if key == "TH" else surface.geometry.radius
-                    )
-                    data[key] = float(be.asarray(value).item()) / self.data.units
-                    self.data.surfaces = resolve_pickups(self.data.surfaces)
-                    self._build_optic()
-                    # Recomputing dependent geometry, NAP/FNO/PUK or GIH may
-                    # change the rays used by this solve or an earlier one.
-                    # Accept only a prescription that still meets every target.
-                    pending = (index, command, target)
-                    for solve_index, solve_command, solve_target in [*applied, pending]:
-                        check_solve(
-                            self.optic,
-                            solve_index,
-                            solve_command,
-                            solve_target,
-                            self.data.units,
-                        )
-                    applied.append(pending)
-                except (ValueError, RuntimeError, ArithmeticError) as exc:
-                    self.data.surfaces = saved_surfaces
-                    self.optic = Optic.from_dict(saved)
-                    message = f"OSLO {command} at surface {index}: {exc}"
-                    if self.strict:
-                        raise ValueError(message) from exc
-                    warnings.warn(
-                        message + "; retained saved prescription",
-                        UserWarning,
-                        stacklevel=3,
-                    )
+                if command in self.data.surfaces[index]:
+                    self._apply_solve(index, command, applied)
+
+    def _apply_solve(
+        self, index: int, command: str, applied: list[tuple[int, str, float]]
+    ) -> None:
+        """Apply one solve, restoring the saved prescription if it fails."""
+        data = self.data.surfaces[index]
+        saved = self.optic.to_dict()
+        saved_surfaces = deepcopy(self.data.surfaces)
+        try:
+            self._solve_and_verify(index, command, data, applied)
+        except (ValueError, RuntimeError, ArithmeticError) as exc:
+            self.data.surfaces = saved_surfaces
+            self.optic = Optic.from_dict(saved)
+            message = f"OSLO {command} at surface {index}: {exc}"
+            if self.strict:
+                raise ValueError(message) from exc
+            warnings.warn(
+                message + "; retained saved prescription",
+                UserWarning,
+                stacklevel=4,
+            )
+
+    def _solve_and_verify(
+        self,
+        index: int,
+        command: str,
+        data: dict[str, Any],
+        applied: list[tuple[int, str, float]],
+    ) -> None:
+        """Apply a solve, rebuild the optic and re-check every applied solve."""
+        target = data[command]
+        apply_solve(self.optic, index, command, target, self.data.units)
+        key = "TH" if command in {"PY", "PYC", "EC"} else "RD"
+        surface = self.optic.surfaces[index]
+        value = surface.thickness if key == "TH" else surface.geometry.radius
+        data[key] = float(be.asarray(value).item()) / self.data.units
+        self.data.surfaces = resolve_pickups(self.data.surfaces)
+        self._build_optic()
+        # Recomputing dependent geometry, NAP/FNO/PUK or GIH may
+        # change the rays used by this solve or an earlier one.
+        # Accept only a prescription that still meets every target.
+        pending = (index, command, target)
+        for solve_index, solve_command, solve_target in [*applied, pending]:
+            check_solve(
+                self.optic,
+                solve_index,
+                solve_command,
+                solve_target,
+                self.data.units,
+            )
+        applied.append(pending)
 
     def _configure_wavelengths(self) -> None:
         wl_data = self.data.wavelengths

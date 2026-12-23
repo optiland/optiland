@@ -118,6 +118,7 @@ class AnalysisRunner(QObject):
         theme: str = "dark",
         snapshot: OpticSnapshot | None = None,
         document_token: DocumentToken | None = None,
+        cancel_on_document_change: bool = False,
     ) -> JobRequest:
         """Execute a named analysis with the given parameters.
 
@@ -150,7 +151,7 @@ class AnalysisRunner(QObject):
                 "view_args": view_args or {},
                 "theme": theme,
             },
-            cancel_on_document_change=False,
+            cancel_on_document_change=cancel_on_document_change,
             document_token=document_token,
         )
         self._requests[target] = request

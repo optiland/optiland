@@ -10,10 +10,16 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 import math
-from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import optiland.backend as be
+from optiland.fileio._surface_common import (
+    RadiusConicMixin,
+    SurfaceHandlerBase,
+    SurfaceHandlerRegistry,
+    parse_surface_kwargs,
+    radius_and_conic,
+)
 
 if TYPE_CHECKING:
     from optiland.surfaces.standard_surface import Surface
@@ -22,20 +28,9 @@ if TYPE_CHECKING:
 # Registry
 # ---------------------------------------------------------------------------
 
-_REGISTRY: dict[str, BaseSurfaceHandler] = {}
-
-
-def register(handler: type[BaseSurfaceHandler]) -> type[BaseSurfaceHandler]:
-    """Class decorator to register a surface handler by its zemax_type key.
-
-    Args:
-        handler: The handler class to register.
-
-    Returns:
-        The handler class unchanged (so it can still be used as a class).
-    """
-    _REGISTRY[handler.zemax_type] = handler()
-    return handler
+_registry = SurfaceHandlerRegistry("zemax_type", "Zemax")
+_REGISTRY = _registry.handlers
+register = _registry.register
 
 
 def get_handler(zemax_type: str) -> BaseSurfaceHandler:
@@ -50,12 +45,7 @@ def get_handler(zemax_type: str) -> BaseSurfaceHandler:
     Raises:
         NotImplementedError: If ``zemax_type`` is not in the registry.
     """
-    if zemax_type not in _REGISTRY:
-        raise NotImplementedError(
-            f"Zemax surface type '{zemax_type}' is not supported. "
-            "Supported types: " + ", ".join(sorted(_REGISTRY))
-        )
-    return _REGISTRY[zemax_type]
+    return _registry.get(zemax_type)
 
 
 def get_handler_for_optiland_type(optiland_type: str) -> BaseSurfaceHandler:
@@ -71,13 +61,7 @@ def get_handler_for_optiland_type(optiland_type: str) -> BaseSurfaceHandler:
     Raises:
         NotImplementedError: If no handler matches ``optiland_type``.
     """
-    for handler in _REGISTRY.values():
-        if handler.optiland_type == optiland_type:
-            return handler
-    raise NotImplementedError(
-        f"No handler registered for Optiland surface type '{optiland_type}'. "
-        "Supported types: " + ", ".join(h.optiland_type for h in _REGISTRY.values())
-    )
+    return _registry.get_for_optiland_type(optiland_type)
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +69,7 @@ def get_handler_for_optiland_type(optiland_type: str) -> BaseSurfaceHandler:
 # ---------------------------------------------------------------------------
 
 
-class BaseSurfaceHandler(ABC):
+class BaseSurfaceHandler(SurfaceHandlerBase):
     """Handles serialisation and deserialisation for one Zemax surface type.
 
     Subclasses must declare class-level ``zemax_type`` and
@@ -93,31 +77,6 @@ class BaseSurfaceHandler(ABC):
     """
 
     zemax_type: ClassVar[str]
-    optiland_type: ClassVar[str]
-
-    @abstractmethod
-    def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Convert a raw ZemaxDataParser surface dict to optiland surface kwargs.
-
-        Args:
-            raw: The raw surface dictionary produced by ZemaxDataParser for
-                one surface.
-
-        Returns:
-            A dict of keyword arguments suitable for ``optic.surfaces.add()``.
-        """
-
-    @abstractmethod
-    def format(self, surface: Surface) -> dict[str, Any]:
-        """Convert an Optiland Surface to a raw operand dict for ZemaxFileEncoder.
-
-        Args:
-            surface: The Optiland Surface to serialise.
-
-        Returns:
-            A dict of raw Zemax operand values keyed by operand name
-            (e.g. ``{"CURV": 0.01, "CONI": -1.0, "DISZ": 5.0, ...}``).
-        """
 
 
 # ---------------------------------------------------------------------------
@@ -139,48 +98,50 @@ def _radius(curvature: float) -> float:
     return 1.0 / curvature
 
 
+def _format_asphere(zemax_type: str, surface: Surface) -> dict[str, Any]:
+    """Format an even/odd asphere surface to a Zemax operand dict.
+
+    Args:
+        zemax_type: The Zemax surface type string to emit.
+        surface: The Optiland surface.
+
+    Returns:
+        Raw operand dict with ``CURV``, ``CONI`` and ``PARM_1``..``PARM_8``.
+    """
+    radius, conic = radius_and_conic(surface)
+    coeffs: list[float] = (
+        list(surface.geometry.coefficients) if surface.geometry.coefficients else []
+    )
+    # Pad to 8 terms
+    while len(coeffs) < 8:
+        coeffs.append(0.0)
+    result: dict[str, Any] = {
+        "TYPE": zemax_type,
+        "CURV": _curvature(radius),
+        "CONI": conic,
+    }
+    for i, c in enumerate(coeffs[:8]):
+        result[f"PARM_{i + 1}"] = float(c)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Concrete handlers
 # ---------------------------------------------------------------------------
 
 
 @register
-class StandardSurfaceHandler(BaseSurfaceHandler):
+class StandardSurfaceHandler(RadiusConicMixin, BaseSurfaceHandler):
     """Handler for STANDARD (spherical/conic) surfaces."""
 
     zemax_type: ClassVar[str] = "STANDARD"
     optiland_type: ClassVar[str] = "standard"
 
-    def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Parse a STANDARD surface raw dict.
-
-        Args:
-            raw: Raw surface dict from ZemaxDataParser.
-
-        Returns:
-            Kwargs for ``optic.surfaces.add()``.
-        """
-        return {
-            "surface_type": self.optiland_type,
-            "radius": raw.get("radius", float(be.inf)),
-            "conic": raw.get("conic", 0.0),
-        }
-
-    def format(self, surface: Surface) -> dict[str, Any]:
-        """Format a standard surface to Zemax operand dict.
-
-        Args:
-            surface: The Optiland surface.
-
-        Returns:
-            Raw operand dict for ZemaxFileEncoder.
-        """
-        geom = surface.geometry
-        return {
-            "TYPE": self.zemax_type,
-            "CURV": _curvature(float(geom.radius)),
-            "CONI": float(getattr(geom, "k", 0.0)),
-        }
+    type_attr: ClassVar[str] = "zemax_type"
+    out_type_key: ClassVar[str] = "TYPE"
+    out_radius_key: ClassVar[str] = "CURV"
+    out_conic_key: ClassVar[str] = "CONI"
+    encode_radius = staticmethod(_curvature)
 
 
 @register
@@ -218,102 +179,53 @@ class ParaxialSurfaceHandler(BaseSurfaceHandler):
             "TYPE": self.zemax_type,
             "CURV": _curvature(float(geom.radius)),
             "PARM_1": float(surface.interaction_model.f),
+            # PARM 2 is OpticStudio's OPD mode. It changes wavefront results,
+            # not rays, and OpticStudio's own files carry 1.
+            "PARM_2": 1.0,
         }
 
 
+class _PolyAsphereHandler(BaseSurfaceHandler):
+    """Shared parse/format for the even and odd polynomial asphere types."""
+
+    def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Parse an asphere surface raw dict (up to 8 polynomial terms).
+
+        Args:
+            raw: Raw surface dict from ZemaxDataParser.
+
+        Returns:
+            Kwargs for ``optic.surfaces.add()``.
+        """
+        coeffs = [raw.get(f"param_{k}", 0.0) for k in range(8)]
+        return parse_surface_kwargs(self.optiland_type, raw, "radius", "conic", coeffs)
+
+    def format(self, surface: Surface) -> dict[str, Any]:
+        """Format an asphere surface to Zemax operand dict.
+
+        Args:
+            surface: The Optiland surface.
+
+        Returns:
+            Raw operand dict for ZemaxFileEncoder.
+        """
+        return _format_asphere(self.zemax_type, surface)
+
+
 @register
-class EvenAsphereSurfaceHandler(BaseSurfaceHandler):
+class EvenAsphereSurfaceHandler(_PolyAsphereHandler):
     """Handler for EVENASPH (even asphere) surfaces."""
 
     zemax_type: ClassVar[str] = "EVENASPH"
     optiland_type: ClassVar[str] = "even_asphere"
 
-    def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Parse an EVENASPH surface raw dict.
-
-        Args:
-            raw: Raw surface dict from ZemaxDataParser.
-
-        Returns:
-            Kwargs for ``optic.surfaces.add()``.
-        """
-        coeffs = [raw.get(f"param_{k}", 0.0) for k in range(8)]
-        return {
-            "surface_type": self.optiland_type,
-            "radius": raw.get("radius", float(be.inf)),
-            "conic": raw.get("conic", 0.0),
-            "coefficients": coeffs,
-        }
-
-    def format(self, surface: Surface) -> dict[str, Any]:
-        """Format an even-asphere surface to Zemax operand dict.
-
-        Args:
-            surface: The Optiland surface.
-
-        Returns:
-            Raw operand dict for ZemaxFileEncoder.
-        """
-        geom = surface.geometry
-        coeffs: list[float] = list(geom.coefficients) if geom.coefficients else []
-        # Pad to 8 terms
-        while len(coeffs) < 8:
-            coeffs.append(0.0)
-        result: dict[str, Any] = {
-            "TYPE": self.zemax_type,
-            "CURV": _curvature(float(geom.radius)),
-            "CONI": float(getattr(geom, "k", 0.0)),
-        }
-        for i, c in enumerate(coeffs[:8]):
-            result[f"PARM_{i + 1}"] = float(c)
-        return result
-
 
 @register
-class OddAsphereSurfaceHandler(BaseSurfaceHandler):
+class OddAsphereSurfaceHandler(_PolyAsphereHandler):
     """Handler for ODDASPHE (odd asphere) surfaces."""
 
     zemax_type: ClassVar[str] = "ODDASPHE"
     optiland_type: ClassVar[str] = "odd_asphere"
-
-    def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Parse an ODDASPHE surface raw dict.
-
-        Args:
-            raw: Raw surface dict from ZemaxDataParser.
-
-        Returns:
-            Kwargs for ``optic.surfaces.add()``.
-        """
-        coeffs = [raw.get(f"param_{k}", 0.0) for k in range(8)]
-        return {
-            "surface_type": self.optiland_type,
-            "radius": raw.get("radius", float(be.inf)),
-            "conic": raw.get("conic", 0.0),
-            "coefficients": coeffs,
-        }
-
-    def format(self, surface: Surface) -> dict[str, Any]:
-        """Format an odd-asphere surface to Zemax operand dict.
-
-        Args:
-            surface: The Optiland surface.
-
-        Returns:
-            Raw operand dict for ZemaxFileEncoder.
-        """
-        geom = surface.geometry
-        coeffs: list[float] = list(geom.coefficients) if geom.coefficients else []
-        while len(coeffs) < 8:
-            coeffs.append(0.0)
-        result: dict[str, Any] = {
-            "TYPE": self.zemax_type,
-            "CURV": _curvature(float(geom.radius)),
-            "CONI": float(getattr(geom, "k", 0.0)),
-        }
-        for i, c in enumerate(coeffs[:8]):
-            result[f"PARM_{i + 1}"] = float(c)
-        return result
 
 
 @register
@@ -423,10 +335,11 @@ class ToroidalSurfaceHandler(BaseSurfaceHandler):
         Returns:
             Kwargs for ``optic.surfaces.add()``.
         """
-        radius_x = raw.get("param_1", 0.0)
+        # The parser stores PARM n as param_{n-1}.
+        radius_x = raw.get("param_0", 0.0)
         if radius_x == 0.0:
             radius_x = float(be.inf)
-        coeffs = [raw.get(f"param_{k}", 0.0) for k in range(2, 10)]
+        coeffs = [raw.get(f"param_{k}", 0.0) for k in range(1, 9)]
         return {
             "surface_type": self.optiland_type,
             "radius_y": raw.get("radius", float(be.inf)),
@@ -448,8 +361,8 @@ class ToroidalSurfaceHandler(BaseSurfaceHandler):
         r_yz = float(geom.R_yz)
         r_rot = float(geom.R_rot)
 
-        # R_rot == inf -> PARM 1 = 0 in Zemax convention
-        parm1 = 0.0 if (math.isinf(r_rot) or r_rot == 0.0) else (1.0 / r_rot)
+        # PARM 1 is the radius of rotation itself; R_rot == inf -> PARM 1 = 0
+        parm1 = 0.0 if math.isinf(r_rot) else r_rot
 
         raw_coeffs = geom.coeffs_poly_y
         coeffs: list[float] = (

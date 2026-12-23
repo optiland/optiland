@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 import optiland.backend as be
+from optiland.nonsequential import _tol
 from optiland.nonsequential._utils import as_param
 
 if TYPE_CHECKING:
@@ -95,8 +96,26 @@ class BaseComponent(ABC):
                     surface normal in global frame, shape (N, 3). See
                     :meth:`ComponentGeometry.ray_intersect`.
         """
-        translation, rot = _get_transform(self.cs)
+        return self._intersect_with_transform(rays, *_get_transform(self.cs))
 
+    def _intersect_with_transform(
+        self, rays: NSQRayBundle, translation: np.ndarray, rot: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """:meth:`intersect` with the local-to-global transform given.
+
+        The trace loop caches each component's transform once per trace
+        (it cannot change during a trace) and calls this directly, instead
+        of rebuilding the rotation matrix from the coordinate system on
+        every bounce.
+
+        Args:
+            rays: The ray bundle in global coordinates.
+            translation: Local-to-global translation [mm], shape (3,).
+            rot: Local-to-global rotation matrix, shape (3, 3).
+
+        Returns:
+            Same as :meth:`intersect`.
+        """
         # Global ray data as (N, 3) arrays
         positions_g = be.stack([rays.x, rays.y, rays.z], axis=1)
         directions_g = be.stack([rays.L, rays.M, rays.N], axis=1)
@@ -108,15 +127,17 @@ class BaseComponent(ABC):
         positions_l = (positions_g - t_be) @ R_be
         directions_l = directions_g @ R_be
 
+        # Self-intersection accept threshold, one per ray, so a far or escaped
+        # ray cannot change another ray's threshold.
+        t_min = _tol.accept_t_min(rays.coordinate_scale())
         t_hit, normals_l, hit_mask, n_geom_l = self.geometry.ray_intersect(
-            positions_l, directions_l
+            positions_l, directions_l, eps=t_min
         )
 
-        # T_EPSILON guard: prevent self-intersection after surface crossing
-        T_EPSILON = 1e-9
+        # Guard against self-intersection after a surface crossing
         inf_like = be.ones_like(t_hit) * be.inf
-        t_hit = be.where(t_hit > T_EPSILON, t_hit, inf_like)
-        hit_mask = hit_mask & (t_hit > T_EPSILON)
+        t_hit = be.where(t_hit > t_min, t_hit, inf_like)
+        hit_mask = hit_mask & (t_hit > t_min)
 
         # Dead rays can't hit
         t_hit = be.where(rays.alive, t_hit, inf_like)

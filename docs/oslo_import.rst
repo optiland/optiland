@@ -88,16 +88,28 @@ UTF-8 (including BOM) and legacy Windows-1252 text are accepted.
        combinations are rejected rather than converted to a different formula.
    * - ``AIR``, ``AIF``, ``RFL``, ``RFH``, ``GLA``, ``GLF``
      - Air, reflection, named catalog glass, constant index and sampled index
-       data. Constant indices are exact. Distinct direct-index values retain
-       the public reader's approximate d/F/C Abbe conversion with a warning;
-       strict mode rejects this approximation.
+       data. Distinct saved indices use ``DataMaterial``: exact at samples,
+       linear between samples, with extrapolation rejected. Wavelengths that
+       collapse together in the active backend precision cannot be interpolated;
+       use higher precision for those samples. Two-parameter model
+       glass and historical fallback glasses use approximate Abbe dispersion.
        Strict import requires an explicit material binding. Explicit
        ``material_overrides`` bind names to verified native material definitions;
        No global material registry is changed.
    * - ``AP``, ``APF``, ``AP CHK/UNC``, ``APCK``, ``AST``
-     - CHK enables circular clipping; unchecked drawing bounds are omitted. APCK OFF
+     - Ordinary AP retains drawing bounds; CHK enables clipping. APCK OFF
        disables clipping. Default import uses checked/special apertures for
        clipping, matching OSLO spot-diagram behavior. The default stop is surface 1.
+   * - ``APN``, ``ATP``, ``AAC``, ``AGN``, ``AAN``, ``AX1/2``, ``AY1/2``,
+       ``AVX1..4``, ``AVY1..4``, ``APK``
+     - Ellipses, rectangles, triangles, quadrangles, centroid-based rotation,
+       obstructions and unions of intersecting aperture groups. Omitted legacy
+       coordinates are zero. Transmitting/obstructing actions are supported.
+       Undeviated holes (AAC 1) are supported on plain air-to-air planes without
+       phase or polarization elements: their outline is retained without clipping.
+       Other holes are diagnosed. APK copies a preceding special aperture.
+       Polygon boundaries must be nondegenerate; quadrangles must have strictly
+       convex vertices in clockwise or counterclockwise order.
    * - ``DCX/Y/Z``, ``TLA/B/C``, ``DT``, ``TOX/Y/Z``, ``GC``, ``RCO``, ``BEN``
      - OSLO intrinsic Euler rotations, signed X/Y tilts, translation order,
        pivots, preceding global references and coordinate returns. BEN supports
@@ -129,6 +141,21 @@ UTF-8 (including BOM) and legacy Windows-1252 text are accepted.
      - Finite expansion coefficients retained in the intermediate model.
        Nominal reference-temperature geometry is unchanged; temperature-dependent
        dimensions and thermal studies are not implemented.
+   * - ``JAA/B/C/D``, ``JPA/B/C/D``, ``JSD``
+     - Local Cartesian 2x2 Jones matrices, identity defaults, nonnegative
+       field amplitudes and phases in degrees. The matrix acts on local X
+       and Y and leaves the local Z component unchanged. At oblique incidence
+       the resulting field can have a component along the outgoing ray.
+       Use an incidence-plane s/p coating model when the field must remain
+       transverse to the ray.
+       Surface coordinate rotations transport the electric field as well as the
+       ray. Object-surface elements are rejected. Choose an explicit input
+       polarization state before tracing; the element does not define the source.
+       Geometrical refraction/reflection precedes the Cartesian element; it does
+       not add Fresnel coefficients. Native save/reload preserves the element
+       and source state, while OSLO export rejects the unsupported coating
+       before writing the destination. ``JSD`` clears the current surface's
+       polarization element; later coefficients start again from identity defaults.
    * - ``CFG NEW`` with ``TH``, ``WVn``, ``WWn``; ``CFWT``, ``CFAC``
      - Independent one-based configuration snapshots. Thickness and indexed
        spectrum overrides apply to a copy of configuration 1 before pickups and

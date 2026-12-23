@@ -11,12 +11,15 @@ import warnings
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.visualization.coloring.components import ComponentRef
+from optiland.visualization.system.face_color import FaceColored
 from optiland.visualization.system.lens import Lens2D, Lens3D
-from optiland.visualization.system.mirror import Mirror3D
+from optiland.visualization.system.mirror import Mirror2D, Mirror3D
 from optiland.visualization.system.surface import Surface2D, Surface3D
 from optiland.visualization.system.utils import transform
 
 if TYPE_CHECKING:
+    from optiland.visualization.coloring.components import ComponentColorizer
     from optiland.visualization.component_renderer import ComponentRenderer
 
 # Registry for user-defined ComponentRenderer extensions.
@@ -84,7 +87,7 @@ class OpticalSystem:
 
         self.component_registry = {
             "lens": {"2d": Lens2D, "3d": Lens3D},
-            "mirror": {"2d": Surface2D, "3d": Mirror3D},
+            "mirror": {"2d": Mirror2D, "3d": Mirror3D},
             "surface": {"2d": Surface2D, "3d": Surface3D},
         }
 
@@ -119,11 +122,24 @@ class OpticalSystem:
             )
         _CUSTOM_RENDERER_REGISTRY[component_type] = renderer
 
-    def plot(self, ax, theme=None, projection="YZ", show_apertures=True):
+    def plot(
+        self,
+        ax,
+        theme=None,
+        projection="YZ",
+        show_apertures=True,
+        *,
+        _component_colorizer: ComponentColorizer | None = None,
+    ):
         """Plots the components of the optical system on the given
         axis (or renderer for 3D plotting).
+
+        The private ``_component_colorizer`` is supplied by the viewers; without
+        it every component keeps its default color.
         """
         self._identify_components()
+        if _component_colorizer is not None:
+            self._apply_component_colors(_component_colorizer)
         artists = {}
         for component in self.components:
             component_artists = component.plot(ax, theme=theme, projection=projection)
@@ -139,6 +155,7 @@ class OpticalSystem:
         list of components.
         """
         self.components = []
+        self._paraxial_path = None
         n = self.optic.surfaces.n(self.optic.primary_wavelength)  # refractive indices
         num_surf = self.optic.surfaces.num_surfaces
 
@@ -156,13 +173,19 @@ class OpticalSystem:
             if k == num_surf - 1:
                 self._add_component("surface", surf, extent, is_image_plane=True)
 
-            # Object or paraxial surface
-            elif k == 0 or surf.surface_type == "paraxial":
+            # Object or paraxial surface or Abbe Lens
+            elif (
+                k == 0
+                or surf.surface_type == "paraxial"
+                or surf.surface_type == "abbe_lens"
+            ):
                 self._add_component("surface", surf, extent)
 
             # Surface is a mirror
             elif surf.interaction_model.is_reflective:
-                lens_surfaces = self._add_mirror_component(surf, extent, lens_surfaces)
+                lens_surfaces = self._add_mirror_component(
+                    surf, extent, lens_surfaces, self._backing_sign(k, surf)
+                )
 
             # Front or back surface of a lens
             elif n[k] > 1 or (n[k] == 1 and n[k - 1] > 1 and lens_surfaces):
@@ -178,7 +201,41 @@ class OpticalSystem:
         if lens_surfaces:
             self._add_component("lens", lens_surfaces)
 
-    def _add_mirror_component(self, surf, extent, lens_surfaces: list) -> list:
+    def _backing_sign(self, k: int, surf) -> float:
+        """Sign of the mirror substrate side along the local axis of surface ``k``.
+
+        The paraxial path is built once per identification, and only when a
+        mirror with a substrate needs it.
+        """
+        if not surf.mirror_thickness:
+            return 1.0
+        if self._paraxial_path is None:
+            self._paraxial_path = self.optic.surfaces.build_paraxial_path()
+        return -1.0 if self._paraxial_path.axis_alignments[k] < 0 else 1.0
+
+    def _apply_component_colors(self, colorizer: ComponentColorizer) -> None:
+        """Resolve each colorable component's colors with the colorizer."""
+        index_of = {id(surf): k for k, surf in enumerate(self.optic.surfaces)}
+        refs_by_component = {
+            component: [
+                ComponentRef(
+                    component.component_kind,
+                    tuple(index_of[id(surf)] for surf in element),
+                )
+                for element in component.element_surfaces()
+            ]
+            for component in self.components
+            if isinstance(component, FaceColored)
+        }
+        colorizer.prepare(
+            self.optic, [ref for refs in refs_by_component.values() for ref in refs]
+        )
+        for component, refs in refs_by_component.items():
+            component.face_colors = tuple(colorizer.color_for(ref) for ref in refs)
+
+    def _add_mirror_component(
+        self, surf, extent, lens_surfaces: list, backing_sign: float = 1.0
+    ) -> list:
         """Add a standalone mirror, or close out a second-surface mirror lens.
 
         Returns the (possibly reset) `lens_surfaces` accumulator.
@@ -187,7 +244,7 @@ class OpticalSystem:
             lens_surfaces.append(self._get_lens_surface(surf, extent))
             self._add_component("lens", lens_surfaces)
             return []
-        self._add_component("mirror", surf, extent)
+        self._add_component("mirror", surf, extent, backing_sign=backing_sign)
         return lens_surfaces
 
     def _add_lens_edge_component(

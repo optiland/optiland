@@ -19,6 +19,58 @@ SOLVES = {
 }
 
 
+def _solve_edge_contact(optic, index: int, value: float, scale: float) -> None:
+    """Set the thickness so the two surfaces meet at the given edge height."""
+    height = value * scale
+    if height < 0:
+        raise ValueError("EC requires a nonnegative edge height")
+    x, y = be.array([0.0]), be.array([height])
+    sag1 = optic.surfaces[index].geometry.sag(x, y)
+    sag2 = optic.surfaces[index + 1].geometry.sag(x, y)
+    thickness = float((sag1 - sag2).item())
+    if not math.isfinite(thickness):
+        raise ValueError("EC edge is outside the surface's sag domain")
+    optic.updater.set_thickness(thickness, index)
+
+
+def _refine_chief_angle(optic, index: int, ray, target: float) -> None:
+    """Refine the native chief-angle solve, which stops at 1e-5.
+
+    This preserves the precision of saved OSLO targets without changing the
+    native API.
+    """
+    curvature = 1 / float(optic.surfaces[index].geometry.radius)
+
+    def residual(c):
+        optic.updater.set_radius(1 / c if c else math.inf, index)
+        return float(ray()[1][index].item()) - target
+
+    if abs(residual(curvature)) > 1e-9:
+        result = root_scalar(
+            residual,
+            x0=curvature,
+            x1=curvature + max(abs(curvature) * 1e-4, 1e-8),
+            xtol=1e-12,
+        )
+        if not result.converged:
+            raise ValueError("PUC curvature refinement did not converge")
+        residual(result.root)
+
+
+def _sync_height_thickness(optic, index: int) -> None:
+    """Keep the prescription thickness consistent after a height solve.
+
+    Native height solves move coordinates directly; downstream pickups,
+    updater calls and export need the matching thickness.
+    """
+    optic.surfaces[index].thickness = float(
+        (
+            optic.surfaces[index + 1].geometry.cs.z
+            - optic.surfaces[index].geometry.cs.z
+        ).item()
+    )
+
+
 def apply_solve(optic, index: int, command: str, value: float, scale: float) -> None:
     """Solve one surface, checking that native no-op cases did not hide failure."""
     if not 1 <= index < len(optic.surfaces) - 1:
@@ -29,16 +81,7 @@ def apply_solve(optic, index: int, command: str, value: float, scale: float) -> 
         raise ValueError("OSLO telecentric chief-ray solves are not mapped")
     require_global_z_geometry(optic.surfaces, f"OSLO {command}")
     if command == "EC":
-        height = value * scale
-        if height < 0:
-            raise ValueError("EC requires a nonnegative edge height")
-        x, y = be.array([0.0]), be.array([height])
-        sag1 = optic.surfaces[index].geometry.sag(x, y)
-        sag2 = optic.surfaces[index + 1].geometry.sag(x, y)
-        thickness = float((sag1 - sag2).item())
-        if not math.isfinite(thickness):
-            raise ValueError("EC edge is outside the surface's sag domain")
-        optic.updater.set_thickness(thickness, index)
+        _solve_edge_contact(optic, index, value, scale)
         return
     # OSLO paraxial analysis deliberately ignores tilts/decenters (Program
     # Reference p. 251), as native scalar traces do on straight paths.
@@ -54,34 +97,10 @@ def apply_solve(optic, index: int, command: str, value: float, scale: float) -> 
         else optic.paraxial.marginal_ray
     )
     if command == "PUC":
-        # The native chief-angle solve stops at 1e-5. Refine its solution to
-        # preserve the precision of saved OSLO targets without changing that API.
-        curvature = 1 / float(optic.surfaces[index].geometry.radius)
-
-        def residual(c):
-            optic.updater.set_radius(1 / c if c else math.inf, index)
-            return float(ray()[1][index].item()) - target
-
-        if abs(residual(curvature)) > 1e-9:
-            result = root_scalar(
-                residual,
-                x0=curvature,
-                x1=curvature + max(abs(curvature) * 1e-4, 1e-8),
-                xtol=1e-12,
-            )
-            if not result.converged:
-                raise ValueError("PUC curvature refinement did not converge")
-            residual(result.root)
+        _refine_chief_angle(optic, index, ray, target)
     check_solve(optic, index, command, value, scale)
     if is_height:
-        # Native height solves move coordinates directly. Keep the prescription
-        # thickness consistent for downstream pickups, updater calls and export.
-        optic.surfaces[index].thickness = float(
-            (
-                optic.surfaces[index + 1].geometry.cs.z
-                - optic.surfaces[index].geometry.cs.z
-            ).item()
-        )
+        _sync_height_thickness(optic, index)
 
 
 def check_solve(optic, index: int, command: str, value: float, scale: float) -> None:

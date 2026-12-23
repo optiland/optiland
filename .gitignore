@@ -16,9 +16,11 @@ htmlcov/
 **/_build/
 **/auto_examples/
 sg_execution_times.rst
-.qlty/
+.qlty/*
+!.qlty/qlty.toml
 .claude/
 scratch/
+docs/examples/iso10110_output/
 **/*.doit.db
 # The rule above targets Windows virtualenv Scripts/ directories; on
 # case-insensitive filesystems it also hides the repository scripts/ tree.

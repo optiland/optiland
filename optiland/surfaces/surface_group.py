@@ -17,19 +17,37 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland import _epoch
+from optiland._epoch import epoch_memo
 from optiland.coatings import BaseCoatingPolarized
+from optiland.materials import BaseMaterial
 from optiland.paraxial_path import (
     ParaxialPath,
     build_paraxial_path,
     require_global_z_geometry,
+    shared_path,
     transverse_basis,
 )
+from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
+from optiland.surfaces._trace_plan import FinalPropagation
 from optiland.surfaces.factories.surface_factory import SurfaceFactory
 from optiland.surfaces.standard_surface import Surface
 
+# A direct trace of up to this many rays opens no evaluation epoch. Inside
+# the epoch, a constant wavelength array is evaluated at one element and
+# broadcast. The bits are the same because the material formulas are
+# element-wise. For a small bundle, the regular material cache key is a
+# short tuple of the wavelengths, which costs less than the bookkeeping of
+# an epoch. Measured with the 8-surface system of the gate scenario
+# surfaces_trace_small (NumPy, time with an epoch / time without): 1.09 at
+# 64 rays, 1.01 at 128, 0.91 at 192 and 0.79 at 512. Measure again when the
+# trace changes. The epoch opened here passes no optics, so the
+# OPTILAND_EPOCH_CHECK guard cannot see a change of the optic.
+_MAX_RAYS_WITHOUT_EPOCH = 128
+
 if TYPE_CHECKING:
     from optiland._types import SurfaceType
-    from optiland.materials import BaseMaterial
+    from optiland.rays import BaseRays
 
 
 class SurfaceGroup:
@@ -236,6 +254,7 @@ class SurfaceGroup:
             [surf.intensity for surf in self.surfaces if be.size(surf.intensity) > 0]
         )
 
+    @epoch_memo()
     def build_paraxial_path(self) -> ParaxialPath:
         """Build the shared folded-path metadata for the current geometry.
 
@@ -243,7 +262,14 @@ class SurfaceGroup:
         is rebuilt rather than cached. High-level operations should build it
         once and pass it through their call chain instead of re-deriving
         frames, directions and parity in each consumer.
+
+        In a :func:`~optiland.paraxial_path.shared_path_scope` for this
+        group, all calls return the same path, and so do all calls inside an
+        evaluation epoch (:mod:`optiland._epoch`), where geometry is frozen.
         """
+        path = shared_path(self, lambda: build_paraxial_path(list(self.surfaces)))
+        if path is not None:
+            return path
         return build_paraxial_path(list(self.surfaces))
 
     @property
@@ -369,6 +395,17 @@ class SurfaceGroup:
         return be.array([surf.geometry.radius for surf in self.surfaces])
 
     @property
+    def paraxial_radii(self):
+        """be.array: vertex radii seen by paraxial rays, i.e. including any
+        r^2 aspheric term"""
+        return be.array(
+            [
+                getattr(surf.geometry, "paraxial_radius", surf.geometry.radius)
+                for surf in self.surfaces
+            ]
+        )
+
+    @property
     def conic(self):
         """be.array: conic constant of all surfaces"""
         values = []
@@ -380,6 +417,7 @@ class SurfaceGroup:
         return be.array(values)
 
     @property
+    @epoch_memo()
     def stop_index(self):
         """int: the index of the aperture stop surface"""
         for index, surface in enumerate(self.surfaces):
@@ -457,7 +495,8 @@ class SurfaceGroup:
                 "required. Add surfaces with lens.add_surface(...)."
             )
         z = self.global_z_positions[1:]
-        return be.max(z) - be.min(z)
+        # max(z) - min(z) as in total_track: be.max/be.min detach under torch.
+        return be.nanmax(z) + be.nanmax(-z)
 
     def n(self, wavelength):
         """Get the refractive indices of the surfaces.
@@ -474,6 +513,42 @@ class SurfaceGroup:
         for surface in self.surfaces:
             n.append(be.atleast_1d(surface.material_post.n(wavelength)))
         return be.ravel(be.array(n))
+
+    def abbe(self):
+        """Get the Abbe numbers of the surfaces.
+
+        Returns:
+            numpy.ndarray: The Abbe numbers of the surfaces.
+
+        """
+        abbe_numbers = []
+        for surface in self.surfaces:
+            if surface.material_post is not None:
+                abbe_numbers.append(
+                    be.atleast_1d(BaseMaterial._abbe_number(surface.material_post))
+                )
+
+        abbe_numbers = be.ravel(be.array(abbe_numbers))
+        return abbe_numbers
+
+    def dPgF(self):
+        """Get the dPgF values of the surfaces.
+
+        dPgF is defined as:
+
+        dPgF = (n_g - n_F) / (n_F - n_C) - (0.6438 - 0.001682 Vd)
+
+        Returns:
+            numpy.ndarray: The dPgF values of the surfaces.
+
+        """
+        dPgF_values = []
+        for surface in self.surfaces:
+            if surface.material_post is not None:
+                dPgF_values.append(be.atleast_1d(surface.material_post.dPgF()))
+
+        dPgF_values = be.ravel(be.array(dPgF_values))
+        return dPgF_values
 
     def get_thickness(self, surface_number):
         """Calculate the thickness between two surfaces.
@@ -501,10 +576,96 @@ class SurfaceGroup:
                 full-size arrays alive per surface; pass False when only the
                 rays returned at the image are needed. Defaults to True.
 
+        Returns:
+            BaseRays: ``rays``, traced in place.
+
         """
-        self.reset()
-        for surface in self.surfaces[skip:]:
-            surface.trace(rays, record=record)
+        return self._trace_in_epoch(rays, skip, record, None)
+
+    def _trace_with_final_propagation(
+        self, rays: BaseRays, record: bool = True
+    ) -> BaseRays:
+        """Trace through all surfaces, then propagate past the last surface.
+
+        The rays propagate past the last surface (the image surface) by its
+        thickness, usually 0, in the medium after it. This is
+        ``trace(rays, record=record)`` followed by ``propagate`` of the
+        propagation model of that medium, as ``RealRayTracer`` needs it. The
+        compiled trace plan does both in one pass if it can.
+
+        Args:
+            rays: The rays to trace. They are changed in place.
+            record: Whether to store the ray state on each surface. The
+                propagation past the last surface has no record.
+
+        Returns:
+            ``rays``, traced and propagated in place.
+        """
+        final = FinalPropagation.after(self.surfaces[-1])
+        self._trace_in_epoch(rays, 0, record, final)
+        final.finish(rays)
+        return rays
+
+    def _trace_in_epoch(
+        self,
+        rays: BaseRays,
+        skip: int,
+        record: bool,
+        final: FinalPropagation | None,
+    ) -> BaseRays:
+        """Trace ``rays`` through the surfaces in an evaluation epoch.
+
+        The shared body of :meth:`trace` and
+        :meth:`_trace_with_final_propagation`. It reuses an open epoch, and
+        opens none for up to ``_MAX_RAYS_WITHOUT_EPOCH`` rays.
+
+        Args:
+            rays: The rays to trace. They are changed in place.
+            skip: The number of surfaces to skip before tracing.
+            record: Whether to store the ray state on each surface.
+            final: The propagation past the last surface, or None (see
+                :meth:`_trace_surfaces`).
+
+        Returns:
+            ``rays``, traced in place.
+        """
+        # Trace inside an evaluation epoch, so that each material is
+        # evaluated once per wavelength array. A trace changes only the ray
+        # records of the surfaces, and no memoized value depends on them.
+        # evaluation_epoch() reuses an open epoch by itself; _epoch.current()
+        # is checked first only to skip the cost of entering it. See
+        # _MAX_RAYS_WITHOUT_EPOCH for the size limit.
+        if _epoch.current() is not None or be.size(rays.w) <= _MAX_RAYS_WITHOUT_EPOCH:
+            return self._trace_surfaces(rays, skip, record, final)
+        with _epoch.evaluation_epoch():
+            return self._trace_surfaces(rays, skip, record, final)
+
+    def _trace_surfaces(
+        self,
+        rays: BaseRays,
+        skip: int,
+        record: bool,
+        final: FinalPropagation | None = None,
+    ) -> BaseRays:
+        """Reset the records and trace ``rays`` through the surfaces.
+
+        Called without an open epoch, this is the reference for the epoch of
+        :meth:`trace`.
+
+        Args:
+            rays: The rays to trace. They are changed in place.
+            skip: The number of surfaces to skip before tracing.
+            record: Whether to store the ray state on each surface.
+            final: The propagation past the last surface, or None (see
+                ``trace_along``).
+
+        Returns:
+            ``rays``, traced in place.
+        """
+        surfaces = self.surfaces[skip:]
+        for surface in self.surfaces[:skip]:
+            surface.reset()
+        trace_along(FULL_TRACE, surfaces, rays, record, final)
         return rays
 
     def add(
@@ -533,7 +694,7 @@ class SurfaceGroup:
                 Default is 'air'.
             **kwargs: Additional keyword arguments for surface-specific
                 parameters such as radius, conic, dx, dy, rx, ry, rz, aperture,
-                bsdf, x, y, z.
+                bsdf, x, y, z, mirror_thickness.
 
         Raises:
             ValueError: If a new surface is provided and no index is given.
@@ -611,6 +772,16 @@ class SurfaceGroup:
         if new_surface.is_stop:
             for idx, surface in enumerate(self._surfaces):
                 surface.is_stop = idx == index
+
+        mirror_thickness = kwargs.get("mirror_thickness")
+        if mirror_thickness is not None:
+            if not new_surface.interaction_model.is_reflective:
+                raise ValueError("mirror_thickness requires a reflective surface.")
+            if not be.isfinite(mirror_thickness) or mirror_thickness < 0:
+                raise ValueError(
+                    "mirror_thickness must be a finite, non-negative number."
+                )
+            new_surface.mirror_thickness = float(mirror_thickness)
 
     def remove(self, index):
         """Remove a surface from the list of surfaces.
@@ -860,6 +1031,13 @@ class SurfaceGroup:
         ):
             surf.flip()
             surf.geometry.cs.z = z
+            # Mirror the orientation in z as well. With M = diag(1, 1, -1) and
+            # R = Rz(rz) Ry(ry) Rx(rx), the mirrored rotation is
+            # M R M = Rz(rz) Ry(-ry) Rx(-rx): rx and ry change sign, rz does
+            # not, and the rotation order is unchanged. The sag sign
+            # (surf.flip()) and the z position are already handled.
+            surf.geometry.cs.rx = -surf.geometry.cs.rx
+            surf.geometry.cs.ry = -surf.geometry.cs.ry
             surf.thickness = thickness
 
         # Special handling: flip materials on object and image surfaces if flip() called

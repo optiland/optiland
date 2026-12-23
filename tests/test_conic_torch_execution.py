@@ -251,3 +251,69 @@ def test_cpu_derivatives_cover_linear_and_virtual_intersections(virtual):
     assert (actual < 0).item() == virtual
     assert torch.autograd.gradcheck(_solve, inputs)
     assert torch.autograd.gradgradcheck(_solve, inputs)
+
+
+def _flat_conic_ray(radius, conic, direction, start=5.0, height=0.18):
+    """Ray hitting a nearly flat conic at a known point, and its exact partials.
+
+    The hit height is the sag c*h^2 / (1 + sqrt(1 - (1+k)*c^2*h^2)). With
+    D = u*L + v*M + ((1+k)*w - R)*N, dt/dR = w/D and dt/dk = -w^2/(2*D).
+    """
+    c, k1 = 1 / radius, 1 + conic
+    w = c * height**2 / (1 + np.sqrt(1 - k1 * c * c * height**2))
+    L, M = direction
+    N = np.sqrt(1 - L * L - M * M)
+    values = (height - start * L, -start * M, w - start * N, L, M, N)
+    D = height * L + (k1 * w - radius) * N
+    return values, w / D, -w * w / (2 * D)
+
+
+@pytest.mark.parametrize(
+    ("radius", "conic", "direction"),
+    [
+        (1e7, 0.0, (0.0, 0.0)),
+        (1e9, -3.0, (0.0, 0.0)),
+        (-1e9, 2.0, (0.1, 0.05)),
+        (1e11, -1.0, (0.1, 0.05)),
+        (-1e11, 0.0, (0.0, 0.0)),
+    ],
+)
+def test_radius_and_conic_derivatives_of_nearly_flat_surface(radius, conic, direction):
+    values, d_radius, d_conic = _flat_conic_ray(radius, conic, direction)
+    rays = tuple(torch.tensor([v], dtype=torch.float64) for v in values)
+    r = torch.tensor(radius, dtype=torch.float64, requires_grad=True)
+    k = torch.tensor(conic, dtype=torch.float64, requires_grad=True)
+    distance = be.conic_intersection(*rays, r, k)
+    assert distance.item() == pytest.approx(5.0, rel=1e-12)
+    got = torch.autograd.grad(distance.sum(), (r, k))
+    assert got[0].item() == pytest.approx(d_radius, rel=1e-12, abs=0)
+    assert got[1].item() == pytest.approx(d_conic, rel=1e-12, abs=0)
+
+
+def test_partials_on_the_far_sheet_match_the_native_path():
+    # A nearly sideways ray that hits the sphere close to its far pole.
+    ray = (-1.0, 0.0, 19.9999, 0.99999, 0.0, -0.0001)
+    rays = tuple(torch.tensor([v], dtype=torch.float64) for v in ray)
+    grads = []
+    for native in (False, True):
+        r = torch.tensor(10.0, dtype=torch.float64, requires_grad=True)
+        k = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+        distance = _solve(*rays, r, k, native=native)
+        grads.append(torch.autograd.grad(distance.sum(), (r, k)))
+    torch.testing.assert_close(grads[0], grads[1], rtol=1e-12, atol=1e-14)
+
+
+def test_double_backward_with_a_missed_ray_stays_finite():
+    # The second ray misses, so its lane is inactive and must not put NaN into
+    # the graph of the second derivative.
+    rays = ((0.3, 50.0), (0.1, 0.0), (-1.0, -1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0))
+    inputs = (
+        *(torch.tensor(v, dtype=torch.float64, requires_grad=True) for v in rays),
+        torch.tensor(10.0, dtype=torch.float64, requires_grad=True),
+        torch.tensor(0.0, dtype=torch.float64, requires_grad=True),
+    )
+    with torch.autograd.detect_anomaly():
+        distance = be.conic_intersection(*inputs)
+        first = torch.autograd.grad(distance[:1].sum(), inputs, create_graph=True)
+        second = torch.autograd.grad(first[6] + first[7], inputs)
+    assert all(torch.isfinite(g).all() for g in (*first, *second))

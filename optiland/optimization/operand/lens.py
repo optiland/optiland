@@ -16,9 +16,24 @@ class LensOperand:
     calculations on an optic
 
     Methods:
+        center_thickness: Calculates the thickness between two surfaces on
+                          axis. note that this can be in glass or air.
         edge_thickness: Calculates the edge thickness between two surfaces.
                         note that this can be in glass or air.
     """
+
+    @staticmethod
+    def center_thickness(optic, surface_number):
+        """Calculates the center thickness between two surfaces.
+
+        Args:
+            optic: The optic object.
+            surface_number: The number of the first surface.
+
+        Returns:
+            The center thickness between the two surfaces.
+        """
+        return be.ravel(optic.surfaces.get_thickness(surface_number))[0]
 
     @staticmethod
     def edge_thickness(optic, surface_number):
@@ -29,7 +44,8 @@ class LensOperand:
             surface_number: The number of the first surface.
 
         Returns:
-            The edge thickness between the two surfaces.
+            The edge thickness between the two surfaces, as a scalar (a 0-d
+            tensor with Torch).
         """
 
         surface1 = optic.surfaces[surface_number]
@@ -70,4 +86,7 @@ class LensOperand:
         thickness = optic.surfaces.get_thickness(surface_number)
 
         edge_thickness = thickness - sag1 + sag2
-        return edge_thickness
+        # Return a scalar, as center_thickness does. get_thickness returns an
+        # array of shape (1,), and the unbatched residuals join the operand
+        # values with be.stack, which needs equal shapes.
+        return be.ravel(edge_thickness)[0]

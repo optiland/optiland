@@ -10,22 +10,29 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
-from optiland.optic import Optic
 from optiland_gui.services.analysis_runner import AnalysisRunner
-from optiland_gui.services.calculation_jobs import CalculationJobs, DocumentState
+from optiland_gui.services.calculation_jobs import CalculationJobs
+from optiland_gui.services.document import Document
 from optiland_gui.services.file_service import (
     FileService,
     SpecialFloatEncoder,  # re-exported for backward compat
     json_inf_nan_hook,  # re-exported for backward compat
 )
+from optiland_gui.services.history_service import HistoryService
+from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
 from optiland_gui.services.optimization_service import OptimizationService
 from optiland_gui.services.surface_service import SurfaceService
 from optiland_gui.services.system_service import SystemService
-from optiland_gui.undo_redo_manager import UndoRedoManager
+from optiland_gui.services.tolerancing_lane import TolerancingLane
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
+    from optiland.optic import Optic
 
 __all__ = [
     "OptilandConnector",
@@ -55,23 +62,22 @@ class OptilandConnector(QObject):
     redoStackAvailabilityChanged = Signal(bool)
     optimizationVariablesChanged = Signal()
     requestAddOptimizationVariable = Signal(int, str)  # surface_index, suggested_type
+    #: ``{old surface number: new number, or None if deleted}``; unchanged
+    #: surfaces are absent.
+    surfacesRemapped = Signal(object)
 
     # ------------------------------------------------------------------
     # Class-level constants (used by LensEditor and other panels)
     # ------------------------------------------------------------------
-    COL_TYPE = 0
-    COL_COMMENT = 1
-    COL_RADIUS = 2
-    COL_THICKNESS = 3
-    COL_MATERIAL = 4
-    COL_CONIC = 5
-    COL_SEMI_DIAMETER = 6
+    COL_TYPE = SurfaceService.COL_TYPE
+    COL_COMMENT = SurfaceService.COL_COMMENT
+    COL_RADIUS = SurfaceService.COL_RADIUS
+    COL_THICKNESS = SurfaceService.COL_THICKNESS
+    COL_MATERIAL = SurfaceService.COL_MATERIAL
+    COL_CONIC = SurfaceService.COL_CONIC
+    COL_SEMI_DIAMETER = SurfaceService.COL_SEMI_DIAMETER
 
-    DEFAULT_WAVELENGTH_UM = 0.550
-
-    # Kept for backward compatibility; canonical copies live on SurfaceService.
-    AVAILABLE_SURFACE_TYPES = SurfaceService.AVAILABLE_SURFACE_TYPES
-    EXTRA_PARAM_MAP = SurfaceService.EXTRA_PARAM_MAP
+    DEFAULT_WAVELENGTH_UM = DEFAULT_WAVELENGTH_UM
 
     # ------------------------------------------------------------------
     # Construction
@@ -80,25 +86,46 @@ class OptilandConnector(QObject):
     def __init__(self) -> None:
         super().__init__()
 
+        self.document = Document(self)
+        self.document_state = self.document.state
+        self.gui_state = self.document.gui_state
+        self._undo_redo_manager = self.document.undo_stack
         # Invalidate before any panel handles the same synchronous notification.
-        self.document_state = DocumentState(self)
-        self._publishing_change = False
-        self.opticLoaded.connect(self._on_optic_loaded)
-        self.opticChanged.connect(self._on_optic_changed)
+        # User scripts may emit these two signals; the document must see that.
+        self.opticLoaded.connect(self.document.on_facade_loaded)
+        self.opticChanged.connect(self.document.on_facade_changed)
+        self.document.opticLoaded.connect(self.opticLoaded)
+        self.document.opticChanged.connect(self.opticChanged)
+        self.document.modifiedStateChanged.connect(self.modifiedStateChanged)
+        self.document.surfacesRemapped.connect(self.surfacesRemapped)
+        self.document.setupRemoved.connect(self._report_removed_setup)
         self.calculation_jobs = CalculationJobs(self.document_state, self)
 
-        self._optic = Optic("Default System")
-        self._undo_redo_manager = UndoRedoManager(self)
+        self.tolerancing_lane = TolerancingLane(self.document_state, self)
+        self.history = HistoryService(self.document, self.calculation_jobs)
 
-        # Instantiate services — order does not matter; each receives *self*.
-        self._file_service = FileService(self)
-        self._surface_service = SurfaceService(self)
-        self._system_service = SystemService(self)
+        self._file_service = FileService(
+            self.document, self.calculation_jobs, self._toast
+        )
+        self.file_operations = self._file_service.operations
+        self._optimization_service = OptimizationService(
+            self.document, self.calculation_jobs, self._toast
+        )
+        self._surface_service = SurfaceService(
+            self.document, self._optimization_service, self._toast
+        )
+        self._system_service = SystemService(self.document)
         self._analysis_runner = AnalysisRunner(self)
-        self._optimization_service = OptimizationService(self)
-
-        self._initialize_optic_structure(self._optic, is_specific_new_system=True)
-        self._is_modified = False
+        self.gui_state.register(self._optimization_service)
+        # The algorithm and its settings are preferences, not edits.
+        self.document.kept_on_undo["optimization"] = (
+            self._optimization_service.optimizer_state
+        )
+        for signal in (
+            self._optimization_service.definitionsRestored,
+            self._optimization_service.variablesRemoved,
+        ):
+            signal.connect(self.optimizationVariablesChanged)
 
         self._undo_redo_manager.undoStackAvailabilityChanged.connect(
             self.undoStackAvailabilityChanged
@@ -106,64 +133,34 @@ class OptilandConnector(QObject):
         self._undo_redo_manager.redoStackAvailabilityChanged.connect(
             self.redoStackAvailabilityChanged
         )
-        with self.change_transaction(replacement=True):
-            self.opticLoaded.emit()
-            self.opticChanged.emit()
+        self.document.notify_change("replacement")
         self._undo_redo_manager.clear_stacks()
 
     # ------------------------------------------------------------------
-    # Shared state utilities (stay on connector; used by services)
+    # Document delegation
     # ------------------------------------------------------------------
 
-    def _on_optic_loaded(self):
-        if self._publishing_change:
-            self._publishing_change = False
-            return
-        self._document_optic = self._optic
-        self.document_state.replace()
+    @property
+    def _optic(self) -> Optic:
+        return self.document.optic
 
-    def _on_optic_changed(self):
-        if self._publishing_change:
-            self._publishing_change = False
-            return
-        if getattr(self, "_document_optic", None) is not self._optic:
-            self._document_optic = self._optic
-            self.document_state.replace()
-        else:
-            self.document_state.change()
+    @_optic.setter
+    def _optic(self, optic: Optic) -> None:
+        self.document.optic = optic
+
+    @property
+    def _document_optic(self) -> Optic | None:
+        return self.document.published_optic
 
     def notify_change(self, category="optical", *, surface_indices=(), columns=()):
         """Publish classified internal changes and preserve the public signal."""
-        if self._document_optic is not self._optic:
-            category = "replacement"
-        self._document_optic = self._optic
-        if category == "optical" and (self._optic.pickups or self._optic.solves):
-            # Generic pickups and solves can modify other rows or system inputs.
-            # Retain a conservative global scope until their dependency graph
-            # can prove a smaller affected set.
-            surface_indices, columns = (), ()
-        self.document_state.record(
+        self.document.notify_change(
             category, surface_indices=surface_indices, columns=columns
         )
-        signals = (
-            (self.opticLoaded, self.opticChanged)
-            if category == "replacement"
-            else (self.opticChanged,)
-        )
-        for signal in signals:
-            # The first-connected bridge consumes this flag before public
-            # listeners run. A listener's reentrant external emit is a new edit.
-            self._publishing_change = True
-            try:
-                signal.emit()
-            finally:
-                self._publishing_change = False
 
-    @contextmanager
     def change_transaction(self, *, replacement=False):
         """Coalesce notifications for an atomic edit or prepared replacement."""
-        with self.document_state.transaction(replacement=replacement):
-            yield
+        return self.document.transaction(replacement=replacement)
 
     def set_modified(self, modified: bool) -> None:
         """Set the modified flag and emit ``modifiedStateChanged`` if changed.
@@ -171,9 +168,18 @@ class OptilandConnector(QObject):
         Args:
             modified: New modified state.
         """
-        if self._is_modified != modified:
-            self._is_modified = modified
-            self.modifiedStateChanged.emit(self._is_modified)
+        self.document.set_modified(modified)
+
+    def edits_since_save(self) -> int:
+        """Return how many edits happened since the last save, load or new.
+
+        Counted from the undo stack, so it is a lower bound after undo steps;
+        a modified document always reports at least 1.
+
+        Returns:
+            The edit count (0 for a clean document).
+        """
+        return self.document.edits_since_save()
 
     def is_modified(self) -> bool:
         """Return whether the current design has unsaved changes.
@@ -181,7 +187,7 @@ class OptilandConnector(QObject):
         Returns:
             ``True`` if the optic has been modified since last save/load.
         """
-        return self._is_modified
+        return self.document.is_modified()
 
     def get_optic(self) -> Optic:
         """Return the active :class:`~optiland.optic.Optic` instance.
@@ -192,82 +198,8 @@ class OptilandConnector(QObject):
         return self._optic
 
     # ------------------------------------------------------------------
-    # Internal helpers (shared by services via self._connector)
+    # Kept for panels and tests; new code uses ``self.document``
     # ------------------------------------------------------------------
-
-    def _create_new_optic_structure(self, optic: Optic) -> None:
-        """Populate *optic* with a default 3-surface structure.
-
-        Args:
-            optic: The optic to initialise.
-        """
-        optic.surfaces.clear()
-        optic.wavelengths.wavelengths.clear()
-        optic.surfaces.add(
-            index=0,
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=float("inf"),
-            comment="Object",
-            material="Air",
-        )
-        optic.surfaces.add(
-            index=1,
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=20.0,
-            comment="Stop",
-            material="Air",
-            is_stop=True,
-        )
-        optic.surfaces.add(
-            index=2,
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=0.0,
-            comment="Image",
-            material="Air",
-        )
-        optic.wavelengths.add(self.DEFAULT_WAVELENGTH_UM, is_primary=True, unit="um")
-        optic.fields.set_type("angle")
-        optic.fields.add(y=0)
-        optic.set_aperture("EPD", 10.0)
-
-    def _ensure_valid_optic_structure(self, optic: Optic) -> None:
-        """Ensure a loaded optic has a minimally valid structure.
-
-        Args:
-            optic: The optic to validate and repair if necessary.
-        """
-        if optic.surfaces.num_surfaces < 2:
-            optic.surfaces.clear()
-            optic.surfaces.add(
-                surface_type="standard",
-                radius=float("inf"),
-                thickness=10.0,
-                comment="Object",
-                material="Air",
-            )
-            optic.surfaces.add(
-                surface_type="standard",
-                radius=float("inf"),
-                thickness=0.0,
-                comment="Image",
-                material="Air",
-            )
-
-        if optic.wavelengths.num_wavelengths == 0:
-            optic.wavelengths.add(
-                self.DEFAULT_WAVELENGTH_UM, is_primary=True, unit="um"
-            )
-        elif optic.wavelengths.primary_index is None:
-            optic.wavelengths.wavelengths[0].is_primary = True
-
-        if not hasattr(optic, "aperture") or optic.aperture is None:
-            try:
-                optic.set_aperture("EPD", 10.0)
-            except Exception as e:
-                print(f"Warning: Failed to set aperture for loaded system: {e}")
 
     def _initialize_optic_structure(
         self,
@@ -281,39 +213,24 @@ class OptilandConnector(QObject):
             is_specific_new_system: If ``True``, a fresh 3-surface structure is
                 created; otherwise the existing structure is validated.
         """
-        if is_specific_new_system:
-            self._create_new_optic_structure(optic_instance)
-        else:
-            self._ensure_valid_optic_structure(optic_instance)
-        optic_instance.updater.update()
+        self.document.initialize(optic_instance, blank=is_specific_new_system)
 
     def _capture_optic_state(self) -> dict:
-        """Serialise the current optic state for undo/redo.
+        """Capture an owned prescription without normalization or optical solves.
 
         Returns:
             A dict representation of the current optic.
         """
-        if self._optic.wavelengths.num_wavelengths == 0:
-            self._optic.wavelengths.add(
-                self.DEFAULT_WAVELENGTH_UM, is_primary=True, unit="um"
-            )
-        elif (
-            self._optic.wavelengths.primary_index is None
-            and self._optic.wavelengths.num_wavelengths > 0
-        ):
-            self._optic.wavelengths.wavelengths[0].is_primary = True
-        self._optic.updater.update()
-        return self._optic.to_dict()
+        return self.document.capture()
 
     def _restore_optic_state(self, state_data: dict) -> None:
         """Restore the optic from a previously captured state dict.
 
         Args:
-            state_data: A dict returned by :meth:`_capture_optic_state`.
+            state_data: A dict returned by :meth:`_capture_optic_state`, or a
+                history entry.
         """
-        self._optic = Optic.from_dict(state_data)
-        self._initialize_optic_structure(self._optic, is_specific_new_system=False)
-        self.notify_change("replacement")
+        self.document.restore(state_data)
 
     # ------------------------------------------------------------------
     # Undo / Redo
@@ -321,17 +238,57 @@ class OptilandConnector(QObject):
 
     def undo(self) -> None:
         """Revert to the previous design state."""
-        if self._undo_redo_manager.can_undo():
-            state = self._undo_redo_manager.undo(self._capture_optic_state())
-            if state:
-                self._restore_optic_state(state)
+        self.document.undo()
 
     def redo(self) -> None:
         """Re-apply the next design state."""
-        if self._undo_redo_manager.can_redo():
-            state = self._undo_redo_manager.redo(self._capture_optic_state())
-            if state:
-                self._restore_optic_state(state)
+        self.document.redo()
+
+    def gui_state_edit(self, label: str) -> AbstractContextManager[None]:
+        """Make the GUI-state changes of the block one undo step.
+
+        The document is marked modified, but optical calculations stay valid.
+        Nested blocks join the outer step. A block that changes nothing records
+        nothing, and one that raises is rolled back.
+
+        Args:
+            label: What the edit does.
+        """
+        return self.document.gui_state_edit(label)
+
+    def remap_surfaces(self, mapping: dict[int, int | None]) -> None:
+        """Make the GUI setup follow inserted, deleted or moved surfaces.
+
+        Call after recording the structural edit in the history, so that one
+        undo restores both.
+
+        Args:
+            mapping: Old surface number to new number, or None if deleted.
+        """
+        self.document.remap_surfaces(mapping)
+
+    def _report_removed_setup(self, mapping: dict, removals: list[str]) -> None:
+        """Tell the user which setup entries a surface edit removed."""
+        deleted = ", ".join(f"S{old}" for old, new in mapping.items() if new is None)
+        text = "; ".join(
+            item if "removed" in item else f"{item} removed with {deleted}"
+            for item in removals
+        )
+        self._toast(text, "info", sub_message="Ctrl+Z to undo")
+
+    def _toast(self, message: str, severity: str, **details: str | None) -> None:
+        """Show a toast once the main window has set ``toast_manager``."""
+        manager = getattr(self, "toast_manager", None)
+        if manager is not None:
+            manager.notify(message, severity, **details)
+
+    def request_undo(self):
+        """Prepare Undo asynchronously for an interactive GUI action."""
+        return self.history.submit("undo")
+
+    def request_redo(self):
+        """Prepare Redo asynchronously for an interactive GUI action."""
+        return self.history.submit("redo")
 
     # ------------------------------------------------------------------
     # FileService delegation
@@ -452,6 +409,10 @@ class OptilandConnector(QObject):
         """
         return self._surface_service.get_surface_data(row, col_idx)
 
+    def get_surface_display_rows(self, rows=None, columns=None):
+        """Capture display cells with one shared positions calculation per refresh."""
+        return self._surface_service.get_display_rows(rows, columns)
+
     def set_surface_data(self, row: int, col_idx: int, value_str: str) -> None:
         """Write a value to a specific LDE cell.
 
@@ -461,6 +422,22 @@ class OptilandConnector(QObject):
             value_str: The new value as entered by the user.
         """
         self._surface_service.set_surface_data(row, col_idx, value_str)
+
+    def get_surface_glass(self, row: int):
+        """Return ``(GlassRef, is_legacy_bare_name)`` for a surface material."""
+        return self._surface_service.get_surface_glass(row)
+
+    def set_surface_glass(self, row: int, ref) -> bool:
+        """Apply a picked ``GlassRef`` to a surface as one undo step.
+
+        Args:
+            row: Surface index.
+            ref: The glass; catalog glasses are stored as name plus catalog.
+
+        Returns:
+            True when applied.
+        """
+        return self._surface_service.set_surface_glass(row, ref)
 
     def set_surface_type(self, row: int, new_type: str) -> None:
         """Change the geometry type for a surface.
@@ -514,6 +491,42 @@ class OptilandConnector(QObject):
             params_dict: A dict of parameter label → new value pairs.
         """
         self._surface_service.set_surface_geometry_params(row, params_dict)
+
+    def get_surface_parameters(self, row: int) -> list:
+        """Return the Surface Inspector parameter descriptors of a surface.
+
+        Args:
+            row: Surface index.
+        """
+        return self._surface_service.get_surface_parameters(row)
+
+    def set_surface_parameter(self, row: int, key: str, value: float) -> bool:
+        """Write one Surface Inspector parameter (undoable).
+
+        Args:
+            row: Surface index.
+            key: Descriptor key.
+            value: New numeric value.
+        """
+        return self._surface_service.set_surface_parameter(row, key, value)
+
+    def add_coefficient_term(self, row: int) -> bool:
+        """Append a coefficient term to a surface (undoable)."""
+        return self._surface_service.add_coefficient_term(row)
+
+    def remove_coefficient_term(self, row: int) -> bool:
+        """Remove the last coefficient term of a surface (undoable)."""
+        return self._surface_service.remove_coefficient_term(row)
+
+    @property
+    def optimization_service(self):
+        """The :class:`OptimizationService` that owns variables and runs."""
+        return self._optimization_service
+
+    @property
+    def analysis_runner(self) -> AnalysisRunner:
+        """The :class:`AnalysisRunner` that runs and caches analyses."""
+        return self._analysis_runner
 
     # ------------------------------------------------------------------
     # SystemService delegation
@@ -590,7 +603,8 @@ class OptilandConnector(QObject):
         Args:
             var_dict: Variable descriptor dict (surface_number, type, etc.).
         """
-        self._optimization_service.add_variable(var_dict)
+        with self.gui_state_edit("Add variable"):
+            self._optimization_service.add_variable(var_dict)
         self.optimizationVariablesChanged.emit()
 
     def remove_optimization_variable(self, index: int) -> None:
@@ -599,7 +613,8 @@ class OptilandConnector(QObject):
         Args:
             index: Zero-based index of the variable to remove.
         """
-        self._optimization_service.remove_variable(index)
+        with self.gui_state_edit("Remove variable"):
+            self._optimization_service.remove_variable(index)
         self.optimizationVariablesChanged.emit()
 
     def get_optimization_variables(self) -> list[dict]:
@@ -608,7 +623,8 @@ class OptilandConnector(QObject):
 
     def set_optimization_variable(self, index: int, var_dict: dict) -> None:
         """Replace an optimization variable at *index*."""
-        self._optimization_service.set_variable(index, var_dict)
+        with self.gui_state_edit("Edit variable"):
+            self._optimization_service.set_variable(index, var_dict)
         self.optimizationVariablesChanged.emit()
 
     def get_variable_current_value(self, var_dict: dict) -> float | None:
@@ -628,7 +644,8 @@ class OptilandConnector(QObject):
         Args:
             op_dict: Operand descriptor dict (type, category, etc.).
         """
-        self._optimization_service.add_operand(op_dict)
+        with self.gui_state_edit("Add operand"):
+            self._optimization_service.add_operand(op_dict)
 
     def remove_optimization_operand(self, index: int) -> None:
         """Remove an operand by index.
@@ -636,7 +653,8 @@ class OptilandConnector(QObject):
         Args:
             index: Zero-based index.
         """
-        self._optimization_service.remove_operand(index)
+        with self.gui_state_edit("Remove operand"):
+            self._optimization_service.remove_operand(index)
 
     def get_optimization_operands(self) -> list[dict]:
         """Return the current list of optimization operand descriptors."""
@@ -644,7 +662,8 @@ class OptilandConnector(QObject):
 
     def set_optimization_operand(self, index: int, op_dict: dict) -> None:
         """Replace an optimization operand at *index*."""
-        self._optimization_service.set_operand(index, op_dict)
+        with self.gui_state_edit("Edit operand"):
+            self._optimization_service.set_operand(index, op_dict)
 
     def get_operand_current_value(self, op_dict: dict) -> float | None:
         """Return the live optic value for an operand descriptor."""

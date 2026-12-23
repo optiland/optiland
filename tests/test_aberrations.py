@@ -492,3 +492,92 @@ class TestChromaticRayHeightIndex:
             f"{short} and {long} um. Before the ray-height fix this was "
             f"reported as exactly zero."
         )
+
+
+class TestAsphereSeidels:
+    """The r^4 term of an even asphere enters the Seidel sums like a conic constant."""
+
+    @staticmethod
+    def _singlet(front: str) -> Optic:
+        radius, quartic = 40.0, -2.0e-6
+        lens = Optic()
+        lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+        lens.surfaces.add(index=1, thickness=20.0, is_stop=True)
+        if front == "asphere":
+            lens.surfaces.add(
+                index=2,
+                surface_type="even_asphere",
+                radius=radius,
+                thickness=4.0,
+                material="N-BK7",
+                coefficients=[0.0, quartic],
+            )
+        else:
+            # The conic of equal fourth-order sag: (1 + K) C^3 / 8 = A4 + C^3 / 8.
+            conic = 8 * quartic * radius**3 if front == "conic" else 0.0
+            lens.surfaces.add(
+                index=2, radius=radius, conic=conic, thickness=4.0, material="N-BK7"
+            )
+        lens.surfaces.add(index=3, radius=-radius, thickness=60.0)
+        lens.surfaces.add(index=4)
+        lens.set_aperture(aperture_type="EPD", value=10.0)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.fields.add(y=5)
+        lens.wavelengths.add(value=0.5875618, is_primary=True)
+        lens.updater.update_paraxial()
+        lens.updater.image_solve()
+        return lens
+
+    def test_asphere_matches_the_conic_of_equal_fourth_order_sag(
+        self, set_test_backend
+    ):
+        """An r^4 term gives the Seidel sums of the equivalent conic."""
+        asphere = self._singlet("asphere").aberrations.seidels()
+        conic = self._singlet("conic").aberrations.seidels()
+        assert_allclose(asphere, conic, rtol=1e-9)
+
+    def test_asphere_differs_from_the_sphere(self, set_test_backend):
+        """The r^4 term changes the sums from those of the sphere."""
+        asphere = self._singlet("asphere").aberrations.seidels()
+        sphere = self._singlet("sphere").aberrations.seidels()
+        assert not be.allclose(asphere[0], sphere[0])
+
+    def test_r2_term_matches_the_conic_at_the_paraxial_curvature(
+        self, set_test_backend
+    ):
+        """An r^2 term is allowed for through the paraxial curvature."""
+        # A2 r^2 moves the vertex curvature to c' = c + 2 A2; the conic of curvature c'
+        # with the same r^4 sag has (1 + K) c'^3 / 8 = c^3 / 8 + A4.
+        radius, quadratic, quartic = 40.0, 2.0e-3, -2.0e-6
+
+        def singlet(front_kwargs):
+            lens = Optic()
+            lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+            lens.surfaces.add(index=1, thickness=20.0, is_stop=True)
+            lens.surfaces.add(index=2, thickness=4.0, material="N-BK7", **front_kwargs)
+            lens.surfaces.add(index=3, radius=-radius, thickness=60.0)
+            lens.surfaces.add(index=4)
+            lens.set_aperture(aperture_type="EPD", value=10.0)
+            lens.fields.set_type(field_type="angle")
+            lens.fields.add(y=0)
+            lens.fields.add(y=5)
+            lens.wavelengths.add(value=0.5875618, is_primary=True)
+            lens.updater.update_paraxial()
+            lens.updater.image_solve()
+            return lens
+
+        curvature = 1 / radius
+        paraxial_curvature = curvature + 2 * quadratic
+        conic = (curvature**3 + 8 * quartic) / paraxial_curvature**3 - 1
+        asphere = singlet(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [quadratic, quartic],
+            }
+        ).aberrations.seidels()
+        equivalent = singlet(
+            {"radius": 1 / paraxial_curvature, "conic": conic}
+        ).aberrations.seidels()
+        assert_allclose(asphere, equivalent, rtol=1e-9)

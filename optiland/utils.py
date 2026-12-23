@@ -214,6 +214,25 @@ class WavelengthPoint(NamedTuple):
     weight: float
 
 
+def _ray_validity(rays: Any) -> tuple[Any, Any]:
+    """Classify each ray as finite and as usable.
+
+    Args:
+        rays: A ray bundle with positions ``x``, ``y``, ``z``, direction
+            cosines ``L``, ``M``, ``N`` and intensity ``i``.
+
+    Returns:
+        tuple: Two boolean NumPy arrays, ``(finite, usable)``. ``finite`` marks
+        rays whose position and direction cosines are all finite; ``usable``
+        additionally requires intensity > 0 (not clipped by an aperture).
+    """
+    finite = be.to_numpy(be.isfinite(rays.L))
+    for name in ("M", "N", "x", "y", "z"):
+        finite = finite & be.to_numpy(be.isfinite(getattr(rays, name)))
+    intensity = be.to_numpy(rays.i)
+    return finite, finite & (intensity > 0)
+
+
 def get_working_FNO(optic, field, wavelength):
     """Calculates the working F-number of the optical system for the
     single defined field point and given wavelength.
@@ -230,13 +249,24 @@ def get_working_FNO(optic, field, wavelength):
         3. Trace four marginal rays (top, bottom, left, right) at the pupil
            edges, as well as the chief ray.
         4. Compute the angle between each marginal ray and the chief ray.
-        5. Calculate the average of the squared numerical apertures from all
-           traced marginal rays.
+        5. Calculate the average of the squared numerical apertures from the
+           finite, unclipped marginal rays (the finite clipped ones if none is
+           unclipped; ValueError if none is finite or the chief ray is not).
+           Only those rays enter the arccos/sin, so NaN from an excluded ray
+           does not enter the F/# computation.
         6. Compute the working F-number as 1 / (2 * be.sqrt(average_NA_squared)).
         7. Cap the calculated F/# at 10,000 if it exceeds this value.
 
     Returns:
         float: The working F-number.
+
+    Raises:
+        ValueError: If the chief ray or every marginal ray is non-finite.
+
+    Note:
+        When every marginal ray is clipped by an aperture but keeps a finite
+        direction, the F/# is computed from those clipped rays and so reports
+        the open (unclipped) cone, not the transmitted one.
     """
     MAX_FNUM = 10000.0
 
@@ -248,25 +278,32 @@ def get_working_FNO(optic, field, wavelength):
 
     rays = optic.trace_generic(Hx=Hx, Hy=Hy, Px=Px, Py=Py, wavelength=wavelength)
 
+    # Use only marginal rays that are finite and not clipped (intensity > 0).
+    # If none is usable, fall back to the finite (clipped) marginal rays. The
+    # rays are selected BEFORE the arccos/sin, so NaN from an excluded ray does
+    # not enter the F/# computation (a NaN there gives NaN gradients through
+    # 0 * NaN).
+    finite_all, usable_all = _ray_validity(rays)
+    if not finite_all[0]:
+        raise ValueError("Working F/# could not be calculated due to raytrace errors.")
+    finite = finite_all[1:]
+    usable = usable_all[1:] & finite
+    indices = [i for i, v in enumerate(usable) if v]
+    if not indices:
+        indices = [i for i, v in enumerate(finite) if v]
+    if not indices:
+        raise ValueError("Working F/# could not be calculated due to raytrace errors.")
+
     L0, M0, N0 = rays.L[0], rays.M[0], rays.N[0]
-    L, M, N = rays.L[1:], rays.M[1:], rays.N[1:]
+    L = be.stack([rays.L[i + 1] for i in indices])
+    M = be.stack([rays.M[i + 1] for i in indices])
+    N = be.stack([rays.N[i + 1] for i in indices])
     dot = L0 * L + M0 * M + N0 * N
     dot = be.clip(dot, -1.0, 1.0)
     angles = be.arccos(dot)
 
     numerical_apertures_squared = (n * be.sin(angles)) ** 2
-
-    # Exclude geometrically vignetted marginal rays (intensity == 0)
-    marginal_intensities = be.to_numpy(rays.i[1:])
-    valid_indices = [i for i, v in enumerate(marginal_intensities) if v > 0]
-
-    if valid_indices:
-        valid_na_sq = be.stack([numerical_apertures_squared[i] for i in valid_indices])
-        avg_NA_squared = be.mean(valid_na_sq)
-    else:
-        # Degenerate fallback: all marginal rays vignetted (should not occur in
-        # a well-formed system).
-        avg_NA_squared = be.mean(be.array(numerical_apertures_squared))
+    avg_NA_squared = be.mean(numerical_apertures_squared)
 
     fno = be.inf if avg_NA_squared <= 0 else 1 / (2 * be.sqrt(avg_NA_squared))
 

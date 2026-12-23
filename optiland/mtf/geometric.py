@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 
 import optiland.backend as be
 from optiland.analysis import SpotDiagram
+from optiland.analysis.base import BaseAnalysis
 from optiland.utils import resolve_wavelength
 
 if TYPE_CHECKING:
@@ -65,6 +66,10 @@ class GeometricMTF(SpotDiagram):
             given field point.
 
     """
+
+    # SpotDiagram's results do not describe this analysis.
+    _results_dict = BaseAnalysis._results_dict
+    _results_units = BaseAnalysis._results_units
 
     def __init__(
         self,

@@ -4870,8 +4870,8 @@
       info: "glass/SF5.html"
       content:
         - PAGE: SCHOTT
-          name: "N-SF5 (SCHOTT)"
-          data: "glass/schott/N-SF5.yml"
+          name: "SF5 (SCHOTT)"
+          data: "glass/schott/SF5.yml"
           info: "glass/SCHOTT.html"
         - PAGE: HIKARI
           name: "J-SF5 (HIKARI)"
@@ -4890,8 +4890,8 @@
       info: "glass/SF10.html"
       content:
         - PAGE: SCHOTT
-          name: "N-SF10 (SCHOTT)"
-          data: "glass/schott/N-SF10.yml"
+          name: "SF10 (SCHOTT)"
+          data: "glass/schott/SF10.yml"
           info: "glass/SCHOTT.html"
         - PAGE: HIKARI
           name: "J-SF10 (HIKARI)"
@@ -4910,8 +4910,8 @@
       info: "glass/SF11.html"
       content:
         - PAGE: SCHOTT
-          name: "N-SF11 (SCHOTT)"
-          data: "glass/schott/N-SF11.yml"
+          name: "SF11 (SCHOTT)"
+          data: "glass/schott/SF11.yml"
           info: "glass/SCHOTT.html"
         - PAGE: HIKARI
           name: "J-SF11 (HIKARI)"

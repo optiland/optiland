@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from optiland._suggest import options_hint
+from optiland.interactions.abbe_lens_interaction_model import AbbeLensInteractionModel
 from optiland.interactions.diffractive_model import DiffractiveInteractionModel
 from optiland.interactions.phase_interaction_model import PhaseInteractionModel
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
@@ -93,11 +94,31 @@ def _build_phase(
     )
 
 
+def _build_abbe_lens(
+    parent_surface: Surface | None,
+    is_reflective: bool,
+    coating: BaseCoating | None,
+    bsdf: BaseBSDF | None,
+    focal_length: float | None = None,
+    **_,
+) -> AbbeLensInteractionModel:
+    if focal_length is None:
+        raise ValueError("Focal length is required for Abbe lens.")
+    return AbbeLensInteractionModel(
+        parent_surface=parent_surface,
+        focal_length=focal_length,
+        is_reflective=is_reflective,
+        coating=coating,
+        bsdf=bsdf,
+    )
+
+
 _INTERACTION_REGISTRY: dict[str, Callable] = {
     "refractive_reflective": _build_refractive_reflective,
     "thin_lens": _build_thin_lens,
     "diffractive": _build_diffractive,
     "phase": _build_phase,
+    "abbe_lens": _build_abbe_lens,
 }
 
 

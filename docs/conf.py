@@ -14,8 +14,8 @@ The file is organised in numbered sections:
 Environment variables (all optional):
 
 OPTILAND_DOCS_BASE_URL
-    Canonical base URL of the published documentation. Defaults to the
-    first-party location ``https://www.optiland.org/docs/``.
+    Canonical base URL of the published documentation. Defaults to
+    ``https://docs.optiland.org/``.
 OPTILAND_DOCS_VERSION
     Version label used when the ``optiland`` package metadata is unavailable
     (for example when Sphinx runs against an uninstalled checkout).
@@ -123,6 +123,7 @@ extensions = [
     "notfound.extension",
     "nbsphinx",
     "optiland_pygments",  # docs/_ext: colour function and method calls
+    "optiland_llms_txt",  # docs/_ext: llms.txt and llms-full.txt for AI assistants
 ]
 if not SKIP_JUPYTERLITE:
     extensions.insert(0, "jupyterlite_sphinx")
@@ -223,7 +224,8 @@ html_css_files = [
 html_last_updated_fmt = "%Y-%m-%d"
 html_show_sourcelink = True
 html_sourcelink_suffix = ""  # link to the real .ipynb / .rst sources
-html_sidebars = {"index": [], "404": []}
+# Pages without child pages get no (empty) section navigation.
+html_sidebars = {"index": [], "404": [], "functionalities": [], "validation": []}
 
 html_theme_options = {
     "logo": {
@@ -282,7 +284,7 @@ html_theme_options = {
 # -- 6. Canonical URLs, sitemap, 404 page and page metadata --------------------
 
 html_baseurl = (
-    os.environ.get("OPTILAND_DOCS_BASE_URL", "https://www.optiland.org/docs/")
+    os.environ.get("OPTILAND_DOCS_BASE_URL", "https://docs.optiland.org/")
     .strip()
     .rstrip("/")
     + "/"
@@ -305,7 +307,7 @@ sitemap_excludes = [
 ]
 
 # The 404 page can be served at any depth, so its links must be absolute
-# under the public path prefix (``/docs/`` in production).
+# under the public path prefix (``/`` in production).
 notfound_urls_prefix = urlparse(html_baseurl).path or "/"
 notfound_template = "page.html"
 
@@ -387,7 +389,20 @@ def _write_build_metadata(app, exception) -> None:
     )
 
 
+def _write_robots_txt(app, exception) -> None:
+    """Let crawlers index the site and tell them where the sitemap is.
+
+    GitHub Pages serves the HTML output at the root of the documentation
+    host, so this file becomes ``https://docs.optiland.org/robots.txt``.
+    """
+    if exception is not None or app.builder.name not in {"html", "dirhtml"}:
+        return
+    text = f"User-agent: *\nAllow: /\n\nSitemap: {html_baseurl}sitemap.xml\n"
+    (Path(app.outdir) / "robots.txt").write_text(text, encoding="utf-8")
+
+
 def setup(app) -> None:
     app.connect("build-finished", _write_build_metadata)
+    app.connect("build-finished", _write_robots_txt)
     if SKIP_JUPYTERLITE:
         app.add_directive("replite", _RepliteUnavailable)

@@ -275,3 +275,28 @@ class TestCrossBackendAgreement:
         # Identical random decisions -> identical irradiance map, up to the
         # documented float-arithmetic tolerance between backends.
         np.testing.assert_allclose(np_data, torch_data, rtol=1e-6, atol=1e-12)
+
+
+def test_pcg32_advance_early_exit_is_bit_identical():
+    """Stopping once every delta is exhausted equals the full 64-step loop."""
+    rng = np.random.default_rng(7)
+    state = rng.integers(0, 2**63, 257, dtype=np.uint64)
+    mult = np.full(257, 6364136223846793005, dtype=np.uint64)
+    inc = np.full(257, 1442695040888963407, dtype=np.uint64)
+
+    def full(delta):
+        acc_mult, acc_plus = np.ones_like(mult), np.zeros_like(mult)
+        cur_mult, cur_plus, d = mult.copy(), inc.copy(), delta.copy()
+        one = np.uint64(1)
+        for _ in range(64):
+            bit = (d & one).astype(bool)
+            acc_mult = np.where(bit, acc_mult * cur_mult, acc_mult)
+            acc_plus = np.where(bit, acc_plus * cur_mult + cur_plus, acc_plus)
+            cur_plus = (cur_mult + one) * cur_plus
+            cur_mult = cur_mult * cur_mult
+            d = d >> one
+        return acc_mult * state + acc_plus
+
+    for hi in (1, 40, 2**20, 2**63):
+        delta = rng.integers(0, hi, 257, dtype=np.uint64)
+        assert np.array_equal(_pcg32_advance(state, delta, mult, inc), full(delta))

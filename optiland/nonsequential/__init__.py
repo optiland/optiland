@@ -1,10 +1,9 @@
 r"""Non-Sequential Raytracing for Optiland.
 
-.. warning:: **Pre-release — not yet part of a tagged Optiland version.**
+.. warning:: **Pre-release.**
 
-   NSQ has never shipped in an official release, so the public API may still
-   change without a deprecation cycle. Once it ships in a tagged release the
-   usual Optiland API-stability guarantee applies. Differentiability is
+   NSQ is part of Optiland since v0.6.3, but its public API may still change
+   between versions without a deprecation cycle. Differentiability is
    interior-correct for refractive/reflective surfaces; *visibility
    gradients* are not yet supported (see Limitations and Roadmap below).
 
@@ -58,8 +57,9 @@ Public API (selected)::
         # Scene & tracer
         NSQScene, NSQTracer, SimulationResult,
         # Sources
-        CollimatedSource, ExtendedSource, PointSource, Spectrum,
+        CollimatedSource, ExtendedSource, IESSource, PointSource, Spectrum,
         PointSourceConfig, CollimatedSourceConfig, ExtendedSourceConfig,
+        IESSourceConfig,
         # Components (raw)
         AbsorbingComponent, RefractiveComponent, ReflectiveComponent,
         # Compound components
@@ -68,7 +68,7 @@ Public API (selected)::
         Volume, NonWatertightVolumeError,
         # Geometry
         ConicGeometry, FinitePlaneGeometry, MeshGeometry, SphereGeometry,
-        ParaboloidGeometry, PlaneGeometry,
+        ParaboloidGeometry, PlaneGeometry, SequentialGeometryAdapter,
         CylindricalFrustumGeometry, AnnularPlaneGeometry,
         # BSDF
         SpecularBRDF, LambertianBSDF, HarveyShackBSDF, TabulatedBSDF,
@@ -200,7 +200,7 @@ capped at ~1e5 rays. These gaps and the full roadmap
 (reparameterization → optimization integration → PRB → GUI → volumetric
 scattering → polarisation → Dr.Jit/Mitsuba) are tracked on the canonical
 **NSQ Limitations & Roadmap** documentation page:
-https://www.optiland.org/docs/gallery/nonsequential/limitations_and_roadmap.html
+https://docs.optiland.org/gallery/nonsequential/limitations_and_roadmap.html
 
 Call to Action
 --------------
@@ -257,6 +257,7 @@ from optiland.nonsequential.components.geometry import (
     MeshGeometry,
     ParaboloidGeometry,
     PlaneGeometry,
+    SequentialGeometryAdapter,
     SphereGeometry,
 )
 from optiland.nonsequential.components.geometry.analytic import (
@@ -284,6 +285,16 @@ from optiland.nonsequential.detectors import (
 # Materials
 from optiland.nonsequential.materials import VACUUM, NSQMaterial
 
+# Optimization
+from optiland.nonsequential.optim import (
+    NSQOptimizationProblem,
+    ScheduleStage,
+    efficiency,
+    refine_coefficients,
+    target_irradiance_loss,
+    uniformity_loss,
+)
+
 # Results
 from optiland.nonsequential.results import (
     FarFieldPattern,
@@ -305,6 +316,8 @@ from optiland.nonsequential.sources import (
     CollimatedSourceConfig,
     ExtendedSource,
     ExtendedSourceConfig,
+    IESSource,
+    IESSourceConfig,
     PointSource,
     PointSourceConfig,
     SourceRegistry,
@@ -335,6 +348,8 @@ __all__ = [
     "CollimatedSourceConfig",
     "ExtendedSource",
     "ExtendedSourceConfig",
+    "IESSource",
+    "IESSourceConfig",
     "PointSource",
     "PointSourceConfig",
     "SourceRegistry",
@@ -364,6 +379,7 @@ __all__ = [
     "MeshGeometry",
     "ParaboloidGeometry",
     "PlaneGeometry",
+    "SequentialGeometryAdapter",
     "SphereGeometry",
     # BSDF
     "HarveyShackBSDF",
@@ -407,4 +423,11 @@ __all__ = [
     "lumens_to_watts",
     "to_photometric",
     "v_lambda",
+    # Optimization (C6a)
+    "NSQOptimizationProblem",
+    "ScheduleStage",
+    "efficiency",
+    "refine_coefficients",
+    "target_irradiance_loss",
+    "uniformity_loss",
 ]

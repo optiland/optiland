@@ -54,7 +54,7 @@ sequence built over it. Polarized coatings are the one exception: a
 material_post)`` pair, which a reversed or reflected view resolves differently than its
 base surface does. ``SurfaceView`` therefore rebuilds its own copy of the coating,
 bound to the view's own resolved media (and, for a multilayer ``ThinFilmCoating``, with
-the layer stack reversed for a ``reverse`` view) — everything else about the coating
+the layer stack reversed for a ``reverse`` view); everything else about the coating
 (materials, layer thicknesses) still traces back to the base surface's definition.
 
 Riding the existing pipeline
@@ -101,7 +101,7 @@ Step syntax and direction inference
 
 A raw step is either a bare surface index (forward, nominal interaction) or an
 ``(index, "reflect")`` / ``(index, "refract")`` pair to force an interaction type at
-that surface — a plain ``list`` of the same two elements (e.g. ``[3, "reflect"]``) is
+that surface; a plain ``list`` of the same two elements (e.g. ``[3, "reflect"]``) is
 accepted identically, since that is the shape a pair round-trips to through JSON.
 Direction is not specified explicitly; it starts forward and flips after
 every reflective step, since a reflection is what physically reverses the direction of
@@ -165,7 +165,7 @@ Serialization
 ``add_sequence``: each entry in ``optic.sequences`` is serialized as its ``raw_steps``
 list under a top-level ``"sequences"`` key, and re-resolved against the (already
 deserialized) base surfaces on load. Because a sequence is just a raw step list resolved
-against the base surfaces, this is enough to reconstruct it exactly — there is no
+against the base surfaces, this is enough to reconstruct it exactly: there is no
 separate view state to persist.
 
 Known limitations (v1)
@@ -176,8 +176,9 @@ Known limitations (v1)
   properties independent of the base system.
 - **No visualization overlay.** There is no built-in way yet to draw the base system and
   a sequence together, color-coded by traversal.
-- **No automated ghost enumeration.** Sequences are hand-specified; there is no helper
-  that proposes candidate 2-bounce ghost paths from a surface list.
+- **Ghost enumeration covers two-bounce paths in refractive systems only.**
+  :class:`~optiland.analysis.ghost.GhostAnalysis` builds and ranks every two-bounce
+  ghost path of a system without mirrors; other sequences are hand-specified.
 - **Analyses are not guaranteed to be meaningful for every sequence.** Some rays in a
   sequence may fail to survive real geometry (total internal reflection, missing the
   clear aperture after a bounce); this shows up as ``NaN`` in ray data, consistent with

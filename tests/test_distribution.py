@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import matplotlib.pyplot as plt
 import pytest
 from matplotlib.axes import Axes
@@ -58,11 +60,26 @@ def test_random(set_test_backend, num_points):
     assert_allclose(d.y, y)
 
 
-@pytest.mark.parametrize("num_rings", [3, 7, 15, 220])
+def _assert_same_bits(actual: be.ndarray, expected: be.ndarray) -> None:
+    """Assert that two arrays have the same dtype, shape and bytes."""
+    actual, expected = be.to_numpy(actual), be.to_numpy(expected)
+    assert actual.dtype == expected.dtype
+    assert actual.shape == expected.shape
+    assert actual.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("num_rings", [0, 1, 3, 7, 15, 220])
 def test_hexapolar(set_test_backend, num_rings):
+    """The points have the bits of the old algorithm.
+
+    The old algorithm joined each ring to the points before it. The new one
+    joins all rings once. Both join the same numbers in the same order, so the
+    test compares the dtype, the shape and every bit, not a tolerance.
+    """
     d = distribution.create_distribution("hexapolar")
     d.generate_points(num_rings=num_rings)
 
+    # The old algorithm, as the reference.
     x = be.zeros(1)
     y = be.zeros(1)
     r = be.linspace(0, 1, num_rings + 1)
@@ -73,8 +90,8 @@ def test_hexapolar(set_test_backend, num_rings):
         x = be.concatenate([x, r[i + 1] * be.cos(theta)])
         y = be.concatenate([y, r[i + 1] * be.sin(theta)])
 
-    assert_allclose(d.x, x)
-    assert_allclose(d.y, y)
+    _assert_same_bits(d.x, x)
+    _assert_same_bits(d.y, y)
 
 
 @pytest.mark.parametrize("num_points", [15, 56, 161, 621])
@@ -209,3 +226,55 @@ def test_sobol_distribution(set_test_backend, num_points):
     assert_allclose(d.x, x)
     assert_allclose(d.y, y)
     assert be.all(d.x**2 + d.y**2 <= 1.0 + 1e-7)
+
+
+def _disk_moment(a, b):
+    """Exact mean of x^a y^b over the unit disk."""
+    if a % 2 or b % 2:
+        return 0.0
+    return (
+        2
+        * math.gamma((a + 1) / 2)
+        * math.gamma((b + 1) / 2)
+        / ((a + b + 2) * math.gamma((a + b) / 2 + 1))
+        / math.pi
+    )
+
+
+def test_gaussian_quad_registered(set_test_backend):
+    d = distribution.create_distribution("gaussian_quad")
+    assert isinstance(d, distribution.GaussianQuadrature)
+    d.generate_points(3)
+    assert d.x.shape == d.y.shape == d.weights.shape
+    assert_allclose(d.weights.sum(), 1.0)
+
+
+@pytest.mark.parametrize("num_rings", [1, 2, 3, 4, 5, 6])
+def test_gaussian_quad_polynomial_moments_exact(set_test_backend, num_rings):
+    d = distribution.create_distribution("gaussian_quad")
+    d.generate_points(num_rings)
+    for degree in range(4 * num_rings):
+        for a in range(degree + 1):
+            b = degree - a
+            got = (d.x**a * d.y**b * d.weights).sum()
+            assert_allclose(got, _disk_moment(a, b), atol=1e-12)
+
+
+@pytest.mark.parametrize("num_rings", [2, 4])
+def test_gaussian_quad_half_pupil(set_test_backend, num_rings):
+    full = distribution.GaussianQuadrature()
+    full.generate_points(num_rings)
+    half = distribution.GaussianQuadrature(half_pupil=True)
+    half.generate_points(num_rings)
+    assert half.x.shape[0] < full.x.shape[0]
+    assert be.all(half.x >= -1e-12)
+    assert_allclose(half.weights.sum(), 1.0)
+    for a, b in [(0, 0), (2, 0), (2, 2), (0, 4), (4, 2)]:
+        got = (half.x**a * half.y**b * half.weights).sum()
+        assert_allclose(got, _disk_moment(a, b), atol=1e-12)
+
+
+def test_gaussian_quad_half_pupil_odd_spokes_error(set_test_backend):
+    d = distribution.GaussianQuadrature(half_pupil=True)
+    with pytest.raises(ValueError):
+        d.generate_points(2, num_spokes=5)

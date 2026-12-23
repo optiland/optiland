@@ -62,8 +62,53 @@ class TestParaxialOperand:
     def test_magnification(self, set_test_backend, hubble):
         assert_allclose(operand.ParaxialOperand.magnification(hubble), 0.0)
 
-    def test_magnification(self, set_test_backend, hubble):
+    def test_total_track(self, set_test_backend, hubble):
         assert_allclose(operand.ParaxialOperand.total_track(hubble), 6365.20955)
+
+    def test_f2_range(self, set_test_backend, cooke_triplet):
+        assert_allclose(
+            operand.ParaxialOperand.f2_range(cooke_triplet, 1, 2),
+            cooke_triplet.paraxial.f2_range(1, 2),
+        )
+
+    def test_f2_range_full_system_matches_f2(self, set_test_backend, cooke_triplet):
+        last = cooke_triplet.surfaces.num_surfaces - 1
+        assert_allclose(
+            operand.ParaxialOperand.f2_range(cooke_triplet, 1, last),
+            cooke_triplet.paraxial.f2(),
+        )
+
+    def test_f2_range_wavelength(self, set_test_backend, cooke_triplet):
+        blue = operand.ParaxialOperand.f2_range(cooke_triplet, 1, 2, wavelength=0.4861)
+        assert_allclose(blue, cooke_triplet.paraxial.f2_range(1, 2, 0.4861))
+        red = operand.ParaxialOperand.f2_range(cooke_triplet, 1, 2, wavelength=0.6563)
+        assert float(be.to_numpy(blue)) < float(be.to_numpy(red))
+
+    def test_f2_range_registered(self, set_test_backend, cooke_triplet):
+        op = operand.Operand(
+            operand_type="f2_range",
+            target=0.0,
+            input_data={"optic": cooke_triplet, "start": 3, "end": 4},
+        )
+        assert_allclose(op.value, cooke_triplet.paraxial.f2_range(3, 4))
+
+    def test_f2_range_optimization_reaches_target(self, set_test_backend):
+        from optiland.optimization import LeastSquares, OptimizationProblem
+
+        lens = CookeTriplet()
+        target = 1.1 * float(be.to_numpy(lens.paraxial.f2_range(1, 2)))
+
+        problem = OptimizationProblem()
+        problem.add_operand(
+            "f2_range",
+            target=target,
+            weight=1.0,
+            input_data={"optic": lens, "start": 1, "end": 2},
+        )
+        problem.add_variable(lens, "radius", surface_number=1)
+        LeastSquares(problem).optimize(maxiter=50)
+
+        assert_allclose(lens.paraxial.f2_range(1, 2), target, rtol=1e-6)
 
 
 class TestAberrationOperand:
@@ -630,7 +675,31 @@ class TestLensOperand:
 
         assert self.optic.surfaces[2].semi_aperture is not None
         assert self.optic.surfaces[3].semi_aperture is not None
-        assert be.size(edge_thickness) == 1
+        assert be.to_numpy(edge_thickness).ndim == 0
+
+    @pytest.mark.skipif(
+        "torch" not in be.list_available_backends(), reason="Requires the Torch backend"
+    )
+    @pytest.mark.parametrize("set_test_backend", ["torch"], indirect=True)
+    def test_edge_thickness_gradient(self, set_test_backend):
+        """The scalar keeps the Torch graph from the radius."""
+        import torch
+
+        self.optic.surfaces.add(index=2, radius=50.0, thickness=5.0, material="N-BK7")
+        self.optic.surfaces.add(index=3, radius=-50.0, thickness=100.0, material="air")
+        self.optic.surfaces.add(index=4)
+        self.optic.surfaces[2].semi_aperture = 10.0
+        self.optic.surfaces[3].semi_aperture = 10.0
+        radius = torch.tensor(50.0, dtype=torch.float64, requires_grad=True)
+        self.optic.surfaces[2].geometry.radius = radius
+
+        edge_thickness = LensOperand.edge_thickness(self.optic, surface_number=2)
+        (gradient,) = torch.autograd.grad(edge_thickness, radius)
+
+        # At the semi-aperture h, the edge thickness is
+        # t - (R - sqrt(R**2 - h**2)) + sag2. Its derivative with respect to
+        # R is R / sqrt(R**2 - h**2) - 1.
+        assert_allclose(gradient, 50.0 / be.sqrt(50.0**2 - 10.0**2) - 1.0)
 
     def test_edge_thickness_plano_concave(self, set_test_backend):
         self.optic.surfaces.add(index=2, radius=be.inf, thickness=2.0, material="N-BK7")

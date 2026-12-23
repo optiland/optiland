@@ -23,16 +23,15 @@ degrees of freedom ``(xi, eta)``:
 For the canonical +z entry the infinite-conjugate map reduces exactly to
 the historical ``(x, y)`` offsets (``u = +x``, ``v = +y``).
 
-The bases are stored as plain Python floats. Ray aiming is an iterative
-solve whose result is polished against real traces, so it never carries
-gradient information (same design as ``pupil_map.py``).
+The bases are stored as plain Python floats. They only choose the coordinates
+of the solve, not the solution, so no derivative of the launch is lost.
 
 Kramer Harrison, 2026
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
@@ -85,6 +84,9 @@ class SolveReport:
         jacobian_refreshes: Number of iteration-time central-difference
             Jacobian refreshes triggered by an ill-conditioned (round-off
             level reciprocal-condition) Newton solve.
+        converged_mask: Boolean NumPy array with one entry per ray, in the
+            order of the rays of that solve: ``True`` where the ray met the
+            tolerance. ``None`` when not set.
     """
 
     seed_residual: float
@@ -95,6 +97,7 @@ class SolveReport:
     num_converged: int
     fallback_used: bool = False
     jacobian_refreshes: int = 0
+    converged_mask: Any = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

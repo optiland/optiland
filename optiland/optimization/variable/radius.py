@@ -36,6 +36,8 @@ class RadiusVariable(VariableBehavior):
 
     """
 
+    _moves_later_surfaces = False
+
     def __init__(self, optic, surface_number, axis=None, scaler=None, **kwargs):
         if scaler is None:
             scaler = LinearScaler(factor=1 / 100.0, offset=-1.0)

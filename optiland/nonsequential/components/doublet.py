@@ -17,10 +17,11 @@ from optiland.nonsequential.components.geometry.analytic.frustum import (
     CylindricalFrustumGeometry,
 )
 from optiland.nonsequential.components.lens import (
+    _face_geometry,
+    _face_rim_sag,
     _make_surface,
     _offset_cs,
     _resolve_material,
-    _sag_at_rim,
 )
 from optiland.nonsequential.components.volume import Volume
 from optiland.nonsequential.materials.nsq_material import VACUUM
@@ -103,6 +104,11 @@ class Doublet(CompoundComponent):
         return self._surfaces
 
     @property
+    def volumes(self) -> list[Volume]:
+        """The crown and flint elements as two validated volumes."""
+        return list(self._volumes)
+
+    @property
     def coordinate_system(self) -> CoordinateSystem:
         """Front-vertex coordinate system."""
         return self._cs
@@ -122,13 +128,19 @@ class Doublet(CompoundComponent):
         cs_cemented = _offset_cs(cs_front, cfg.thickness1)
         cs_back = _offset_cs(cs_cemented, cfg.thickness2)
 
+        front_geom = _face_geometry(cfg.front, ConicGeometry(cfg.r1, cfg.conic1, r), r)
+        cemented_geom = _face_geometry(
+            cfg.cemented, ConicGeometry(cfg.r2, cfg.conic2, r), r
+        )
+        back_geom = _face_geometry(cfg.back, ConicGeometry(cfg.r3, cfg.conic3, r), r)
+
         surfaces: list[BaseComponent] = []
 
         # 1. Front face (vacuum -> crown)
         surfaces.append(
             _make_surface(
                 cs_front,
-                ConicGeometry(cfg.r1, cfg.conic1, r),
+                front_geom,
                 VACUUM,
                 mat1,
                 cfg.front,
@@ -141,7 +153,7 @@ class Doublet(CompoundComponent):
         surfaces.append(
             _make_surface(
                 cs_cemented,
-                ConicGeometry(cfg.r2, cfg.conic2, r),
+                cemented_geom,
                 mat1,
                 mat2,
                 cfg.cemented,
@@ -154,7 +166,7 @@ class Doublet(CompoundComponent):
         surfaces.append(
             _make_surface(
                 cs_back,
-                ConicGeometry(cfg.r3, cfg.conic3, r),
+                back_geom,
                 mat2,
                 VACUUM,
                 cfg.back,
@@ -166,9 +178,9 @@ class Doublet(CompoundComponent):
         # 4. Crown edge (cylindrical frustum, absorbing) -- front face to
         #    the cemented interface, so the crown element's own boundary
         #    closes without the flint element.
-        sag_front = _sag_at_rim(cfg.r1, cfg.conic1, r)
-        sag_cemented = _sag_at_rim(cfg.r2, cfg.conic2, r)
-        sag_back = _sag_at_rim(cfg.r3, cfg.conic3, r)
+        sag_front = _face_rim_sag(front_geom, cfg.r1, cfg.conic1, r)
+        sag_cemented = _face_rim_sag(cemented_geom, cfg.r2, cfg.conic2, r)
+        sag_back = _face_rim_sag(back_geom, cfg.r3, cfg.conic3, r)
         crown_edge_geom = CylindricalFrustumGeometry(
             r_front=r,
             r_back=r,

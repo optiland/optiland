@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -14,7 +15,9 @@ from optiland.geometries import (
     PolynomialGeometry,
     ZernikePolynomialGeometry,
 )
-from optiland.materials.abbe import AbbeMaterial
+from optiland.materials.abbe import AbbeMaterial, AbbeMaterialE
+from optiland.materials.base import BaseMaterial
+from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
 from optiland.optimization import OptimizationProblem, OptimizerGeneric, variable
 from optiland.optimization.scaling.identity import IdentityScaler
@@ -260,6 +263,21 @@ class TestIndexVariable:
         self.index_var.update_value(1.6)
         assert_allclose(self.index_var.get_value(), 1.6)
 
+    def test_update_value_on_ideal_material(self, set_test_backend):
+        optic = Optic()
+        optic.wavelengths.add(0.5876, is_primary=True)
+        optic.surfaces.add(index=0)
+        optic.surfaces.add(
+            index=1, material=IdealMaterial(n=1.5), radius=50, thickness=5
+        )
+        optic.surfaces.add(index=2, radius=-50, thickness=5)
+        optic.surfaces.add(index=3)
+
+        index_var = variable.IndexVariable(optic, 1, None)
+        index_var.update_value(1.62)
+
+        assert_allclose(index_var.get_value(), 1.62)
+
     def test_get_value_no_scaling(self, set_test_backend):
         self.optic = Objective60x()
         self.index_var = variable.IndexVariable(
@@ -272,6 +290,70 @@ class TestIndexVariable:
 
     def test_string_representation(self, set_test_backend):
         assert str(self.index_var) == "Refractive Index, Surface 1"
+
+
+class TestAbbeVariable:
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.optic = Objective60x()
+        self.abbe_var = variable.AbbeVariable(self.optic, 1)
+
+    def test_get_value(self, set_test_backend):
+        assert_allclose(self.abbe_var.get_value(), 84.4679939349711)
+
+    def test_update_value(self, set_test_backend):
+        self.abbe_var.update_value(50.0)
+        assert_allclose(self.abbe_var.get_value(), 50.0)
+
+    def test_update_value_preserves_index(self, set_test_backend):
+        nd = self.optic.surfaces.n(0.5875618)[1]
+        self.abbe_var.update_value(50.0)
+        assert_allclose(self.optic.surfaces.n(0.5875618)[1], nd, rtol=0, atol=1e-12)
+
+    def test_string_representation(self, set_test_backend):
+        assert str(self.abbe_var) == "Abbe Number, Surface 1"
+
+
+class TestAbbeVariableOnAbbeMaterial:
+    """AbbeVariable on a made-up lens whose glass is an Abbe material."""
+
+    @staticmethod
+    def _optic(material):
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=np.inf)
+        optic.surfaces.add(
+            index=1, radius=20.0, thickness=3.0, material=material, is_stop=True
+        )
+        optic.surfaces.add(index=2, radius=-20.0, thickness=40.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 5.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        return optic
+
+    @pytest.mark.parametrize("model", ["buchdahl", "polynomial"])
+    def test_get_value_is_stored_abbe_number(self, set_test_backend, model):
+        # AbbeMaterial stores V_d: the variable starts at the number the user
+        # gave, not at the V_d computed from the model's indices.
+        optic = self._optic(AbbeMaterial(1.52, 58.0, model=model))
+        value = variable.AbbeVariable(optic, 1).get_value()
+        assert_allclose(value, 58.0, rtol=0, atol=0)
+
+    def test_get_value_for_e_line_material_is_computed_vd(self, set_test_backend):
+        # AbbeMaterialE stores V_e, so the variable starts at the computed V_d.
+        material = AbbeMaterialE(1.52, 58.0)
+        optic = self._optic(material)
+        expected = BaseMaterial.abbe(material)
+        value = variable.AbbeVariable(optic, 1).get_value()
+        assert_allclose(value, expected, rtol=1e-12, atol=0)
+        assert abs(float(be.to_numpy(value).item()) - 58.0) > 1e-3
+
+    def test_get_value_after_update_value_with_same_number(self, set_test_backend):
+        optic = self._optic(AbbeMaterial(1.52, 58.0, model="buchdahl"))
+        abbe_var = variable.AbbeVariable(optic, 1)
+        abbe_var.update_value(abbe_var.get_value())
+        assert_allclose(abbe_var.get_value(), 58.0)
 
 
 class TestMaterialVariable:

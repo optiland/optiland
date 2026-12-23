@@ -315,9 +315,14 @@ def test_fit_is_idempotent(set_test_backend):
     assert sizes == [(COUNT, COUNT)] * 4
 
 
-def test_the_fitted_net_describes_its_own_surface(set_test_backend):
+def test_the_fitted_net_describes_its_own_surface_and_reproduces_it(
+    set_test_backend,
+):
     """A square least squares leaves control points decades from the surface: 1e10 mm
     of control z for a surface a few mm deep, cancelling to something nearly right.
+
+    Accuracy follows from that conditioning -- four orders of it. Both checks share
+    one fit, which is most of the cost.
     """
     geometry = fitted_sphere(count=32)
     control_z = be.to_numpy(geometry.P)[2]
@@ -325,10 +330,6 @@ def test_the_fitted_net_describes_its_own_surface(set_test_backend):
     assert control_z.min() > -depth
     assert control_z.max() < 2 * depth
 
-
-def test_the_fit_reproduces_the_sphere(set_test_backend):
-    """Accuracy follows from the conditioning above -- four orders of it."""
-    geometry = fitted_sphere(count=32)
     x, y, raw = probe(21)
     error = np.abs(be.to_numpy(geometry.sag(x, y)) - conic_sag(raw, 0.0)).max()
     assert error < 1e-6

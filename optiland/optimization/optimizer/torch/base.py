@@ -23,6 +23,7 @@ except (ImportError, ModuleNotFoundError):
     LRScheduler = None
 
 import optiland.backend as be
+from optiland.optimization.failure import reject_hard_constraints
 
 from ..base import BaseOptimizer
 from ..live_plotter import LiveOptimizationPlotter
@@ -115,6 +116,7 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
             callback (Callable[[int, float], None] | None): A callback function to
                 be called after each step with the current step and loss value.
         """
+        reject_hard_constraints(self.problem, type(self).__name__)
         optimizer, scheduler = self._create_optimizer_and_scheduler(lr, gamma)
 
         live_plotter: LiveOptimizationPlotter | None = None
@@ -127,7 +129,10 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
                 optimizer.zero_grad()
 
                 # 1. Update the model state from the current nn.Parameter values.
-                # Use var.update() which inverse-scales from scaled space
+                # Use var.update() which inverse-scales from scaled space. First
+                # drop the graph of the last step from shared arrays, so that
+                # this step's backward pass does not run into it.
+                self.problem.variables.release_graphs()
                 for k, param in enumerate(self.params):
                     self.problem.variables[k].update(param)
 
@@ -158,6 +163,7 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
                     print(f"  Step {i + 1:04d}/{n_steps}, Loss: {loss.item():.6f}")
 
         # Final update to ensure the model reflects the last optimized state
+        self.problem.variables.release_graphs()
         for k, param in enumerate(self.params):
             self.problem.variables[k].update(param)
         self.problem.update_optics()
@@ -168,3 +174,31 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
 
         final_loss = self.problem.sum_squared().item()
         return SimpleNamespace(fun=final_loss, x=[p.item() for p in self.params])
+
+
+class _TorchSchedulerOptimizer(TorchBaseOptimizer):
+    """Private base for optimizers built from a ``torch.optim`` class.
+
+    Subclasses set ``_optim_name`` to the name of the ``torch.optim`` class. The
+    optimizer is paired with an ``ExponentialLR`` scheduler.
+    """
+
+    _optim_name: str = ""
+
+    def _create_optimizer_and_scheduler(
+        self, lr: float, gamma: float
+    ) -> tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler]:
+        """
+        Creates and returns the optimizer and an ExponentialLR scheduler.
+
+        Args:
+            lr (float): The learning rate.
+            gamma (float): The decay factor for the learning rate.
+
+        Returns:
+            tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler]: The
+                optimizer and learning rate scheduler.
+        """
+        optimizer = getattr(optim, self._optim_name)(self.params, lr=lr)
+        scheduler = ExponentialLR(optimizer, gamma=gamma)
+        return optimizer, scheduler

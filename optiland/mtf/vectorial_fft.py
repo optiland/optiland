@@ -33,16 +33,18 @@ class VectorialFFTMTF(ScalarFFTMTF):
         and explicitly uses the vectorial FFT PSF implementation to account
         for polarization effects.
         """
-        self.psf = [
-            VectorialFFTPSF(
-                self.optic,
-                field,
-                self.resolved_wavelength,
-                self.num_rays,
-                self.grid_size,
-                self.strategy,
-                self.remove_tilt,
-                **self.strategy_kwargs,
-            ).psf
-            for field in self.resolved_fields
-        ]
+        self._store_psfs(
+            [
+                VectorialFFTPSF(
+                    self.optic,
+                    field,
+                    self.resolved_wavelength,
+                    self.num_rays,
+                    self.grid_size,
+                    self.strategy,
+                    self.remove_tilt,
+                    **self.strategy_kwargs,
+                )
+                for field in self.resolved_fields
+            ]
+        )

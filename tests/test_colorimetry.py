@@ -175,6 +175,55 @@ def test_xyz_to_srgb_clip_fallback_without_astype():
     assert 0 <= _as_float(b) <= 255
 
 
+@pytest.mark.parametrize(
+    ("wavelength", "dominant"),
+    [(0.6563, 0), (0.5461, 1), (0.4861, 2)],
+    ids=["C-red", "e-green", "F-blue"],
+)
+def test_wavelength_to_srgb_dominant_channel(wavelength, dominant):
+    rgb = core.wavelength_to_srgb(wavelength)
+
+    assert all(type(channel) is float for channel in rgb)
+    assert all(0.0 <= channel <= 1.0 for channel in rgb)
+    assert rgb[dominant] == 1.0
+    assert all(rgb[i] < 1.0 for i in range(3) if i != dominant)
+
+
+def test_wavelength_to_srgb_is_normalized_over_the_whole_visible_range():
+    # The CIE values near both ends are tiny; they must not round to black.
+    for nm in range(380, 781):
+        rgb = core.wavelength_to_srgb(nm / 1000)
+        assert max(rgb) == 1.0, nm
+        assert min(rgb) >= 0.0, nm
+
+
+@pytest.mark.parametrize(
+    ("wavelength", "expected"),
+    [(0.450, (0.310, 0.0, 1.0)), (0.600, (1.0, 0.277, 0.0))],
+)
+def test_wavelength_to_srgb_keeps_the_hue(wavelength, expected):
+    # Expected: the published CIE 1931 values at this wavelength through the
+    # IEC 61966-2-1 matrix, normalized before the transfer function. Clipping the
+    # peak channel instead gives 0.42 (450 nm) and 0.43 (600 nm).
+    rgb = core.wavelength_to_srgb(wavelength)
+
+    assert_allclose(be.array(rgb), be.array(expected), atol=0.04, rtol=0.0)
+
+
+def test_wavelength_to_srgb_interpolates_between_table_entries():
+    below, between, above = (
+        core.wavelength_to_srgb(wavelength)[1] for wavelength in (0.587, 0.5875, 0.588)
+    )
+
+    assert above < between < below
+
+
+@pytest.mark.parametrize("wavelength", [0.3799, 0.7801, 1.55, float("nan")])
+def test_wavelength_to_srgb_outside_visible_range_raises(wavelength):
+    with pytest.raises(ValueError, match="outside the visible range"):
+        core.wavelength_to_srgb(wavelength)
+
+
 def test_plot_cie_1931_diagram_no_legend():
     fig, ax = plot_cie_1931_chromaticity_diagram(show_legend=False)
     assert fig is not None

@@ -17,14 +17,14 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import contextlib
 import os
+from typing import Any
 
 from PySide6.QtCore import QRegularExpression, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
-    QColor,
     QFont,
-    QIcon,
     QSyntaxHighlighter,
     QTextCharFormat,
 )
@@ -40,6 +40,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QStyle,
+    QTabBar,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
@@ -47,6 +49,15 @@ from PySide6.QtWidgets import (
 )
 from qtconsole.inprocess import QtInProcessKernelManager
 from qtconsole.rich_jupyter_widget import RichJupyterWidget
+
+from optiland_gui.theme.engine import parse_color
+from optiland_gui.theme.fonts import MONO_FAMILY
+from optiland_gui.theme.icons import icon, icon_file
+from optiland_gui.theme.tokens import resolve_tokens
+
+from ..config import DEFAULT_TAB_POSITION
+from .custom_dock_title_bar import CustomDockTitleBar
+from .custom_dock_widget import CustomDockWidget
 
 
 class PythonHighlighter(QSyntaxHighlighter):
@@ -228,6 +239,18 @@ class ClickableLabel(QLabel):
         super().mousePressEvent(event)
 
 
+def _unregister_kernel_events(state: list[Any]) -> None:
+    """Detach IPython shell event callbacks at most once."""
+    if not state:
+        return
+    events, callbacks = state
+    state.clear()
+    for event_name, callback in callbacks:
+        with contextlib.suppress(ValueError, RuntimeError):
+            if callback in events.callbacks.get(event_name, ()):
+                events.unregister(event_name, callback)
+
+
 class PythonTerminalWidget(QWidget):
     """An integrated Python scripting widget with an editor and console.
 
@@ -240,7 +263,9 @@ class PythonTerminalWidget(QWidget):
     - Theming support for both light and dark modes.
 
     Signals:
-        commandExecuted: Emitted after any command is executed in the kernel.
+        commandStarted: Emitted before a user command runs in the kernel.
+        commandExecuted: Emitted after a user command ran in the kernel. Silent
+            executions, such as the console's start-up one, emit neither.
 
     Args:
         parent: Optional parent widget.
@@ -248,6 +273,7 @@ class PythonTerminalWidget(QWidget):
         theme: Initial theme, either ``"dark"`` or ``"light"``.
     """
 
+    commandStarted = Signal()
     commandExecuted = Signal()
     ICON_SIZE = QSize(22, 22)
 
@@ -271,9 +297,22 @@ class PythonTerminalWidget(QWidget):
         if self.injected_variables:
             self.kernel_manager.kernel.shell.push(self.injected_variables)
 
-        self.kernel_manager.kernel.shell.events.register(
-            "post_execute", self._on_kernel_execute
-        )
+        events = self.kernel_manager.kernel.shell.events
+        will_cb = self._on_kernel_will_execute
+        done_cb = self._on_kernel_execute
+        events.register("pre_run_cell", will_cb)
+        events.register("post_run_cell", done_cb)
+        # InteractiveShell is a process-wide singleton, so detach callbacks on
+        # both explicit shutdown and widget destruction.
+        state: list[Any] = [
+            events,
+            (
+                ("pre_run_cell", will_cb),
+                ("post_run_cell", done_cb),
+            ),
+        ]
+        self._kernel_event_state = state
+        self.destroyed.connect(lambda *_, st=state: _unregister_kernel_events(st))
 
         self._define_themes()
         self._setup_ui()
@@ -281,40 +320,35 @@ class PythonTerminalWidget(QWidget):
 
     def _define_themes(self) -> None:
         """Define the colour palettes for the light and dark themes."""
-        self.themes = {
-            "dark": {
-                "keyword": QColor("#CF8A2E"),
-                "string": QColor("#A2E05D"),
-                "comment": QColor("#9E9E9E"),
-                "number": QColor("#B5CEA8"),
-                "editor_bg": "#2B2B2B",
-                "editor_fg": "#F8F8F2",
-                "jupyter_style": "monokai",
-                "btn_hover": "#555555",
-                "splitter": "#555555",
-                "title_snippets": "#F8F8F2",
-            },
-            "light": {
-                "keyword": QColor("#0000FF"),
-                "string": QColor("#008000"),
-                "comment": QColor("#808080"),
-                "number": QColor("#A31515"),
-                "editor_bg": "#FFFFFF",
-                "editor_fg": "#000000",
-                "jupyter_style": "default",
-                "btn_hover": "#EEEEEE",
-                "splitter": "#FFFFFF",
-                "title_snippets": "#2B2B2B",
-            },
-        }
+        self.themes = {}
+        for mode, jupyter_style in (("dark", "monokai"), ("light", "default")):
+            t = resolve_tokens(mode)
+            self.themes[mode] = {
+                "keyword": parse_color(t["badge-amber"]),
+                "string": parse_color(t["success-text"]),
+                "comment": parse_color(t["text-muted"]),
+                "number": parse_color(t["info-text"]),
+                "editor_bg": t["surface-1"],
+                "editor_fg": t["text-primary"],
+                "jupyter_style": jupyter_style,
+                "btn_hover": t["fill-ghost"],
+                "splitter": t["border"],
+                "title_snippets": t["text-primary"],
+                "title_bg": t["surface-3"],
+                "border": t["border"],
+                "selection_bg": t["selection-bg"],
+                "mono": t["font-family-mono"],
+            }
 
     def _setup_ui(self) -> None:
         """Set up the main UI layout and dock widgets for the terminal."""
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         self.dock_area = QMainWindow()
+        self.dock_area.setObjectName("ScriptTerminalDockArea")
         self.dock_area.setWindowFlags(Qt.Widget)
         self.dock_area.setDockNestingEnabled(True)
+        self.dock_area.setTabPosition(Qt.AllDockWidgetAreas, DEFAULT_TAB_POSITION)
         main_layout.addWidget(self.dock_area)
         self.console_dock = self._create_console_dock()
         self.dock_area.addDockWidget(Qt.RightDockWidgetArea, self.console_dock)
@@ -323,7 +357,8 @@ class PythonTerminalWidget(QWidget):
 
     def _create_editor_dock(self) -> QDockWidget:
         """Create the dock widget containing the script editor and snippets panel."""
-        dock = QDockWidget("Script Editor", self)
+        dock = CustomDockWidget("Script Editor", self)
+        dock.setObjectName("ScriptEditorDock")
         dock.setAllowedAreas(Qt.AllDockWidgetAreas)
         editor_widget = QWidget()
         layout = QVBoxLayout(editor_widget)
@@ -356,6 +391,7 @@ class PythonTerminalWidget(QWidget):
         layout.addLayout(editor_area_layout)
 
         self.script_tabs = QTabWidget()
+        self.script_tabs.setTabPosition(DEFAULT_TAB_POSITION)
         self.script_tabs.setTabsClosable(True)
         self.script_tabs.setMovable(True)
         self.script_tabs.setObjectName("ScriptTabWidget")
@@ -396,7 +432,8 @@ class PythonTerminalWidget(QWidget):
 
     def _create_console_dock(self) -> QDockWidget:
         """Create the dock widget containing the Jupyter console."""
-        dock = QDockWidget("Console", self)
+        dock = CustomDockWidget("Console", self)
+        dock.setObjectName("ScriptConsoleDock")
         dock.setAllowedAreas(Qt.AllDockWidgetAreas)
         self.jupyter_widget = RichJupyterWidget()
         self.jupyter_widget.kernel_manager = self.kernel_manager
@@ -424,7 +461,7 @@ class PythonTerminalWidget(QWidget):
         self.untitled_script_counter += 1
 
         editor = QTextEdit()
-        editor.setFont(QFont("Cascadia Code", 10))
+        editor.setFont(QFont(MONO_FAMILY, 10))
         editor.setLineWrapMode(QTextEdit.NoWrap)
         editor.setPlainText(content)
 
@@ -443,6 +480,12 @@ class PythonTerminalWidget(QWidget):
         )
         index = self.script_tabs.addTab(editor, title)
         self.script_tabs.setTabText(index, title)
+        # Keep Qt's close button, with room around its centered glyph.
+        bar = self.script_tabs.tabBar()
+        close_side = QTabBar.ButtonPosition(
+            bar.style().styleHint(QStyle.SH_TabBar_CloseButtonPosition, None, bar)
+        )
+        bar.tabButton(index, close_side).setFixedSize(36, 24)
 
         self.script_tabs.setCurrentIndex(index)
         self.set_theme(self.current_theme)
@@ -506,12 +549,13 @@ class PythonTerminalWidget(QWidget):
 
     def _toggle_snippets_collapse(self) -> None:
         """Toggle the Quick-Actions panel between collapsed and expanded states."""
-        icon_name = f":/icons/{self.current_theme}/flash.svg"
         if self.snippets_list.isVisible():
             self.snippets_list.setVisible(False)
             self.snippets_panel.setFixedWidth(40)
             self.snippets_title_label.setText("")
-            self.snippets_title_label.setPixmap(QIcon(icon_name).pixmap(24))
+            self.snippets_title_label.setPixmap(
+                icon("flash", mode=self.current_theme).pixmap(24)
+            )
         else:
             self.snippets_list.setVisible(True)
             self.snippets_panel.setFixedWidth(200)
@@ -543,9 +587,15 @@ class PythonTerminalWidget(QWidget):
         global_pos = self.snippets_title_label.mapToGlobal(position)
         menu.exec(global_pos)
 
-    def _on_kernel_execute(self) -> None:
-        """Emit :attr:`commandExecuted` after a kernel execution step."""
-        self.commandExecuted.emit()
+    def _on_kernel_will_execute(self, info: Any = None) -> None:
+        """Emit :attr:`commandStarted` before a non-silent cell."""
+        if not getattr(info, "silent", False):
+            self.commandStarted.emit()
+
+    def _on_kernel_execute(self, result: Any = None) -> None:
+        """Emit :attr:`commandExecuted` after a non-silent cell."""
+        if not getattr(getattr(result, "info", None), "silent", False):
+            self.commandExecuted.emit()
 
     def _run_script_from_editor(self) -> None:
         """Execute the entire script from the currently active editor tab."""
@@ -662,6 +712,24 @@ class PythonTerminalWidget(QWidget):
         self.current_theme = theme_name
         theme_palette = self.themes.get(theme_name, self.themes["dark"])
 
+        foreground = theme_palette["editor_fg"]
+        background = theme_palette["title_bg"]
+        hover = theme_palette["btn_hover"]
+        for dock in self.findChildren(QDockWidget):
+            title = dock.titleBarWidget()
+            if not isinstance(title, CustomDockTitleBar):
+                continue
+            title.setStyleSheet(
+                "#CustomDockTitleBar {"
+                f"background: {background}; color: {foreground}; }}"
+                f"QLabel {{ color: {foreground}; background: transparent; }}"
+                "QToolButton { background: transparent;"
+                "border: 1px solid transparent; border-radius: 3px; }"
+                "QToolButton:hover, QToolButton:pressed {"
+                f"background: {hover}; border-color: {foreground}; }}"
+                f"QToolButton:focus {{ border: 1px dashed {foreground}; }}"
+            )
+
         btn_style = (
             "QPushButton {"
             "    background-color: transparent;"
@@ -687,16 +755,17 @@ class PythonTerminalWidget(QWidget):
             f"color: {theme_palette['title_snippets']};"
         )
 
-        self.btn_new_script.setIcon(QIcon(f":/icons/{theme_name}/add.svg"))
-        self.btn_run_script.setIcon(QIcon(f":/icons/{theme_name}/run.svg"))
-        self.btn_save_script.setIcon(QIcon(f":/icons/{theme_name}/save_settings.svg"))
-        self.btn_load_script.setIcon(QIcon(f":/icons/{theme_name}/load_settings.svg"))
-        self.btn_save_quick_action.setIcon(
-            QIcon(f":/icons/{theme_name}/add_quick_action.svg")
-        )
+        self.btn_new_script.setIcon(icon("add", mode=theme_name))
+        self.btn_run_script.setIcon(icon("run", mode=theme_name))
+        self.btn_save_script.setIcon(icon("save_settings", mode=theme_name))
+        self.btn_load_script.setIcon(icon("load_settings", mode=theme_name))
+        self.btn_save_quick_action.setIcon(icon("add_quick_action", mode=theme_name))
         self.script_tabs.setStyleSheet(
-            f"QTabBar::close-button {{ image: url(:/icons/{theme_name}/close.svg); }} "
-            "QTabBar::close-button:hover {{ background: #DB0000; }}"
+            "QTabBar::close-button {"
+            f" image: url({icon_file('close', mode=theme_name)});"
+            " margin: 2px 8px; }"
+            "QTabBar::close-button:hover {"
+            f" background: {theme_palette['btn_hover']}; }}"
         )
 
         self.jupyter_widget.syntax_style = theme_palette["jupyter_style"]
@@ -710,7 +779,7 @@ class PythonTerminalWidget(QWidget):
             f"QTextEdit {{ "
             f"background-color: {theme_palette['editor_bg']}; "
             f"color: {theme_palette['editor_fg']}; "
-            f"font-family: Cascadia Code; "
+            f"font-family: {theme_palette['mono']}; "
             f"}}"
         )
         for i in range(self.script_tabs.count()):
@@ -722,12 +791,28 @@ class PythonTerminalWidget(QWidget):
             if highlighter:
                 highlighter.update_theme(theme_palette)
 
+        self.snippets_list.setStyleSheet(
+            "QListWidget {"
+            f" background-color: {theme_palette['editor_bg']};"
+            f" color: {theme_palette['editor_fg']};"
+            f" border: 1px solid {theme_palette['border']}; }}"
+            "QListWidget::item:selected {"
+            f" background-color: {theme_palette['selection_bg']};"
+            f" color: {theme_palette['editor_fg']}; }}"
+            "QListWidget::item:hover {"
+            f" background-color: {theme_palette['btn_hover']}; }}"
+        )
+
         if not self.snippets_list.isVisible():
-            icon_name = f":/icons/{self.current_theme}/flash.svg"
-            self.snippets_title_label.setPixmap(QIcon(icon_name).pixmap(24))
+            self.snippets_title_label.setPixmap(
+                icon("flash", mode=self.current_theme).pixmap(24)
+            )
 
     def shutdown_kernel(self) -> None:
         """Shut down the Jupyter kernel cleanly on application exit."""
+        state = getattr(self, "_kernel_event_state", None)
+        if state is not None:
+            _unregister_kernel_events(state)
         if self.kernel_client and self.kernel_client.channels_running:
             self.kernel_client.stop_channels()
         if self.kernel_manager and self.kernel_manager.is_alive():

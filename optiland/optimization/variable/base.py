@@ -14,6 +14,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from optiland.optimization.scaling.identity import IdentityScaler
+from optiland.raytrace.partial_trace import SurfaceChange
 
 if TYPE_CHECKING:
     from optiland.optimization.scaling.base import Scaler
@@ -83,3 +84,76 @@ class VariableBehavior(ABC):
 
         """
         return self.scaler.inverse_scale(scaled_value)
+
+    def surface_change(self) -> SurfaceChange | None:
+        """Report which surface an update of this variable changes.
+
+        A trace may then resume at that surface instead of starting over. A
+        class opts in by setting ``_moves_later_surfaces`` in its own body, if
+        it changes nothing but the surface it names: True if the surfaces
+        after that one move with it, else False.
+
+        The attribute is read from the class itself and is not inherited,
+        because a subclass may change more than its parent does.
+
+        Returns:
+            The change, or None if the class does not declare one. The
+            trace then starts from the object.
+        """
+        moves_later_surfaces = vars(type(self)).get("_moves_later_surfaces")
+        if moves_later_surfaces is None:
+            return None
+        return SurfaceChange(self.optic, self.surface_number, moves_later_surfaces)
+
+    def release_graph(self):
+        """Drop the autograd graph that the last update left in the optic.
+
+        A Torch optimizer calls this for all variables before it writes the
+        values of a new step (``VariableManager.release_graphs``). A
+        variable that writes one entry of an array, which other variables
+        can share (a coefficient array), must start each step from plain
+        values. Otherwise the array still holds the graph of the last step:
+        the next backward pass then runs into that freed graph and fails, or
+        the graph grows with each step.
+
+        The default does nothing: a variable that replaces a whole attribute
+        leaves no old graph behind.
+        """
+        return None
+
+
+def without_graph(value):
+    """Return ``value`` without the autograd graph of the last step.
+
+    A tensor that requires grad gives a detached copy with its own memory,
+    so that a later in-place write cannot change a tensor that the graph of
+    the last step saved. Other values hold no graph and are returned as they
+    are: NumPy arrays, numbers, and tensors that do not require grad.
+
+    Args:
+        value: A tensor, an array or a number.
+
+    Returns:
+        The value without an autograd graph.
+    """
+    if getattr(value, "requires_grad", False):
+        return value.detach().clone()
+    return value
+
+
+def release_attribute(owner, name):
+    """Replace ``owner.<name>`` by a copy without an autograd graph.
+
+    Only a value that holds a graph is replaced (see ``without_graph``). So
+    in one step only the first variable of a shared array copies it, and a
+    setter of the attribute (``ZernikePolynomialGeometry.coefficients``
+    builds a new Zernike object) runs only then.
+
+    Args:
+        owner: The object that holds the array, for example a geometry.
+        name (str): The name of the attribute.
+    """
+    value = getattr(owner, name)
+    released = without_graph(value)
+    if released is not value:
+        setattr(owner, name, released)

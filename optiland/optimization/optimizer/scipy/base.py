@@ -13,8 +13,10 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING, Any
 
-import optiland.backend as be
 from scipy import optimize
+
+import optiland.backend as be
+from optiland.optimization.failure import reject_hard_constraints
 
 from ..base import BaseOptimizer
 from ..live_plotter import LiveOptimizationPlotter
@@ -23,6 +25,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from ...problem import OptimizationProblem
+
+# Merit returned by ``OptimizerGeneric._fun`` when an evaluation fails (NaN or
+# ``ValueError``). Population optimizers compare against it so that a run whose
+# best point is still this stand-in is never reported as a success.
+_FAILED_EVALUATION_MERIT = 1e10
 
 
 class OptimizerGeneric(BaseOptimizer):
@@ -84,6 +91,7 @@ class OptimizerGeneric(BaseOptimizer):
             result (OptimizeResult): The optimization result.
 
         """
+        reject_hard_constraints(self.problem, type(self).__name__)
         if method == "Default":
             method = None
 
@@ -158,8 +166,8 @@ class OptimizerGeneric(BaseOptimizer):
         try:
             rss = self.problem.sum_squared()
             if be.isnan(rss):
-                return 1e10
+                return _FAILED_EVALUATION_MERIT
             # --- Convert result back to float for SciPy ---
             return be.to_numpy(rss).item()
         except ValueError:
-            return 1e10
+            return _FAILED_EVALUATION_MERIT

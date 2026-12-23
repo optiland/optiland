@@ -52,8 +52,27 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         self.z_front = as_param(z_front)
         self.z_back = as_param(z_back)
 
+    @staticmethod
+    def _is_degenerate(h: float) -> bool:
+        """Return True for a zero-height frustum (no lateral surface).
+
+        A hook so the batched intersection kernel, which evaluates many
+        non-degenerate frustums at once with array-valued parameters, can
+        skip this scalar check.
+
+        Args:
+            h: Axial height ``z_back - z_front`` [mm].
+
+        Returns:
+            True if ``|h| < 1e-15``.
+        """
+        return bool(abs(h) < 1e-15)
+
     def ray_intersect(
-        self, origins: np.ndarray, directions: np.ndarray
+        self,
+        origins: np.ndarray,
+        directions: np.ndarray,
+        eps: float | np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Intersect rays with the frustum lateral surface.
 
@@ -71,6 +90,7 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         Args:
             origins: Ray origins in local frame, shape (N, 3) [mm].
             directions: Ray directions in local frame, shape (N, 3).
+            eps: See :meth:`ComponentGeometry.ray_intersect`.
 
         Returns:
             (t, normals, hit_mask, n_geom) all in local frame. n_geom points
@@ -83,7 +103,7 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         dx, dy, dz = directions[:, 0], directions[:, 1], directions[:, 2]
 
         h = self.z_back - self.z_front  # axial height [mm]
-        if abs(h) < 1e-15:
+        if self._is_degenerate(h):
             # Degenerate frustum (zero height) -- no lateral surface to hit
             N = origins.shape[0]
             return (
@@ -106,7 +126,8 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         disc_safe = be.maximum(disc, 0.0)
         sqrt_disc = be.sqrt(disc_safe)
 
-        eps = 1e-9
+        if eps is None:
+            eps = 1e-9
         inf_val = be.ones_like(a) * be.inf
 
         # Linear fallback when |a| is very small (ray nearly parallel to axis)

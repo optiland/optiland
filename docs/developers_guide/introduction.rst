@@ -1,93 +1,114 @@
 .. _developers_guide:
 
-Introduction
-============
+Developer Guide
+===============
 
 .. image:: ../images/developers_guide.png
    :align: center
+   :alt: A lithographic projection lens with traced rays, drawn by Optiland in 3D
 
 |br|
 
-The developer's guide is intended for users who wish to better understand and
-contribute to the development of the Optiland package. It provides an overview
-of the package's requirements, architecture and design, and various frameworks related
-to system definition, raytracing, analysis, optimization, tolerancing, etc.   
-The guide is intended to be a living document that evolves with the package.
-
+This guide explains how Optiland works under the hood. It is written for
+contributors, for engineers and scientists who want to add a feature their own
+work needs, and for anyone curious about how an optical design package is put
+together. We assume you know some Python, object-oriented programming and basic
+optics, but you do not need to be an expert in any of them.
 
 .. |br| raw:: html
 
       <br>
 
+Where to start
+--------------
 
-Purpose
--------
-The goal of this guide is to demystify the structure and functionality of the Optiland codebase.
-Ultimately, the guide is to intended to help end users to:
+1. :doc:`getting_started` sets up a development environment and runs the tests.
+2. :doc:`codebase_tour` explains the packages, what happens when you trace a
+   ray, and which source files to read first. If you read only one page, read
+   this one.
+3. :doc:`extension_recipes` gives step-by-step instructions for the most common
+   additions: a geometry, a material, an analysis, an operand and so on.
 
-- Add new functionality with minimal friction.
-- Extend existing frameworks to meet custom needs.
-- Debug or improve performance-critical sections of the code.
+The remaining pages each cover one part of the package in detail. You do not
+need to read them in order: open the one for the part you are changing.
 
-Audience
---------
-This guide is written for:
+- **Architecture** covers the NumPy/PyTorch backend, where the speed comes from,
+  and the :doc:`decisions </decisions/index>` behind the design.
+- **System Model** covers what a surface is made of, and systems with several
+  configurations or sequences.
+- **Ray Tracing** covers the sequential and non-sequential engines and implicit
+  differentiation.
+- **Frameworks** covers analysis, optimization, tolerancing, visualization, the
+  file format and the GUI.
+- **Extending Optiland** covers recipes, installable plugins and how old API is
+  deprecated.
 
-- **Open-source contributors**: Developers interested in enhancing or refining Optiland’s capabilities.
-- **Optical engineers and scientists**: Users with coding expertise who want to add or customize features for specific research or designs.
-- **Software developers**: Programmers who want to integrate Optiland with other projects.
-- **Curious learners**: Anyone who wants to explore how Optiland works under the hood and gain insights into developing domain-specific, scientific Python packages.
-
-We assume a basic understanding of Python, object-oriented programming, and optics principles.
-Nonetheless, we strive to make the content accessible to a broad audience, regardless of their background.
-
-Philosophy and Core Principles
-------------------------------
-Optiland is built with the following principles in mind:
-
-- **Transparency and Extensibility**: The codebase is designed to be modular and well-documented, making it easy to adapt for new use cases.
-- **Speed and Performance**: Built on powerful libraries like NumPy and SciPy, Optiland leverages vectorized computations and efficient algorithms to deliver fast, scalable solutions for complex optical problems.
-- **Collaboration and Community**: Optiland is open-source under the MIT License, welcoming contributions from anyone with an interest in advancing optical design tools.
-
-What to Expect in This Guide
-----------------------------
-
-Here’s a quick overview of what you’ll find in the Developer’s Guide:
-
-- **Requirements & Installation**: Learn how to set up your development environment and install Optiland.
-- **Getting Started**: Explore the codebase and run your first simulation.
-- **Architecture Overview**: Learn how the Optiland codebase is structured, with a focus on its key components and design patterns.
-- **Core Frameworks**: Understand the core frameworks that power Optiland, including raytracing, surfaces, analysis, optimization, visualization and tolerancing.
-- **Graphical User Interface (GUI)**: Get an overview of the PySide6-based GUI, its components, and how it interacts with the backend.
-- **File Formats**: Understand the Optiland file format and how to read/write data to and from it.
+To contribute your changes back, see :doc:`/contributing`.
 
 .. toctree::
    :hidden:
    :maxdepth: 1
+   :caption: Getting Started
 
-   requirements
-   installation
    getting_started
-   architecture
-   code_structure
+   codebase_tour
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Architecture
+
    configurable_backend
-   ray_overview
-   nonsequential_raytracing
+   performance_internals
+   ../decisions/index
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: System Model
+
    surface_overview
+   geometry_overview
+   materials
    interaction_models
    propagation_models
-   geometry_overview
    folded_systems
+   multiconfig_framework
+   sequences_framework
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Ray Tracing
+
+   ray_overview
+   nonsequential_raytracing
    implicit_differentiation
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Frameworks
+
    analysis_framework
    optimization_framework
    tolerancing_framework
-   multiconfig_framework
-   sequences_framework
    visualization_framework
    optiland_file_format
    gui
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Extending Optiland
+
    extension_recipes
    plugin_packages
    deprecations
+
+.. toctree::
+   :hidden:
+   :maxdepth: 1
+   :caption: Maintaining the Docs
+
    documentation_operations

@@ -6,9 +6,12 @@ import pytest
 
 from optiland import backend as be
 from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries.even_asphere import EvenAsphere
 from optiland.geometries.plane import Plane
 from optiland.interactions.phase_interaction_model import PhaseInteractionModel
+from optiland.materials.abbe import AbbeMaterial
 from optiland.materials.ideal import IdealMaterial
+from optiland.phase.height_profile import HeightProfile
 from optiland.phase.radial import RadialPhaseProfile
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.rays.real_rays import RealRays
@@ -115,6 +118,31 @@ def test_interact_paraxial_rays(mock_surface):
     assert_allclose(interacted_rays.u, be.array([expected_u]), atol=1e-6)
 
 
+def test_height_profile_interact_paraxial_rays_uses_wavelength(mock_surface):
+    mock_surface.material_post = AbbeMaterial(n=1.5, abbe=50, model="buchdahl")
+    coords = be.linspace(-1.0, 1.0, 5)
+    slope = 1e-3
+    height_map = slope * (coords[:, None] + coords[None, :])
+    profile = HeightProfile(coords, coords, height_map)
+    model = PhaseInteractionModel(mock_surface, profile, is_reflective=False)
+
+    wavelengths = be.array([0.48, 0.65])
+    rays = ParaxialRays(
+        y=be.array([0.1, 0.1]),
+        u=be.array([0.0, 0.0]),
+        z=be.array([0.0, 0.0]),
+        wavelength=wavelengths,
+    )
+
+    n_pre = mock_surface.material_pre.n(wavelengths)
+    n_post = mock_surface.material_post.n(wavelengths)
+    expected_u = -(n_post - n_pre) * slope / n_post
+
+    interacted_rays = model.interact_paraxial_rays(rays)
+
+    assert_allclose(interacted_rays.u, expected_u, atol=1e-9)
+
+
 def test_tir_case(mock_surface):
     # Create a gradient so large it must cause TIR
     phase_profile = RadialPhaseProfile(coefficients=[1e6])
@@ -185,3 +213,24 @@ def test_unit_conversion_mm_microns(mock_surface):
     interacted_rays = model.interact_real_rays(rays)
 
     assert_allclose(interacted_rays.L, be.array([expected_L]), atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, 0.04)]
+)
+def test_interact_paraxial_rays_uses_asphere_r2_power(
+    mock_surface, is_reflective, expected_u
+):
+    """The r^2 term of a flat asphere (paraxial radius 50) bends paraxial rays."""
+    mock_surface.geometry = EvenAsphere(
+        CoordinateSystem(), radius=be.inf, coefficients=[0.01]
+    )
+    phase_profile = RadialPhaseProfile(coefficients=[0.0])
+    model = PhaseInteractionModel(mock_surface, phase_profile, is_reflective)
+
+    rays = ParaxialRays(
+        y=be.array([1.0]), u=be.array([0.0]), z=be.array([0.0]), wavelength=0.5
+    )
+    interacted_rays = model.interact_paraxial_rays(rays)
+
+    assert_allclose(interacted_rays.u, be.array([expected_u]), atol=1e-12)

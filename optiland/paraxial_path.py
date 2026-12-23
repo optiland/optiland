@@ -32,10 +32,15 @@ import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+import numpy as np
+
 import optiland.backend as be
 
 if TYPE_CHECKING:
+    from typing import Any
+
     from optiland._types import BEArray, ScalarOrArray
+    from optiland.surfaces import SurfaceGroup
 
 # A direction this close to an axis is treated as on that axis. This is the
 # float64 intent; use angular_tolerance() for a dtype-aware value.
@@ -100,6 +105,82 @@ def paraxial_seed_scope():
 def in_paraxial_seed_scope() -> bool:
     """Whether a paraxial seed scope is currently active."""
     return _SEED_SCOPE.get()
+
+
+def paraxial_seed_key(surface_group: SurfaceGroup) -> bool | None:
+    """The seed scope as a hidden memo input, or None where it is moot.
+
+    The scope changes a first-order result only where
+    :meth:`ParaxialPath.require_scalar_paraxial` would raise outside it: on a
+    path with a diagnostic outside :data:`APPROXIMATE_DIAGNOSTIC_CODES`.
+    Elsewhere values inside and outside the scope are identical, so memoized
+    quantities (:mod:`optiland._epoch`) share one entry.
+
+    Args:
+        surface_group: The surface group whose path decides.
+    """
+    try:
+        diagnostics = surface_group.build_paraxial_path().diagnostics
+    except Exception:
+        return in_paraxial_seed_scope()
+    if all(d.code in APPROXIMATE_DIAGNOSTIC_CODES for d in diagnostics):
+        return None
+    return in_paraxial_seed_scope()
+
+
+def resolve_optic_seed(owner: Any, arguments: dict[str, Any]) -> None:
+    """``epoch_memo`` resolver adding the seed scope of an ``optic`` argument.
+
+    For memoized methods taking the optic as their first argument (field
+    definitions, for one); see :func:`paraxial_seed_key`.
+    """
+    arguments["<seed>"] = paraxial_seed_key(arguments["optic"].surfaces)
+
+
+# While set, SurfaceGroup.build_paraxial_path returns one path for each
+# surface group instead of a new path for each call. The value maps
+# id(surface_group) to its path, or to None before the first build. A scope
+# must not contain geometry changes. It is a context variable, so a scope
+# in one thread has no effect on other threads.
+_SHARED_PATHS = contextvars.ContextVar("optiland_shared_paraxial_paths", default=None)
+
+
+@contextlib.contextmanager
+def shared_path_scope(surface_group):
+    """Scope in which all calls share one paraxial path of ``surface_group``.
+
+    The path is built at the first request in the scope and is discarded
+    when the scope ends. Nested scopes for the same group use the outer
+    path. Do not change the geometry of the group in the scope.
+    """
+    shared = _SHARED_PATHS.get()
+    if shared is not None and id(surface_group) in shared:
+        yield
+        return
+    scoped = dict(shared) if shared else {}
+    scoped[id(surface_group)] = None
+    token = _SHARED_PATHS.set(scoped)
+    try:
+        yield
+    finally:
+        _SHARED_PATHS.reset(token)
+
+
+def shared_path(surface_group, build):
+    """Return the shared path of ``surface_group``, or ``None`` out of scope.
+
+    Args:
+        surface_group: The group whose path is requested.
+        build: Callable with no arguments that builds the path. It is called
+            only at the first request in the scope.
+    """
+    shared = _SHARED_PATHS.get()
+    if shared is None or id(surface_group) not in shared:
+        return None
+    path = shared[id(surface_group)]
+    if path is None:
+        path = shared[id(surface_group)] = build()
+    return path
 
 
 def angular_tolerance() -> float:
@@ -249,6 +330,33 @@ def _is_finite_vec(a: tuple) -> bool:
     return all(bool(be.all(be.isfinite(be.array(_to_float(c))))) for c in a)
 
 
+def _host_math_available() -> bool:
+    """Whether :func:`build_paraxial_path` can use host-float arithmetic.
+
+    This is true for NumPy in float64, where host floats give bit-identical
+    results to the backend operations.
+    """
+    return be.get_backend() == "numpy" and be.get_precision() == 64
+
+
+def _float_converter():
+    """Return a function that gives the same result as :func:`_to_float`.
+
+    On the NumPy backend, ``_to_float`` casts to the backend precision and
+    reads the first element. The returned function does the same cast in
+    one call, without the backend dispatch. Other backends use
+    ``_to_float``.
+    """
+    if be.get_backend() != "numpy":
+        return _to_float
+    dtype = np.float32 if be.get_precision() == 32 else np.float64
+
+    def to_float(value) -> float:
+        return float(np.asarray(value, dtype=dtype).reshape(-1)[0])
+
+    return to_float
+
+
 def transverse_basis(direction: tuple) -> tuple[tuple, tuple]:
     """Deterministic transverse pair ``(u, v)`` completing ``direction``.
 
@@ -307,7 +415,7 @@ class ParaxialPath:
         parity_after: Reflection parity after each surface.
         orientation_sign: Per-surface sign ``s_k = parity_before *
             sgn(z_axis . incoming_direction)`` that maps authored radii and
-            focal lengths to paraxial-effective ones.
+            reflective thin-lens focal lengths to paraxial-effective ones.
         entry_direction: Unit beam direction on the entry leg.
         entry_u: First transverse basis vector of the entry frame.
         entry_v: Second transverse basis vector of the entry frame.
@@ -390,6 +498,9 @@ class ParaxialPath:
           to a warning because the values only seed a real-ray solve -- the
           collinear-limit sign is kept, which is the continuous limit of
           the supported geometry as the tilt goes to zero.
+
+        Refracting thin lenses and Abbe lenses have the same power from both
+        sides, so the scalar sequence uses ``parity_before`` for them instead.
         """
         if self.is_folded_or_off_axis or not self.axis_alignments:
             return self.orientation_sign
@@ -533,47 +644,33 @@ class ParaxialPath:
         return anchor, axial, self.entry_direction, self.entry_u, self.entry_v
 
 
-def _entry_direction(frames: list) -> tuple[tuple, bool]:
-    """Unit vector of the first leg, object vertex to first surface vertex.
+def _is_abbe_lens(surface) -> bool:
+    """Whether a surface is an Abbe lens.
 
-    Read off the two vertices rather than off the object surface's own
-    orientation: a tilted object plane does not steer the beam, so its
-    normal is not the axis. An object at infinity leaves an infinite
-    component in whichever axes the beam runs along, which carries the
-    direction on its own once the finite components are dropped.
-
-    Returns:
-        ``(direction, degenerate)`` where ``degenerate`` is True when the
-        +z default was used because there was nothing to read -- a lone
-        surface, or an object sitting on top of the first surface.
+    The check uses the interaction model, because ``surface_type`` is not
+    restored when a system is loaded from a file.
     """
-    default = (be.array(0.0), be.array(0.0), be.array(1.0))
-    if len(frames) < 2:
-        return default, True
-    first, second = frames[0][0], frames[1][0]
-    step = [second[k] - first[k] for k in range(3)]
-    diverging = [bool(be.any(be.isinf(be.array(s)))) for s in step]
-    if any(diverging):
-        step = [
-            be.sign(s) if is_inf else be.array(0.0)
-            for s, is_inf in zip(step, diverging, strict=True)
-        ]
-    norm = be.sqrt(sum(s * s for s in step))
-    if not bool(be.all(norm > _AXIS_TOL)):
-        return default, True
-    return tuple(s / norm for s in step), False
+    model = getattr(surface, "interaction_model", None)
+    return getattr(model, "interaction_type", None) == "abbe_lens"
 
 
-def _off_axis(vector: tuple) -> bool:
-    """Whether a unit vector points anywhere but along +/-z."""
-    return bool(abs(vector[0]) > _AXIS_TOL) or bool(abs(vector[1]) > _AXIS_TOL)
+def _power_follows_travel_direction(surface) -> bool:
+    """Whether a surface has the same power from both sides.
+
+    True for Abbe lenses and refracting thin lenses. A reflective thin lens is
+    excluded: like a curved mirror, it converges from one side only.
+    """
+    model = getattr(surface, "interaction_model", None)
+    kind = getattr(model, "interaction_type", None)
+    return kind == "abbe_lens" or (kind == "thin_lens" and not model.is_reflective)
 
 
 def _surface_is_powered(surface) -> bool:
     """Whether a surface bends paraxial rays (finite radius or explicit f)."""
-    if getattr(surface, "surface_type", None) == "paraxial":
+    if getattr(surface, "surface_type", None) == "paraxial" or _is_abbe_lens(surface):
         return True
-    radius = getattr(getattr(surface, "geometry", None), "radius", None)
+    geometry = getattr(surface, "geometry", None)
+    radius = getattr(geometry, "paraxial_radius", getattr(geometry, "radius", None))
     if radius is None:
         return False
     return bool(be.all(be.isfinite(be.array(_to_float(radius)))))
@@ -591,6 +688,30 @@ def _surface_is_refractive_boundary(surface) -> bool:
         return True
 
 
+def _positions_are_global_z(surfaces) -> bool:
+    """``build_paraxial_path(surfaces).positions_are_global_z`` without the walk.
+
+    Builds only the frames the predicate reads: the first three surfaces and
+    the reflective ones.
+
+    Args:
+        surfaces: Ordered surfaces (a ``SurfaceGroup`` or a sequence).
+
+    Returns:
+        Whether unfolded axial positions coincide with global z.
+    """
+    from optiland._paraxial_path_classify import _classify_global_z
+
+    surface_list = list(surfaces)
+    mirrors = [
+        bool(getattr(surf.interaction_model, "is_reflective", False))
+        for surf in surface_list
+    ]
+    return _classify_global_z(
+        surface_list, lambda k: surface_list[k].geometry.cs.frame_in_gcs, mirrors
+    ).positions_are_global_z
+
+
 def build_paraxial_path(surfaces: list) -> ParaxialPath:
     """Walk the surface chain once and assemble the shared path metadata.
 
@@ -603,297 +724,9 @@ def build_paraxial_path(surfaces: list) -> ParaxialPath:
         for them); call ``path.require_scalar_paraxial()`` at the boundary
         of any scalar first-order computation.
     """
-    frames = [surf.geometry.cs.frame_in_gcs for surf in surfaces]
-    mirrors = [
-        bool(getattr(surf.interaction_model, "is_reflective", False))
-        for surf in surfaces
-    ]
-    n = len(frames)
-    vertices = tuple(frames[k][0] for k in range(n))
-    axes = tuple(frames[k][1] for k in range(n))
+    from optiland._paraxial_path_build import build
 
-    entry, degenerate_entry = _entry_direction(frames)
-
-    # A finite object authored past the first surface (a virtual object on a
-    # +z chain) reads as a -z first leg off the vertices, but the beam still
-    # travels +z. Only that exact historical case is overridden; a chain
-    # whose physical legs also descend in z is a genuinely -z-entered system.
-    object_is_infinite = (
-        bool(getattr(surfaces[0], "is_infinite", False)) if n else False
-    )
-    if (
-        n >= 3
-        and not object_is_infinite
-        and not degenerate_entry
-        and not _off_axis(entry)
-        and _to_float(entry[2]) < 0.0
-    ):
-        first_leg = [vertices[2][k] - vertices[1][k] for k in range(3)]
-        leg_norm = be.sqrt(sum(s * s for s in first_leg))
-        if bool(be.all(be.isfinite(leg_norm))) and _to_float(leg_norm) > _AXIS_TOL:
-            leg_dir = tuple(s / leg_norm for s in first_leg)
-            if not _off_axis(leg_dir) and _to_float(leg_dir[2]) > 0.0:
-                entry = (be.array(0.0), be.array(0.0), be.array(1.0))
-
-    any_mirror_off_axis = any(
-        is_mirror and _off_axis(normal)
-        for (_, normal), is_mirror in zip(frames, mirrors, strict=True)
-    )
-    entry_off_axis = _off_axis(entry)
-    entry_negative_z = (not entry_off_axis) and n >= 2 and _to_float(entry[2]) < 0.0
-
-    positions_are_global_z = (
-        not entry_off_axis and not entry_negative_z and not any_mirror_off_axis
-    )
-    is_folded_or_off_axis = not positions_are_global_z
-
-    ang_tol = angular_tolerance()
-    diagnostics: list[ParaxialPathDiagnostic] = []
-    advisories: list[ParaxialPathDiagnostic] = []
-
-    if is_folded_or_off_axis and degenerate_entry and any_mirror_off_axis:
-        diagnostics.append(
-            ParaxialPathDiagnostic(
-                code=DEGENERATE_ENTRY_AXIS,
-                surface_index=0,
-                measured=None,
-                tolerance=_AXIS_TOL,
-                message=(
-                    "the entry direction cannot be inferred (object vertex "
-                    "coincides with the first surface vertex) and the system "
-                    "is folded, so the +z fallback is not unambiguously valid"
-                ),
-            )
-        )
-
-    # Characteristic scale for spatial tolerances: largest finite vertex
-    # coordinate magnitude.
-    scale = 1.0
-    for vertex in vertices:
-        for component in vertex:
-            value = _to_float(component)
-            if abs(value) != float("inf") and abs(value) > scale:
-                scale = abs(value)
-    pos_tol = position_tolerance(scale)
-
-    # --- The walk -------------------------------------------------------
-    direction = entry
-    parity = 1.0
-    incoming: list[tuple] = []
-    outgoing: list[tuple] = []
-    parity_before: list[float] = []
-    parity_after: list[float] = []
-    orientation: list[float] = []
-    alignments: list[float] = []
-    axial: list = []
-
-    if n:
-        first = vertices[0]
-        axial.append(
-            first[2]
-            if _is_finite_vec(first)
-            else sum(first[k] * direction[k] for k in range(3))
-        )
-
-    for k in range(n):
-        incoming.append(direction)
-        parity_before.append(parity)
-
-        axis_dot = _to_float(_dot(axes[k], direction))
-        sign = 1.0 if axis_dot >= 0.0 else -1.0
-        orientation.append(parity * sign)
-        alignments.append(axis_dot)
-
-        surf = surfaces[k]
-        powered = _surface_is_powered(surf) if k > 0 else False
-        oblique = abs(abs(axis_dot) - 1.0) > ang_tol
-
-        if is_folded_or_off_axis and k > 0 and oblique:
-            if powered and mirrors[k]:
-                diagnostics.append(
-                    ParaxialPathDiagnostic(
-                        code=OBLIQUE_POWERED_MIRROR,
-                        surface_index=k,
-                        measured=axis_dot,
-                        tolerance=ang_tol,
-                        message=(
-                            "powered mirror at oblique incidence is "
-                            "astigmatic; |axis . beam| must equal 1"
-                        ),
-                    )
-                )
-            elif powered:
-                diagnostics.append(
-                    ParaxialPathDiagnostic(
-                        code=TILTED_REFRACTIVE_SURFACE,
-                        surface_index=k,
-                        measured=axis_dot,
-                        tolerance=ang_tol,
-                        message=(
-                            "tilted powered refractive surface introduces "
-                            "transverse first-order coupling; |axis . beam| "
-                            "must equal 1"
-                        ),
-                    )
-                )
-            elif not mirrors[k] and _surface_is_refractive_boundary(surf):
-                diagnostics.append(
-                    ParaxialPathDiagnostic(
-                        code=TILTED_REFRACTIVE_SURFACE,
-                        surface_index=k,
-                        measured=axis_dot,
-                        tolerance=ang_tol,
-                        message=(
-                            "tilted plane refractive interface steers the "
-                            "nominal axis (Snell refraction), which the "
-                            "scalar folded path does not model"
-                        ),
-                    )
-                )
-        elif k > 0 and oblique:
-            # Straight-classified path: the numbers stay the historical
-            # ones (tilt ignored); record an advisory so the approximation
-            # is no longer silent.
-            if powered:
-                advisories.append(
-                    ParaxialPathDiagnostic(
-                        code=TILTED_REFRACTIVE_SURFACE,
-                        surface_index=k,
-                        measured=axis_dot,
-                        tolerance=ang_tol,
-                        message=(
-                            "tilted powered surface on a straight system; "
-                            "scalar first-order results treat it as normal "
-                            "to the axis"
-                        ),
-                    )
-                )
-            elif not mirrors[k] and _surface_is_refractive_boundary(surf):
-                advisories.append(
-                    ParaxialPathDiagnostic(
-                        code=TILTED_REFRACTIVE_SURFACE,
-                        surface_index=k,
-                        measured=axis_dot,
-                        tolerance=ang_tol,
-                        message=(
-                            "tilted plane refractive interface on a straight "
-                            "system; the real beam is steered (Snell), which "
-                            "scalar first-order results ignore"
-                        ),
-                    )
-                )
-
-        if mirrors[k]:
-            projection = _dot(direction, axes[k])
-            direction = tuple(
-                direction[i] - 2 * projection * axes[k][i] for i in range(3)
-            )
-            direction = _normalize(direction)
-            parity = -parity
-
-        outgoing.append(direction)
-        parity_after.append(parity)
-
-        if k + 1 < n:
-            nxt = vertices[k + 1]
-            prev = vertices[k]
-            step = sum((nxt[i] - prev[i]) * direction[i] for i in range(3))
-            if be.all(be.isfinite(axial[-1])) and be.all(be.isfinite(step)):
-                axial.append(axial[-1] + parity * step)
-                residual = tuple(
-                    (nxt[i] - prev[i]) - step * direction[i] for i in range(3)
-                )
-                residual_norm = _to_float(_norm(residual))
-                if residual_norm > pos_tol:
-                    if is_folded_or_off_axis:
-                        diagnostics.append(
-                            ParaxialPathDiagnostic(
-                                code=NONCOLLINEAR_VERTEX_CHAIN,
-                                surface_index=k + 1,
-                                measured=residual_norm,
-                                tolerance=pos_tol,
-                                message=(
-                                    "vertex lies off the physical beam leg "
-                                    "(transverse decenter); the scalar folded "
-                                    "model has no transverse first-order "
-                                    "coupling to carry it"
-                                ),
-                            )
-                        )
-                    else:
-                        advisories.append(
-                            ParaxialPathDiagnostic(
-                                code=NONCOLLINEAR_VERTEX_CHAIN,
-                                surface_index=k + 1,
-                                measured=residual_norm,
-                                tolerance=pos_tol,
-                                message=(
-                                    "decentered surface on a straight "
-                                    "system; scalar first-order results "
-                                    "treat it as centered on the axis"
-                                ),
-                            )
-                        )
-            else:
-                # A leg to or from infinity carries no fold, so re-anchor on
-                # global z instead of accumulating an inf that would cancel
-                # into a nan.
-                axial.append(nxt[2])
-                if is_folded_or_off_axis and not _is_finite_vec(nxt):
-                    diagnostics.append(
-                        ParaxialPathDiagnostic(
-                            code=NONOBJECT_INFINITY,
-                            surface_index=k + 1,
-                            measured=None,
-                            tolerance=None,
-                            message=(
-                                "non-object surface at infinity on a folded "
-                                "or off-axis path; the unfolded axial "
-                                "coordinate cannot anchor it"
-                            ),
-                        )
-                    )
-
-    # Legacy read: while every leg runs along +/-z entered along +z, the
-    # axial coordinate is exactly the global z of each vertex -- returned
-    # bit-for-bit unchanged (the walk above would agree to round-off, but
-    # the canonical path must be exact).
-    if positions_are_global_z:
-        axial_positions = be.array([origin[2] for origin, _ in frames])
-    else:
-        axial_positions = be.array(axial) if axial else be.array([])
-
-    entry_u, entry_v = transverse_basis(entry)
-
-    all_parallel = not entry_off_axis and not any_mirror_off_axis
-
-    anchor_on_origin = False
-    if n >= 2:
-        ax = abs(_to_float(vertices[1][0]))
-        ay = abs(_to_float(vertices[1][1]))
-        anchor_on_origin = ax <= pos_tol and ay <= pos_tol
-    legacy_aiming_compatible = positions_are_global_z and (n < 2 or anchor_on_origin)
-
-    return ParaxialPath(
-        axial_positions=axial_positions,
-        vertices_gcs=vertices,
-        local_z_axes_gcs=axes,
-        incoming_directions_gcs=tuple(incoming),
-        outgoing_directions_gcs=tuple(outgoing),
-        parity_before=tuple(parity_before),
-        parity_after=tuple(parity_after),
-        orientation_sign=tuple(orientation),
-        entry_direction=entry,
-        entry_u=entry_u,
-        entry_v=entry_v,
-        all_legs_parallel_global_z=all_parallel,
-        positions_are_global_z=positions_are_global_z,
-        legacy_aiming_compatible=legacy_aiming_compatible,
-        is_folded_or_off_axis=is_folded_or_off_axis,
-        diagnostics=tuple(diagnostics),
-        advisories=tuple(advisories),
-        axis_alignments=tuple(alignments),
-    )
+    return build(surfaces)
 
 
 def require_global_z_geometry(surfaces, operation: str) -> None:
@@ -908,9 +741,7 @@ def require_global_z_geometry(surfaces, operation: str) -> None:
             does not coincide with global z, so a scalar z-offset mutation
             would move surfaces off their physical legs.
     """
-    surface_list = list(surfaces)
-    path = build_paraxial_path(surface_list)
-    if path.positions_are_global_z:
+    if _positions_are_global_z(surfaces):
         return
     raise UnsupportedParaxialGeometryError(
         f"{operation} mutates surface positions along global z only, but "

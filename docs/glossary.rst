@@ -24,13 +24,13 @@ methods for adding, removing, and modifying surfaces.
 Surface
 -------
 
-Represents a single optical interface — a lens element, mirror, image plane, grating, etc. Each
+Represents a single optical interface: one face of a lens, a mirror, a grating or the image plane. Each
 surface is composed of:
 
 - **Geometry**: The mathematical shape (e.g., planar, spherical, aspheric, freeform).
 - **Material**: Refractive index and extinction coefficient on each side.
 - **Coating**: Optional thin-film stack modifying reflection, transmission, or polarization.
-- **Interaction model**: How rays interact — refraction, reflection, diffraction, or a custom phase profile.
+- **Interaction model**: How rays interact: refraction, reflection, diffraction, or a custom phase profile.
 - **Physical aperture**: Optional mask defining the clear aperture.
 - **BSDF**: Bidirectional scattering distribution function for surface scatter.
 
@@ -81,8 +81,10 @@ Fields
 ------
 
 Define the points in the object plane (or angular directions) being imaged. Fields can be specified by
-angle (degrees) or object height (mm). Vignetting factors can be applied per field. Each ``Field`` has an
-optional ``weight`` used in weighted analysis aggregation.
+angle (degrees) or object height (mm). Vignetting factors can be applied per field: a factor ``v`` shrinks
+the pupil of its field by scaling the normalized pupil coordinates by ``1 - v`` (the OpticStudio VCX/VCY
+convention), for every ray-aiming mode and trace path. Each ``Field`` has an optional ``weight`` used in
+weighted analysis aggregation.
 
 Wavelengths
 -----------
@@ -151,7 +153,7 @@ which carries gradients (see *detached-sample / attached-weight*).
 BSDF
 ----
 
-Bidirectional Scattering Distribution Function — the model that determines how a surface scatters
+Bidirectional Scattering Distribution Function: the model that determines how a surface scatters
 incident light into outgoing directions (e.g. specular, Lambertian, Harvey–Shack roughness, or
 tabulated measured data).
 

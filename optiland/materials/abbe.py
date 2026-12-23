@@ -21,6 +21,7 @@ import numpy as np
 
 import optiland.backend as be
 from optiland.materials.base import BaseMaterial
+from optiland.materials.buchdahl import buchdahl_coordinate, evaluate_buchdahl
 
 
 class AbbeModel(ABC):
@@ -130,22 +131,13 @@ class BuchdahlModel(AbbeModel):
         pass
 
     def predict_n(self, wavelength: float | be.ndarray) -> float | be.ndarray:
-        wavelength = be.array(wavelength)
         self.v1, self.v2, self.v3 = self._calculate_buchdahl_coefficients()
-
-        # Calculate Buchdahl coordinate omega
-        # omega = (lambda - lambda_d) / (1 + alpha * (lambda - lambda_d))
-        d_lambda = wavelength - self.WAVE_REF
-        omega = d_lambda / (1 + self.ALPHA * d_lambda)
-
-        # Buchdahl polynomial: n = nd + v1*w + v2*w^2 + v3*w^3
-        n_pred = (
-            BaseMaterial._as_backend_array(self.index)
-            + self.v1 * omega
-            + self.v2 * (omega**2)
-            + self.v3 * (omega**3)
+        omega = buchdahl_coordinate(wavelength, self.WAVE_REF, self.ALPHA)
+        n_pred = evaluate_buchdahl(
+            BaseMaterial._as_backend_array(self.index),
+            (self.v1, self.v2, self.v3),
+            omega,
         )
-
         return be.atleast_1d(n_pred)
 
     def predict_k(self, wavelength: float | be.ndarray) -> float | be.ndarray:
@@ -232,29 +224,31 @@ class BuchdahlEModel(BuchdahlModel):
         n_sq = ne**2
         n_div_v = ne / ve
 
-        # Derived via Lasso regression
+        # Least-squares regression of the e-line Buchdahl coefficients
+        # (alpha = 2.5, fitted over 0.40-0.70 µm) of 1225 Schott, Ohara, CDGM
+        # and Hikari glasses on the terms [1, 1/V, 1/V^2, n^2, n/V].
         v1 = (
-            -0.01271580
-            + 5.86039368 * inv_v
-            + 0.00000000 * inv_v2
-            - 0.00840567 * n_sq
-            - 6.04120358 * n_div_v
+            0.00050936
+            + 6.29528237 * inv_v
+            + 1.58392796 * inv_v2
+            - 0.00001050 * n_sq
+            - 6.34920602 * n_div_v
         )
 
         v2 = (
-            -0.11714561
-            - 19.45035516 * inv_v
-            + 0.00000000 * inv_v2
-            - 0.18747797 * n_sq
-            + 14.33541100 * n_div_v
+            0.07935315
+            - 11.21503436 * inv_v
+            + 44.51759032 * inv_v2
+            - 0.04276036 * n_sq
+            + 8.12614695 * n_div_v
         )
 
         v3 = (
-            0.00000000
-            + 18.43536735 * inv_v
-            - 241.00526954 * inv_v2
-            + 0.10881050 * n_sq
-            - 4.93439893 * n_div_v
+            -0.06686299
+            + 4.96061685 * inv_v
+            - 223.27449912 * inv_v2
+            - 0.00429985 * n_sq
+            + 2.45550881 * n_div_v
         )
 
         return v1, v2, v3
@@ -264,6 +258,21 @@ class _AbbeMaterialParameters:
     """Expose model-owned parameters identically through both public wrappers."""
 
     model: AbbeModel
+
+    @property
+    def display_name(self) -> str:
+        """Show the reference index and Abbe number with their line convention."""
+        label = f"{self.index.item():.4f}, {self.abbe.item():.2f}"
+        return label + (" (ne, Ve)" if isinstance(self, AbbeMaterialE) else "")
+
+    def spectral_range(self, property_name: str = "n") -> tuple[float, float] | None:
+        """The polynomial fit's known range; Buchdahl has no declared limits."""
+        super().spectral_range(property_name)
+        return (
+            (0.38, 0.75)
+            if property_name == "n" and isinstance(self.model, AbbePolynomialModel)
+            else None
+        )
 
     @property
     def index(self):
@@ -323,13 +332,16 @@ class AbbeMaterial(_AbbeMaterialParameters, BaseMaterial):
 
     """
 
+    # The stored ``abbe`` number is V_d (see ``BaseMaterial._abbe_number``).
+    _abbe_is_vd = True
+
     def __init__(self, n, abbe, model=None):
         super().__init__()
 
         if model is None:
             warnings.warn(
                 "The default model for AbbeMaterial will change from 'polynomial' "
-                "to 'buchdahl' in v0.7.0. The 'buchdahl' model offers improved "
+                "to 'buchdahl' in v0.8.0. The 'buchdahl' model offers improved "
                 "accuracy. To silence this warning, specify `model='polynomial'` "
                 "explicitly if you intended to use the legacy model, or switch to "
                 "`model='buchdahl'`.",
@@ -392,6 +404,9 @@ class AbbeMaterialE(_AbbeMaterialParameters, BaseMaterial):
         model (BuchdahlEModel): The underlying model instance.
 
     """
+
+    # The stored ``abbe`` number is V_e, not V_d (see ``BaseMaterial._abbe_number``).
+    _abbe_is_vd = False
 
     def __init__(self, n, abbe):
         super().__init__()

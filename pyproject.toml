@@ -29,22 +29,32 @@ license = { text = "MIT License" }
 dynamic = ["version"]
 
 [project.optional-dependencies]
+manufacturing = ["ezdxf>=1.0.0"]
 prescription-console = ["rich>=13.0"]
 prescription-pdf = ["reportlab>=4.0"]
 prescription = ["rich>=13.0", "reportlab>=4.0"]
-gui = ["PySide6", "qtconsole"]
+gui = [
+    # 6.12 wheels corrupt singleton refcounts on Python 3.11 (PYSIDE-3474).
+    # Revisit this bound once a corrected wheel passes the shutdown regression.
+    "PySide6<6.12; python_version < '3.12'",
+    "PySide6; python_version >= '3.12'",
+    "qtconsole",
+]
 torch = ["torch"]
+mcp = ["mcp>=2,<3"]
+# protolens depends on optiland; see [tool.uv] override-dependencies.
+design = ["protolens>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/optiland/optiland"
 Repository = "https://github.com/optiland/optiland"
-Documentation = "https://www.optiland.org/docs/"
+Documentation = "https://docs.optiland.org/"
 "Bug Tracker" = "https://github.com/optiland/optiland/issues"
 
 [project.scripts]
 optiland = "optiland_gui.run_gui:main"
 
-# Third-party plugin discovery (Phase 0.5, SPEC_Tech_Debt_20260705.md). A
+# Third-party plugin discovery. A
 # plugin package declares one of these groups pointing at a zero-argument
 # callable that registers itself against the relevant Optiland registry; see
 # optiland/plugins.py and CONTRIBUTING.md for the "add a new X" walkthrough.
@@ -57,6 +67,10 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["optiland", "optiland_gui"]
+
+# The agent skill, for `python -m optiland skill` in an installed wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"skills/optiland" = "optiland/_skill"
 
 [tool.hatch.metadata.files]
 "optiland/database" = ["*.csv", "*.yml", "**/*.yml", "*.npy"]
@@ -82,13 +96,17 @@ select = [
     "PYI", # pyright
     "TC",  # type-checking
     # pydocstyle: missing-docstring only, scoped to top-level public API
-    # (module/class/function). D102 (methods), D105 (magic methods), and
-    # D107 (__init__) are intentionally excluded — enabling them today would
-    # flag ~480 pre-existing internals, which is exactly the one-time fixup
-    # burden constraint 4 rules out. D2xx/D4xx (content/format) stay off too.
+    # (module/class/function). D105 (magic methods) and docstring content/format
+    # rules (D2xx/D4xx) stay off; enabling them would flag ~480 pre-existing
+    # internals, which is exactly the one-time fixup burden constraint 4 rules
+    # out. D102 (methods) and D107 (__init__) are enabled via the ratchet in
+    # [tool.ruff.lint.per-file-ignores]: subpackages listed there still have
+    # undocumented methods and are fixed one entry per PR (see issue #1062).
     "D100", # undocumented-public-module
     "D101", # undocumented-public-class
     "D103", # undocumented-public-function
+    "D102", # undocumented-public-method
+    "D107", # undocumented-public-init
 ]
 exclude = ["*.ipynb"]
 
@@ -100,7 +118,51 @@ convention = "google"
 "docs/**" = ["D100", "D101", "D103"]
 # Standalone debug/reproduction scripts, not part of the package API.
 "optiland/scripts/**" = ["D100", "D101", "D103"]
-# Documentation build tooling (scripts/docs), not part of the package API.
+# Ratchet for D102/D107 (issue #1062): every subpackage below still has
+# undocumented public methods/__init__; one entry is removed per PR as its
+# docstrings are completed. Last entry removed wins — delete this block
+# entirely when the list is empty.
+"optiland/optimization/**" = ["D102", "D107"]
+"optiland/thin_film/**" = ["D102", "D107"]
+"optiland/visualization/**" = ["D102", "D107"]
+# GUI is out of scope for the D102/D107 ratchet (#1062).
+"optiland_gui/**" = ["D102", "D107"]
+"optiland/samples/**" = ["D102", "D107"]
+"optiland/analysis/**" = ["D102", "D107"]
+"optiland/aperture/**" = ["D102", "D107"]
+"optiland/geometries/**" = ["D102", "D107"]
+"optiland/sequences/**" = ["D102", "D107"]
+"optiland/phase/**" = ["D102", "D107"]
+"optiland/materials/**" = ["D102", "D107"]
+"optiland/fileio/**" = ["D102", "D107"]
+"optiland/surfaces/**" = ["D102", "D107"]
+"optiland/wavefront/**" = ["D102", "D107"]
+"optiland/rays/**" = ["D102", "D107"]
+"optiland/physical_apertures/**" = ["D102", "D107"]
+"optiland/jones.py" = ["D102", "D107"]
+"optiland/coatings.py" = ["D102", "D107"]
+"optiland/tolerancing/**" = ["D102", "D107"]
+"optiland/prescription/**" = ["D102", "D107"]
+"optiland/interactions/**" = ["D102", "D107"]
+"optiland/optic/**" = ["D102", "D107"]
+"optiland/distribution.py" = ["D102", "D107"]
+"optiland/mtf/**" = ["D102", "D107"]
+"optiland/apodization/**" = ["D102", "D107"]
+"optiland/aberrations/**" = ["D102", "D107"]
+"optiland/zernike/**" = ["D102", "D107"]
+"optiland/solves/**" = ["D102", "D107"]
+"optiland/scatter.py" = ["D102", "D107"]
+"optiland/raytrace/**" = ["D102", "D107"]
+"optiland/pickup.py" = ["D102", "D107"]
+"optiland/physical_optics/**" = ["D102", "D107"]
+"optiland/fields/**" = ["D102", "D107"]
+"optiland/backend/**" = ["D102", "D107"]
+"optiland/sources/**" = ["D102", "D107"]
+"optiland/paraxial_path.py" = ["D102", "D107"]
+"optiland/multiconfig/**" = ["D102", "D107"]
+"optiland/ml/**" = ["D102", "D107"]
+"optiland/iso10110/**" = ["D102", "D107"]
+"optiland/propagation/grin.py" = ["D102", "D107"]# Documentation build tooling (scripts/docs), not part of the package API.
 "scripts/**" = ["D100", "D101", "D103"]
 
 [tool.ruff.lint.isort]
@@ -113,12 +175,101 @@ dev = [
     "pytest-cov>=7.0.0",
     "pytest-xdist>=3.6",
     "mypy>=1.13",
+    "ruff==0.17.3", # pinned: keep in sync with .pre-commit-config.yaml
+    "import-linter>=2.5", # package layering contracts, see [tool.importlinter]
     "vulture>=2.13", # dead-code audits (see CONTRIBUTING.md); not run in CI
+]
+
+# protolens (the `design` extra) requires optiland>=0.6.3. uv resolves that
+# requirement against this project, whose version comes from git tags (and is
+# 0.0.0+unknown in a shallow checkout), so the lock is unsatisfiable. This
+# entry restates protolens's dependencies without the optiland bound, for uv's
+# lock only; pip and the published metadata are unaffected. Keep it in sync
+# with protolens's own requirements when the `design` bound moves.
+[[tool.uv.dependency-metadata]]
+name = "protolens"
+version = "1.0.0"
+requires-python = ">=3.11"
+requires-dist = [
+    "huggingface-hub>=0.24",
+    "numpy",
+    "optiland",
+    "platformdirs>=3.0",
+    "pyyaml>=6.0",
+    "safetensors",
+    "scipy",
+    "torch>=2.3",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--dist loadfile"
+
+# Architecture boundaries, checked by `lint-imports` in the CI `quality` job.
+# A module imports only from its own layer or a lower one. The ignored_imports
+# lists hold the violations that existed when the contracts were added. Remove
+# entries as they are fixed, and never add one.
+[tool.importlinter]
+root_packages = ["optiland", "optiland_gui"]
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Core layers"
+type = "layers"
+containers = ["optiland"]
+exhaustive = true
+# thin_film spans three layers, so its modules are placed one by one. The package
+# itself has no layer. Its __init__ is checked through coatings, which imports it.
+exhaustive_ignores = ["thin_film"]
+# Highest layer first. " : " lets the modules of one layer import each other.
+layers = [
+    "__main__",
+    "_cli",
+    "visualization : prescription : fileio : samples : ml : design : mcp : nonsequential",
+    "tolerancing : thin_film.tolerancing",
+    "optimization : thin_film.optimization",
+    "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics : iso10110",
+    "surfaces : raytrace : paraxial : aberrations : optic : pickup : solves : sources : sequences",
+    "coordinate_system : rays : materials : coatings : geometries : interactions : propagation : fields : aperture : physical_apertures : phase : apodization : distribution : wavelength : zernike : jones : scatter : environment : colorimetry : thin_film.analysis : thin_film.core : thin_film.layer : thin_film.stack",
+    "backend : database : plugins : utils : paraxial_path : _deprecation : _epoch : _host_values : _instrument : _paraxial_path_build : _paraxial_path_classify : _suggest : _trace_probe : _types",
+]
+# Methods that draw. They are public API and must reach up to the viewers, so
+# these entries stay.
+ignored_imports = [
+    "optiland.multiconfig.multi_configuration -> optiland.visualization",
+    "optiland.multiconfig.multi_configuration -> optiland.visualization.themes",
+    "optiland.optic.extended_source_optic -> optiland.visualization.system.rays",
+    "optiland.optic.extended_source_optic -> optiland.visualization.system.system",
+    "optiland.optic.extended_source_optic -> optiland.visualization.themes",
+    "optiland.optic.optic -> optiland.visualization",
+    "optiland.optimization.observers.layout_recorder -> optiland.visualization.system.optic_viewer",
+    "optiland.sources.visualization -> optiland.visualization.base",
+]
+
+[[tool.importlinter.contracts]]
+name = "Thin film layers"
+type = "layers"
+containers = ["optiland.thin_film"]
+# Fails on a new thin_film module: add it here and to "Core layers".
+exhaustive = true
+layers = [
+    "tolerancing",
+    "optimization",
+    "analysis : stack",
+    "core : layer",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core never imports the GUI"
+type = "forbidden"
+source_modules = ["optiland"]
+forbidden_modules = ["optiland_gui"]
+
+[[tool.importlinter.contracts]]
+name = "Nothing outside nonsequential imports it"
+type = "protected"
+protected_modules = ["optiland.nonsequential"]
+allowed_importers = []
 
 [tool.mypy]
 ignore_missing_imports = true

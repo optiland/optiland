@@ -12,7 +12,8 @@ Developer's Guide section.
 .. seealso::
    :doc:`architecture` · :doc:`surface_overview` · :doc:`geometry_overview` ·
    :doc:`interaction_models` · :doc:`analysis_framework` · :doc:`optimization_framework` ·
-   :doc:`tolerancing_framework` · :doc:`configurable_backend` · :doc:`visualization_framework`
+   :doc:`tolerancing_framework` · :doc:`configurable_backend` · :doc:`visualization_framework` ·
+   :doc:`performance_internals`
 
 ----
 
@@ -48,17 +49,66 @@ Recipe 1: Add a New Surface Geometry
            # return (nx, ny, nz) unit normal at intersection
            ...
 
-**Step 3:** Register in ``optiland/geometries/__init__.py``:
+**Step 3:** Implement ``to_dict`` and a ``from_dict`` class method, so that a saved file
+loads again. ``BaseGeometry.from_dict`` finds the class by its name and calls its
+``from_dict``.
+
+**Step 4:** Export the class in ``optiland/geometries/__init__.py``:
 
 .. code-block:: python
 
    from .my_geometry import MyGeometry
    __all__ = [..., "MyGeometry"]
 
-**Step 4:** Add the geometry type string to ``optiland/surfaces/factories/geometry_factory.py``
-so it can be created from a string identifier (needed for JSON serialisation).
+**Step 5:** Make it creatable from a ``surface_type`` string:
 
-**Step 5:** Add tests in ``tests/test_geometries/test_my_geometry.py`` using both backends.
+- ``optiland/surfaces/factories/geometry_configs.py``: add a ``GeometryConfig`` dataclass
+  with the accepted arguments and a ``surface_type`` class variable. It registers itself.
+- ``optiland/surfaces/factories/geometry_descriptors.py``: add a ``GeometryDescriptor``
+  and set it as ``descriptor`` on that dataclass. It names the parameters, the
+  coefficients and the start values of the type. The GUI reads all of these from it, so
+  the type needs no edit in ``optiland_gui``. Only a new way to store coefficients
+  needs an entry in ``optiland_gui/services/coefficient_layouts.py``. A type without a
+  descriptor shows a radius, a conic and, if its geometry has them, the grating values
+  and the normalization radius.
+- ``optiland/surfaces/factories/geometry_factory.py``: add a ``_create_my_geometry``
+  function and its ``geometry_mapper`` entry.
+- ``optiland/_types.py``: add the string to the surface type literal.
+
+A geometry in a separate package calls ``GeometryFactory.register`` instead (see
+``optiland/plugins.py``). Its configuration class can have a ``descriptor`` too.
+
+**Step 6:** Add tests in ``tests/test_geometries/test_my_geometry.py`` using both backends.
+
+**Step 7:** Decide which of these places must know the new type. Each one lists
+geometry types itself, so a type that it does not know is missing there.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 55 45
+
+   * - Place
+     - Needed for
+   * - ``optiland/fileio/zemax/``, ``codev/``, ``oslo/``
+     - Import from and export to these formats
+   * - ``optiland/iso10110/_geometry.py``
+     - ISO 10110 drawings
+   * - ``optiland/visualization/info/lens_info_viewer.py``
+     - The lens data table
+   * - ``optiland/optimization/variable/radius.py``
+     - Only if the type has more than one radius
+   * - ``optiland/aberrations/third_order.py``
+     - Only if the type adds aspheric terms to the third-order aberrations
+   * - ``optiland/surfaces/_trace_plan.py``, ``_chunked_trace.py``,
+       ``optiland/backend/numpy_backend/_trace_kernel.py``
+     - Only for a fast path, see the note below
+
+.. note::
+   The NumPy trace has fast paths that check exact types. A new geometry or
+   interaction model, or a subclass of a supported one, is traced by the
+   generic code. The result is correct, but large bundles are slower. To
+   check which path a trace takes, or to add the type to a fast path, see
+   :doc:`performance_internals`.
 
 See :doc:`../examples/Tutorial_8a_Custom_Surface_Types` for a worked example.
 
@@ -97,6 +147,13 @@ element with a non-standard diffraction law).
 
 **Step 4:** Add tests in ``tests/test_interactions/test_my_interaction.py``.
 
+.. note::
+   The NumPy trace has fast paths that check exact types. A new geometry or
+   interaction model, or a subclass of a supported one, is traced by the
+   generic code. The result is correct, but large bundles are slower. To
+   check which path a trace takes, or to add the type to a fast path, see
+   :doc:`performance_internals`.
+
 See :doc:`interaction_models` for the full interaction-model architecture.
 
 ----
@@ -119,7 +176,7 @@ If you only need to define a sag function and let Newton-Raphson handle the inte
            ...
 
        def _surface_normal(self, x, y):
-           # return (nx, ny, nz) at (x, y) — used internally
+           # return (nx, ny, nz) at (x, y), used internally
            ...
 
 **Step 2 onward:** Same as Recipe 1, steps 3-5.
@@ -190,8 +247,15 @@ Recipe 6: Add a Custom Tolerance Sensitivity Class
 **Scenario:** Model a non-standard manufacturing error (e.g., index inhomogeneity, surface
 irregularity described by Zernike coefficients).
 
+**Preferred:** if the error is a deviation from nominal with limits, add a tolerance type:
+subclass ``ToleranceType`` in ``optiland/tolerancing/registry.py``, implement ``label``,
+``apply(delta)`` and ``reset()``, set ``phase`` and ``units``, and register it with
+``tolerance_registry.register(name, cls)``. It is then available through
+``Tolerancing.add_tolerance(name, ...)`` and in every analysis. See the example in
+:doc:`tolerancing_framework`. The steps below cover the lower-level perturbations.
+
 **Step 1:** Optiland's ``Perturbation`` class (``optiland/tolerancing/perturbation.py``) is not
-subclassed per error type — it wraps an existing optimization ``Variable`` (selected by a
+subclassed per error type: it wraps an existing optimization ``Variable`` (selected by a
 ``variable_type`` string, e.g. ``"radius"``) and draws new values from a ``sampler``. To model a
 new *kind* of randomization, subclass ``BaseSampler`` and implement ``sample()``:
 
@@ -208,7 +272,7 @@ new *kind* of randomization, subclass ``BaseSampler`` and implement ``sample()``
            ...
 
 If instead you need to perturb a parameter that has no existing optimization variable, add a new
-variable type via ``VariableBehavior``/``Variable`` (see :doc:`optimization_framework`) — the
+variable type via ``VariableBehavior``/``Variable`` (see :doc:`optimization_framework`); the
 tolerancing framework reuses that system directly.
 
 **Step 2:** Register the perturbation on a ``Tolerancing`` instance:

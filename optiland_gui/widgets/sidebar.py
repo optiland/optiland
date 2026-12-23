@@ -1,106 +1,189 @@
-"""Provides the main sidebar navigation widget for the application.
+"""Provides the navigation rail of the application.
 
-This module defines :class:`SidebarWidget`, which is a
-:class:`~PySide6.QtWidgets.QWidget` that serves as the primary navigation
-control for the Optiland GUI.  It features a series of tool buttons for
-selecting different application panels (e.g. Design, Analysis) and
-automatically collapses to an icon-only view when resized below a threshold.
+This module defines :class:`SidebarWidget`, a fixed-width
+:class:`~PySide6.QtWidgets.QWidget` holding one tool button per workspace (a
+20 px icon with its label always visible) and, at the bottom, the Layout and
+Settings buttons.
 
 Author: Manuel Fragata Mendes, 2025
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QResizeEvent
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QLabel,
+    QDockWidget,
+    QMainWindow,
     QSizePolicy,
+    QStyle,
+    QStyleOptionToolButton,
+    QStylePainter,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-COLLAPSE_THRESHOLD_WIDTH = 80
-SIDEBAR_MIN_WIDTH = 60
-SIDEBAR_MAX_WIDTH = 150
+from optiland_gui.theme.icons import icon
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QHideEvent
+
+#: The rail has one fixed width.
+RAIL_WIDTH = 86
+SIDEBAR_MIN_WIDTH = RAIL_WIDTH
+SIDEBAR_MAX_WIDTH = RAIL_WIDTH
+ICON_PX = 20
+
+
+class SidebarButton(QToolButton):
+    """Paint hover across the button, including paths with a missing Qt Enter."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pointer_inside = False
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def event(self, event: QEvent) -> bool:
+        kind = event.type()
+        if kind in (
+            QEvent.Type.HoverEnter,
+            QEvent.Type.HoverMove,
+            QEvent.Type.HoverLeave,
+            QEvent.Type.Hide,
+        ):
+            inside = kind in (
+                QEvent.Type.HoverEnter,
+                QEvent.Type.HoverMove,
+            ) and self.rect().contains(event.position().toPoint())
+            if inside != self._pointer_inside:
+                self._pointer_inside = inside
+                self.update()
+        return super().event(event)
+
+    def paintEvent(self, event) -> None:
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        # Windows can deliver HoverMove over the icon without setting
+        # underMouse(). Keep the native style and layout, using local hit bounds.
+        if self._pointer_inside:
+            option.state |= QStyle.StateFlag.State_MouseOver
+        else:
+            option.state &= ~QStyle.StateFlag.State_MouseOver
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+
+
+class SidebarDockWidget(QDockWidget):
+    """Native navigation dock that remembers its width across visibility toggles."""
+
+    def __init__(self, parent: QMainWindow) -> None:
+        super().__init__("NavigationSidebar", parent)
+        self._main_window = parent
+        self._hidden_width: int | None = None
+        self.setObjectName("SidebarDockWidget")
+        self.setFeatures(
+            QDockWidget.DockWidgetClosable
+            | QDockWidget.DockWidgetMovable
+            | QDockWidget.DockWidgetFloatable
+        )
+        self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
+        self.setTitleBarWidget(QWidget())
+        self.toggleViewAction().triggered.connect(self._restore_width)
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Remember an explicit dock hide, excluding ancestor hides and floating."""
+        if self.isHidden() and not self.isFloating():
+            self._hidden_width = self.width()
+        super().hideEvent(event)
+
+    def _restore_width(self, visible: bool) -> None:
+        """Restore on user toggles, leaving Qt workspace restoration authoritative."""
+        if not visible or self.isFloating() or self._hidden_width is None:
+            return
+        minimum, maximum = self.minimumWidth(), self.maximumWidth()
+        width = max(minimum, min(maximum, self._hidden_width))
+        # resizeDocks treats widths as weights and can undershoot. Constrain
+        # this one layout pass, then release the original limits immediately.
+        self.setFixedWidth(width)
+        try:
+            self._main_window.resizeDocks([self], [width], Qt.Horizontal)
+            self._main_window.layout().activate()
+        finally:
+            self.setMinimumWidth(minimum)
+            self.setMaximumWidth(maximum)
 
 
 class SidebarWidget(QWidget):
-    """A collapsible sidebar widget for main panel navigation.
-
-    Displays a vertical list of tool buttons that emit a signal when a menu
-    item is selected.  Automatically collapses to an icon-only mode when its
-    width falls below :data:`COLLAPSE_THRESHOLD_WIDTH`, and links to external
-    resources via the title bar's buttons.
+    """The navigation rail: one button per workspace plus Layout and Settings.
 
     Signals:
         menuSelected (str): Emitted when a navigation button is clicked,
-            carrying the internal name of the selected menu.
+            carrying the internal name of the selected workspace.
+        selectionChanged (str): Emitted whenever the highlighted workspace
+            changes, by click or by :meth:`select`.
         showWipMessage (str): Emitted when a work-in-progress button is
             clicked, carrying a description to show in a toast notification.
+        layoutRequested (): Emitted when the Layout button is clicked.
+        settingsRequested (): Emitted when the Settings button is clicked.
 
     Args:
         parent: Optional parent widget.
     """
 
     menuSelected = Signal(str)
+    selectionChanged = Signal(str)
     showWipMessage = Signal(str)
+    layoutRequested = Signal()
+    settingsRequested = Signal()
+
+    #: ``(name, label, glyph, visible)``; Home appears with the start screen.
+    BUTTONS: tuple[tuple[str, str, str, bool], ...] = (
+        ("home", "Home", "home", False),
+        ("dash", "Dash", "dash", True),
+        ("design", "Design", "design", True),
+        ("analysis", "Analysis", "analysis", True),
+        ("optimization", "Optimize", "optimization", True),
+        ("materials", "Materials", "materials", True),
+        ("tolerancing", "Tolerancing", "tolerancing", True),
+        ("scripts", "Scripts", "scripts", True),
+    )
+
+    #: Full names for tooltips where the rail label is abbreviated.
+    TITLES: dict[str, str] = {
+        "optimization": "Optimization",
+    }
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        # Buttons that are not yet implemented
-        self._wip_buttons = [
-            "dash",
-            "materials",
-            "tolerancing",
-        ]
+        # Buttons that are not yet implemented. They stay visible but subdued;
+        # a workspace that goes live is enabled by removing its name here and
+        # calling :meth:`refresh_wip_state`.
+        self._wip_buttons: list[str] = []
         self._last_checked_button: QToolButton | None = None
         self.setObjectName("SidebarWidget")
-        self.setMinimumWidth(SIDEBAR_MIN_WIDTH)
-        self.setMaximumWidth(SIDEBAR_MAX_WIDTH)
+        self.setFixedWidth(RAIL_WIDTH)
 
-        self._is_collapsed = False
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(True)
 
         self._main_layout = QVBoxLayout(self)
-        self._main_layout.setContentsMargins(5, 10, 5, 10)
-        self._main_layout.setSpacing(5)
-
-        self.title_label = QLabel("|||")
-        self.title_label.setObjectName("SidebarTitleLabel")
-        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title_label.setFixedHeight(30)
-        self.title_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
-        self._main_layout.addWidget(self.title_label)
+        self._main_layout.setContentsMargins(4, 4, 4, 4)
+        self._main_layout.setSpacing(1)
 
         self._buttons_list: list[dict] = []
         self.current_theme = "dark"
 
-        button_definitions = [
-            ("dash", "Dash", "dash.svg"),
-            ("design", "Design", "design.svg"),
-            ("analysis", "Analysis", "analysis.svg"),
-            ("optimization", "Optimization", "optimization.svg"),
-            ("materials", "Materials", "materials.svg"),
-            ("tolerancing", "Tolerancing", "tolerancing.svg"),
-            ("scripts", "Scripts", "terminal.svg"),
-        ]
-
-        for name, text, icon_filename in button_definitions:
-            button = QToolButton()
+        for name, text, icon_filename, visible in self.BUTTONS:
+            button = SidebarButton()
             button.setObjectName(f"sidebar-btn-{name}")
             button.setText(text)
-            button.setIconSize(QSize(24, 24))
             button.setCheckable(True)
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            button.setFixedHeight(65)
-
+            self._style_button(button)
+            if not visible:
+                button.hide()
             self._main_layout.addWidget(button)
             self._button_group.addButton(button)
             self._buttons_list.append(
@@ -112,9 +195,19 @@ class SidebarWidget(QWidget):
                 }
             )
             button.clicked.connect(self._handle_button_click)
+            button.toggled.connect(self._on_toggled)
 
         self._main_layout.addStretch(1)
+        self.layout_button = self._bottom_button(
+            "layout", "Layout", "layout-grid", "Window layouts"
+        )
+        self.layout_button.clicked.connect(self.layoutRequested.emit)
+        self.settings_button = self._bottom_button(
+            "settings", "Settings", "settings", "Settings"
+        )
+        self.settings_button.clicked.connect(self.settingsRequested.emit)
         self.update_icons()
+        self.refresh_wip_state()
 
         # Pre-select the "design" button as the default navigation target
         design_item = next(
@@ -123,6 +216,38 @@ class SidebarWidget(QWidget):
         if design_item:
             design_item["widget"].setChecked(True)
             self._last_checked_button = design_item["widget"]
+
+    @staticmethod
+    def _style_button(button: QToolButton) -> None:
+        button.setIconSize(QSize(ICON_PX, ICON_PX))
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        button.setFixedHeight(47)
+
+    def _bottom_button(
+        self, key: str, text: str, glyph: str, tooltip: str
+    ) -> QToolButton:
+        button = SidebarButton()
+        button.setObjectName(f"rail-btn-{key}")
+        button.setText(text)
+        button.setToolTip(tooltip)
+        button.setAccessibleName(tooltip)
+        self._style_button(button)
+        self._main_layout.addWidget(button)
+        self._bottom_glyphs = getattr(self, "_bottom_glyphs", {})
+        self._bottom_glyphs[button] = glyph
+        return button
+
+    def _on_toggled(self, checked: bool) -> None:
+        """Tint a checked button's icon with the accent colour."""
+        self._refresh_button_icons()
+        if checked:
+            sender = self.sender()
+            name = next(
+                (i["name"] for i in self._buttons_list if i["widget"] is sender), None
+            )
+            if name:
+                self.selectionChanged.emit(name)
 
     def _handle_button_click(self) -> None:
         """Handle clicks on navigation buttons.
@@ -140,10 +265,11 @@ class SidebarWidget(QWidget):
         )
 
         if button_name in self._wip_buttons:
-            self.showWipMessage.emit(
-                "This feature is currently under development. "
-                "Stay tuned for updates to the GUI!"
+            title = next(
+                (b["text"] for b in self._buttons_list if b["name"] == button_name),
+                button_name,
             )
+            self.showWipMessage.emit(f"{title} is under development and coming soon.")
             checked_button.setChecked(False)
             if self._last_checked_button:
                 self._last_checked_button.setChecked(True)
@@ -153,60 +279,72 @@ class SidebarWidget(QWidget):
             self.menuSelected.emit(button_name)
             self._last_checked_button = checked_button
 
-    def set_collapsed(self, collapsed: bool) -> None:
-        """Set the collapsed state of the sidebar.
+    def refresh_wip_state(self) -> None:
+        """Subdue buttons listed in ``_wip_buttons`` and tooltip them.
 
-        In the collapsed state buttons show only icons; in the expanded state
-        they show icons and text below them.
+        Reads the current ``_wip_buttons`` list, so call it again after
+        removing a name from it.
+        """
+        for item in self._buttons_list:
+            button = item["widget"]
+            wip = item["name"] in self._wip_buttons
+            button.setProperty("wip", wip)
+            # Properties are only re-polished on request.
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self._refresh_button_icons()
+        self._apply_tooltips()
+
+    def _apply_tooltips(self) -> None:
+        """Coming-soon buttons say so; the others repeat their label."""
+        for item in self._buttons_list:
+            wip = item["name"] in self._wip_buttons
+            item["widget"].setToolTip(
+                "Coming soon" if wip else self.TITLES.get(item["name"], item["text"])
+            )
+
+    def set_home_visible(self, visible: bool) -> None:
+        """Show or hide the Home item (it is wired up with the start screen).
 
         Args:
-            collapsed: ``True`` to collapse to icon-only mode.
+            visible: ``True`` to show Home at the top of the rail.
         """
-        if self._is_collapsed == collapsed:
-            return
+        for item in self._buttons_list:
+            if item["name"] == "home":
+                item["widget"].setVisible(visible)
 
-        self._is_collapsed = collapsed
-        if collapsed:
-            self.title_label.setText("|||")
-            for item in self._buttons_list:
-                item["widget"].setText("")
-                item["widget"].setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-                item["widget"].setToolTip(item["text"])
-        else:
-            self.title_label.setText("|||")
-            for item in self._buttons_list:
-                item["widget"].setText(item["text"])
-                item["widget"].setToolButtonStyle(
-                    Qt.ToolButtonStyle.ToolButtonTextUnderIcon
-                )
-                item["widget"].setToolTip("")
-        self.updateGeometry()
-
-    def resizeEvent(self, event: QResizeEvent) -> None:
-        """Automatically collapse or expand based on available width."""
-        super().resizeEvent(event)
-        current_width = event.size().width()
-
-        if current_width <= COLLAPSE_THRESHOLD_WIDTH and not self._is_collapsed:
-            self.set_collapsed(True)
-        elif current_width > COLLAPSE_THRESHOLD_WIDTH and self._is_collapsed:
-            self.set_collapsed(False)
-
-    def force_set_collapse_state(self, collapse: bool) -> None:
-        """Force a specific collapse state, bypassing the width check.
+    def select(self, name: str) -> None:
+        """Highlight a button without emitting :attr:`menuSelected`.
 
         Args:
-            collapse: The desired collapse state.
+            name: Internal button name, e.g. ``"analysis"``.
         """
-        self.set_collapsed(collapse)
+        for item in self._buttons_list:
+            if item["name"] == name and name not in self._wip_buttons:
+                item["widget"].setChecked(True)
+                self._last_checked_button = item["widget"]
+                return
 
     def update_icons(self, theme: str = "dark") -> None:
-        """Update all button icons to match *theme*.
+        """Re-tint every icon for *theme* (unselected grey, selected accent).
 
         Args:
             theme: The theme name (``"dark"`` or ``"light"``).
         """
         self.current_theme = theme
+        self._refresh_button_icons()
+
+    def _refresh_button_icons(self) -> None:
         for item in self._buttons_list:
-            icon_path = f":/icons/{self.current_theme}/{item['icon_filename']}"
-            item["widget"].setIcon(QIcon(icon_path))
+            button = item["widget"]
+            wip = item["name"] in self._wip_buttons
+            role = (
+                "text-disabled"
+                if wip
+                else "accent"
+                if button.isChecked()
+                else "text-secondary"
+            )
+            button.setIcon(icon(item["icon_filename"], role, mode=self.current_theme))
+        for button, glyph in getattr(self, "_bottom_glyphs", {}).items():
+            button.setIcon(icon(glyph, "text-secondary", mode=self.current_theme))

@@ -4,8 +4,13 @@ import matplotlib
 import matplotlib.pyplot as plt
 import pytest
 
+import optiland.backend as be
+from optiland.materials import IdealMaterial
 from optiland.multiconfig.multi_configuration import MultiConfiguration
 from optiland.optic import Optic
+from optiland.optimization import LeastSquares, OptimizationProblem
+from optiland.samples import CookeTriplet
+from tests.utils import assert_allclose
 
 matplotlib.use("Agg")  # use non-interactive backend for testing
 
@@ -138,6 +143,30 @@ def test_set_optic_property(base_optic):
     assert mc.current_config(1).name == "NewName"
 
 
+def test_optimization_updates_linked_configuration(set_test_backend):
+    """An operand on a linked configuration without variables sees the update.
+
+    The derived configuration owns no variable, so the optimization must
+    update it (and its pickups) from its source configuration; otherwise the
+    operand is constant and the optimizer leaves the system unchanged.
+    """
+    base = CookeTriplet()
+    mc = MultiConfiguration(base)
+    config = mc.add_configuration()
+
+    problem = OptimizationProblem()
+    problem.add_variable(base, "radius", surface_number=1)
+    problem.add_operand("f2", target=45.0, weight=1.0, input_data={"optic": config})
+
+    radius_before = float(be.to_numpy(base.surfaces[1].geometry.radius))
+    LeastSquares(problem).optimize(maxiter=50)
+    radius_after = float(be.to_numpy(base.surfaces[1].geometry.radius))
+
+    assert radius_after != pytest.approx(radius_before)
+    assert_allclose(config.surfaces[1].geometry.radius, radius_after)
+    assert_allclose(problem.operands[0].value, 45.0, rtol=1e-6, atol=1e-9)
+
+
 def test_multiconfig_draw(base_optic):
     """Test that the draw method runs and returns a figure."""
     mc = MultiConfiguration(base_optic)
@@ -157,3 +186,47 @@ def test_multiconfig_draw(base_optic):
     assert len(axes) == 2
 
     plt.close(fig)
+
+
+def test_gradient_through_a_derived_configuration(set_test_backend):
+    """A derived configuration gives the gradient of its base lens.
+
+    ``add_configuration`` turns every flat ``Plane`` of the copy into a
+    ``StandardGeometry`` with an infinite radius. Their expressions in the
+    radius used to give NaN gradients for other surfaces.
+    """
+    if be.get_backend() != "torch":
+        pytest.skip("Gradients need the torch backend.")
+
+    def singlet():
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1,
+            radius=20.0,
+            thickness=3.0,
+            material=IdealMaterial(n=1.5),
+            is_stop=True,
+        )
+        optic.surfaces.add(index=2, radius=-30.0, thickness=40.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 6.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0.0)
+        optic.fields.add(y=5.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        return optic
+
+    def gradient(optic):
+        radius = be.array(20.0)
+        radius.requires_grad_(True)
+        optic.updater.set_radius(radius, 1)
+        rays = optic.ray_tracer.trace(
+            0.0, 1.0, 0.55, num_rays=6, distribution="hexapolar"
+        )
+        (rays.x**2 + rays.y**2).mean().backward()
+        return radius.grad
+
+    configuration = MultiConfiguration(singlet()).add_configuration()
+    assert type(configuration.surfaces[-1].geometry).__name__ == "StandardGeometry"
+    assert_allclose(gradient(configuration), gradient(singlet()), rtol=1e-12, atol=0.0)

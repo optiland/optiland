@@ -5,7 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from PySide6.QtCore import QItemSelectionModel, QPoint, Qt
+from PySide6.QtCore import QItemSelectionModel, QPoint, QPointF, Qt
+from PySide6.QtGui import QEnterEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QWidget
 
@@ -126,6 +127,8 @@ def test_editor_hover_selection_embedded_header_and_leave(qapp, minimal_optic):
         horizontal_header = table.horizontalHeader().viewport()
         move_pointer(horizontal_header, horizontal_header.rect().center())
         assert state.hovered_surface is None
+        # The editor stretches its last column; drop that so blank space exists.
+        table.horizontalHeader().setStretchLastSection(False)
         for column in range(table.columnCount()):
             table.setColumnWidth(column, 60)
         QTest.qWait(5)
@@ -200,6 +203,25 @@ def test_overlapping_window_and_pending_pointer_callbacks(qapp, minimal_optic):
     QTest.qWait(5)  # Owned timers must not access widgets after destruction.
 
 
+def test_hover_filter_ignores_widgets_outside_the_table(qapp, minimal_optic):
+    """No application-wide filter: PySide crashes wrapping QtWebEngine internals."""
+    editor, _ = make_editor(minimal_optic)
+    tracker = editor.hover_tracker
+    tracker.update_at = MagicMock()
+    outside = QWidget()
+    try:
+        position = QPointF(1, 1)
+        qapp.sendEvent(outside, QEnterEvent(position, position, position))
+        tracker.update_at.assert_not_called()
+        viewport = editor.tableWidget.viewport()
+        qapp.sendEvent(viewport, QEnterEvent(position, position, position))
+        tracker.update_at.assert_called()
+    finally:
+        outside.deleteLater()
+        editor.close()
+        editor.deleteLater()
+
+
 def test_keyboard_selection_scroll_and_pointer_leave(qapp, minimal_optic):
     editor, conn = make_editor(minimal_optic)
     table = editor.tableWidget
@@ -216,7 +238,7 @@ def test_keyboard_selection_scroll_and_pointer_leave(qapp, minimal_optic):
         assert state.hovered_surface is minimal_optic.surfaces[0]
         table.verticalScrollBar().setValue(table.rowHeight(0))
         assert state.hovered_surface is minimal_optic.surfaces[1]
-        move_pointer(editor.btnAddSurface, editor.btnAddSurface.rect().center())
+        move_pointer(editor, QPoint(1, editor.height() - 1))
         assert state.hovered_surface is None
         assert state.selected_surfaces == (minimal_optic.surfaces[2],)
         conn.set_surface_data.assert_not_called()

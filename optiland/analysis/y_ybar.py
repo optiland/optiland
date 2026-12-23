@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 
 import optiland.backend as be
 
+from ._plotting import prepare_axes
 from .base import BaseAnalysis
 
 if TYPE_CHECKING:
@@ -87,7 +88,7 @@ class YYbar(BaseAnalysis):
         Returns:
             tuple: Matplotlib Figure and Axes objects.
         """
-        fig, ax, is_embedding = self._prepare_figure(fig_to_plot_on, figsize)
+        fig, ax, is_embedding = prepare_axes(fig_to_plot_on, figsize)
 
         if not self._has_valid_data():
             self._plot_error(ax, fig, is_embedding)
@@ -102,20 +103,6 @@ class YYbar(BaseAnalysis):
     def _has_valid_data(self) -> bool:
         """Check if required YYbar data exists."""
         return bool(self.data and "ya" in self.data and "yb" in self.data)
-
-    @staticmethod
-    def _prepare_figure(
-        fig_to_plot_on: Figure | None, figsize: tuple[float, float]
-    ) -> tuple[Figure, Axes, bool]:
-        """Prepare a Matplotlib figure and axis."""
-        is_embedding = fig_to_plot_on is not None
-        if is_embedding:
-            fig = fig_to_plot_on
-            fig.clear()
-            ax = fig.add_subplot(111)
-        else:
-            fig, ax = plt.subplots(figsize=figsize)
-        return fig, ax, is_embedding
 
     @staticmethod
     def _plot_error(ax: Axes, fig: Figure, is_embedding: bool) -> None:

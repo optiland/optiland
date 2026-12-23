@@ -110,8 +110,13 @@ class TestZemaxDataParser:
         assert self.parser._current_surf_data["conic"] == 0.0
 
     def test_read_glass(self):
+        # Glasses resolve after the whole file is read, against GCAT.
+        self.parser._read_glass_catalog(["GCAT", "SCHOTT"])
+        self.parser._read_surface(["SURF", "0"])
         self.parser._read_glass(["GLAS", "N-BK7", "0", "0", "1.5", "50"])
-        mat = self.parser._current_surf_data["material"]
+        self.parser._finalize_surface()
+        self.parser._resolve_glasses()
+        mat = self.parser.data_model.surfaces[0]["material"]
         assert isinstance(mat, Material)
 
     def test_read_stop(self):
@@ -135,7 +140,8 @@ class TestZemaxDataParser:
 
     def test_read_diameter(self):
         self.parser._read_diameter(["DIAM", "8.5", "1", "0", "0", "1", '""'])
-        assert self.parser._current_surf_data["diameter"] == 8.5
+        assert self.parser._current_surf_data["semi_diameter"] == 8.5
+        assert self.parser._current_surf_data["semi_diameter_fixed"] is True
 
     def test_read_obdc_after_clap(self):
         self.parser._read_surface(["SURF", "0"])
@@ -211,6 +217,26 @@ class TestZemaxDataParser:
         aperture = self.parser._current_surf_data["aperture"]
         assert type(aperture) is RadialAperture
 
+    def test_read_flap(self):
+        self.parser._read_surface(["SURF", "0"])
+        self.parser._operand_table["FLAP"](["FLAP", "0", "7.25", "0"])
+
+        aperture = self.parser._current_surf_data["aperture"]
+        assert type(aperture) is RadialAperture
+        assert aperture.r_min == 0.0
+        assert aperture.r_max == 7.25
+
+    def test_read_obdc_after_flap(self):
+        self.parser._read_surface(["SURF", "0"])
+        self.parser._operand_table["FLAP"](["FLAP", "0", "7.25", "0"])
+        self.parser._operand_table["OBDC"](["OBDC", "1.5", "-2"])
+
+        aperture = self.parser._current_surf_data["aperture"]
+        assert isinstance(aperture, OffsetRadialAperture)
+        assert aperture.r_max == 7.25
+        assert aperture.offset_x == 1.5
+        assert aperture.offset_y == -2.0
+
     def test_read_config_data_legacy_short_ftyp(self):
         # Legacy ZEMAX (e.g. VERS 6133) writes FTYP with only 1-2 tokens
         # while modern files emit 8. Verify the parser falls back to
@@ -268,7 +294,40 @@ class TestEndToEnd:
         optic = load_zemax_file(filename)
         assert isinstance(optic, Optic)
         assert optic.aperture.ap_type == "float_by_stop_size"
-        assert optic.aperture.value == 8.5
+        # The stop's DIAM is a semi-diameter of 8.5.
+        assert optic.aperture.value == 17.0
+
+    def test_load_flap_apertures(self, zemax_dir):
+        filename = os.path.join(zemax_dir, "lens_thorlabs_iso_8859_1.zmx")
+        optic = load_zemax_file(filename)
+        apertures = [surf.aperture for surf in optic.surfaces]
+        assert type(apertures[1]) is RadialAperture
+        assert_allclose(apertures[1].r_max, 9.0)
+        assert type(apertures[2]) is RadialAperture
+        assert_allclose(apertures[2].r_max, 7.258157225112)
+        assert apertures[0] is None
+        assert apertures[3] is None
+
+    def test_load_latin1_file_with_late_non_ascii_byte(self, zemax_dir, tmp_path):
+        # The UTF-8 attempt decodes the file in chunks, so a non-ASCII byte
+        # past the first 8 KiB used to fail it after some lines were parsed,
+        # and the ISO-8859-1 retry then added those surfaces a second time.
+        with open(os.path.join(zemax_dir, "lens1.zmx"), encoding="utf-8") as fh:
+            head, tail = fh.read().split("SURF 5", 1)
+        padding = "".join(f"TOL TOFF {i} 0 0 0 0 0 0 0 0 0 0\n" for i in range(300))
+        optics = {}
+        for name, letter in (("latin1", "\u00d8"), ("ascii", "D")):
+            path = tmp_path / f"{name}.zmx"
+            text = f"{head}{padding}SURF 5\n  COMM stop {letter} 4 mm{tail}"
+            path.write_bytes(text.encode("iso-8859-1"))
+            optics[name] = load_zemax_file(str(path))
+        assert text.encode("iso-8859-1").index(b"COMM stop") > 8192
+        assert optics["latin1"].surfaces.num_surfaces == 9
+        assert (
+            optics["latin1"].surfaces.num_surfaces
+            == optics["ascii"].surfaces.num_surfaces
+        )
+        assert_allclose(optics["latin1"].paraxial.f2(), optics["ascii"].paraxial.f2())
 
     def test_load_toroidal_surface(self, zemax_dir):
         filename = os.path.join(zemax_dir, "thorlabs_lj1598l1.zmx")
@@ -280,6 +339,21 @@ class TestEndToEnd:
         assert_allclose(surf1.geometry.R_rot, be.inf)
         assert_allclose(surf2.geometry.R_yz, be.inf)
         assert_allclose(surf2.geometry.R_rot, be.inf)
+
+    def test_load_toroidal_radius_of_rotation(self, zemax_dir, tmp_path):
+        # In a .zmx file, PARM 1 of a TOROIDAL surface is the radius of
+        # rotation and PARM 2 the coefficient on y^2.
+        with open(os.path.join(zemax_dir, "thorlabs_lj1598l1.zmx")) as f:
+            text = f.read()
+        text = text.replace("  PARM 1 0\n", "  PARM 1 5.0E+001\n")
+        text = text.replace("  PARM 2 0\n", "  PARM 2 1.0E-003\n")
+        filename = tmp_path / "toroid.zmx"
+        filename.write_text(text)
+        optic = load_zemax_file(str(filename))
+        for surf in (optic.surfaces[1], optic.surfaces[2]):
+            assert_allclose(surf.geometry.R_rot, 50.0)
+            assert_allclose(surf.geometry.coeffs_poly_y[0], 1.0e-3)
+            assert_allclose(surf.geometry.coeffs_poly_y[1:], 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -403,8 +477,8 @@ class TestZemaxToOpticConverterExtended:
                 0: {
                     "type": "toroidal",
                     "radius": 50.0,
-                    "param_1": 60.0,
-                    "param_2": 0.1,
+                    "param_0": 60.0,
+                    "param_1": 0.1,
                     "thickness": 5.0,
                     "conic": 0.0,
                     "material": "Air",
@@ -419,6 +493,52 @@ class TestZemaxToOpticConverterExtended:
         assert isinstance(surf.geometry, ToroidalGeometry)
         assert surf.geometry.R_yz == 50.0
         assert surf.geometry.R_rot == 60.0
+        assert_allclose(surf.geometry.coeffs_poly_y[0], 0.1)
+
+    def test_configure_surfaces_toroidal_with_coordinate_break(self):
+        # A coordinate break sends the toroid through the CB code path, which
+        # must read PARM 1 (param_0) as the radius of rotation too.
+        zemax_data = {
+            "surfaces": {
+                0: {
+                    "type": "standard",
+                    "radius": be.inf,
+                    "thickness": be.inf,
+                    "conic": 0.0,
+                    "material": "Air",
+                },
+                1: {
+                    "type": "coordinate_break",
+                    "thickness": 0.0,
+                    "conic": 0.0,
+                },
+                2: {
+                    "type": "toroidal",
+                    "radius": 50.0,
+                    "param_0": 60.0,
+                    "param_1": 0.1,
+                    "thickness": 5.0,
+                    "conic": 0.0,
+                    "is_stop": True,
+                    "material": "Air",
+                },
+                3: {
+                    "type": "standard",
+                    "radius": be.inf,
+                    "thickness": 0.0,
+                    "conic": 0.0,
+                    "material": "Air",
+                },
+            },
+            "aperture": {"EPD": 10},
+            "fields": {"type": "angle", "x": [0], "y": [0]},
+            "wavelengths": {"primary_index": 0, "data": [0.55]},
+        }
+        optic = ZemaxToOpticConverter(zemax_data).convert()
+        surf = optic.surfaces[1]
+        assert isinstance(surf.geometry, ToroidalGeometry)
+        assert surf.geometry.R_rot == 60.0
+        assert_allclose(surf.geometry.coeffs_poly_y[0], 0.1)
 
     def test_configure_surfaces_paraxial(self):
         # PARAXIAL surface in zemax → 'paraxial' surface_type in Optiland.
@@ -566,6 +686,17 @@ class TestZemaxSurfaces:
         # Test _curvature helper (Optiland RAD → Zemax CURV)
         assert _curvature(float(be.inf)) == 0.0
         assert _curvature(50.0) == 0.02
+
+    def test_toroidal_surface_handler_parse(self):
+        from optiland.fileio.zemax.surfaces import ToroidalSurfaceHandler
+
+        params = ToroidalSurfaceHandler().parse(
+            {"radius": 20.0, "param_0": 50.0, "param_1": 1e-3, "param_2": 2e-5}
+        )
+        assert params["radius_y"] == 20.0
+        assert params["radius_x"] == 50.0
+        assert params["toroidal_coeffs_poly_y"][:3] == [1e-3, 2e-5, 0.0]
+        assert len(params["toroidal_coeffs_poly_y"]) == 8
 
     def test_standard_surface_handler_defaults(self):
         from optiland.fileio.zemax.surfaces import StandardSurfaceHandler

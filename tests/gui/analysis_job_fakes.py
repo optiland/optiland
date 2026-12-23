@@ -77,13 +77,19 @@ def connector_for(optic):
         get_field_options=lambda: [("All", "all")],
         get_wavelength_options=lambda: [("Primary", "primary")],
     )
-    connector._analysis_runner = AnalysisRunner(connector)
+    connector.analysis_runner = connector._analysis_runner = AnalysisRunner(connector)
     return connector
 
 
 def result_data():
     return {
-        "plot": {"figsize": (7, 5), "axes": [], "texts": [], "legends": []},
+        "plot": {
+            "figsize": (7, 5),
+            "axes": [],
+            "texts": [],
+            "legends": [],
+            "subplot_grid": None,
+        },
         "size_bytes": 100,
         "summary": "Completed data",
     }

@@ -10,10 +10,13 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.materials.base import BaseMaterial
 from optiland.materials.ideal import IdealMaterial
+from optiland.propagation.homogeneous import HomogeneousPropagation
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
@@ -52,6 +55,29 @@ def reject_unsupported_ideal_absorption(material: Any) -> None:
         raise NotImplementedError(
             "This writer cannot preserve ideal-material absorption; use native JSON"
         )
+
+
+def reject_unsupported_propagation(material: Any) -> None:
+    """Reject propagation these homogeneous-only writers cannot represent.
+
+    A subclass can change the physics, so inheriting HomogeneousPropagation
+    is insufficient. Legacy string specifications have no propagation object.
+    This does not establish support for an unknown material's optical law.
+    """
+    if (
+        isinstance(material, BaseMaterial)
+        and type(material.propagation_model) is not HomogeneousPropagation
+    ):
+        raise NotImplementedError(
+            "This writer cannot preserve custom propagation; use native JSON"
+        )
+
+
+def validate_material_propagation(optic: Optic) -> None:
+    """Check both sides before any air, catalog, model-glass or mirror shortcut."""
+    for surface in optic.surfaces:
+        reject_unsupported_propagation(surface.material_pre)
+        reject_unsupported_propagation(surface.material_post)
 
 
 def field_type_string(optic: Optic) -> str:
@@ -98,3 +124,29 @@ def compute_abbe_number(
         v_d = fallback_vd
 
     return n_d, v_d
+
+
+def warn_pickups_solves(optic: Optic, file_kind: str, stacklevel: int = 3) -> None:
+    """Warn that pickups and solves are exported as their resolved values.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".zmx"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+
+    Returns:
+        None.
+    """
+    for kind, items in (
+        ("pickup", optic.pickups.pickups),
+        ("solve", optic.solves.solves),
+    ):
+        count = len(list(items))
+        if count:
+            warnings.warn(
+                f"Optic has {count} {kind}(s) that cannot be represented "
+                f"in a {file_kind} file; resolved values will be exported instead.",
+                UserWarning,
+                stacklevel=stacklevel + 1,
+            )

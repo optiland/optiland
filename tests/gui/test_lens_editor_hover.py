@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtGui import QBrush, QColor
@@ -11,16 +9,14 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
 
 from optiland_gui.lens_editor import LensEditor
+from optiland_gui.theme import render_mode_qss
 from tests.gui.test_surface_interaction import make_editor, move_pointer, move_to_cell
 
 
 @pytest.fixture(params=["dark", "light"])
 def themed_editor(qapp, minimal_optic, request):
     previous = qapp.styleSheet()
-    path = Path(__file__).parents[2] / "optiland_gui/resources/styles"
-    qapp.setStyleSheet(
-        (path / f"{request.param}_theme.qss").read_text(encoding="utf-8")
-    )
+    qapp.setStyleSheet(render_mode_qss(request.param))
     editor, connector = make_editor(minimal_optic)
     yield editor, connector, request.param
     for widget, _ in tuple(editor.hover_presentation._editors.values()):
@@ -42,7 +38,7 @@ def sample(table, row, column):
 def test_whole_row_changes_and_pointed_cell_is_lighter(themed_editor, qapp):
     editor, connector, theme = themed_editor
     table = editor.tableWidget
-    move_pointer(editor.btnAddSurface, QPoint(5, 5))
+    move_pointer(editor, QPoint(1, editor.height() - 1))
     baseline = [sample(table, 1, column) for column in range(1, 7)]
     move_to_cell(editor, 1, 3)
     hovered = [sample(table, 1, column) for column in range(1, 7)]
@@ -68,7 +64,7 @@ def test_embedded_type_and_header_use_same_row_state(themed_editor):
     move_pointer(header.viewport(), QPoint(5, header.sectionViewportPosition(1) + 10))
     assert editor.interaction_state.hovered_column is None
     assert editor.hover_presentation.tint(1, 0) == editor.hover_presentation.tint(1, 3)
-    move_pointer(editor.btnAddSurface, QPoint(5, 5))
+    move_pointer(editor, QPoint(1, editor.height() - 1))
     assert embedded.type_edit.property("ldeHoverBackground") is False
     assert editor.hover_presentation.hovered_row() == -1
 
@@ -186,7 +182,7 @@ def test_hover_preserves_real_document_revision_selection_and_job_count(
             assert connector.document_state.token == token
             assert connector.calculation_jobs._serial == serial
             assert connector.is_modified() == modified
-        move_pointer(editor.btnAddSurface, QPoint(5, 5))
+        move_pointer(editor, QPoint(1, editor.height() - 1))
         assert editor.hover_presentation.hovered_row() == -1
     finally:
         editor.close()
@@ -203,9 +199,8 @@ def test_theme_change_with_open_editor_preserves_the_draft(themed_editor, qapp):
     active.setText("Uncommitted draft")
     move_pointer(active, QPoint(20, 8))
     tint = editor.hover_presentation.tint(1, 2)
-    path = Path(__file__).parents[2] / "optiland_gui/resources/styles"
     other = "light" if theme == "dark" else "dark"
-    qapp.setStyleSheet((path / f"{other}_theme.qss").read_text(encoding="utf-8"))
+    qapp.setStyleSheet(render_mode_qss(other))
     qapp.processEvents()
     assert active.text() == "Uncommitted draft"
     assert active.hasFocus()

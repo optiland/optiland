@@ -20,12 +20,12 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
 )
-from optiland.visualization.system.utils import transform
 from optiland.wavefront import Wavefront
 
 
@@ -92,6 +92,10 @@ class ScalarHuygensPSF(BasePSF):
             If provided, this will override the automatic extent calculation.
             Defaults to None.
         **kwargs: Additional keyword arguments passed to the strategy.
+
+    The image grid is centred on the chief-ray intercept: sample
+    ``image_size // 2`` (along each axis) is on the chief ray and samples are
+    spaced by exactly ``pixel_pitch``, the convention of the FFT-based PSF.
     """
 
     def __init__(
@@ -108,6 +112,33 @@ class ScalarHuygensPSF(BasePSF):
         normalization: float = None,
         **kwargs,
     ):
+        """Configure image sampling and compute the scalar Huygens PSF.
+
+        Chooses a Numba or Torch pupil-to-image summation strategy from the
+        active backend, then evaluates the PSF on the configured image grid.
+
+        Args:
+            optic (Optic): The optical system.
+            field (tuple): Field point (e.g. ``(Hx, Hy)``) at which to compute
+                the PSF.
+            wavelength (str | float): Wavelength in micrometers, or
+                ``'primary'``.
+            num_rays (int, optional): Pupil samples along one dimension.
+                Defaults to 128.
+            image_size (int, optional): Side length of the square image grid
+                in pixels. Defaults to 128.
+            strategy (str): Wavefront reference strategy. Defaults to
+                ``"chief_ray"``.
+            remove_tilt (bool): If True, remove tilt and piston from OPD.
+                Defaults to False.
+            oversample (float, optional): Oversampling relative to the optical
+                cutoff; mainly used for MTF. Defaults to None.
+            pixel_pitch (float, optional): Image-plane pixel pitch in mm. When
+                set, overrides automatic extent calculation. Defaults to None.
+            normalization (float, optional): Optional scale applied to the PSF
+                intensity. Defaults to None.
+            **kwargs: Extra keyword arguments forwarded to the strategy.
+        """
         super().__init__(
             optic=optic,
             field=field,
@@ -145,7 +176,17 @@ class ScalarHuygensPSF(BasePSF):
             raise ValueError(f"Unsupported backend for HuygensPSF: {backend}")
 
     def _determine_image_center(self):
-        """Determine center of image via raytrace across field"""
+        """Trace a ray bundle for the field and return its image intercepts.
+
+        The intercepts, in the local frame of the image surface, measure the
+        geometric spot used to size the automatic image extent. The grid
+        centre itself is the chief-ray intercept, see
+        ``_chief_ray_intercept``.
+
+        Returns:
+            tuple: ``(rx, ry)`` local image-surface coordinates (mm) of the
+            transmitted rays, or ``([0.0], [0.0])`` if no ray is transmitted.
+        """
         Hx, Hy = self.fields[0].coord
         rays = self.optic.trace(
             Hx=Hx,
@@ -171,36 +212,81 @@ class ScalarHuygensPSF(BasePSF):
 
         return rx, ry
 
-    def _get_image_extent(self) -> tuple[float, float, float, float]:
-        """Calculate the extent of the image plane in mm.
+    def _chief_ray_intercept(self, rx, ry) -> tuple:
+        """Return the chief-ray intercept on the image surface (local frame).
 
-        The extent can be determined either by optical cutoff (oversample mode),
-        by geometric/Airy coverage (default mode), or by a user-provided
-        pixel_pitch.
+        The PSF grid is centred on the chief ray, the same reference as the
+        FFT-based PSF. If the chief ray is vignetted or fails to trace, the
+        mean of the transmitted spot rays ``(rx, ry)`` is used instead.
+
+        Args:
+            rx: Local x coordinates (mm) of the transmitted spot rays.
+            ry: Local y coordinates (mm) of the transmitted spot rays.
+
+        Returns:
+            tuple: ``(cx, cy)`` grid centre in the local image-surface frame,
+            in mm.
         """
-        # Determine image center and retrieve x, y intersections
-        rx, ry = self._determine_image_center()
-        self.cx = be.mean(rx)
-        self.cy = be.mean(ry)
+        Hx, Hy = self.fields[0].coord
+        rays = self.optic.trace_generic(
+            Hx=Hx, Hy=Hy, Px=0.0, Py=0.0, wavelength=self.wavelengths[0].value
+        )
+        x, y, z = (be.atleast_1d(c) for c in (rays.x, rays.y, rays.z))
+        valid = (
+            be.atleast_1d(rays.i)[0] > 0
+            and be.isfinite(x[0])
+            and be.isfinite(y[0])
+            and be.isfinite(z[0])
+        )
+        if not valid:
+            return be.mean(rx), be.mean(ry)
 
-        # If pixel_pitch is provided, use it to determine the extent.
-        # Otherwise, calculate it automatically.
-        if self.pixel_pitch is not None:
-            extent = 0.5 * self.image_size * self.pixel_pitch
-        else:
+        cx, cy, _ = transform(x, y, z, self.optic.image_surface, is_global=True)
+        return be.atleast_1d(cx)[0], be.atleast_1d(cy)[0]
+
+    def _get_image_extent(self) -> tuple[float, float, float, float]:
+        """Calculate the extent of the image grid in mm.
+
+        The grid has ``image_size`` samples per axis at exactly
+        ``pixel_pitch``, with sample ``image_size // 2`` on the chief-ray
+        intercept ``(cx, cy)``: sample ``i`` sits at
+        ``cx + (i - image_size // 2) * pixel_pitch``. This is the FFT
+        (``fftshift``) convention also assumed by
+        ``BasePSF._cross_section_coordinates``, for even and odd sizes.
+
+        The pixel pitch is the user-provided ``pixel_pitch`` if given.
+        Otherwise it follows from the optical cutoff (oversample mode), or
+        from the geometric/Airy half-extent (default mode), chosen so that
+        the outermost samples on both sides of the chief ray lie at least
+        that half-extent away from it.
+
+        Returns:
+            tuple: ``(xmin, xmax, ymin, ymax)`` pixel-edge extent of the grid
+            in the local image-surface frame, in mm. Its width is exactly
+            ``image_size * pixel_pitch``; for even sizes it is offset by half
+            a pixel from the chief ray.
+        """
+        # Spot intercepts size the automatic extent; the grid is centred on
+        # the chief ray.
+        rx, ry = self._determine_image_center()
+        self.cx, self.cy = self._chief_ray_intercept(rx, ry)
+
+        # If pixel_pitch is provided, it is used as is. Otherwise, it is
+        # calculated automatically.
+        if self.pixel_pitch is None:
             if self.oversample is not None:
-                extent = self._extent_from_cutoff()
+                self._extent_from_cutoff()  # sets self.pixel_pitch
             else:
                 extent = self._extent_from_geometry(rx, ry)
+                # Samples on the shorter side of the chief ray: (N - 1) // 2
+                self.pixel_pitch = extent / max((self.image_size - 1) // 2, 1)
 
-            # Pixel pitch is derived from the calculated extent
-            self.pixel_pitch = 2 * extent / self.image_size
-
-        # Final extents centered on chief ray intercept
-        xmin = -extent + self.cx
-        xmax = extent + self.cx
-        ymin = -extent + self.cy
-        ymax = extent + self.cy
+        # Pixel-edge extent of the grid, sample image_size // 2 on (cx, cy)
+        half = self.image_size // 2
+        xmin = self.cx - (half + 0.5) * self.pixel_pitch
+        xmax = xmin + self.image_size * self.pixel_pitch
+        ymin = self.cy - (half + 0.5) * self.pixel_pitch
+        ymax = ymin + self.image_size * self.pixel_pitch
 
         return xmin, xmax, ymin, ymax
 
@@ -225,7 +311,8 @@ class ScalarHuygensPSF(BasePSF):
         spot size, as well as a scaled ideal Airy disk at a given wavelength. The
         extent is defined as the maximum of the geometric extent and the ideal
         extent, ensuring that the PSF covers the area where the light is expected
-        to be distributed.
+        to be distributed. The geometric extent is the largest distance of the
+        spot rays from the grid centre ``(cx, cy)`` (the chief-ray intercept).
         """
         num_Airy_disks = 5.0  # how many Airy disk radii to include in half-extent
         extent_geometric = be.max(be.hypot(rx - self.cx, ry - self.cy))
@@ -240,15 +327,23 @@ class ScalarHuygensPSF(BasePSF):
     def _get_image_coordinates(self):
         """Generate image coordinates for the PSF calculation.
 
-        This method computes the coordinates of the image plane based on
-        the extent of the image surface. It creates a grid of points in the
-        image plane, which will be used to evaluate the PSF using the
-        Huygens-Fresnel principle.
+        The samples are spaced by exactly ``pixel_pitch``, with sample
+        ``image_size // 2`` on the chief-ray intercept (see
+        ``_get_image_extent``). They are placed on the image surface in its
+        local frame and transformed to the global frame, where the PSF is
+        evaluated using the Huygens-Fresnel principle.
+
+        Returns:
+            tuple: ``(image_x, image_y, image_z)`` global coordinates (mm),
+            each of shape ``(image_size, image_size)``.
         """
-        xmin, xmax, ymin, ymax = self._get_image_extent()
-        image_x = be.linspace(xmin, xmax, self.image_size)
-        image_y = be.linspace(ymin, ymax, self.image_size)
-        image_x, image_y = be.meshgrid(image_x, image_y)
+        self._get_image_extent()  # sets cx, cy and pixel_pitch
+        half = self.image_size // 2
+        offsets = (
+            be.linspace(-half, self.image_size - 1 - half, self.image_size)
+            * self.pixel_pitch
+        )
+        image_x, image_y = be.meshgrid(offsets + self.cx, offsets + self.cy)
 
         img_geometry = self.optic.image_surface.geometry
         image_z = img_geometry.sag(image_x, image_y)
@@ -263,6 +358,16 @@ class ScalarHuygensPSF(BasePSF):
         image_z = be.reshape(image_z, (self.image_size, self.image_size))
 
         return image_x, image_y, image_z
+
+    def _medium_wavelength_mm(self):
+        """Primary wavelength inside the image-space medium, in mm.
+
+        The Huygens-Fresnel kernel propagates from the exit pupil to the image
+        through the image-space medium, so its wavenumber is 2*pi*n / lambda_0.
+        """
+        wavelength_um = self.wavelengths[0].value
+        n = be.abs(self.optic.image_surface.material_post.n(wavelength_um))
+        return wavelength_um * 1e-3 / be.atleast_1d(n)[0]
 
     def _get_normalization(self):
         """Calculates the normalization factor for the PSF.
@@ -304,8 +409,9 @@ class ScalarHuygensPSF(BasePSF):
             data.pupil_z,
             be.ones_like(data.intensity),
             pupil_opd_ideal,
-            self.wavelengths[0].value * 1e-3,
+            self._medium_wavelength_mm(),
             data.radius,
+            data.reference_center,
         )
 
         return psf_max[0, 0]  # Normalize by the peak of the ideal PSF
@@ -315,13 +421,14 @@ class ScalarHuygensPSF(BasePSF):
         # Retrieve pupil data from Wavefront instance
         Hx, Hy = self.fields[0].coord
         wavelength_um = self.wavelengths[0].value
-        wavelength_mm = wavelength_um * 1e-3
+        wavelength_mm = self._medium_wavelength_mm()
         data = self.get_data((Hx, Hy), wavelength_um)
 
         # Extract pupil data
         pupil_x, pupil_y, pupil_z = data.pupil_x, data.pupil_y, data.pupil_z
         pupil_amp = be.sqrt(data.intensity)
-        pupil_opd = data.opd * wavelength_mm  # waves to mm
+        # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
+        pupil_opd = data.opd * wavelength_mm
         Rp = data.radius  # Radius of curvature of exit pupil
 
         # Get image coordinates
@@ -339,6 +446,7 @@ class ScalarHuygensPSF(BasePSF):
             pupil_opd,
             wavelength_mm,
             Rp,
+            data.reference_center,
         )
 
         # Normalize the PSF
@@ -410,6 +518,32 @@ class HuygensPSF:
         normalization: float = None,
         **kwargs,
     ):
+        """Return a vectorial or scalar Huygens PSF for the optic's polarization.
+
+        Args:
+            optic (Optic): The optical system.
+            field (tuple): Field point at which to compute the PSF.
+            wavelength (str | float): Wavelength in micrometers.
+            num_rays (int, optional): Pupil samples along one dimension.
+                Defaults to 128.
+            image_size (int, optional): Image grid side length in pixels.
+                Defaults to 128.
+            strategy (str): Wavefront calculation strategy. Defaults to
+                ``"chief_ray"``.
+            remove_tilt (bool): If True, remove tilt from OPD. Defaults to
+                False.
+            oversample (float, optional): Oversampling ratio for MTF use.
+                Defaults to None.
+            pixel_pitch (float, optional): Pixel pitch in mm. Defaults to None.
+            normalization (float, optional): Optional PSF intensity scale.
+                Defaults to None.
+            **kwargs: Extra keyword arguments forwarded to the concrete PSF.
+
+        Returns:
+            VectorialHuygensPSF | ScalarHuygensPSF: ``VectorialHuygensPSF``
+            when the optic has a polarization state; otherwise
+            ``ScalarHuygensPSF``.
+        """
         if optic.polarization_state is not None:
             from optiland.psf.vectorial_huygens import VectorialHuygensPSF
 

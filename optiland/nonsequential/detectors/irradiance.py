@@ -82,6 +82,8 @@ class IrradianceDetector(BaseDetector):
 
         # Flat accumulation buffer: shape (ny * nx,)
         self._data = be.zeros(num_pixels_y * num_pixels_x)
+        # Sum of squared per-ray bin contributions (detached, host float64).
+        self._flux_sq = np.zeros(num_pixels_y * num_pixels_x, dtype=np.float64)
         self._num_rays_hit: int = 0
 
         # Pixel bin edges (NumPy, used for index arithmetic -- always detached)
@@ -177,6 +179,7 @@ class IrradianceDetector(BaseDetector):
         data_np = to_numpy(self._data).copy()
         np.add.at(data_np, flat, flux_np[idx])
         self._data = be.array(data_np)
+        np.add.at(self._flux_sq, flat, flux_np[idx] ** 2)
 
     def _record_bilinear(
         self,
@@ -238,6 +241,7 @@ class IrradianceDetector(BaseDetector):
 
             contrib = flux_masked * wx * wy  # attached
             self._data = be.index_add(self._data, 0, self._flat_index(flat_np), contrib)
+            np.add.at(self._flux_sq, flat_np, to_numpy(contrib) ** 2)
 
     def _record_gaussian(
         self,
@@ -312,6 +316,7 @@ class IrradianceDetector(BaseDetector):
                 self._data = be.index_add(
                     self._data, 0, self._flat_index(flat_np), contrib
                 )
+                np.add.at(self._flux_sq, flat_np, to_numpy(contrib) ** 2)
 
     def _flat_index(self, flat_np: np.ndarray):
         """Convert a flat NumPy pixel-index array to the active backend's format.
@@ -360,6 +365,7 @@ class IrradianceDetector(BaseDetector):
             # gradient. Use `.total_flux_float` for printing/formatting.
             total_flux=be.sum(self._data),
             num_rays_hit=self._num_rays_hit,
+            flux_sq=self._flux_sq.reshape(ny, nx).copy(),
         )
 
     def reset(self) -> None:
@@ -369,4 +375,5 @@ class IrradianceDetector(BaseDetector):
         disconnecting it from the previous trace's computation graph.
         """
         self._data = be.zeros(self.num_pixels_y * self.num_pixels_x)
+        self._flux_sq = np.zeros(self.num_pixels_y * self.num_pixels_x)
         self._num_rays_hit = 0

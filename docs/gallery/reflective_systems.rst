@@ -3,7 +3,9 @@
 Reflective Systems
 ==================
 
-These examples demonstrate the construction of reflective optical systems using Optiland. Examples also include several combination reflective and refractive systems (catadioptric systems).
+Mirrors, telescopes and a few catadioptric systems, which combine mirrors and
+lenses. Remember that thickness is negative after a mirror, because light then
+travels in the -z direction (see :doc:`../conventions`).
 
 .. nbgallery::
     reflective/parabola

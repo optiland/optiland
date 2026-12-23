@@ -60,6 +60,13 @@ def _partials(inputs: tuple[Tensor, ...], distance: Tensor, regular: Tensor) -> 
     safe = regular & (denominator != 0) & torch.isfinite(denominator)
     inverse = torch.where(safe, 1.0, 0.0) / torch.where(safe, denominator, 1.0)
     dx, dy, dz = -u * inverse, -v * inverse, -g * inverse
+    # For a nearly flat surface z + t*N loses digits by cancellation. The surface
+    # equation also gives w = r2 / (R - g), where nothing cancels if R and g
+    # differ in sign (the sheet through the vertex). The far sheet, R = 0 and
+    # inactive lanes keep z + t*N.
+    on_vertex_sheet = radius * g < 0
+    sag = (u * u + v * v) / torch.where(on_vertex_sheet, radius - g, 1.0)
+    w = torch.where(on_vertex_sheet, sag, w)
     return dx, dy, dz, dx * t, dy * t, dz * t, w * inverse, -0.5 * w * w * inverse
 
 

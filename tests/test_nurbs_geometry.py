@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from optiland import backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.nurbs.nurbs_geometry import NurbsGeometry
@@ -135,3 +137,45 @@ def test_nurbs_distance(set_test_backend):
     )
     distance = geo.distance(rays)
     assert_allclose(distance, 10, atol=1e-4)
+
+
+@pytest.mark.parametrize(
+    "given, surface_type, missing",
+    [
+        ("", "Bezier", ""),
+        ("W", "R-Bezier", ""),
+        ("pq", "B-Spline", ""),
+        ("pqUV", "B-Spline", ""),
+        ("UV", "B-Spline", "p q"),
+        ("Wpq", "NURBS", ""),
+        ("WpqUV", "NURBS", "P_size_u P_size_v"),
+        ("pqU", "NURBS", "W V P_size_u P_size_v"),
+        ("WpqV", "NURBS", "U P_size_u P_size_v"),
+    ],
+)
+def test_constructor_defaults(set_test_backend, given, surface_type, missing):
+    """Each combination of arguments keeps its type and its unset attributes."""
+    knots = be.array([0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0])
+    arguments = {
+        "W": ("weights", 2.0 * be.ones((4, 4))),
+        "p": ("u_degree", 2),
+        "q": ("v_degree", 2),
+        "U": ("u_knots", knots),
+        "V": ("v_knots", knots),
+    }
+    kwargs = dict(arguments[name] for name in given)
+    geometry = NurbsGeometry(
+        CoordinateSystem(), control_points=be.ones((3, 4, 4)), **kwargs
+    )
+
+    assert geometry.surface_type == surface_type
+    names = ("W", "p", "q", "U", "V", "P_size_u", "P_size_v")
+    unset = {name for name in names if getattr(geometry, name, None) is None}
+    assert unset == set(missing.split())
+    if "p" not in given and "U" not in given:
+        assert (geometry.p, geometry.q) == (3, 3)
+    elif "U" not in given and "V" not in given:
+        assert_allclose(geometry.U, knots)
+        assert_allclose(geometry.V, knots)
+    if geometry.W is not None:
+        assert_allclose(geometry.W, (2.0 if "W" in given else 1.0) * be.ones((4, 4)))

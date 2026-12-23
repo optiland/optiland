@@ -15,6 +15,8 @@ The Optiland GUI provides a user-friendly way to:
 *   Visually inspect optical systems in 2D and 3D.
 *   Edit system parameters, including surface data (radius, thickness, material, etc.), aperture, field points, and wavelengths.
 *   Run various optical analyses (e.g., ray fans, spot diagrams, MTF).
+*   Inspect every parameter of a surface, including asphere and polynomial coefficients, and mark values as free for optimization.
+*   Optimize a design while watching the merit function and the lens evolve live.
 *   View analysis results graphically.
 *   Access an embedded Python terminal for advanced scripting and automation.
 
@@ -33,7 +35,7 @@ You can launch the Optiland GUI in a couple of ways:
 
        optiland
 
-    This command will start the main application window. If you have installed Optiland correctly, this should work seamlessly.
+    This command will start the main application window.
 
 2.  **From Python (useful for development or troubleshooting):**
     Open your terminal or console and type:
@@ -45,17 +47,60 @@ You can launch the Optiland GUI in a couple of ways:
 Main Interface Components
 -------------------------
 
-When you first open the Optiland GUI, you'll see a main window containing several panels. Here's a brief overview:
+Home Page
+~~~~~~~~~
+
+When you launch the GUI without an open file, it opens on the **Home** page:
+
+.. image:: _static/gui_home.png
+   :alt: Optiland GUI Home Page
+   :align: center
+
+*   **Start & Templates**: Click **New design** to start from a template
+    (**Blank**, **Singlet**, **Achromatic doublet**, or **Cooke triplet**), or
+    click **Open...** to load an existing ``.json`` system.
+*   **Recent**: Displays recently opened or saved designs with preview
+    thumbnails so you can reopen them in one click.
+*   **Gallery**: Browse built-in sample optical systems by category and filter
+    them using the **Filter samples** search box.
+
+Navigation Rail, Context Bar, and Layout Popover
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Along the left edge, the **navigation rail** switches between workspaces
+(**Home**, **Dash**, **Design**, **Analysis**, **Optimize**, **Materials**,
+**Tolerancing**, and **Scripts**). At the bottom of the rail:
+
+*   **Layout** opens the **Layout popover**, where you can switch between
+    arranged presets, save or restore custom window layouts, and reset the
+    workspace layout.
+*   **Settings** opens the **Settings** dialog.
+
+Directly below the title bar sits a slim **per-workspace context bar** whose
+actions swap automatically to match the active workspace (for example, surface
+add/insert/remove and undo/redo in **Design**, or run controls in **Analysis**
+and **Optimize**).
+
+In the bottom-right corner of the status bar, a **health indicator** ring
+summarizes optical system checks (such as failed rays, vignetting, or thin
+edges). Click the ring to open a popover listing any active warnings or errors.
+
+Design Workspace Overview
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Opening a system or switching to **Design** displays the main editing workspace:
 
 .. image:: _static/gui_overview.png
    :alt: Optiland GUI Overview
    :align: center
 
-*   **Main Window**: Contains the main menu bar (File, Edit, View, Tools, Help), toolbars for quick actions, and manages the different panels.
+*   **Main Window**: Contains the menu bar (**File**, **Edit**, **View**,
+    **Run**, **Help**), the per-workspace context bar, the navigation rail,
+    dockable panels, and the status-bar health indicator.
 *   **Lens Data Editor**: This is where you view and modify the surface-by-surface data of your optical system, such as radius, thickness, material, conic constants, and semi-diameters. Changes made here are reflected in other panels.
 
     .. image:: _static/gui_lens_data_editor.png
-       :alt: Viewer Panel (2D/3D)
+       :alt: Lens Data Editor
        :align: center
        :width: 600px
 
@@ -64,35 +109,133 @@ When you first open the Optiland GUI, you'll see a main window containing severa
     *   **2D View**: Shows a 2D cross-section of the lens, with options to display rays.
     *   **3D View**: Renders a 3D model of the system (if VTK is installed and working).
 
-    In the 2D view, select **Zoom to rectangle** and drag around the area to
-    inspect. The drawing stays fixed while the rectangle is drawn; releasing
-    the mouse applies the zoom. Toolbar pan and ordinary drag-pan use separate
-    gestures. **Back** and **Forward** navigate the resulting view history.
+    All 2D plots share the same direct controls: **right-drag** or
+    **middle-drag** pans, and the **mouse wheel** zooms around the pointer.
+    Ordinary left-click is available for selection where the plot supports it
+    and does not pan. These defaults also apply to sag plots, analysis plots
+    and the live optimization preview. There is currently no mouse-binding
+    settings window.
+
+    Select **Zoom to rectangle** (a magnifier over a dotted rectangle) and
+    left-drag around the area to inspect. The drawing stays fixed until you
+    release the mouse. The **Pan** tool enables left-drag panning. Right/middle
+    panning and wheel zoom remain available with either tool selected; wheel
+    zoom waits until any drag is finished. ``Escape`` exits the selected tool.
+    **Back** and **Forward** navigate completed views. The 3D view has its own
+    rotation and navigation controls.
 
     .. image:: _static/gui_viewer_panel.png
        :alt: Viewer Panel (2D/3D)
        :align: center
        :width: 600px
 
-*   **Analysis Panel**: Allows you to select, configure, and run various optical analyses. Results are typically displayed as plots within this panel. Note that you can run several analyses, each of which can be accessed using the numbered tabs on the right sidebar.
+*   **Analysis Panel**: Allows you to select, configure, and run various optical analyses. Results are displayed as plots within this panel, and you can keep multiple analysis pages open using the numbered tabs on the right.
+
+    Selecting an analysis type automatically runs it when the optical system is
+    valid. When you edit the lens, fast analyses refresh automatically while
+    heavier ones dim their plot and display an **Out of date · Rerun** chip in
+    the top-right corner so you can refresh on demand.
+
+    Plot navigation controls follow the light or dark theme. Selected tools
+    have an outlined border; keyboard focus uses a dashed border.
+
+    In a narrow dock, regular subplot grids such as Ray Fan and Spot Diagram
+    can extend beyond the visible area. Use the scrollbars to reach other
+    fields and the wavelength legend, or focus the viewport and use the
+    arrow and page keys. The mouse wheel over a plot still zooms around the
+    pointer. Saving the figure exports the full grid.
 
     .. image:: _static/gui_analysis_panel.png
        :alt: Analysis Panel
        :align: center
        :width: 600px
 
-*   **System Properties Panel**: Manage system-wide settings that are not tied to individual surfaces. This includes:
+*   **System Properties Panel**: Manage system-wide settings that are not tied to individual surfaces. Edits in **System Properties** (and in the **Surface Inspector**) apply **live** as you type or step values. There is no separate Apply button:
 
-    *   **Aperture**: Define the system aperture (e.g., Entrance Pupil Diameter, F-number).
-    *   **Fields**: Set up field points for analysis.
-    *   **Wavelengths**: Define the wavelengths and their weights for calculations.
+    *   **Aperture**: Define the system aperture (e.g., Entrance Pupil Diameter, F-number) with live derived metrics (EPD, F/#, NA, EFL).
+    *   **Fields**: Set up field points and presets for analysis.
+    *   **Wavelengths**: Define wavelengths, weights, and the primary wavelength.
+    *   **Polarization**: Configure the polarization state.
 
     .. image:: _static/gui_system_properties.png
        :alt: System Properties Panel
        :align: center
        :width: 600px
 
-*   **Sidebar**: Located on the left, it provides quick navigation to show/hide the main panels like Lens Editor, Viewer, Analysis, etc.
+*   **Sidebar and workspaces**: Each sidebar button opens a *workspace*, a
+    panel arrangement tuned for one task:
+
+    *   **Dash**: a read-only system summary. A row of key metrics (EFL, F/#,
+        field, total track, back focus, on-axis and edge RMS spot, MTF at
+        30 lp/mm) shows each value's change since the design was opened and a
+        short history; **Reset baseline** starts the comparison again. Health
+        checks flag vignetting, failed rays, negative thicknesses, thin edges
+        and wavelengths outside a glass's data range. Cards show first-order
+        data, a small layout, a spot diagram, an FFT MTF, the
+        aperture/field/wavelength setup and, when operands exist, the merit
+        function; **Open** on a card jumps to the full view. Values are
+        computed in the background and refresh shortly after each edit.
+    *   **Design**: Lens Data Editor above the Surface Inspector, beside the
+        System Viewer above System Properties.
+    *   **Analysis**, **Optimization** and **Scripts**: the System Viewer and
+        Lens Data Editor beside the Analysis panel, Optimization panel or
+        Scripts Terminal.
+    *   **Materials**: an interactive glass map with the dispersion plot below
+        it, between the list of glasses in your design and a data card for the
+        selected glass.
+    *   **Tolerancing**: set tolerances, criteria and compensators, then run
+        sensitivity, inverse sensitivity or Monte Carlo analyses and inspect
+        single trials. The :doc:`tolerancing_guide` explains the terms.
+
+    Panels a workspace does not use are hidden, not closed; reopen any of them
+    from the **View** menu. **View > Workspace** lists the same workspaces.
+
+*   **Surface Inspector**: Click the tool button in a lens editor row's Type
+    cell, right-click the row and choose **Open in Surface Inspector**, or use
+    **View > Toggle Surface Inspector**. The
+    Inspector follows the selected surface and lists all of its parameters in
+    sections (Shape, Position, Material, Aperture), including radius, conic,
+    each aspheric/polynomial/Zernike coefficient and normalization radii. Use
+    the **+ Term** and **− Term** buttons to add or remove coefficient terms.
+    Changing a surface to a polynomial type (even or odd asphere, XY
+    polynomial, Chebyshev, Zernike, Forbes) starts it with zero-valued terms
+    ready to edit or free. Edits can be undone like any other lens edit.
+
+*   **Free parameters**: A value is either *fixed* or *free* for optimization.
+    Toggle it with the small button beside an Inspector row, or right-click a
+    lens editor cell and choose **Free for optimization** / **Fix**. Free values
+    are added to the Optimization panel's variables and carry a violet marker
+    on the left edge of the cell, which stays visible on a selected row:
+
+    *   With bounds, a small meter at the right edge shows where the value sits
+        between *min* and *max*. It turns amber within 2 % of a bound, which
+        usually means the optimizer is pushing against that limit.
+    *   Without bounds, only the marker is shown.
+
+    Set bounds in the Inspector's **Min** and **Max** columns. Free/fixed
+    toggles change the optimization variables, not the lens itself, so they are
+    not part of the undo history.
+
+*   **Optimization Panel**: Define variables, operands and the optimizer, then
+    click **Run**. The Operands tab shows the merit value, the largest
+    contributors and each operand's share of the merit; **Sort by %** orders
+    the table by contribution, and Target and Weight can be edited in place.
+    The monitor below the setup tables shows the current merit
+    and the change from the start, a log-scale merit history, and each
+    variable's start value, current value, change and trend. While a run is in
+    progress, the System Viewer's **2D Layout** shows the live candidate over a
+    dashed outline of the starting design, labelled *Live optimization preview
+    · document unchanged*. It uses the viewer's own ray settings, shows only
+    the optimizer's accepted steps, and moves smoothly from one step to the
+    next. Clear **Live layout** to turn this off, and set how often it
+    refreshes with **Refresh**. Editing the lens during a run pauses the
+    preview.
+
+    When a run converges, its result is applied and the result bar offers
+    **Undo**. When it stops without converging, or the lens changed while it
+    ran, the candidate is kept and the bar offers **Apply** or **Discard**.
+    Nothing opens in a separate window.
+
 *   **Python Terminal** (View > Python Terminal): An embedded IPython terminal for advanced users who want to interact with the optical system programmatically using Optiland's Python API.
 
 Command Palette (Ctrl+K)
@@ -105,7 +248,55 @@ Optiland features a VS Code-style **Command Palette** that provides quick access
 
 .. note::
 
-   All windows are dockable and can be rearranged to suit your workflow. You can also save your layout for future sessions. These can be loaded by pressing "1" or "2" in the top toolbar, corresponding to the slot used for saving your layout.
+   Panels can be rearranged to suit your workflow. Use **View > Workspace** to
+   choose **Arrange Two Panes** (two columns with tabs), **Arrange Four Panes**
+   (a two-by-two arrangement), or **Equalize Split Panes**. Equalization balances
+   visible splits within their size limits and keeps the current arrangement.
+   The presets and **Reset Window Layout** also recover the script editor and
+   console, preserving their contents and existing analysis results.
+
+   The Workspace menu lets you save to either of two workspaces, rename them,
+   and restore them later. A workspace includes floating/hidden panels, tab
+   groups and the script editor/console arrangement. The toolbar's numbered
+   buttons restore these same workspaces. Its save button alternates between
+   them; hover over it to see which workspace it will replace. Workspace
+   arrangement, save and restore commands are also available through ``Ctrl+K``.
+
+   Drag a panel's title to detach or reposition it. A small movement remains a
+   click; continue dragging to a window side or another panel to preview a
+   docked split or tab group, then release to place it. Double-click the title,
+   or use its Float panel / Dock panel button, to change floating state.
+   The Close panel button hides the panel; reopen it from the View menu.
+   When a floating panel is docked with its Dock panel button, its tab is selected.
+   The Script Editor and Console use the same controls inside Scripts Terminal.
+   Drag the separator between docked panels to resize them, or an edge or
+   corner of a floating panel. Content minimum sizes limit how far a panel
+   can shrink. Docking uses sides, splits and tabs; it does not align panels
+   to a pixel grid.
+
+   Drag the main window's title background to move it. Drag an outer edge or
+   corner to resize it, including where panel content reaches the window edge.
+   Window controls and menu items retain their usual behavior. Supported
+   platforms use the system's window moving, resizing and snapping behavior.
+   The fallback snaps to a screen's left/right half or maximizes at its top
+   edge on release; ``Escape`` cancels an active fallback move or resize.
+
+   The main window also retains its keyboard commands: ``Ctrl+Left`` and
+   ``Ctrl+Right`` place it on the corresponding half of its current screen,
+   subject to size constraints. ``Ctrl+Up`` maximizes it. ``Ctrl+Down`` restores
+   a maximized window and otherwise minimizes it. Focused widgets receive these
+   keys first; an unhandled key can reach the main window. These commands move
+   the main window rather than rearranging its docked panels. Screen placement
+   depends on support from the platform's window manager.
+
+Resizing analysis plots
+-----------------------
+
+Complex analysis plots can show a temporary scaled view while resizing,
+then redraw sharply at the new size. Plot navigation and image saving use
+the current figure. Resizing preserves results and zoom without running
+the analysis again.
+
 
 Notifications
 -------------
@@ -118,15 +309,28 @@ Error notifications stay visible until dismissed or replaced by newer
 notifications when the three-card stack is full. Information, success, and
 warning notifications disappear automatically after seven seconds.
 
-Light theme and Dark theme
---------------------------
+Settings, Light Theme, and Dark Theme
+-------------------------------------
 
-The examples above show the default dark theme. If you prefer a light theme, you can easily switch to it under the **View > Theme** menu:
+Open **Settings** from the bottom of the navigation rail to configure
+**Appearance** (Theme, Density, Interface zoom, Reduce motion), **Layout**,
+**Viewer**, **Compute**, and **Feedback** preferences. Most changes take
+effect immediately; options that require a restart show an **Applies after
+restart** note.
+
+.. image:: _static/gui_settings.png
+   :alt: Optiland Settings Dialog
+   :align: center
+   :width: 600px
+
+The examples above show the default dark theme. You can switch between dark,
+light, or system-following themes in **Settings > Appearance** or under the
+**View > Theme** menu:
 
 .. image:: _static/gui_switch_theme.png
-   :alt: Theme Switch
+   :alt: Optiland GUI in Light Theme
    :align: center
-   :width: 400px
+   :width: 600px
 
 Getting Started: Basic Actions
 ------------------------------
@@ -154,6 +358,43 @@ With the Cooke Triplet loaded:
 *   Experiment with the Matplotlib toolbar controls, such as zooming and panning.
 *   Switch to the **3D View** tab in the Viewer Panel to see the lens and rays in 3D. You can rotate, pan, and zoom this view.
 
+Open **Viewer Settings** with the gear button in **2D Layout** to choose the
+ray count, distribution, and **Color by** mode (**Field** or **Wavelength**).
+**Num Rays is the total number of rays per field, including the chief ray**, at
+the primary wavelength. A count of **1** displays only the chief for each field.
+
+The **chief ray** follows the center of the beam through the entrance pupil,
+using the design's configured ray aiming. It can leave the source at an angle
+in an off-axis or decentered system; it is not necessarily a zero-angle ray.
+
+The available distributions use these counts:
+
+*   **line_x / line_y**: odd totals, **1, 3, 5, ...**, with equal pairs around
+    the chief. An even value rounds up to the next supported total.
+*   **hexapolar**: complete bundles of **1, 7, 19, 37, 61 or 91 rays**. This GUI
+    count means **rays, not rings**: for example, **7 rays = the chief plus six
+    surrounding rays**. The arrows step between complete bundles; an intermediate
+    value rounds up to the next bundle, so entering 8 gives 19.
+*   **random**: the chief plus the remaining randomly sampled rays, all included
+    in the displayed total.
+
+The control shows the normalized count when you finish editing, within its
+displayed limits. Click **Apply** to use count or distribution changes. Each
+field receives its own bundle, and blocked rays can stop before reaching the
+image.
+
+**Highlight chief ray** is enabled by default. It draws each chief in blue with
+a slightly thicker stroke above the other 2D rays, distinct from surface
+selection and hover in both themes. Unchecking it restores ordinary ray styling;
+it does not remove the chief or change the count. This checkbox takes effect
+immediately, without recalculating the layout or moving the view. Highlighting
+does not extend a blocked ray.
+
+In **3D Layout**, the chief uses ordinary ray styling and normal depth/occlusion.
+The 2D highlight checkbox does not place it in front of 3D geometry. These GUI
+count conventions do not change scientific analyses or the public Python
+pupil-distribution APIs.
+
 3. Changing a Surface Parameter
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -167,9 +408,9 @@ Let's modify a surface and see the update:
 4. Running an Analysis
 ~~~~~~~~~~~~~~~~~~~~~~
 
-*   In the **Analysis Panel**, select **RMS Spot Size vs Field** from the list of available analyses. Or, choose another analysis if you prefer.
-*   Click the triangular "Run" button to execute the analysis.
-*   The results will be displayed in the Analysis Panel, showing a plot of RMS spot size against field angle.
+*   Switch to the **Analysis** workspace in the navigation rail and select **RMS Spot Size vs Field** from the **Analysis Type** dropdown.
+*   The analysis runs automatically for valid systems, or you can click the **Run** button in the toolbar to re-execute it.
+*   The results will be displayed in the Analysis Panel, showing a plot of RMS spot size against field coordinate. If you edit the lens afterward, click the **Out of date · Rerun** chip to refresh.
 
 Explore Further
 ---------------

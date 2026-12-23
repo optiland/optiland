@@ -144,6 +144,87 @@ class TestRoundTripToroidal:
                 assert_allclose(s1.geometry.R_yz, s2.geometry.R_yz, rtol=1e-5)
 
 
+    @staticmethod
+    def _toroid_optic() -> Optic:
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1,
+            surface_type="toroidal",
+            radius_y=20.0,
+            radius_x=50.0,
+            toroidal_coeffs_poly_y=[1e-3, 2e-5],
+            thickness=4.0,
+            material="N-BK7",
+            is_stop=True,
+        )
+        optic.surfaces.add(index=2, thickness=30.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture(aperture_type="EPD", value=5.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        return optic
+
+    def test_writes_radius_of_rotation(self):
+        # PARM 1 of a TOROIDAL surface is the radius of rotation, not its
+        # curvature; PARM 2 onward are the coefficients on y^2, y^4, ...
+        model = OpticToZemaxConverter(self._toroid_optic()).convert()
+        toroid = next(
+            s for s in model.surfaces.values() if s.get("TYPE") == "TOROIDAL"
+        )
+        assert_allclose(toroid["PARM_1"], 50.0)
+        assert_allclose(toroid["PARM_2"], 1e-3)
+        assert_allclose(toroid["PARM_3"], 2e-5)
+
+    def test_radius_of_rotation_round_trip(self, tmp_path, set_test_backend):
+        optic = self._toroid_optic()
+        out = tmp_path / "toroid.zmx"
+        save_zemax_file(optic, str(out))
+        reloaded = load_zemax_file(str(out))
+        geometry = reloaded.surfaces[1].geometry
+        assert_allclose(geometry.R_yz, 20.0)
+        assert_allclose(geometry.R_rot, 50.0)
+        assert_allclose(geometry.coeffs_poly_y[:2], [1e-3, 2e-5])
+
+
+# ---------------------------------------------------------------------------
+# Paraxial surface
+# ---------------------------------------------------------------------------
+
+
+class TestParaxialSurface:
+    @staticmethod
+    def _paraxial_optic() -> Optic:
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1, surface_type="paraxial", f=50.0, thickness=50.0, is_stop=True
+        )
+        optic.surfaces.add(index=2)
+        optic.set_aperture(aperture_type="EPD", value=5.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        return optic
+
+    def test_writes_focal_length_and_opd_mode(self):
+        # PARM 1 is the focal length and PARM 2 the OPD mode, which
+        # OpticStudio writes as 1 in its own files.
+        model = OpticToZemaxConverter(self._paraxial_optic()).convert()
+        paraxial = next(
+            s for s in model.surfaces.values() if s.get("TYPE") == "PARAXIAL"
+        )
+        assert_allclose(paraxial["PARM_1"], 50.0)
+        assert_allclose(paraxial["PARM_2"], 1.0)
+
+    def test_focal_length_round_trip(self, tmp_path, set_test_backend):
+        out = tmp_path / "paraxial.zmx"
+        save_zemax_file(self._paraxial_optic(), str(out))
+        reloaded = load_zemax_file(str(out))
+        assert_allclose(float(reloaded.surfaces[1].interaction_model.f), 50.0)
+
+
 # ---------------------------------------------------------------------------
 # Round-trip: floating stop aperture
 # ---------------------------------------------------------------------------
@@ -181,7 +262,7 @@ class TestRoundTripOffsetAperture:
         optic = load_zemax_file(_zemax("lens_offset_aperture.zmx"))
         out = tmp_path / "offset.zmx"
         save_zemax_file(optic, str(out))
-        surface_lines = [line.strip() for line in out.read_text().splitlines()]
+        surface_lines = [line.strip() for line in out.read_text(encoding="utf-16").splitlines()]
 
         clap_index = next(
             index
@@ -202,6 +283,7 @@ class TestRoundTripOffsetAperture:
         encoder._encode_physical_aperture(
             lines,
             {"CLAP": OffsetRadialAperture(r_min=0, r_max=5)},
+            idx=1,
         )
 
         assert len(lines) == 1

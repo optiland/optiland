@@ -9,16 +9,53 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import functools
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import optiland.backend as be
+from optiland import _epoch
 from optiland.distribution import create_distribution
 from optiland.rays import PolarizedRays, RayGenerator
+from optiland.raytrace import _resume
 from optiland.raytrace.base import BaseRayTracer
+from optiland.raytrace.partial_trace import partial_trace_start
+from optiland.raytrace.snapshot import TraceSnapshot, capture_rays
+from optiland.surfaces._trace_paths import RESUMED_TRACE, trace_along
+from optiland.surfaces._trace_plan import FinalPropagation
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland._types import DistributionType
     from optiland.distribution import BaseDistribution
+    from optiland.rays import RealRays
+
+T = TypeVar("T")
+
+
+def _within_trace_epoch(method: Callable[..., T]) -> Callable[..., T]:
+    """Run a trace entry point inside an evaluation epoch.
+
+    The optic state cannot change while one trace runs, so per-design
+    quantities (paraxial solves, material indices, ray aiming) are memoized
+    for the duration of the call. An epoch that is already open (an optimizer
+    evaluation, or an outer trace) is reused, so nested calls add nothing.
+
+    Args:
+        method: A ``RealRayTracer`` method whose ``self.optic`` is traced.
+
+    Returns:
+        The wrapped method, with the same signature.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self: RealRayTracer, *args: Any, **kwargs: Any) -> T:
+        if _epoch.current() is not None:
+            return method(self, *args, **kwargs)
+        with _epoch.evaluation_epoch((self.optic,)):
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class RealRayTracer(BaseRayTracer):
@@ -56,6 +93,7 @@ class RealRayTracer(BaseRayTracer):
             **kwargs,
         }
 
+    @_within_trace_epoch
     def trace(
         self,
         Hx,
@@ -91,9 +129,20 @@ class RealRayTracer(BaseRayTracer):
 
         Notes:
             The interpretation of the `num_rays` argument depends on the value of
-            `distribution`. For example, if `distribution` is `hexapolar`, `num_rays`
-            specifies the number of rings, whereas when `distribution` is `uniform`, it
-            specifies the total number of rays per axis.
+            `distribution`:
+
+            - 'hexapolar': the number of rings N; the pupil holds
+              ``1 + 3 * N * (N + 1)`` points (e.g. 8 -> 217, 16 -> 817,
+              32 -> 3169).
+            - 'uniform': the number of grid points per axis n; about
+              ``pi / 4 * n**2`` points remain after masking to the unit disk.
+            - 'cross': the number of points along each axis.
+            - 'random', 'sobol', 'ring', and the 'line' distributions: the
+              total number of points.
+
+            If a `BaseDistribution` object is passed, `num_rays` is ignored and
+            its existing points are used. The returned rays hold one ray per
+            pupil point for every field point; ``len(rays.x)`` gives the count.
         """
         self._validate_normalized_coordinates(Hx, Hy, "field")
 
@@ -127,20 +176,17 @@ class RealRayTracer(BaseRayTracer):
                 wavelength,
                 retain_launch=retain_launch,
             )
-            self.optic.surfaces.trace(rays, record=record)
-
-            # Propagate to the image surface
-            if self.optic.image_surface:
-                last_surface = self.optic.surfaces[-1]
-                last_surface.material_post.propagation_model.propagate(
-                    rays, last_surface.thickness
-                )
+            # Trace through all surfaces, then propagate past the image
+            # surface by its thickness (usually 0). The plan does both in one
+            # pass if it can.
+            self.optic.surfaces._trace_with_final_propagation(rays, record=record)
 
             if isinstance(rays, PolarizedRays):
                 rays.update_intensity(self.optic.polarization_state)
 
         return rays
 
+    @_within_trace_epoch
     def trace_generic(
         self,
         Hx,
@@ -169,25 +215,137 @@ class RealRayTracer(BaseRayTracer):
         self._validate_normalized_coordinates(Hx, Hy, "field")
         self._validate_normalized_coordinates(Px, Py, "pupil")
 
+        # Partial-trace finite differences record or resume this trace.
+        hook = _resume.active()
+        if hook is not None and not retain_launch:
+            rays = hook.trace_generic(self, Hx, Hy, Px, Py, wavelength, record)
+            if rays is not None:
+                return rays
+
         with be.no_grad_unless_enabled():
-            vx, vy = self.optic.fields.get_vig_factor(Hx, Hy)
-
-            Px = Px * (1 - vx)
-            Py = Py * (1 - vy)
-
+            # Vignetting is applied once, in RayGenerator.generate_rays.
             # assure all variables are arrays of the same size
             Hx, Hy, Px, Py = self._validate_array_size(Hx, Hy, Px, Py)
 
             rays = self.ray_generator.generate_rays(
                 Hx, Hy, Px, Py, wavelength, retain_launch=retain_launch
             )
-            self.optic.surfaces.trace(rays, record=record)
+            # Trace through all surfaces, then propagate past the image
+            # surface by its thickness (usually 0). The plan does both in one
+            # pass if it can.
+            self.optic.surfaces._trace_with_final_propagation(rays, record=record)
 
-            # Propagate to the image surface
-            last_surface = self.optic.surfaces[-1]
-            last_surface.material_post.propagation_model.propagate(
-                rays, last_surface.thickness
+        return rays
+
+    def partial_trace_start(self, variable) -> int | None:
+        """Surface index where a trace may resume after ``variable`` changes.
+
+        Conservative: an index is returned only when every surface before it,
+        the launched rays and the ray aiming are provably unaffected by the
+        variable; otherwise None, meaning a full trace. See
+        :func:`optiland.raytrace.partial_trace.partial_trace_start`.
+
+        Args:
+            variable: An optimization ``Variable`` (or its behavior object).
+
+        Returns:
+            The surface index to resume from with :meth:`_trace_from`, or None.
+        """
+        return partial_trace_start(self.optic, variable)
+
+    @_within_trace_epoch
+    def _trace(
+        self,
+        Hx,
+        Hy,
+        Px,
+        Py,
+        wavelength,
+        record: bool = True,
+    ) -> tuple[RealRays, TraceSnapshot]:
+        """Trace generic rays and snapshot the ray state before each surface.
+
+        Private. Traces exactly as :meth:`trace_generic` does,
+        with the same returned rays and recorded surface data, and also
+        returns a :class:`TraceSnapshot` that :meth:`_trace_from` resumes.
+
+        Args:
+            Hx (float or numpy.ndarray): The normalized x field coordinate.
+            Hy (float or numpy.ndarray): The normalized y field coordinate.
+            Px (float or numpy.ndarray): The normalized x pupil coordinate.
+            Py (float or numpy.ndarray): The normalized y pupil coordinate.
+            wavelength (float): The wavelength of the rays.
+            record (bool, optional): Whether to store per-surface snapshots of
+                the traced rays on the surfaces. Defaults to True.
+
+        Returns:
+            The traced rays and the snapshot of the ray state before each
+            surface.
+        """
+        self._validate_normalized_coordinates(Hx, Hy, "field")
+        self._validate_normalized_coordinates(Px, Py, "pupil")
+
+        with be.no_grad_unless_enabled():
+            Hx, Hy, Px, Py = self._validate_array_size(Hx, Hy, Px, Py)
+
+            rays = self.ray_generator.generate_rays(Hx, Hy, Px, Py, wavelength)
+            surfaces = self.optic.surfaces.surfaces
+            self.optic.surfaces.reset()
+            states = []
+            for surface in surfaces:
+                states.append(capture_rays(rays))
+                surface.trace(rays, record=record)
+
+            FinalPropagation.after(surfaces[-1]).finish(rays)
+
+        return rays, TraceSnapshot(tuple(states), tuple(surfaces))
+
+    @_within_trace_epoch
+    def _trace_from(
+        self, k: int, snapshot: TraceSnapshot, record: bool = True
+    ) -> RealRays:
+        """Resume a snapshot trace at surface ``k``.
+
+        Private. Starts from the ray state stored before
+        surface ``k``, traces surfaces ``k`` to the last surface and
+        propagates the rays past it, writing the surface data exactly as a
+        full trace would. Surfaces before ``k`` keep their recorded data,
+        which ``SurfaceGroup.trace(rays, skip=k)`` would reset. The result
+        equals a full trace only when nothing before surface ``k`` changed
+        since the snapshot was taken, which :meth:`partial_trace_start`
+        decides. The snapshot is not modified, so it can be resumed any
+        number of times.
+
+        Args:
+            k: The surface index to resume at.
+            snapshot: A snapshot from :meth:`_trace` on this optic.
+            record (bool, optional): Whether to store per-surface snapshots of
+                the traced rays on the surfaces. Defaults to True.
+
+        Returns:
+            The traced rays.
+
+        Raises:
+            ValueError: If the optic's surfaces are not the ones recorded.
+            IndexError: If ``k`` is not a recorded surface index.
+        """
+        surfaces = self.optic.surfaces.surfaces
+        if not snapshot.matches(surfaces):
+            raise ValueError(
+                "The snapshot was recorded on a different surface list; take a "
+                "new snapshot after adding, removing or replacing surfaces."
             )
+        if not 0 <= k < len(snapshot):
+            raise IndexError(
+                f"Cannot resume at surface {k}: the snapshot holds surfaces "
+                f"0 to {len(snapshot) - 1}."
+            )
+
+        with be.no_grad_unless_enabled():
+            rays = snapshot.state_before(k)
+            final = FinalPropagation.after(surfaces[-1])
+            trace_along(RESUMED_TRACE, surfaces[k:], rays, record, final)
+            final.finish(rays)
 
         return rays
 

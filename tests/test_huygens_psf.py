@@ -9,7 +9,9 @@ import pytest
 
 import optiland.backend as be
 from optiland.psf.huygens_fresnel import HuygensPSF
+from optiland.psf.huygens_fresnel_strategies import NumbaSummation
 from optiland.samples.objectives import CookeTriplet, DoubleGauss, ReverseTelephoto
+from tests.utils import assert_allclose
 
 matplotlib.use("Agg")  # use non-interactive backend for testing
 
@@ -59,6 +61,72 @@ class TestHuygensPSF:
         "reverse_telephoto_optic",
     ]
     FIELDS_TO_TEST = [(0, 0), (0.5, 0.0), (0.0, 0.7)]  # On-axis and off-axis
+
+    def test_obliquity_is_unity_at_reference_sphere_center(self):
+        """A wavelet normal points inward from the sphere to its image point."""
+        center = (4.0, -3.0, 20.0)
+        radius = 10.0
+        result = NumbaSummation().compute(
+            np.array([[center[0]]]),
+            np.array([[center[1]]]),
+            np.array([[center[2]]]),
+            np.array([center[0]]),
+            np.array([center[1]]),
+            np.array([center[2] - radius]),
+            np.ones(1),
+            np.zeros(1),
+            0.00055,
+            radius,
+            center,
+        )
+
+        assert result[0, 0] == pytest.approx(1.0 / radius**2)
+
+    def test_summation_is_invariant_to_global_translation(self):
+        """Moving the complete geometry must not change the Huygens result."""
+        center = np.array([1.25, -2.5, 30.0])
+        radius = 20.0
+        pupil_x = np.array([-2.0, 0.5, 3.0]) + center[0]
+        pupil_y = np.array([0.5, -1.0, 1.5]) + center[1]
+        radial_xy_sq = (pupil_x - center[0]) ** 2 + (pupil_y - center[1]) ** 2
+        pupil_z = center[2] - np.sqrt(radius**2 - radial_xy_sq)
+        image_x = np.array([[center[0] - 0.01, center[0] + 0.01]])
+        image_y = np.array([[center[1], center[1]]])
+        image_z = np.array([[center[2], center[2]]])
+        amplitude = np.array([1.0, 0.8, 0.6])
+        opd = np.array([0.0, 1e-4, -2e-4])
+
+        summation = NumbaSummation()
+        reference = summation.compute(
+            image_x,
+            image_y,
+            image_z,
+            pupil_x,
+            pupil_y,
+            pupil_z,
+            amplitude,
+            opd,
+            0.00055,
+            radius,
+            tuple(center),
+        )
+
+        translation = np.array([11.0, -7.0, 5.0])
+        translated = summation.compute(
+            image_x + translation[0],
+            image_y + translation[1],
+            image_z + translation[2],
+            pupil_x + translation[0],
+            pupil_y + translation[1],
+            pupil_z + translation[2],
+            amplitude,
+            opd,
+            0.00055,
+            radius,
+            tuple(center + translation),
+        )
+
+        np.testing.assert_allclose(translated, reference, rtol=1e-10, atol=1e-10)
 
     @pytest.mark.parametrize("optic_fixture_name", OPTIC_FIXTURES)
     @pytest.mark.parametrize("field", FIELDS_TO_TEST)
@@ -258,31 +326,31 @@ class TestHuygensPSF:
     ):
         EXPECTED_STREHL_VALUES = {
             "CookeTriplet": {
-                (0, 0): 0.30215346284681016,
+                (0, 0): 0.30797721174137493,
                 (
                     0.7,
                     0.0,
-                ): 0.023345559659099676,
+                ): 0.023837284283406722,
             },
             "DoubleGauss": {
                 (
                     0,
                     0,
-                ): 0.07332452538749026,
+                ): 0.07348338951447812,
                 (
                     0.7,
                     0.0,
-                ): 0.00723398494179964,
+                ): 0.0073382783730852694,
             },
             "ReverseTelephoto": {
                 (
                     0,
                     0,
-                ): 0.9785149658601526,
+                ): 0.9897438335540847,
                 (
                     0.7,
                     0.0,
-                ): 0.8828802278745688,
+                ): 0.9351285415300045,
             },
         }
         # Tolerance for Strehl comparison
@@ -540,3 +608,174 @@ class TestHuygensPSF:
         # The extent is centered around (cx, cy)
         assert np.isclose(xmax - xmin, 2 * expected_extent)
         assert np.isclose(ymax - ymin, 2 * expected_extent)
+
+
+def _immersed_paraboloid(n):
+    """Paraboloid fully immersed in a medium of index n: perfect on-axis focus."""
+    from optiland.materials import IdealMaterial
+    from optiland.optic import Optic
+
+    optic = Optic()
+    medium = IdealMaterial(n)
+    optic.surfaces.add(index=0, thickness=np.inf, material=medium)
+    optic.surfaces.add(
+        index=1, radius=-50, conic=-1, thickness=-25, material="mirror", is_stop=True
+    )
+    optic.surfaces.add(index=2, material=medium)
+    optic.set_aperture("EPD", 12)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+@pytest.mark.parametrize("vectorial", [False, True])
+def test_psf_scales_with_image_space_index(vectorial):
+    """Immersion in index n shrinks the PSF n-fold (NA = n sin u)."""
+    from optiland.psf.huygens_fresnel import ScalarHuygensPSF
+    from optiland.psf.vectorial_huygens import VectorialHuygensPSF
+    from optiland.rays import PolarizationState
+
+    n = 1.5
+    pitch = 0.1e-3  # mm
+    psfs = []
+    for index, pixel_pitch in ((1.0, pitch), (n, pitch / n)):
+        optic = _immersed_paraboloid(index)
+        psf_cls = ScalarHuygensPSF
+        if vectorial:
+            optic.updater.set_polarization(
+                PolarizationState(
+                    is_polarized=True, Ex=1.0, Ey=0.0, phase_x=0.0, phase_y=0.0
+                )
+            )
+            psf_cls = VectorialHuygensPSF
+        psf = psf_cls(
+            optic, (0, 0), 0.55, num_rays=32, image_size=33, pixel_pitch=pixel_pitch
+        )
+        psfs.append(be.to_numpy(psf.psf))
+
+    np.testing.assert_allclose(psfs[1], psfs[0], atol=0.5)
+
+
+def _perfect_parabola():
+    """F/10 paraboloidal mirror (f = 100 mm): perfect on-axis focus."""
+    from optiland.optic import Optic
+
+    optic = Optic()
+    optic.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+    optic.surfaces.add(
+        index=1, radius=-200, conic=-1.0, thickness=-100, material="mirror", is_stop=True
+    )
+    optic.surfaces.add(index=2)
+    optic.set_aperture("EPD", 10)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def _airy_best_fit_scale(psf):
+    """Scale s of the analytic Airy pattern 100 * (2 J1(v) / v)^2 that best fits
+    the PSF, with v = pi r / (lambda N_w s) and r measured from pixel N // 2.
+
+    s = 1 means the PSF has the Airy size 1.22 lambda N_w at the reported pixel
+    pitch (Born & Wolf, Principles of Optics, ch. 8).
+    """
+    from scipy.special import j1
+
+    image = be.to_numpy(psf.psf)
+    n = image.shape[0]
+    pitch_um = float(be.to_numpy(psf.pixel_pitch)) * 1e3
+    lambda_n = 0.55 * float(be.to_numpy(psf._get_working_FNO()))
+    x = (np.arange(n) - n // 2) * pitch_um
+    r = np.hypot(*np.meshgrid(x, x))
+    window = r < 3 * 1.22 * lambda_n  # central lobe and first two rings
+
+    scales = np.linspace(0.9, 1.1, 2001)
+    costs = []
+    for s in scales:
+        v = np.maximum(np.pi * r[window] / (lambda_n * s), 1e-12)
+        model = np.where(v > 1e-9, (2 * j1(v) / v) ** 2, 1.0) * 100
+        costs.append(np.sum((image[window] - model) ** 2))
+    return scales[int(np.argmin(costs))]
+
+
+@pytest.mark.parametrize("image_size", [32, 33])
+def test_perfect_mirror_peak_on_center_pixel(set_test_backend, image_size):
+    """A perfect system peaks at exactly 100 (Strehl 1) on pixel N // 2."""
+    psf = HuygensPSF(
+        _perfect_parabola(), (0, 0), 0.55, num_rays=32, image_size=image_size
+    )
+    image = be.to_numpy(psf.psf)
+    center = image_size // 2
+    assert np.unravel_index(np.argmax(image), image.shape) == (center, center)
+    assert_allclose(image[center, center], 100.0, rtol=1e-9, atol=0)
+    assert_allclose(psf.strehl_ratio(), 1.0, rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("image_size", [24, 25])
+def test_perfect_mirror_matches_airy_size(set_test_backend, image_size):
+    """The PSF has the Airy size 1.22 lambda N_w at the reported pixel pitch.
+
+    The best-fit scale is 1.0032 with 64 x 64 pupil samples (1.0007 with
+    128 x 128); the residual comes from the pupil sampling.
+    """
+    psf = HuygensPSF(
+        _perfect_parabola(), (0, 0), 0.55, num_rays=64, image_size=image_size
+    )
+    assert abs(_airy_best_fit_scale(psf) - 1.0) < 0.006
+
+
+@pytest.mark.parametrize("image_size", [8, 9])
+def test_user_pixel_pitch_is_exact(set_test_backend, image_size):
+    """The samples are spaced by exactly the user's pixel pitch."""
+    pitch = 0.7e-3  # mm
+    psf = HuygensPSF(
+        _perfect_parabola(),
+        (0, 0),
+        0.55,
+        num_rays=16,
+        image_size=image_size,
+        pixel_pitch=pitch,
+    )
+    image_x, image_y, _ = psf._get_image_coordinates()
+    assert_allclose(be.diff(image_x[0, :]), pitch, rtol=1e-9, atol=0)
+    assert_allclose(be.diff(image_y[:, 0]), pitch, rtol=1e-9, atol=0)
+    dx, dy, _ = psf._get_pixel_pitch()
+    assert_allclose(dx, pitch * 1e3, rtol=1e-12, atol=0)
+    assert_allclose(dy, pitch * 1e3, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("image_size", [16, 17])
+def test_center_pixel_on_chief_ray_off_axis(set_test_backend, image_size):
+    """Pixel N // 2 is on the chief ray; the spot fits on the grid."""
+    optic = CookeTriplet()
+    psf = HuygensPSF(optic, (0, 1), 0.55, num_rays=16, image_size=image_size)
+    image_x, image_y, _ = psf._get_image_coordinates()
+
+    chief = optic.trace_generic(Hx=0, Hy=1, Px=0.0, Py=0.0, wavelength=0.55)
+    center = image_size // 2
+    assert_allclose(image_x[center, center], be.atleast_1d(chief.x)[0], atol=1e-12)
+    assert_allclose(image_y[center, center], be.atleast_1d(chief.y)[0], atol=1e-12)
+
+    # the outermost samples on the shorter side still cover the geometric spot
+    rx, ry = psf._determine_image_center()
+    spot_radius = be.max(be.hypot(rx - psf.cx, ry - psf.cy))
+    half_span = ((image_size - 1) // 2) * psf.pixel_pitch
+    assert be.to_numpy(half_span) >= be.to_numpy(spot_radius) * (1 - 1e-12)
+
+
+def test_center_falls_back_to_spot_mean_without_chief_ray():
+    """If the chief ray is vignetted, the grid is centred on the spot mean."""
+    from types import SimpleNamespace
+
+    optic = CookeTriplet()
+    psf = HuygensPSF(optic, (0, 1), 0.55, num_rays=16, image_size=16)
+    rx, ry = psf._determine_image_center()
+    blocked = SimpleNamespace(
+        x=be.array([0.0]), y=be.array([0.0]), z=be.array([0.0]), i=be.array([0.0])
+    )
+    with patch.object(optic, "trace_generic", return_value=blocked):
+        cx, cy = psf._chief_ray_intercept(rx, ry)
+    assert_allclose(cx, be.mean(rx))
+    assert_allclose(cy, be.mean(ry))

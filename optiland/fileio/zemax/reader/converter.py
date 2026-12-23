@@ -8,13 +8,17 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import math
 import operator
+import warnings
 from typing import Any
 
 import optiland.backend as be
+from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax.model import ZemaxDataModel
+from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
 from optiland.fileio.zemax.reader.source import ZemaxFileSourceHandler
 from optiland.optic import Optic
@@ -29,6 +33,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
     Args:
         zemax_data: A plain dict (legacy) or ZemaxDataModel containing the
             Zemax optical system data.
+        agf_dirs: Folders to search for the file's GCAT catalogs as AGF
+            files when reading; see ``optiland.materials.agf.agf_search_dirs``.
 
     Attributes:
         data: The Zemax data as a plain dict.
@@ -37,7 +43,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
             coordinate-break surfaces.
     """
 
-    def __init__(self, zemax_data: dict[str, Any] | ZemaxDataModel):
+    def __init__(self, zemax_data: dict[str, Any] | ZemaxDataModel, agf_dirs=None):
+        self.agf_dirs = agf_dirs
         if isinstance(zemax_data, ZemaxDataModel):
             self.data = zemax_data.to_dict()
         else:
@@ -61,7 +68,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
         src_handler = ZemaxFileSourceHandler(source)
         filename = src_handler.get_local_file()
         try:
-            data_model = ZemaxDataParser(filename).parse()
+            data_model = ZemaxDataParser(filename, self.agf_dirs).parse()
             self.data = data_model.to_dict()
             self.current_cs = CoordinateSystem()
             return self.convert()
@@ -87,6 +94,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
         self._configure_aperture()
         self._configure_fields()
         self._configure_wavelengths()
+        self._configure_apodization()
+        self._configure_ray_aiming()
         return self.optic
 
     # ------------------------------------------------------------------
@@ -94,19 +103,32 @@ class ZemaxToOpticConverter(BaseOpticReader):
     # ------------------------------------------------------------------
 
     def _configure_surfaces(self) -> None:
-        """Configure all surfaces on the optic."""
+        """Configure all surfaces on the optic, then the pickups between them."""
         has_cb = any(
             sd.get("type") == "coordinate_break"
+            or "tilt_decenter_before" in sd
+            or "tilt_decenter_after" in sd
             for sd in self.data["surfaces"].values()
         )
 
         if not has_cb:
             for idx, surf_data in self.data["surfaces"].items():
                 self._configure_surface(idx, surf_data)
-            return
+            optic_index = {idx: idx for idx in self.data["surfaces"]}
+        else:
+            optic_index = self._configure_tilted_surfaces()
+        add_pickups(self.optic, self.data["surfaces"], optic_index, tilted=has_cb)
 
+    def _configure_tilted_surfaces(self) -> dict[int, int]:
+        """Configure the surfaces of a system with coordinate breaks.
+
+        Returns:
+            The optic surface index of each surface that is not a coordinate
+            break.
+        """
         # Coordinate-break path: accumulate a running CoordinateSystem and
         # apply it as the geometry CS for each non-CB surface.
+        optic_index = {}
         surf_idx = 0
         for idx in sorted(self.data["surfaces"].keys(), key=int):
             surf = self.data["surfaces"][idx]
@@ -114,9 +136,23 @@ class ZemaxToOpticConverter(BaseOpticReader):
             if surf.get("type") == "coordinate_break":
                 self._consume_coordinate_break(surf)
                 continue
+            optic_index[idx] = surf_idx
 
-            self._add_surface_with_current_cs(surf, surf_idx)
+            # A tilt and decenter attached to the surface (SCBD) is a
+            # coordinate break in front of it, and one at its vertex that
+            # comes before its thickness.
+            before = surf.get("tilt_decenter_before")
+            if before is not None:
+                self._consume_coordinate_break({**before, "thickness": 0.0})
+            after = surf.get("tilt_decenter_after")
+            thickness = surf.get("thickness", 0.0)
+            if after is not None and not be.isinf(float(thickness)):
+                self._add_surface_with_current_cs({**surf, "thickness": 0.0}, surf_idx)
+                self._consume_coordinate_break({**after, "thickness": thickness})
+            else:
+                self._add_surface_with_current_cs(surf, surf_idx)
             surf_idx += 1
+        return optic_index
 
     def _consume_coordinate_break(self, surf: dict[str, Any]) -> None:
         """Fold a COORDBRK surface's transform into the running CoordinateSystem."""
@@ -168,7 +204,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
         if surf["type"] == "toroidal":
             surface_params["radius_y"] = surf["radius"]
             surface_params["toroidal_coeffs_poly_y"] = coeffs
-            radius_x = surf.get("param_1", 0.0)
+            # PARM 1 (param_0) is the radius of rotation; 0 means infinite.
+            radius_x = surf.get("param_0", 0.0)
             if radius_x == 0.0:
                 radius_x = be.inf
             surface_params["radius_x"] = radius_x
@@ -242,7 +279,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
             surface_params["order_flag"] = data.get("param_5", 0.0)
 
         if data["type"] == "toroidal":
-            radius_x = data.get("param_1", 0.0)
+            # PARM 1 (param_0) is the radius of rotation; 0 means infinite.
+            radius_x = data.get("param_0", 0.0)
             if radius_x == 0.0:
                 radius_x = be.inf
             surface_params["radius_y"] = data["radius"]
@@ -272,35 +310,71 @@ class ZemaxToOpticConverter(BaseOpticReader):
             return None
 
         if surf_type in ("even_asphere", "odd_asphere", "toroidal"):
-            start = 2 if surf_type == "toroidal" else 0
+            # Toroidal y^2, y^4, ... terms follow the radius of rotation, from
+            # PARM 2 (param_1) on; asphere terms start at PARM 1 (param_0).
+            start = 1 if surf_type == "toroidal" else 0
             return [data.get(f"param_{k}", 0.0) for k in range(start, start + 8)]
 
         raise ValueError(f"Unsupported Zemax surface type: {surf_type}")
+
+    def _floating_stop_diameter(self) -> float:
+        """Get the full diameter of the stop for a floating-stop aperture.
+
+        DIAM holds the stop's semi-diameter; float_by_stop_size takes the full
+        diameter.
+
+        Returns:
+            The stop diameter.
+
+        Raises:
+            ValueError: If no stop surface has a diameter.
+        """
+        for surf_data in self.data["surfaces"].values():
+            if surf_data.get("is_stop") and "semi_diameter" in surf_data:
+                return 2.0 * surf_data["semi_diameter"]
+        raise ValueError("Floating stop aperture specified but no stop diameter found")
 
     def _configure_aperture(self) -> None:
         """Configure the system aperture on the optic."""
         aperture_data = self.data["aperture"]
 
         if aperture_data.get("floating_stop"):
-            stop_diameter = None
-            for surf_data in self.data["surfaces"].values():
-                if surf_data.get("is_stop") and "diameter" in surf_data:
-                    stop_diameter = surf_data["diameter"]
-                    break
-            if stop_diameter is None:
-                raise ValueError(
-                    "Floating stop aperture specified but no stop diameter found"
-                )
             self.optic.set_aperture(
-                aperture_type="float_by_stop_size", value=stop_diameter
+                aperture_type="float_by_stop_size",
+                value=self._floating_stop_diameter(),
             )
-        else:
-            for key, value in aperture_data.items():
-                if key != "floating_stop":
-                    self.optic.set_aperture(aperture_type=key, value=value)
-                    break
-            else:
-                raise ValueError("No valid aperture type found in aperture_data.")
+            return
+        for key, value in aperture_data.items():
+            if key != "floating_stop":
+                self.optic.set_aperture(aperture_type=key, value=value)
+                return
+        raise ValueError("No valid aperture type found in aperture_data.")
+
+    def _configure_apodization(self) -> None:
+        """Configure the pupil apodization (GFAC operand).
+
+        Zemax's Gaussian apodization has amplitude ``exp(-G * rho**2)``, so
+        intensity ``exp(-2 * G * rho**2)``; Optiland's ``GaussianApodization``
+        has intensity ``exp(-rho**2 / (2 * sigma**2))``. They are equal for
+        ``sigma = 1 / (2 * sqrt(G))``. A factor of 0 is uniform.
+        """
+        apodization = self.data.get("apodization")
+        if not apodization or apodization["factor"] <= 0:
+            return
+        if apodization["type"] == 1:
+            sigma = 1.0 / (2.0 * math.sqrt(apodization["factor"]))
+            self.optic.updater.set_apodization(GaussianApodization(sigma=sigma))
+        elif apodization["type"] == 2:
+            warnings.warn(
+                "Zemax cosine-cubed apodization is not supported; "
+                "the pupil is uniform.",
+                stacklevel=2,
+            )
+
+    def _configure_ray_aiming(self) -> None:
+        """Use real ray aiming (Optiland's robust aimer) where the file asks for it."""
+        if self.data.get("ray_aiming") == "real":
+            self.optic.ray_tracer.set_aiming("robust")
 
     def _configure_fields(self) -> None:
         """Configure the field group on the optic."""

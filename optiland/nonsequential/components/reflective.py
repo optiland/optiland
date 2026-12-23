@@ -18,8 +18,10 @@ from optiland.nonsequential.components.coating_support import (
     reject_polarized_coating,
     resolve_reflectance,
 )
+from optiland.nonsequential.components.ledger import LedgerBooking
 from optiland.nonsequential.materials.nsq_material import VACUUM
 from optiland.nonsequential.rng import EventSlot
+from optiland.nonsequential.signatures import EventType, mark_event, mark_scatter
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,7 +37,7 @@ if TYPE_CHECKING:
     from optiland.nonsequential.rng import NSQRng
 
 
-class ReflectiveComponent(BaseComponent):
+class ReflectiveComponent(BaseComponent, LedgerBooking):
     """Purely reflective optical element (mirror, baffle).
 
     Reflects rays specularly (or via BSDF). Does not transmit.
@@ -81,6 +83,7 @@ class ReflectiveComponent(BaseComponent):
         """
         reject_polarized_coating(reflectance, surface_name=name)
         self.reflectance = reflectance
+        self.reset_ledger()
         super().__init__(
             cs,
             geometry,
@@ -136,9 +139,7 @@ class ReflectiveComponent(BaseComponent):
         t = be.where(hit_mask, t, be.zeros_like(t))
 
         # Advance to hit point
-        rays.x = be.where(hit_mask, rays.x + t * rays.L, rays.x)
-        rays.y = be.where(hit_mask, rays.y + t * rays.M, rays.y)
-        rays.z = be.where(hit_mask, rays.z + t * rays.N, rays.z)
+        rays.advance_hits(t, hit_mask)
 
         dirs = be.stack([rays.L, rays.M, rays.N], axis=1)
 
@@ -155,7 +156,13 @@ class ReflectiveComponent(BaseComponent):
         # D-3: reflectance is mandatory, applied to every hit ray regardless
         # of whether it also scatters through a BSDF below.
         R = resolve_reflectance(self.reflectance, rays.wavelength)
+        # The (1 - R) a mirror below unit reflectance removes is a
+        # destination, not a leak. Booked before the multiply, while the
+        # incoming weight is still in hand. The event is exactly
+        # weight-preserving -- w = wR + w(1-R) -- so nothing is left over.
+        self.book_loss(rays.flux, 1.0 - R, hit_mask)
         rays.flux = rays.flux * be.where(hit_mask, R, be.ones_like(R))
+        mark_event(rays, hit_mask, EventType.MIRROR_R)
 
         if bsdf_ir.kind != "none":
             # Compute BSDF for all N rays; where-select only scattering rays.
@@ -183,6 +190,7 @@ class ReflectiveComponent(BaseComponent):
             u_scatter = rng.uniform(ray_id_key, bounce_key, EventSlot.SCATTER_BRANCH)
             scatters_np = to_numpy(hit_mask).astype(bool) & (u_scatter < sf_det)
             scatters = be.array(scatters_np)
+            mark_scatter(rays, scatters_np)
 
             sf = self.scatter_fraction
             weight_scatter_branch = sf / sf_det
@@ -193,9 +201,12 @@ class ReflectiveComponent(BaseComponent):
             rays.flux = rays.flux * be.where(hit_mask, sf_gate, be.ones_like(sf_gate))
 
             new_dirs = be.where(scatters[:, None], bsdf_dirs, new_dirs)
-            rays.flux = rays.flux * be.where(
-                scatters, bsdf_weights, be.ones_like(bsdf_weights)
-            )
+            # A lobe's weight is a fraction of the incident flux (BaseBSDF:
+            # "relative flux weights in [0, 1]"), so what the lobe does not
+            # return was removed at this surface.
+            bsdf_gate = be.where(scatters, bsdf_weights, be.ones_like(bsdf_weights))
+            self.book_loss(rays.flux, 1.0 - bsdf_gate, hit_mask)
+            rays.flux = rays.flux * bsdf_gate
 
         rays.L = new_dirs[:, 0]
         rays.M = new_dirs[:, 1]

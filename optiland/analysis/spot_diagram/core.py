@@ -9,13 +9,13 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.utils import resolve_fields
-from optiland.visualization.system.utils import transform
 
-from ..base import BaseAnalysis
+from ..base import BaseAnalysis, _to_list
 from .plotting import (
     calculate_axis_limits,
     finalize_plot,
@@ -23,7 +23,7 @@ from .plotting import (
     plot_field,
     setup_plot_layout,
 )
-from .reference import SpotReferenceType, create_reference_strategy
+from .reference import SpotReferenceType, create_reference_strategy, weighted_mean
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -40,11 +40,14 @@ class SpotData:
         x: Array of x-coordinates.
         y: Array of y-coordinates.
         intensity: Array of intensity values.
+        weight: Pupil apodization of each ray, its share in the centroid and
+            RMS radius. None if the pupil is not apodized (equal weights).
     """
 
     x: be.array
     y: be.array
     intensity: be.array
+    weight: be.array | None = None
 
 
 class SpotDiagram(BaseAnalysis):
@@ -308,6 +311,7 @@ class SpotDiagram(BaseAnalysis):
             A tuple of two lists: x-axis radii and y-axis radii per field.
         """
         chief_cosines = self.generate_chief_rays_cosines(wavelength)
+        n = be.atleast_1d(self.optic.image_surface.material_post.n(wavelength))[0]
         airy_rad_x_list, airy_rad_y_list = [], []
 
         for i, fp in enumerate(self.fields):
@@ -326,8 +330,8 @@ class SpotDiagram(BaseAnalysis):
                 + self.angle_from_cosine(chief, west)
             ) / 2
 
-            f_num_x = self.f_number(n=1, theta=angle_x)
-            f_num_y = self.f_number(n=1, theta=angle_y)
+            f_num_x = self.f_number(n=n, theta=angle_x)
+            f_num_y = self.f_number(n=n, theta=angle_y)
 
             # Convert radius from µm to mm
             airy_rad_x_list.append(self.airy_radius(f_num_x, wavelength) * 1e-3)
@@ -339,12 +343,17 @@ class SpotDiagram(BaseAnalysis):
         """Calculates the geometric centroid of each spot for the reference
         wavelength.
 
+        With a pupil apodization, each ray is weighted by it.
+
         Returns:
             A list of (x, y) centroid coordinates for each field.
         """
         ref_idx = self._analysis_ref_wavelength_index
         return [
-            (be.mean(field_data[ref_idx].x), be.mean(field_data[ref_idx].y))
+            (
+                weighted_mean(field_data[ref_idx].x, field_data[ref_idx].weight),
+                weighted_mean(field_data[ref_idx].y, field_data[ref_idx].weight),
+            )
             for field_data in self.data
         ]
 
@@ -366,17 +375,59 @@ class SpotDiagram(BaseAnalysis):
     def rms_spot_radius(self) -> list[list[BEArray]]:
         """Calculates the root-mean-square (RMS) spot radius for each spot.
 
+        With a pupil apodization, each ray is weighted by it. Losses along the
+        system (coatings, absorption) do not change the weights.
+
         Returns:
             A nested list of RMS radii for each field and wavelength.
         """
         centered_data = self._center_spots(self.data)
         return [
             [
-                be.sqrt(be.mean(wave_data.x**2 + wave_data.y**2))
+                be.sqrt(
+                    weighted_mean(wave_data.x**2 + wave_data.y**2, wave_data.weight)
+                )
                 for wave_data in field_data
             ]
             for field_data in centered_data
         ]
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return spot results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``coordinates`` ("local" or "global"),
+            ``centers``, the [x, y] reference point of each field, and
+            ``spots``, ordered [field][wavelength]. Each spot holds the ray
+            intersections ``x`` and ``y`` (not centered), their
+            ``intensity``, and the ``rms_radius`` and ``geometric_radius``
+            about the reference point.
+        """
+        centers = self._get_reference_centers(self.data)
+        rms = self.rms_spot_radius()
+        geometric = self.geometric_spot_radius()
+        return {
+            "coordinates": self.coordinates,
+            "centers": [[_to_list(cx), _to_list(cy)] for cx, cy in centers],
+            "spots": [
+                [
+                    {
+                        "x": _to_list(spot.x),
+                        "y": _to_list(spot.y),
+                        "intensity": _to_list(spot.intensity),
+                        "rms_radius": _to_list(rms[i][j]),
+                        "geometric_radius": _to_list(geometric[i][j]),
+                    }
+                    for j, spot in enumerate(field_data)
+                ]
+                for i, field_data in enumerate(self.data)
+            ],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the spot results."""
+        keys = ("x", "y", "centers", "rms_radius", "geometric_radius")
+        return dict.fromkeys(keys, "mm")
 
     # --- Internal Data Generation Helpers ---
 
@@ -420,6 +471,7 @@ class SpotDiagram(BaseAnalysis):
                     x=sd.x - cx,
                     y=sd.y - cy,
                     intensity=be.copy(sd.intensity),
+                    weight=sd.weight,
                 )
                 for sd in field_list
             ]
@@ -478,6 +530,11 @@ class SpotDiagram(BaseAnalysis):
 
         # Ignore rays with zero intensity
         mask = i_g > 0
+        # The intensity at the first surface is the launch intensity, i.e. the
+        # apodization alone, before any coating or absorption loss
+        weight = None
+        if self.optic.apodization is not None:
+            weight = surf_group.intensity[0, :][mask]
         x_g, y_g, z_g, i_g = x_g[mask], y_g[mask], z_g[mask], i_g[mask]
 
         if coordinates == "local":
@@ -487,7 +544,7 @@ class SpotDiagram(BaseAnalysis):
         else:
             x_plot, y_plot = x_g, y_g
 
-        return SpotData(x=x_plot, y=y_plot, intensity=i_g)
+        return SpotData(x=x_plot, y=y_plot, intensity=i_g, weight=weight)
 
     def _prepare_airy_disk_data(self) -> dict:
         """Prepares all necessary data for plotting the Airy disk.

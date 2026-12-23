@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import matplotlib.pyplot as plt
-
 import optiland.backend as be
+from optiland.analysis._plotting import finalize_figure, prepare_axes
+from optiland.analysis.base import BaseAnalysis
 from optiland.analysis.spot_diagram import SpotDiagram
 from optiland.wavefront import Wavefront
 
@@ -21,26 +21,6 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
     from optiland.optic import Optic
-
-
-def _prepare_axes(
-    fig_to_plot_on: Figure | None, figsize: tuple[float, float]
-) -> tuple[Figure, Axes, bool]:
-    is_gui_embedding = fig_to_plot_on is not None
-    if is_gui_embedding:
-        current_fig = fig_to_plot_on
-        current_fig.clear()
-        ax = current_fig.add_subplot(111)
-    else:
-        current_fig, ax = plt.subplots(figsize=figsize)
-    return current_fig, ax, is_gui_embedding
-
-
-def _finalize_figure(current_fig: Figure, is_gui_embedding: bool, show: bool) -> None:
-    if is_gui_embedding and hasattr(current_fig, "canvas"):
-        current_fig.canvas.draw_idle()
-    if show and not is_gui_embedding:
-        plt.show()
 
 
 def _plot_field_series(
@@ -65,36 +45,19 @@ def _plot_field_series(
     ax.grid()
 
 
-class RmsSpotSizeVsField(SpotDiagram):
-    """RMS Spot Size versus Field Coordinate.
+class _FieldSeriesViewMixin:
+    """Private ``view()`` shared by the RMS-versus-field analyses.
 
-    This class is used to analyze the RMS spot size versus field coordinate
-    of an optical system.
-
-    Args:
-        optic (Optic): the optical system.
-        num_fields (int): the number of fields. Default is 64.
-        wavelengths (list): the wavelengths to be analyzed. Default is 'all'.
-        num_rings (int): the number of rings. Default is 6.
-        distribution (str): the distribution of the fields.
-            Default is 'hexapolar'.
-
+    Subclasses provide ``_field``, ``wavelengths``, ``_series`` (the precomputed
+    array to plot) and ``_series_label`` (the y-axis label).
     """
 
-    def __init__(
-        self,
-        optic,
-        num_fields: int = 64,
-        wavelengths="all",
-        num_rings: int = 6,
-        distribution: str = "hexapolar",
-    ):
-        self.num_fields = num_fields
-        fields = [(0, Hy) for Hy in be.linspace(0, 1, num_fields)]
-        super().__init__(optic, fields, wavelengths, num_rings, distribution)
+    _series_label: str
 
-        self._field = be.array(fields)
-        self._spot_size = be.array(self.rms_spot_radius())
+    @property
+    def _series(self):
+        """The precomputed array plotted against the Y field."""
+        raise NotImplementedError
 
     def view(
         self,
@@ -104,7 +67,7 @@ class RmsSpotSizeVsField(SpotDiagram):
         show: bool = True,
     ) -> tuple[Figure, Axes]:
         """
-        Plots the RMS spot size versus the normalized Y field coordinate for each
+        Plots the RMS value versus the normalized Y field coordinate for each
         analysis wavelength.
 
         Parameters
@@ -126,27 +89,69 @@ class RmsSpotSizeVsField(SpotDiagram):
 
         Notes
         -----
-        - Each wavelength's RMS spot size is plotted as a separate line for
-          clarity and legend handling.
+        - Each wavelength is plotted as a separate line for clarity and legend
+          handling.
         - The legend is placed outside the plot area for better readability.
         - The method is suitable for both standalone plotting and GUI embedding.
         """
-        current_fig, ax, is_gui_embedding = _prepare_axes(fig_to_plot_on, figsize)
+        current_fig, ax, is_gui_embedding = prepare_axes(fig_to_plot_on, figsize)
 
         _plot_field_series(
             ax,
             self._field[:, 1],
-            self._spot_size,
+            self._series,
             self.wavelengths,
-            "RMS Spot Size (mm)",
+            self._series_label,
         )
 
         current_fig.tight_layout()
-        _finalize_figure(current_fig, is_gui_embedding, show)
+        finalize_figure(current_fig, is_gui_embedding, show)
         return current_fig, ax
 
 
-class RmsWavefrontErrorVsField(Wavefront):
+class RmsSpotSizeVsField(_FieldSeriesViewMixin, SpotDiagram):
+    """RMS Spot Size versus Field Coordinate.
+
+    This class is used to analyze the RMS spot size versus field coordinate
+    of an optical system.
+
+    Args:
+        optic (Optic): the optical system.
+        num_fields (int): the number of fields. Default is 64.
+        wavelengths (list): the wavelengths to be analyzed. Default is 'all'.
+        num_rings (int): the number of rings. Default is 6.
+        distribution (str): the distribution of the fields.
+            Default is 'hexapolar'.
+
+    """
+
+    # SpotDiagram's results do not describe this analysis.
+    _results_dict = BaseAnalysis._results_dict
+    _results_units = BaseAnalysis._results_units
+    _series_label = "RMS Spot Size (mm)"
+
+    @property
+    def _series(self):
+        """The RMS spot radius array plotted against the Y field."""
+        return self._spot_size
+
+    def __init__(
+        self,
+        optic,
+        num_fields: int = 64,
+        wavelengths="all",
+        num_rings: int = 6,
+        distribution: str = "hexapolar",
+    ):
+        self.num_fields = num_fields
+        fields = [(0, Hy) for Hy in be.linspace(0, 1, num_fields)]
+        super().__init__(optic, fields, wavelengths, num_rings, distribution)
+
+        self._field = be.array(fields)
+        self._spot_size = be.array(self.rms_spot_radius())
+
+
+class RmsWavefrontErrorVsField(_FieldSeriesViewMixin, Wavefront):
     """RMS Wavefront Error versus Field Coordinate.
 
     This class is used to analyze the RMS wavefront error versus field
@@ -156,11 +161,20 @@ class RmsWavefrontErrorVsField(Wavefront):
         optic (Optic): the optical system.
         num_fields (int): the number of fields. Default is 32.
         wavelengths (list): the wavelengths to be analyzed. Default is 'all'.
-        num_rays (int): the number of rays. Default is 12.
+        num_rays (int): the pupil sampling parameter. For 'hexapolar' this is
+            the number of rings N (``1 + 3 * N * (N + 1)`` rays per field).
+            Default is 12.
         distribution (str): the distribution of the fields.
             Default is 'hexapolar'.
 
     """
+
+    _series_label = "RMS Wavefront Error (waves)"
+
+    @property
+    def _series(self):
+        """The RMS wavefront error array plotted against the Y field."""
+        return self._wavefront_error
 
     def __init__(
         self,
@@ -176,28 +190,6 @@ class RmsWavefrontErrorVsField(Wavefront):
 
         self._field = be.array(fields)
         self._wavefront_error = be.array(self._rms_wavefront_error())
-
-    def view(
-        self,
-        fig_to_plot_on: Figure | None = None,
-        figsize: tuple[float, float] = (7, 4.5),
-        *,
-        show: bool = True,
-    ) -> tuple[Figure, Axes]:
-        """View the RMS wavefront error versus field coordinate."""
-        current_fig, ax, is_gui_embedding = _prepare_axes(fig_to_plot_on, figsize)
-
-        _plot_field_series(
-            ax,
-            self._field[:, 1],
-            self._wavefront_error,
-            self.wavelengths,
-            "RMS Wavefront Error (waves)",
-        )
-
-        current_fig.tight_layout()
-        _finalize_figure(current_fig, is_gui_embedding, show)
-        return current_fig, ax
 
     def _rms_wavefront_error(self):
         """Calculate the RMS wavefront error."""

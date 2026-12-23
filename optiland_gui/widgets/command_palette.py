@@ -7,7 +7,7 @@ command palette.  Three public components:
 - :class:`CommandRegistry` — singleton holding all registered commands.
 - :class:`CommandPaletteWidget` — the floating UI panel.
 
-Design notes (from SPEC §2):
+Design notes:
 - Opens/closes with Ctrl+K or Escape.
 - Fuzzy substring matching; highlights matched chars.
 - Empty state shows 5 most-recently-used commands.
@@ -44,6 +44,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from optiland_gui.theme.engine import current_theme
 
 _MAX_RESULTS = 20
 _MAX_RECENT = 5
@@ -276,7 +278,7 @@ class CommandPaletteWidget(QWidget):
         self._overlay = QWidget(self.parent())
         self._overlay.setObjectName("CommandPaletteOverlay")
         self._overlay.setAttribute(Qt.WA_TransparentForMouseEvents, False)
-        self._overlay.setStyleSheet("background: rgba(0,0,0,120);")
+        self._overlay.setAttribute(Qt.WA_StyledBackground, True)
         self._overlay.hide()
         self._overlay.mousePressEvent = lambda e: self.close_palette()  # type: ignore[method-assign]
 
@@ -284,15 +286,6 @@ class CommandPaletteWidget(QWidget):
         self.setObjectName("CommandPaletteWidget")
         self.setFixedWidth(_PALETTE_WIDTH)
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(
-            """
-            QWidget#CommandPaletteWidget {
-                background-color: #252526;
-                border-radius: 10px;
-                border: 1px solid #3C3C3C;
-            }
-            """
-        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 8)
@@ -302,49 +295,19 @@ class CommandPaletteWidget(QWidget):
         self._search_input = QLineEdit()
         self._search_input.setObjectName("PaletteSearchInput")
         self._search_input.setPlaceholderText("Search commands…")
-        self._search_input.setStyleSheet(
-            """
-            QLineEdit#PaletteSearchInput {
-                background: transparent;
-                border: none;
-                border-bottom: 1px solid #3C3C3C;
-                color: #E0E0E0;
-                font-size: 14px;
-                padding: 12px 16px;
-            }
-            """
-        )
         layout.addWidget(self._search_input)
 
         # Results list
         self._results_list = QListWidget()
         self._results_list.setObjectName("PaletteResultsList")
-        self._results_list.setStyleSheet(
-            """
-            QListWidget#PaletteResultsList {
-                background: transparent;
-                border: none;
-                outline: none;
-            }
-            QListWidget#PaletteResultsList::item {
-                color: #E0E0E0;
-                padding: 8px 16px;
-                border-left: 3px solid transparent;
-            }
-            QListWidget#PaletteResultsList::item:hover,
-            QListWidget#PaletteResultsList::item:selected {
-                background: rgba(0,122,204,0.15);
-                border-left: 3px solid #007ACC;
-                color: #FFFFFF;
-            }
-            """
-        )
         self._results_list.setMaximumHeight(360)
         layout.addWidget(self._results_list)
 
         # Connect signals
         self._search_input.textChanged.connect(self._on_query_changed)
-        self._search_input.returnPressed.connect(self._execute_selected)
+        # Consume activation keys before QLineEdit emits returnPressed and
+        # propagates the same key to this widget's keyPressEvent.
+        self._search_input.installEventFilter(self)
         self._results_list.itemActivated.connect(self._execute_item)
         self._results_list.installEventFilter(self)
 
@@ -433,7 +396,7 @@ class CommandPaletteWidget(QWidget):
         if not results:
             item = QListWidgetItem("No results found")
             item.setFlags(Qt.NoItemFlags)
-            item.setForeground(QColor("#888888"))
+            item.setForeground(current_theme().color("text-muted"))
             self._results_list.addItem(item)
             return
 
@@ -441,7 +404,7 @@ class CommandPaletteWidget(QWidget):
         if not query.strip():
             header = QListWidgetItem("  RECENT")
             header.setFlags(Qt.NoItemFlags)
-            header.setForeground(QColor("#888888"))
+            header.setForeground(current_theme().color("text-muted"))
             self._results_list.addItem(header)
 
         for cmd in results:
@@ -470,7 +433,7 @@ class CommandPaletteWidget(QWidget):
             self._execute_item(item)
 
     def _execute_item(self, item: QListWidgetItem) -> None:
-        if not isinstance(item, _ResultItem):
+        if not self._visible or not isinstance(item, _ResultItem):
             return
         self.close_palette()
         self._record_recent(item.command.name)
@@ -505,14 +468,22 @@ class CommandPaletteWidget(QWidget):
         elif key == Qt.Key_Up:
             self._move_selection(-1)
         elif key == Qt.Key_Return or key == Qt.Key_Enter:
-            self._execute_selected()
+            if not event.isAutoRepeat():
+                self._execute_selected()
         else:
             super().keyPressEvent(event)
+            return
+        event.accept()
 
     def eventFilter(self, source, event) -> bool:  # noqa: ANN001
         from PySide6.QtCore import QEvent
 
-        if source is self._results_list and event.type() == QEvent.KeyPress:
+        if (
+            source in (self._search_input, self._results_list)
+            and event.type() == QEvent.KeyPress
+            and event.key()
+            in (Qt.Key_Escape, Qt.Key_Down, Qt.Key_Up, Qt.Key_Return, Qt.Key_Enter)
+        ):
             self.keyPressEvent(event)
             return True
         return super().eventFilter(source, event)

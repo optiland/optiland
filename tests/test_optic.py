@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
@@ -8,9 +9,10 @@ import optiland.backend as be
 from optiland.aperture import BaseSystemAperture
 from optiland.apodization import GaussianApodization
 from optiland.fields import FieldGroup, ParaxialImageHeightField
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays import create_polarization
-from optiland.samples.objectives import HeliarLens
+from optiland.samples.objectives import CookeTriplet, HeliarLens
 from optiland.surfaces import SurfaceGroup
 from optiland.surfaces.factories.material_factory import MaterialFactory
 from optiland.wavelength import WavelengthGroup
@@ -61,6 +63,33 @@ def singlet_finite_object():
     lens.wavelengths.add(value=0.5, is_primary=True)
 
     return lens
+
+
+def _thickness_pickup_lens(source=1, target=3, scale=2.0):
+    """Six-surface lens with a pickup (gaps 1..4 are 4, 5, 7, 20 before it)."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, radius=50.0, thickness=4.0, is_stop=True)
+    lens.surfaces.add(index=2, radius=-80.0, thickness=5.0)
+    lens.surfaces.add(index=3, radius=60.0, thickness=7.0)
+    lens.surfaces.add(index=4, radius=-120.0, thickness=20.0)
+    lens.surfaces.add(index=5)
+    lens.pickups.add(
+        source_surface_idx=source,
+        attr_type="thickness",
+        target_surface_idx=target,
+        scale=scale,
+    )
+    lens.updater.update()
+    return lens
+
+
+def _gap(lens, index):
+    return float(be.to_numpy(lens.surfaces.get_thickness(index))[0])
+
+
+def _gaps(lens):
+    return [_gap(lens, i) for i in range(1, 5)]
 
 
 class TestOptic:
@@ -348,6 +377,33 @@ class TestOptic:
         lens.updater.image_solve()
         # This test is just to ensure the method runs without error
 
+    @pytest.mark.parametrize("image_index", [1.5, 1.0])
+    def test_image_solve_focuses_in_last_gap(self, set_test_backend, image_index):
+        """The solve zeroes the marginal height even if the image material
+        differs from the medium of the last gap."""
+        lens = Optic()
+        lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+        lens.surfaces.add(
+            index=1, surface_type="paraxial", f=50.0, thickness=20.0, is_stop=True
+        )
+        lens.surfaces.add(
+            index=2, radius=be.inf, thickness=30.0, material=IdealMaterial(n=1.5)
+        )
+        lens.surfaces.add(index=3, material=IdealMaterial(n=image_index))
+        lens.set_aperture("EPD", 2.5)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(0.55, is_primary=True)
+
+        lens.updater.image_solve()
+
+        ya, _ = lens.paraxial.marginal_ray()
+        assert_allclose(ya[-1, 0], 0.0, atol=1e-10)
+        # Focus in air would be 50 mm behind the lens; the plate starts at
+        # z = 20, so the remaining 30 mm of air become 45 mm in n = 1.5.
+        assert_allclose(lens.surfaces[-1].geometry.cs.z, 65.0)
+        assert_allclose(lens.surfaces[-2].thickness, 45.0)
+
     def test_trace(self, set_test_backend):
         lens = HeliarLens()
         rays = lens.trace(0.0, 0.0, 0.55)
@@ -583,6 +639,74 @@ class TestOptic:
         assert lens.pickups.pickups[0].source_surface_idx == 2
         assert lens.pickups.pickups[0].target_surface_idx == 1
 
+    def test_flip_thickness_pickup_shapes(self, set_test_backend):
+        lens = _thickness_pickup_lens()
+        lens.updater.flip()
+        for surf in lens.surfaces:
+            assert be.to_numpy(surf.thickness).ndim == 0
+            assert be.to_numpy(surf.geometry.cs.z).ndim == 0
+
+    def test_thickness_pickup_keeps_gradient(self, set_test_backend):
+        if be.get_backend() != "torch":
+            pytest.skip("torch-only behavior")
+        import torch
+
+        lens = _thickness_pickup_lens()
+        g1 = torch.tensor(
+            4.0, dtype=getattr(torch, f"float{be.get_precision()}"), requires_grad=True
+        )
+        lens.updater.set_thickness(g1, 1)
+        lens.pickups.apply()
+        lens.surfaces[3].thickness.backward()
+        assert_allclose(g1.grad, 2.0)
+
+    def test_flip_thickness_pickup(self, set_test_backend):
+        lens = _thickness_pickup_lens()
+        assert_allclose(_gaps(lens), [4.0, 5.0, 8.0, 20.0])
+        lens.updater.flip()
+        gaps = _gaps(lens)
+        assert_allclose(gaps, [8.0, 5.0, 4.0, 20.0])
+        assert_allclose(gaps[0], 2.0 * gaps[2])
+
+    @pytest.mark.parametrize(
+        "source, target, new_source, new_target",
+        [(1, 3, 3, 1), (4, 1, 4, 3), (1, 4, 3, 4), (2, 0, 2, 0)],
+    )
+    def test_flip_thickness_pickup_indices(
+        self, set_test_backend, source, target, new_source, new_target
+    ):
+        lens = _thickness_pickup_lens(source=source, target=target)
+        lens.updater.flip()
+        pickup = lens.pickups.pickups[0]
+        assert pickup.source_surface_idx == new_source
+        assert pickup.target_surface_idx == new_target
+        assert_allclose(_gap(lens, new_target), 2.0 * _gap(lens, new_source))
+
+    def test_flip_thickness_pickup_twice(self, set_test_backend):
+        lens = _thickness_pickup_lens()
+        lens.updater.flip()
+        lens.updater.flip()
+        pickup = lens.pickups.pickups[0]
+        assert (pickup.source_surface_idx, pickup.target_surface_idx) == (1, 3)
+        assert_allclose(_gaps(lens), [4.0, 5.0, 8.0, 20.0])
+
+    def test_flip_mixed_pickups(self, set_test_backend):
+        lens = _thickness_pickup_lens()
+        lens.pickups.add(
+            source_surface_idx=1, attr_type="radius", target_surface_idx=3, scale=1.0
+        )
+        lens.updater.update()
+        lens.updater.flip()
+        thickness_pickup, radius_pickup = lens.pickups.pickups
+        assert (
+            thickness_pickup.source_surface_idx,
+            thickness_pickup.target_surface_idx,
+        ) == (3, 1)
+        assert (radius_pickup.source_surface_idx, radius_pickup.target_surface_idx) == (
+            4,
+            2,
+        )
+
     def test_remove_surface(self, set_test_backend):
         lens = singlet_infinite_object()
 
@@ -644,3 +768,49 @@ def test_flip_updates_thickness_attribute(set_test_backend):
         append=be.array([79.5]),
     )
     assert_allclose(thicknesses, expected_thicknesses)
+
+
+def test_deepcopy_after_paraxial_update(set_test_backend):
+    """On torch the paraxial semi-apertures carry autograd history (#1251)."""
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+    radius = float(be.to_numpy(lens.surfaces[1].geometry.radius))
+
+    copied = deepcopy(lens)
+
+    for original, copied_surface in zip(lens.surfaces, copied.surfaces, strict=True):
+        assert_allclose(copied_surface.semi_aperture, original.semi_aperture)
+    copied.set_radius(2 * radius, 1)
+    assert_allclose(lens.surfaces[1].geometry.radius, radius)
+
+
+def test_deepcopy_with_a_thickness_pickup(set_test_backend):
+    lens = _thickness_pickup_lens()
+
+    copied = deepcopy(lens)
+
+    assert_allclose(_gaps(copied), _gaps(lens))
+
+
+def test_deepcopy_after_a_trace(set_test_backend):
+    lens = CookeTriplet()
+    lens.trace(Hx=0, Hy=1, wavelength=0.55, num_rays=8, distribution="hexapolar")
+
+    copied = deepcopy(lens)
+
+    assert_allclose(copied.surfaces[-1].y, lens.surfaces[-1].y)
+
+
+def test_deepcopy_detaches_only_the_copy(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens = CookeTriplet()
+    lens.updater.update_paraxial()
+
+    copied = deepcopy(lens)
+
+    assert lens.surfaces[1].semi_aperture.grad_fn is not None
+    assert copied.surfaces[1].semi_aperture.grad_fn is None
+    radius = copied.surfaces[1].geometry.radius
+    assert radius.is_leaf
+    assert radius.requires_grad

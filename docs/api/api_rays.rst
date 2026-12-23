@@ -2,7 +2,7 @@ Rays
 ====
 
 This section gives an overview of Optiland modules related to paraxial and real rays, their definition, generation, polarization and ray aiming.
-Optiland utilizes NumPy arrays to represent rays, which allows for efficient computation and manipulation of ray data.
+Ray data is held in arrays of the active backend (NumPy or PyTorch), one element per ray.
 
 Core Ray Modules
 ----------------

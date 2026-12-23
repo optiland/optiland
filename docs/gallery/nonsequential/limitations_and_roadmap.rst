@@ -3,22 +3,17 @@
 NSQ Limitations & Roadmap
 =========================
 
-This page is the **canonical, single source of truth** for the non-sequential
-(NSQ) engine's pre-release status, its capability envelope, its known
-limitations, and the development roadmap. The package ``__init__`` docstring,
-the :ref:`gallery overview <gallery_nonsequential>`, and the
-:ref:`developer guide <nonsequential_raytracing>` all link here rather than
-keeping their own copies. See :ref:`nsq_validation_report` for what the engine
+What the non-sequential (NSQ) engine can do today, what it cannot do yet, and
+what is planned. See :ref:`nsq_validation_report` for what the engine
 is actually checked against in CI (closed-form benchmarks and invariants).
 
 Pre-release status
 -------------------
 
-NSQ has **never shipped in a tagged Optiland release** — it exists on
-``master`` as an actively-developed feature. The public API may therefore
-still change without a deprecation cycle; once NSQ ships in a tagged
-release, Optiland's usual API-stability guarantee applies. Differentiability
-is interior-correct for refractive and reflective surfaces;
+NSQ is part of Optiland since v0.6.3, but it is still marked pre-release: its
+API may change between versions without a deprecation cycle, unlike the rest of
+Optiland. Pin your Optiland version if you build on it. Gradients are correct
+for rays that keep hitting the same refractive and reflective surfaces;
 **visibility gradients are not yet supported** (see Limitations).
 
 Capability envelope
@@ -70,6 +65,16 @@ Physics coverage, as of this page:
      - Unified intersection pass, ``absorb`` flag for transmissive
        (non-terminating) detectors, attached ``total_flux``, true
        differentiable Gaussian splat.
+   * - Aspheric and freeform faces
+     - Any sequential ``optiland.geometries`` shape through
+       ``SequentialGeometryAdapter``, for example the B-spline sag in
+       :doc:`caustic_freeform`.
+   * - Ghost and stray-light analysis
+     - Path filters on detectors (``optiland.nonsequential.paths``), ranked
+       ghost paths and point source transmittance
+       (``optiland.nonsequential.analysis``). See :doc:`ghost_analysis`.
+   * - Measured sources
+     - IES LM-63 photometric files via ``IESSource``.
    * - Rare-path sampling
      - Importance biasing (both backends), bounded splitting (NumPy only),
        unbiased Russian roulette.
@@ -87,12 +92,12 @@ Physics coverage, as of this page:
    * - Polarization
      - Not implemented (roadmap item 6).
    * - Visibility gradients
-     - Zero (roadmap item 1) — see Limitations below.
+     - Zero (roadmap item 1). See Limitations below.
 
 Limitations
 ------------
 
-1. **Visibility gradients are zero — the biggest physics gap.** When a ray
+1. **Visibility gradients are zero.** This is the biggest physics gap. When a ray
    silhouette moves across a surface boundary (vignetting, occlusion,
    which-surface-hit), that boundary contributes **no** gradient. The
    detached-sample / attached-weight estimator differentiates interior
@@ -106,7 +111,7 @@ Limitations
    :class:`~optiland.nonsequential.components.geometry.SphereGeometry`,
    :class:`~optiland.nonsequential.components.geometry.ParaboloidGeometry`) are
    differentiable; :class:`~optiland.nonsequential.components.geometry.MeshGeometry`
-   is not — calling ``backward()`` through a mesh interaction will raise.
+   is not: calling ``backward()`` through a mesh interaction will raise.
 3. **Source geometry is not differentiable.** Source sampling
    (aperture position, emission angle, emitter extent) runs in NumPy, so
    ``aperture_radius``, ``half_angle_deg`` and the extended-source dimensions
@@ -125,10 +130,12 @@ Limitations
    attenuated, is not (roadmap #5).
 6. **Gradient-mode memory cap.** The ~1 × 10\ :sup:`5`-ray envelope is a hard
    constraint of the naive autograd strategy. Path Replay Backpropagation
-   (roadmap #3) lifts this cap.
+   (roadmap #3) lifts this cap. The separate package
+   `optiland-drjit <https://github.com/optiland/optiland-drjit>`_ already works
+   this way for the scenes and parameters that it supports.
 7. **No acceleration structure.** Intersection is ``O(rays × surfaces)`` per
-   bounce on both backends — fine for the scene sizes NSQ targets today, but
-   a scaling limit for very high surface-count scenes. A
+   bounce on both backends. This is fine for the scene sizes NSQ targets today,
+   but a scaling limit for very high surface-count scenes. A
    ``benchmarks/nonsequential/`` harness measures this rather than
    estimating it, so a future BVH/batched-traversal effort has a baseline
    (roadmap #7).
@@ -138,33 +145,36 @@ Roadmap
 
 Ordered by priority. Each item names the seam or reference paper.
 
-1. **Reparameterization for visibility gradients** — warped-area
+1. **Reparameterization for visibility gradients**: warped-area
    reparameterization (Loubet et al. 2019; Bangaru et al. 2020) so
    silhouette / vignetting / which-surface-hit gradients become correct. Closes
    the single biggest physics limitation.
-2. **Optimization integration** — wire NSQ into Optiland's ``Variable`` /
-   operand system and optimizers for end-to-end illumination and stray-light
-   design.
-3. **Path Replay Backpropagation (PRB)** — constant-memory, unbiased gradients
+2. **Optimization integration**: NSQ scenes have their own torch-based
+   optimization loop (``NSQOptimizationProblem``, used in :doc:`caustic_freeform`).
+   Still open is connecting NSQ to the ``Variable`` / operand system and the optimizers of the
+   sequential engine.
+3. **Path Replay Backpropagation (PRB)**: constant-memory, unbiased gradients
    via the ``gradient_mode`` seam already present in ``TorchBackend`` (Vicini
    et al. 2021); lifts the ~1 × 10\ :sup:`5`-ray cap.
-4. **GUI integration** — NSQ scene building and visualization in ``optiland_gui``.
-5. **Volumetric scattering** — beyond the Beer-Lambert absorption already
+4. **GUI integration**: NSQ scene building and visualization in ``optiland_gui``.
+5. **Volumetric scattering**: beyond the Beer-Lambert absorption already
    implemented, actual in-volume scatter events.
-6. **Polarization** — Stokes tracking through Fresnel coatings, done properly.
-7. **Acceleration structure** — a BVH or batched-traversal scheme, sized
+6. **Polarization**: Stokes tracking through Fresnel coatings, done properly.
+7. **Acceleration structure**: a BVH or batched-traversal scheme, sized
    against the ``benchmarks/nonsequential/`` measurements rather than guessed.
-8. **Dr.Jit / Mitsuba 3 / OptiX backend** — high-performance
+8. **Mitsuba 3 / OptiX backend**: a further high-performance
    :class:`~optiland.nonsequential.backends.base.TracerBackend` plugin
-   consuming the same ``SceneIR`` the reference backends interpret.
+   consuming the same ``SceneIR`` the reference backends interpret. A Dr.Jit
+   backend for GPU and CPU exists as the separate package
+   `optiland-drjit <https://github.com/optiland/optiland-drjit>`_.
 
 Get involved
 ------------
 
 **Try it and tell us what you build.** If you use NSQ for illumination design,
 stray-light analysis, or differentiable optics, open a
-`GitHub issue <https://github.com/HarrisonKramer/optiland/issues>`_ and describe
-your use case — your feedback directly shapes the roadmap.
+`GitHub issue <https://github.com/optiland/optiland/issues>`_ and describe
+your use case. Your feedback directly shapes the roadmap.
 
 **Contribute.** The roadmap items above (especially reparameterization, PRB, and
 GUI integration) are open for contributors. Development happens on ``master``;

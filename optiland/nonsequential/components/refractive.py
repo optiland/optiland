@@ -8,6 +8,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -18,6 +19,7 @@ from optiland.nonsequential.components.base import BaseComponent
 from optiland.nonsequential.components.coating_support import (
     reject_polarized_coating,
 )
+from optiland.nonsequential.components.ledger import LedgerBooking
 from optiland.nonsequential.materials.nsq_material import medium_stack_id
 from optiland.nonsequential.ray_bundle import (
     MEDIUM_STACK_EMPTY,
@@ -26,6 +28,7 @@ from optiland.nonsequential.ray_bundle import (
 )
 from optiland.nonsequential.rng import EventSlot
 from optiland.nonsequential.sampling import resolve_reflect_prob
+from optiland.nonsequential.signatures import EventType, mark_event, mark_scatter
 
 if TYPE_CHECKING:
     from optiland.coatings import BaseCoating
@@ -39,7 +42,57 @@ if TYPE_CHECKING:
     from optiland.nonsequential.rng import NSQRng
 
 
-class RefractiveComponent(BaseComponent):
+@dataclass(frozen=True)
+class _DrawKey:
+    """The RNG and the ray identities every draw of one interaction is keyed to.
+
+    Attributes:
+        rng: Keyed PCG32 RNG.
+        ray_id: Per-ray ids as of this interaction, shape (N,).
+        bounce: Per-ray bounce counts as of this interaction, shape (N,).
+    """
+
+    rng: NSQRng
+    ray_id: np.ndarray
+    bounce: np.ndarray
+
+    def uniform(self, slot: EventSlot) -> np.ndarray:
+        """Draw one uniform per ray for the given event slot."""
+        return self.rng.uniform(self.ray_id, self.bounce, slot)
+
+
+@dataclass(frozen=True)
+class _Interface:
+    """Per-ray state of an interface hit, resolved before the branch decision.
+
+    Attributes:
+        dirs: Incident directions, shape (N, 3).
+        n1: Index of the medium the ray is leaving.
+        n2: Index of the medium the ray is entering.
+        k1: Extinction coefficient of the medium being left.
+        k2: Extinction coefficient of the medium being entered.
+        entering_back: True where the ray travels toward ``material_back``.
+        n_ratio: ``n1 / n2``.
+        cos_theta_t: Cosine of the transmitted angle (zero under TIR).
+        tir: True where the ray is totally internally reflected.
+        R_used: Reflectance, forced to 1 under TIR.
+        T_used: Transmittance, forced to 0 under TIR.
+    """
+
+    dirs: object
+    n1: object
+    n2: object
+    k1: object
+    k2: object
+    entering_back: object
+    n_ratio: object
+    cos_theta_t: object
+    tir: object
+    R_used: object
+    T_used: object
+
+
+class RefractiveComponent(BaseComponent, LedgerBooking):
     """Refractive optical element (lens, prism, window).
 
     At each interface, Fresnel splitting uses the detached-sample /
@@ -104,6 +157,7 @@ class RefractiveComponent(BaseComponent):
         """
         reject_polarized_coating(coating, surface_name=name)
         self.coating = coating
+        self.reset_ledger()
         super().__init__(
             cs,
             geometry,
@@ -168,19 +222,66 @@ class RefractiveComponent(BaseComponent):
         # this specific interaction event -- captured before any of the
         # in-place mutations below (including the bounce increment) change
         # rays.bounce out from under us.
-        ray_id_key = to_numpy(rays.ray_id)
-        bounce_key = to_numpy(rays.bounce)
+        draw = _DrawKey(rng, to_numpy(rays.ray_id), to_numpy(rays.bounce))
 
+        self._advance_to_hit(rays, t, hit_mask)
+        iface = self._resolve_interface(rays, normals, n_geom)
+        do_reflect, weight = self._choose_branch(iface, draw, sampling, forced_branch)
+        mark_event(rays, hit_mask, EventType.FRESNEL_R, where=do_reflect)
+
+        # What a lossy coating absorbs is w(1 - R - T). It is zero for a bare
+        # Fresnel interface, where T is 1 - R by construction, and zero under
+        # TIR, where R is forced to 1 and T to 0; a coating with R + T < 1
+        # makes it non-zero. Booked before the multiply, while the incoming
+        # weight is still in hand.
+        self.book_loss(rays.flux, 1.0 - iface.R_used - iface.T_used, hit_mask)
+
+        # Apply weight to flux for hit rays
+        rays.flux = rays.flux * be.where(hit_mask, weight, be.ones_like(weight))
+
+        self._redirect(rays, iface, normals, hit_mask, do_reflect)
+
+        # Update n_current/k_current: stays medium 1 on reflect, becomes
+        # medium 2 on refract.
+        rays.n_current = be.where(
+            hit_mask, be.where(do_reflect, iface.n1, iface.n2), rays.n_current
+        )
+        rays.k_current = be.where(
+            hit_mask, be.where(do_reflect, iface.k1, iface.k2), rays.k_current
+        )
+
+        self._update_medium_stack(rays, iface.entering_back, hit_mask, do_reflect)
+
+        # Update bounce count
+        rays.bounce = be.where(hit_mask, rays.bounce + 1, rays.bounce)
+
+        # Apply BSDF scatter if present (compute for all rays, use where to select)
+        if bsdf_ir.kind != "none":
+            self._apply_scatter(rays, iface, normals, hit_mask, draw)
+
+    @staticmethod
+    def _advance_to_hit(rays: NSQRayBundle, t, hit_mask) -> None:
+        """Move the hit rays onto their intersection points (in-place)."""
         # Missed rays carry t = inf; zero it for the differentiable position
         # update so the masked-out be.where branch cannot inject a
         # 0 * inf = NaN into the backward pass.
         t = be.where(hit_mask, t, be.zeros_like(t))
 
         # Advance hit rays to intersection point
-        rays.x = be.where(hit_mask, rays.x + t * rays.L, rays.x)
-        rays.y = be.where(hit_mask, rays.y + t * rays.M, rays.y)
-        rays.z = be.where(hit_mask, rays.z + t * rays.N, rays.z)
+        rays.advance_hits(t, hit_mask)
 
+    def _resolve_interface(self, rays: NSQRayBundle, normals, n_geom) -> _Interface:
+        """Resolve the media on each side of the hit and the Fresnel R/T.
+
+        Args:
+            rays: Ray bundle, already advanced to the hit points.
+            normals: Surface normals in global frame, shape (N, 3).
+            n_geom: Geometric surface normal in global frame, shape (N, 3),
+                pointing from ``material_front`` toward ``material_back``.
+
+        Returns:
+            The per-ray interface state.
+        """
         dirs = be.stack([rays.L, rays.M, rays.N], axis=1)
         wl = rays.wavelength  # µm
 
@@ -216,6 +317,27 @@ class RefractiveComponent(BaseComponent):
         k1 = be.where(entering_back, k_front, k_back)
         k2 = be.where(entering_back, k_back, k_front)
 
+        n_ratio, cos_theta_t, tir, R_used, T_used = self._fresnel(n1, n2, cos_theta_i)
+        return _Interface(
+            dirs=dirs,
+            n1=n1,
+            n2=n2,
+            k1=k1,
+            k2=k2,
+            entering_back=entering_back,
+            n_ratio=n_ratio,
+            cos_theta_t=cos_theta_t,
+            tir=tir,
+            R_used=R_used,
+            T_used=T_used,
+        )
+
+    def _fresnel(self, n1, n2, cos_theta_i) -> tuple:
+        """Fresnel (or coating) reflectance and transmittance of the interface.
+
+        Returns:
+            ``(n_ratio, cos_theta_t, tir, R_used, T_used)``.
+        """
         # Fresnel reflectance (unpolarized, attached)
         n_ratio = n1 / (n2 + 1e-30)
         sin2_t = n_ratio**2 * (1.0 - cos_theta_i**2)
@@ -249,8 +371,24 @@ class RefractiveComponent(BaseComponent):
             T_used = 1.0 - R_fresnel
         R_used = be.where(tir, be.ones_like(R_used), R_used)
         T_used = be.where(tir, be.zeros_like(T_used), T_used)
+        return n_ratio, cos_theta_t, tir, R_used, T_used
 
-        # --- Detached-sample / attached-weight ---
+    @staticmethod
+    def _choose_branch(
+        iface: _Interface,
+        draw: _DrawKey,
+        sampling: SamplingPolicy | None,
+        forced_branch: str | None,
+    ) -> tuple:
+        """Pick reflect vs transmit per ray, with the matching throughput weight.
+
+        Detached-sample / attached-weight: the decision is drawn from a
+        detached probability, while the weight carries the attached R/T.
+
+        Returns:
+            ``(do_reflect, weight)``.
+        """
+        R_used, T_used, tir = iface.R_used, iface.T_used, iface.tir
         R_np = to_numpy(R_used).astype(np.float64)
 
         if forced_branch is not None:
@@ -264,56 +402,70 @@ class RefractiveComponent(BaseComponent):
             do_reflect_np = np.full_like(R_np, forced_branch == "reflect", dtype=bool)
             do_reflect = be.array(do_reflect_np)
             weight = be.where(do_reflect, R_used, T_used)
-        else:
-            # Importance-biased branch probability: generalises
-            # the plain-Fresnel estimator (p == R) to any detached
-            # probability p, dividing by p rather than R_det so the
-            # estimator stays unbiased for any p in (0, 1) -- only the
-            # variance changes. reflect_prob="fresnel" reproduces the
-            # original weight formula exactly.
-            r_det = be.array(R_np)
-            p_be = resolve_reflect_prob(sampling, r_det) if sampling else r_det
-            p_np = np.clip(to_numpy(p_be).astype(np.float64), 1e-12, 1.0 - 1e-12)
-            u = rng.uniform(ray_id_key, bounce_key, EventSlot.FRESNEL_BRANCH)
-            do_reflect_np = (u < p_np) | to_numpy(tir).astype(bool)
-            do_reflect = be.array(do_reflect_np)
+            return do_reflect, weight
 
-            # Throughput weight: forward value is 1.0 in expectation; carries
-            # gradients through R/T. Generalizes the plain-Fresnel
-            # weight_transmit = (1-R)/(1-R_det) to allow T != 1-R (coating
-            # absorption) *and* p != R (importance biasing): the branch is
-            # still a single reflect-vs-transmit draw with P(reflect) = p,
-            # so E[weight] = R on the reflect branch and T on the transmit
-            # branch regardless of p -- exact flux conservation in
-            # expectation, with the shortfall R+T<1 taken up by the
-            # deterministic T weight rather than a separate absorption draw.
-            # For TIR rays weight stays 1.0 (full reflection is deterministic).
-            p_det = be.array(p_np)  # detached copy used as denominator
-            weight_reflect = R_used / (p_det + 1e-30)
-            weight_transmit = T_used / (1.0 - p_det + 1e-30)
-            weight = be.where(do_reflect, weight_reflect, weight_transmit)
-            # TIR: weight is exactly 1
-            weight = be.where(tir, be.ones_like(weight), weight)
+        # Importance-biased branch probability: generalises
+        # the plain-Fresnel estimator (p == R) to any detached
+        # probability p, dividing by p rather than R_det so the
+        # estimator stays unbiased for any p in (0, 1) -- only the
+        # variance changes. reflect_prob="fresnel" reproduces the
+        # original weight formula exactly.
+        r_det = be.array(R_np)
+        p_be = resolve_reflect_prob(sampling, r_det) if sampling else r_det
+        p_np = np.clip(to_numpy(p_be).astype(np.float64), 1e-12, 1.0 - 1e-12)
+        u = draw.uniform(EventSlot.FRESNEL_BRANCH)
+        do_reflect_np = (u < p_np) | to_numpy(tir).astype(bool)
+        do_reflect = be.array(do_reflect_np)
 
-        # Apply weight to flux for hit rays
-        rays.flux = rays.flux * be.where(hit_mask, weight, be.ones_like(weight))
+        # Throughput weight: forward value is 1.0 in expectation; carries
+        # gradients through R/T. Generalizes the plain-Fresnel
+        # weight_transmit = (1-R)/(1-R_det) to allow T != 1-R (coating
+        # absorption) *and* p != R (importance biasing): the branch is
+        # still a single reflect-vs-transmit draw with P(reflect) = p,
+        # so E[weight] = R on the reflect branch and T on the transmit
+        # branch regardless of p -- exact flux conservation in
+        # expectation, with the shortfall R+T<1 taken up by the
+        # deterministic T weight rather than a separate absorption draw.
+        # For TIR rays weight stays 1.0 (full reflection is deterministic).
+        p_det = be.array(p_np)  # detached copy used as denominator
+        weight_reflect = R_used / (p_det + 1e-30)
+        weight_transmit = T_used / (1.0 - p_det + 1e-30)
+        weight = be.where(do_reflect, weight_reflect, weight_transmit)
+        # TIR: weight is exactly 1
+        weight = be.where(tir, be.ones_like(weight), weight)
+        return do_reflect, weight
 
+    @staticmethod
+    def _refracted_dirs(iface: _Interface, normals) -> be.ndarray:
+        """Refracted unit directions (Snell's law, vector form).
+
+        Not meaningful for rays under total internal reflection.
+        """
+        dirs = iface.dirs
+        raw_dot = (dirs * normals).sum(axis=1, keepdims=True)
+        n_facing = be.where(raw_dot < 0, normals, -normals)
+        cos_i_pos = be.abs(raw_dot)
+        n_ratio_col = iface.n_ratio[:, None]
+        cos_t_col = iface.cos_theta_t[:, None]
+        refracted = (
+            n_ratio_col * dirs + (n_ratio_col * cos_i_pos - cos_t_col) * n_facing
+        )
+        norms_t = (refracted * refracted).sum(axis=1, keepdims=True) ** 0.5
+        return refracted / (norms_t + 1e-30)
+
+    @staticmethod
+    def _redirect(
+        rays: NSQRayBundle, iface: _Interface, normals, hit_mask, do_reflect
+    ) -> None:
+        """Reflect or refract the hit rays' directions (in-place)."""
+        dirs = iface.dirs
         # Compute reflected direction: d - 2*(d.n)*n
         raw_dot = (dirs * normals).sum(axis=1, keepdims=True)
         reflected = dirs - 2.0 * raw_dot * normals
         norms_r = (reflected * reflected).sum(axis=1, keepdims=True) ** 0.5
         reflected = reflected / (norms_r + 1e-30)
 
-        # Compute refracted direction (Snell's law, vector form)
-        n_facing = be.where(raw_dot < 0, normals, -normals)
-        cos_i_pos = be.abs(raw_dot)
-        n_ratio_col = n_ratio[:, None]
-        cos_t_col = cos_theta_t[:, None]
-        refracted = (
-            n_ratio_col * dirs + (n_ratio_col * cos_i_pos - cos_t_col) * n_facing
-        )
-        norms_t = (refracted * refracted).sum(axis=1, keepdims=True) ** 0.5
-        refracted = refracted / (norms_t + 1e-30)
+        refracted = RefractiveComponent._refracted_dirs(iface, normals)
 
         # Select direction based on branch decision
         do_reflect_col = do_reflect[:, None]
@@ -325,139 +477,164 @@ class RefractiveComponent(BaseComponent):
         rays.M = be.where(hit_col[:, 0], new_d[:, 1], rays.M)
         rays.N = be.where(hit_col[:, 0], new_d[:, 2], rays.N)
 
-        # Update n_current/k_current: stays medium 1 on reflect, becomes
-        # medium 2 on refract.
-        rays.n_current = be.where(
-            hit_mask, be.where(do_reflect, n1, n2), rays.n_current
-        )
-        rays.k_current = be.where(
-            hit_mask, be.where(do_reflect, k1, k2), rays.k_current
-        )
+    def _update_medium_stack(
+        self, rays: NSQRayBundle, entering_back, hit_mask, do_reflect
+    ) -> None:
+        """Push or pop the ray-level medium stack for transmitted rays.
 
-        # D1: medium stack push/pop -- a diagnostic cross-check, never fed
-        # back into n1/n2 above. Direction is decided by medium identity,
-        # not entering_back (a Lens's two faces share one +n_geom
-        # convention but opposite interior sides). Reaching ambient (id 0)
-        # always unwinds the whole stack, since abutting media (e.g. a
-        # cemented doublet) push sequentially without true nesting; a pop
-        # at depth 0 is counted as a leak. Reaching a non-ambient medium
-        # that matches one level below the top is a true nesting exit
-        # (pop); anything else pushes.
+        D1: a diagnostic cross-check, never fed back into n1/n2. Direction is
+        decided by medium identity, not entering_back (a Lens's two faces
+        share one +n_geom convention but opposite interior sides). Reaching
+        ambient (id 0) always unwinds the whole stack, since abutting media
+        (e.g. a cemented doublet) push sequentially without true nesting; a
+        pop at depth 0 is counted as a leak. Reaching a non-ambient medium
+        that matches one level below the top is a true nesting exit (pop);
+        anything else pushes.
+        """
         transmit_np = to_numpy(hit_mask).astype(bool) & ~to_numpy(do_reflect).astype(
             bool
         )
-        if transmit_np.any():
-            entering_back_np = to_numpy(entering_back).astype(bool)
-            front_id = medium_stack_id(self.material_front)
-            back_id = medium_stack_id(self.material_back)
-            mat2_np = np.where(entering_back_np, back_id, front_id)
+        if not transmit_np.any():
+            return
+        entering_back_np = to_numpy(entering_back).astype(bool)
+        front_id = medium_stack_id(self.material_front)
+        back_id = medium_stack_id(self.material_back)
+        mat2_np = np.where(entering_back_np, back_id, front_id)
 
-            rows = np.where(transmit_np)[0]
-            mat2_rows = mat2_np[rows]
-            ambient_mask = mat2_rows == 0
+        rows = np.where(transmit_np)[0]
+        mat2_rows = mat2_np[rows]
+        ambient_mask = mat2_rows == 0
 
-            if ambient_mask.any():
-                amb_rows = rows[ambient_mask]
-                underflow_mask = rays.medium_depth[amb_rows] == 0
-                if underflow_mask.any():
-                    rays.medium_stack_underflows[amb_rows[underflow_mask]] += 1
-                rays.medium_stack[amb_rows, :] = MEDIUM_STACK_EMPTY
-                rays.medium_depth[amb_rows] = 0
+        if ambient_mask.any():
+            amb_rows = rows[ambient_mask]
+            underflow_mask = rays.medium_depth[amb_rows] == 0
+            if underflow_mask.any():
+                rays.medium_stack_underflows[amb_rows[underflow_mask]] += 1
+            rays.medium_stack[amb_rows, :] = MEDIUM_STACK_EMPTY
+            rays.medium_depth[amb_rows] = 0
 
-            non_ambient_mask = ~ambient_mask
-            if non_ambient_mask.any():
-                na_rows = rows[non_ambient_mask]
-                na_mat2 = mat2_rows[non_ambient_mask]
-                na_depth = rays.medium_depth[na_rows]
+        non_ambient_mask = ~ambient_mask
+        if non_ambient_mask.any():
+            self._push_or_pop(rays, rows[non_ambient_mask], mat2_rows[non_ambient_mask])
 
-                below = np.zeros_like(na_mat2)  # depth 0 or 1 -> "below" is ambient
-                two_or_more = na_depth >= 2
-                if two_or_more.any():
-                    below[two_or_more] = rays.medium_stack[
-                        na_rows[two_or_more], na_depth[two_or_more] - 2
-                    ]
-                pop_mask = (na_depth >= 1) & (na_mat2 == below)
-                push_mask = ~pop_mask
+    def _push_or_pop(
+        self, rays: NSQRayBundle, na_rows: np.ndarray, na_mat2: np.ndarray
+    ) -> None:
+        """Pop rays leaving a nested medium and push the others (in-place).
 
-                if pop_mask.any():
-                    pr = na_rows[pop_mask]
-                    rays.medium_depth[pr] -= 1
-                    rays.medium_stack[pr, rays.medium_depth[pr]] = MEDIUM_STACK_EMPTY
-                if push_mask.any():
-                    pr = na_rows[push_mask]
-                    if (rays.medium_depth[pr] >= MEDIUM_STACK_MAX_DEPTH).any():
-                        raise MediumStackOverflowError(
-                            f"Medium stack exceeded MEDIUM_STACK_MAX_DEPTH="
-                            f"{MEDIUM_STACK_MAX_DEPTH} at surface "
-                            f"{self.name or type(self).__name__!r}. This "
-                            "indicates either pathologically deep volume "
-                            "nesting or a geometry defect that pushes "
-                            "without popping."
-                        )
-                    rays.medium_stack[pr, rays.medium_depth[pr]] = na_mat2[push_mask]
-                    rays.medium_depth[pr] += 1
+        Args:
+            rays: Ray bundle whose medium stack is updated.
+            na_rows: Rows of the transmitted rays entering a non-ambient medium.
+            na_mat2: The medium id each of those rays enters.
 
-        # Update bounce count
-        rays.bounce = be.where(hit_mask, rays.bounce + 1, rays.bounce)
+        Raises:
+            MediumStackOverflowError: If a push would exceed the stack depth.
+        """
+        na_depth = rays.medium_depth[na_rows]
 
-        # Apply BSDF scatter if present (compute for all rays, use where to select)
-        if bsdf_ir.kind != "none":
-            # Compute BSDF for all N rays; where-select only hit rays
-            bsdf_dirs, bsdf_weights, bsdf_transmitted = self.bsdf.sample(
-                rays.num_rays,
-                be.stack([rays.L, rays.M, rays.N], axis=1),
-                normals,
-                rays.wavelength,
-                rng,
-                ray_id_key,
-                bounce_key,
+        below = np.zeros_like(na_mat2)  # depth 0 or 1 -> "below" is ambient
+        two_or_more = na_depth >= 2
+        if two_or_more.any():
+            below[two_or_more] = rays.medium_stack[
+                na_rows[two_or_more], na_depth[two_or_more] - 2
+            ]
+        pop_mask = (na_depth >= 1) & (na_mat2 == below)
+        push_mask = ~pop_mask
+
+        if pop_mask.any():
+            pr = na_rows[pop_mask]
+            rays.medium_depth[pr] -= 1
+            rays.medium_stack[pr, rays.medium_depth[pr]] = MEDIUM_STACK_EMPTY
+        if push_mask.any():
+            pr = na_rows[push_mask]
+            if (rays.medium_depth[pr] >= MEDIUM_STACK_MAX_DEPTH).any():
+                raise MediumStackOverflowError(
+                    f"Medium stack exceeded MEDIUM_STACK_MAX_DEPTH="
+                    f"{MEDIUM_STACK_MAX_DEPTH} at surface "
+                    f"{self.name or type(self).__name__!r}. This "
+                    "indicates either pathologically deep volume "
+                    "nesting or a geometry defect that pushes "
+                    "without popping."
+                )
+            rays.medium_stack[pr, rays.medium_depth[pr]] = na_mat2[push_mask]
+            rays.medium_depth[pr] += 1
+
+    def _apply_scatter(
+        self,
+        rays: NSQRayBundle,
+        iface: _Interface,
+        normals,
+        hit_mask,
+        draw: _DrawKey,
+    ) -> None:
+        """Route a ``scatter_fraction`` of the hit rays through the BSDF."""
+        # Compute BSDF for all N rays; where-select only hit rays. The lobe
+        # gets the incident directions: the rays already hold the direction of
+        # their Fresnel branch, and mirroring a reflected ray once more would
+        # send it through the surface.
+        extra = {}
+        if self.bsdf.uses_refracted_dirs:
+            extra["refracted_dirs"] = be.where(
+                iface.tir[:, None], iface.dirs, self._refracted_dirs(iface, normals)
             )
-            # Route only a scatter_fraction of the hit rays through the BSDF;
-            # the rest keep the refracted direction computed above. The
-            # branch is drawn from a detached probability, matching the
-            # Fresnel split -- and, like the Fresnel split, carries a
-            # compensating attached weight so d(flux)/d(scatter_fraction) is
-            # correct rather than silently zero. Epsilon-clamped denominator
-            # for the same reason as the Fresnel branch: scatter_fraction=1
-            # (or 0) exactly would otherwise divide by zero for the ~1e-6
-            # fraction of draws the clamp itself puts on the "wrong" side.
-            sf_det = float(np.clip(to_numpy(self.scatter_fraction), 1e-6, 1.0 - 1e-6))
-            u_scatter = rng.uniform(ray_id_key, bounce_key, EventSlot.SCATTER_BRANCH)
-            scatters_np = to_numpy(hit_mask).astype(bool) & (u_scatter < sf_det)
-            scatters = be.array(scatters_np)
+        bsdf_dirs, bsdf_weights, bsdf_transmitted = self.bsdf.sample(
+            rays.num_rays,
+            iface.dirs,
+            normals,
+            rays.wavelength,
+            draw.rng,
+            draw.ray_id,
+            draw.bounce,
+            **extra,
+        )
+        # Route only a scatter_fraction of the hit rays through the BSDF;
+        # the rest keep the refracted direction computed above. The
+        # branch is drawn from a detached probability, matching the
+        # Fresnel split -- and, like the Fresnel split, carries a
+        # compensating attached weight so d(flux)/d(scatter_fraction) is
+        # correct rather than silently zero. Epsilon-clamped denominator
+        # for the same reason as the Fresnel branch: scatter_fraction=1
+        # (or 0) exactly would otherwise divide by zero for the ~1e-6
+        # fraction of draws the clamp itself puts on the "wrong" side.
+        sf_det = float(np.clip(to_numpy(self.scatter_fraction), 1e-6, 1.0 - 1e-6))
+        u_scatter = draw.uniform(EventSlot.SCATTER_BRANCH)
+        scatters_np = to_numpy(hit_mask).astype(bool) & (u_scatter < sf_det)
+        scatters = be.array(scatters_np)
+        mark_scatter(rays, scatters_np, bsdf_transmitted)
 
-            sf = self.scatter_fraction
-            weight_scatter_branch = sf / sf_det
-            weight_nonscatter_branch = (1.0 - sf) / (1.0 - sf_det)
-            sf_gate = be.where(
-                scatters, weight_scatter_branch, weight_nonscatter_branch
-            )
-            rays.flux = rays.flux * be.where(hit_mask, sf_gate, be.ones_like(sf_gate))
+        sf = self.scatter_fraction
+        weight_scatter_branch = sf / sf_det
+        weight_nonscatter_branch = (1.0 - sf) / (1.0 - sf_det)
+        sf_gate = be.where(scatters, weight_scatter_branch, weight_nonscatter_branch)
+        rays.flux = rays.flux * be.where(hit_mask, sf_gate, be.ones_like(sf_gate))
 
-            scatter_col = scatters[:, None]
-            cur_dirs = be.stack([rays.L, rays.M, rays.N], axis=1)
-            new_dirs = be.where(scatter_col, bsdf_dirs, cur_dirs)
-            rays.L = new_dirs[:, 0]
-            rays.M = new_dirs[:, 1]
-            rays.N = new_dirs[:, 2]
-            bsdf_gate = be.where(scatters, bsdf_weights, be.ones_like(bsdf_weights))
-            rays.flux = rays.flux * bsdf_gate
+        scatter_col = scatters[:, None]
+        cur_dirs = be.stack([rays.L, rays.M, rays.N], axis=1)
+        new_dirs = be.where(scatter_col, bsdf_dirs, cur_dirs)
+        rays.L = new_dirs[:, 0]
+        rays.M = new_dirs[:, 1]
+        rays.N = new_dirs[:, 2]
+        bsdf_gate = be.where(scatters, bsdf_weights, be.ones_like(bsdf_weights))
+        # A lobe's weight is a fraction of the incident flux, so what the
+        # lobe does not return was removed at this surface.
+        self.book_loss(rays.flux, 1.0 - bsdf_gate, hit_mask)
+        rays.flux = rays.flux * bsdf_gate
 
-            # D-4: a scattered ray's medium is decided by its own lobe's
-            # reflect/transmit side, not by the Fresnel branch draw above --
-            # that draw only describes what happens to a ray that does NOT
-            # enter the BSDF lobe. Re-resolves n_current/k_current for
-            # exactly the scattered rays.
-            bsdf_in_medium2 = be.array(bsdf_transmitted)
-            rays.n_current = be.where(
-                scatters, be.where(bsdf_in_medium2, n2, n1), rays.n_current
-            )
-            rays.k_current = be.where(
-                scatters, be.where(bsdf_in_medium2, k2, k1), rays.k_current
-            )
-            # Note: the medium stack above is not re-synced for scattered
-            # rays -- a transmissive BSDF lobe can cross the boundary
-            # opposite to the deterministic Fresnel branch's push/pop, so
-            # scatter_fraction > 0 on a volume boundary can drift the stack
-            # out of sync with n_current (diagnostic-only; n1/n2 stay
-            # correct either way).
+        # D-4: a scattered ray's medium is decided by its own lobe's
+        # reflect/transmit side, not by the Fresnel branch draw above --
+        # that draw only describes what happens to a ray that does NOT
+        # enter the BSDF lobe. Re-resolves n_current/k_current for
+        # exactly the scattered rays.
+        bsdf_in_medium2 = be.array(bsdf_transmitted)
+        rays.n_current = be.where(
+            scatters, be.where(bsdf_in_medium2, iface.n2, iface.n1), rays.n_current
+        )
+        rays.k_current = be.where(
+            scatters, be.where(bsdf_in_medium2, iface.k2, iface.k1), rays.k_current
+        )
+        # Note: the medium stack above is not re-synced for scattered
+        # rays -- a transmissive BSDF lobe can cross the boundary
+        # opposite to the deterministic Fresnel branch's push/pop, so
+        # scatter_fraction > 0 on a volume boundary can drift the stack
+        # out of sync with n_current (diagnostic-only; n1/n2 stay
+        # correct either way).

@@ -279,6 +279,38 @@ class TestCentralDifferences:
         assert report.fallback_used
         assert report.jacobian_refreshes >= 1
 
+    def test_fallback_inside_the_refresh_is_reported(
+        self, set_test_backend, monkeypatch
+    ):
+        """A refresh that had to use the paraxial value is a fallback too.
+
+        Only the first Jacobian is singular. The refresh gives a good one but
+        says that it is not measured, so no later stage reports the fallback.
+        """
+        aimer = IterativeRayAimer(stop_mid_straight())
+        original = IterativeRayAimer._finite_difference_jacobian
+        calls = []
+
+        def singular_then_fallback(self, *args):
+            jacobian = original(self, *args)
+            if self is not aimer:  # the solve for the stop radius
+                return jacobian
+            calls.append(None)
+            if len(calls) == 1:
+                return tuple(be.zeros_like(entry) for entry in jacobian)
+            self._last_jacobian_fallback = be.ones_like(jacobian[0]) > 0.0
+            return jacobian
+
+        monkeypatch.setattr(
+            IterativeRayAimer, "_finite_difference_jacobian", singular_then_fallback
+        )
+        aimer.aim_rays((0.0, 0.0), 0.55, (0.0, 0.5))
+
+        report = aimer.last_report
+        assert report.converged
+        assert report.jacobian_refreshes == 1
+        assert report.fallback_used
+
     def test_direct_convergence_reports_no_fallback(self, set_test_backend):
         optic = straight()
         aimer = IterativeRayAimer(optic)
@@ -604,9 +636,11 @@ class TestRobustReports:
                 self, x, y, z, L, M, N, wavelengths, stop_idx, is_inf, tx, ty,
                 **kwargs,
             )
+            # The four edge probes are solved as one batch with nonzero
+            # targets; the final polish (two rays here) is left alone.
             n = len(be.as_array_1d(x))
-            target = float(be.to_numpy(be.abs(tx) + be.abs(ty)).reshape(-1)[0])
-            if n == 1 and target > 0.0:
+            target = float(be.to_numpy(be.abs(tx) + be.abs(ty)).max())
+            if n == 4 and target > 0.0:
                 x_, y_, z_, L_, M_, N_, conv, nan_flag, report = result
                 return (
                     x_,
@@ -615,7 +649,7 @@ class TestRobustReports:
                     L_,
                     M_,
                     N_,
-                    conv & (be.zeros(1) > 0.0),
+                    conv & (be.zeros(n) > 0.0),
                     nan_flag,
                     report,
                 )

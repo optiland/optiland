@@ -20,13 +20,13 @@ and calls every registered callable, at most once per process:
    plugins.load_plugins(plugins.SURFACES_GROUP)
 
 - For **surfaces** and **materials**, this happens lazily, triggered by the first access to
-  ``GeometryFactory`` / ``MaterialRegistry`` respectively — installing Optiland with no plugins
+  ``GeometryFactory`` / ``MaterialRegistry`` respectively. Installing Optiland with no plugins
   present pays no import-time cost.
 - For **analyses**, there is no factory to hang a lazy trigger off (analyses are instantiated
   directly, e.g. ``SpotDiagram(optic)``, not looked up by string), so ``optiland.analysis``
   loads the ``optiland.analyses`` group eagerly on package import instead.
 
-A failing plugin only produces a ``UserWarning`` — it never breaks Optiland for everyone else
+A failing plugin only produces a ``UserWarning``; it never breaks Optiland for everyone else
 installed alongside it.
 
 ----
@@ -45,7 +45,7 @@ Package layout for a standalone ``optiland-my-surface`` distribution:
        geometry.py
        register.py
 
-``my_surface_plugin/geometry.py`` — the geometry itself, following :doc:`extension_recipes`
+``my_surface_plugin/geometry.py``: the geometry itself, following :doc:`extension_recipes`
 Recipe 1 (subclass ``BaseGeometry`` or ``NewtonRaphsonGeometry``):
 
 .. code-block:: python
@@ -60,7 +60,7 @@ Recipe 1 (subclass ``BaseGeometry`` or ``NewtonRaphsonGeometry``):
        def _surface_normal(self, x, y):
            ...
 
-``my_surface_plugin/register.py`` — the entry-point target. It registers a factory function and
+``my_surface_plugin/register.py``: the entry-point target. It registers a factory function and
 config dataclass against Optiland's ``GeometryFactory``, exactly as an in-tree geometry would:
 
 .. code-block:: python
@@ -137,7 +137,7 @@ Package layout:
    acme_glass = "acme_glass_plugin.register:register"
 
 After installing ``optiland-acme-glass``, materials from ``acme_catalog.yml`` resolve through
-the normal ``Material("...")`` lookup path the first time any material is resolved — the
+the normal ``Material("...")`` lookup path the first time any material is resolved. The
 catalog file never has to live inside the user's own project.
 
 ----
@@ -159,7 +159,7 @@ Package layout:
        analysis.py
        register.py
 
-``ghost_analysis_plugin/analysis.py`` — following :doc:`extension_recipes` Recipe 4:
+``ghost_analysis_plugin/analysis.py``, following :doc:`extension_recipes` Recipe 4:
 
 .. code-block:: python
 
@@ -195,7 +195,7 @@ from Optiland's own namespace, matching how in-tree analyses are exposed:
 After installing ``optiland-ghost-analysis``, ``from optiland.analysis import
 GhostImageAnalysis`` works without Optiland ever having imported the plugin package by name.
 (A plugin analysis is also perfectly usable without registering into ``optiland.analysis`` at
-all — nothing stops a caller from doing ``from ghost_analysis_plugin.analysis import
+all: nothing stops a caller from doing ``from ghost_analysis_plugin.analysis import
 GhostImageAnalysis`` directly. The entry point only buys the convenience of the familiar
 ``optiland.analysis`` import path.)
 

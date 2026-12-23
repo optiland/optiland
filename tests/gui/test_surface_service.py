@@ -13,14 +13,12 @@ from optiland_gui.services.surface_service import SurfaceService
 def mock_connector(minimal_optic):
     """A minimal mock connector wired to a real Optic."""
     conn = MagicMock()
-    conn._optic = minimal_optic
-    conn._capture_optic_state.return_value = {}
-    conn._restore_optic_state.return_value = None
-    conn._undo_redo_manager = MagicMock()
-    conn.set_modified.return_value = None
+    conn._optic = conn.optic = minimal_optic
+    conn.capture.return_value = {}
+    conn.restore.return_value = None
     conn.opticChanged = MagicMock()
     conn.opticChanged.emit.return_value = None
-    conn.notify_change.side_effect = lambda *args, **kwargs: conn.opticChanged.emit()
+    conn.commit.side_effect = lambda *args, **kwargs: conn.opticChanged.emit()
     # Column constants
     conn.COL_COMMENT = 1
     conn.COL_RADIUS = 2
@@ -33,7 +31,7 @@ def mock_connector(minimal_optic):
 
 @pytest.fixture()
 def service(mock_connector):
-    return SurfaceService(mock_connector)
+    return SurfaceService(mock_connector, MagicMock(), MagicMock())
 
 
 class TestSurfaceService:

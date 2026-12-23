@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from .base import BaseGeometry
 from .biconic import BiconicGeometry
+from .bspline_sag import BSplineSagGeometry
 from .chebyshev import ChebyshevPolynomialGeometry
 from .even_asphere import EvenAsphere
 from .forbes import (
@@ -22,6 +23,7 @@ from .odd_asphere import OddAsphere
 from .plane import Plane
 from .plane_grating import PlaneGrating
 from .polynomial import PolynomialGeometry
+from .sag_error import SagErrorGeometry
 from .standard import StandardGeometry
 from .standard_grating import StandardGratingGeometry
 from .toroidal import ToroidalGeometry
@@ -32,10 +34,10 @@ __all__ = [
     "BaseGeometry",
     # From biconic.py
     "BiconicGeometry",
+    # From bspline_sag.py
+    "BSplineSagGeometry",
     # From chebyshev.py
     "ChebyshevPolynomialGeometry",
-    # From forbes.py
-    "ForbesGeometry",
     # From even_asphere.py
     "EvenAsphere",
     # From newton_raphson.py
@@ -48,6 +50,8 @@ __all__ = [
     "PlaneGrating",
     # From polynomial.py
     "PolynomialGeometry",
+    # From sag_error.py
+    "SagErrorGeometry",
     # From standard.py
     "StandardGeometry",
     # From standard_grating.py

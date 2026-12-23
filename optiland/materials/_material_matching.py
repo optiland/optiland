@@ -31,14 +31,28 @@ def resolve_with_row(
     match_policy: MatchPolicy,
     min_wavelength: float | None,
     max_wavelength: float | None,
+    *,
+    match_cache: dict | None = None,
 ) -> tuple[str, dict]:
-    """Resolve a material against ``df`` and return ``(path, metadata_row_dict)``."""
-    df = _prefilter_by_catalog(df, catalog)
+    """Resolve a material against ``df`` and return ``(path, metadata_row_dict)``.
 
-    filtered_df = _find_matches(df, name, reference, min_wavelength, max_wavelength)
-    _raise_if_no_matches(filtered_df, name, catalog, reference, df)
+    ``match_cache`` may hold the scored candidate frames from earlier calls.
+    Only the filtering and scoring are cached; match-policy warnings are still
+    emitted on every call.
+    """
+    key = (id(df), name, catalog, reference, min_wavelength, max_wavelength)
+    if match_cache is not None and key in match_cache:
+        filtered_df, search_df = match_cache[key]
+    else:
+        search_df = _prefilter_by_catalog(df, catalog)
+        filtered_df = _find_matches(
+            search_df, name, reference, min_wavelength, max_wavelength
+        )
+        if match_cache is not None:
+            match_cache[key] = (filtered_df, search_df)
+    _raise_if_no_matches(filtered_df, name, catalog, reference, search_df)
 
-    _apply_match_policy(filtered_df, name, catalog, match_policy)
+    _apply_match_policy(filtered_df, name, catalog, match_policy, search_df)
 
     row = filtered_df.iloc[0].to_dict()
     return _row_to_path(row), row
@@ -96,6 +110,7 @@ def _apply_match_policy(
     name: str,
     catalog: str | None,
     match_policy: MatchPolicy,
+    search_df: pd.DataFrame,
 ) -> None:
     """Enforce ``match_policy`` for a non-exact or ambiguous top match."""
     best_score = filtered_df["similarity_score"].iloc[0]
@@ -110,6 +125,11 @@ def _apply_match_policy(
     if best_score <= 0 and not ambiguous_exact:
         return
 
+    if ambiguous_exact and match_policy == MatchPolicy.STRICT:
+        raise ValueError(
+            _ambiguous_exact_message(filtered_df[exact_mask], name, search_df)
+        )
+
     if catalog is not None:
         _apply_match_policy_with_catalog(
             filtered_df, name, catalog, match_policy, best_score
@@ -118,6 +138,74 @@ def _apply_match_policy(
         _apply_match_policy_without_catalog(
             filtered_df, name, match_policy, best_score, ambiguous_exact
         )
+
+
+def _ambiguous_exact_message(
+    exact_df: pd.DataFrame, name: str, search_df: pd.DataFrame
+) -> str:
+    """Explain how to choose between several files that all match exactly.
+
+    Args:
+        exact_df: The exact matches, from at least two files.
+        name: The requested material name.
+        search_df: All rows searched, before any reference was applied.
+
+    Returns:
+        A message that only suggests inputs which select a single file.
+    """
+    # A suggested reference replaces the caller's own, so it must also be
+    # unique among the exact matches which that reference had filtered out.
+    name_lower = name.lower()
+    same_name = search_df[
+        (search_df["category_name"].str.lower() == name_lower)
+        | (search_df["name"].str.lower() == name_lower)
+        | (search_df["filename_no_ext"].str.lower() == name_lower)
+    ]
+    # catalog= ignores case, so catalogs differing only in case are one catalog.
+    catalog_keys = exact_df["catalog_dir"].str.lower()
+
+    if catalog_keys.nunique() == 1:
+        return (
+            f"Material '{name}' matches {exact_df['filename'].nunique()} entries "
+            f"exactly in catalog '{exact_df['catalog_dir'].iloc[0]}'. "
+            "Pass reference=<value> to disambiguate, "
+            f"one of: {_selecting_references(exact_df, same_name)}."
+        )
+
+    msg = (
+        f"Material '{name}' matches exactly in multiple catalogs: "
+        f"{sorted(exact_df['catalog_dir'].unique())}. "
+        "Pass catalog=<name> to disambiguate."
+    )
+    for key, rows in exact_df.groupby(catalog_keys):
+        if rows["filename"].nunique() > 1:
+            in_catalog = same_name[same_name["catalog_dir"].str.lower() == key]
+            msg += (
+                f" For catalog '{rows['catalog_dir'].iloc[0]}', also pass "
+                "reference=<value>, "
+                f"one of: {_selecting_references(rows, in_catalog)}."
+            )
+    return msg
+
+
+def _selecting_references(rows: pd.DataFrame, pool: pd.DataFrame) -> list[str]:
+    """Return, for each file in ``rows``, a reference that selects only it.
+
+    The reference filter is a substring search over several columns, so a short
+    reference can select other files too ("Li" is found in "Malitson"). The
+    file name, then the whole path, is used where the reference is not unique.
+    """
+    references = []
+    for row in rows.drop_duplicates("filename").to_dict("records"):
+        filename = row["filename"]
+        for value in (row["reference"], pathlib.Path(filename).name, filename):
+            if not isinstance(value, str):
+                continue  # a user catalog may leave the reference blank
+            selected = pool.loc[_reference_mask(pool, value), "filename"]
+            if set(selected) == {filename}:
+                references.append(value)
+                break
+    return references
 
 
 def _apply_match_policy_with_catalog(
@@ -152,16 +240,6 @@ def _apply_match_policy_without_catalog(
 ) -> None:
     """Apply ``match_policy`` when resolution spans all catalogs."""
     if match_policy == MatchPolicy.STRICT:
-        if ambiguous_exact:
-            catalogs = sorted(
-                filtered_df.loc[
-                    filtered_df["similarity_score"] == 0, "catalog_dir"
-                ].unique()
-            )
-            raise ValueError(
-                f"Material '{name}' matches exactly in multiple catalogs: "
-                f"{catalogs}. Pass catalog=<name> to disambiguate."
-            )
         top = filtered_df.head(5)["name"].tolist()
         raise ValueError(
             f"No exact match for material '{name}'. "
@@ -201,6 +279,20 @@ def _row_to_path(row: dict) -> str:
     return filename
 
 
+def _reference_mask(df: pd.DataFrame, reference: str) -> pd.Series:
+    """Return which rows of ``df`` the ``reference`` filter keeps."""
+    ref_lower = reference.lower()
+    return (
+        df["category_name"].str.lower().str.contains(ref_lower, na=False, regex=False)
+        | df["category_name_full"]
+        .str.lower()
+        .str.contains(ref_lower, na=False, regex=False)
+        | df["reference"].str.lower().str.contains(ref_lower, na=False, regex=False)
+        | df["name"].str.lower().str.contains(ref_lower, na=False, regex=False)
+        | df["filename"].str.lower().str.contains(ref_lower, na=False, regex=False)
+    )
+
+
 def _find_matches(
     df: pd.DataFrame,
     name: str,
@@ -212,20 +304,15 @@ def _find_matches(
     name_lower = name.lower()
 
     dfi = df[
-        df["category_name"].str.lower().str.contains(name_lower, na=False)
-        | df["name"].str.lower().str.contains(name_lower, na=False)
-        | df["filename_no_ext"].str.lower().str.contains(name_lower, na=False)
+        df["category_name"].str.lower().str.contains(name_lower, na=False, regex=False)
+        | df["name"].str.lower().str.contains(name_lower, na=False, regex=False)
+        | df["filename_no_ext"]
+        .str.lower()
+        .str.contains(name_lower, na=False, regex=False)
     ].copy()
 
     if reference:
-        ref_lower = reference.lower()
-        dfi = dfi[
-            dfi["category_name"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["category_name_full"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["reference"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["name"].str.lower().str.contains(ref_lower, na=False)
-            | dfi["filename"].str.lower().str.contains(ref_lower, na=False)
-        ]
+        dfi = dfi[_reference_mask(dfi, reference)]
 
     if min_wavelength is not None:
         dfi = dfi[
@@ -250,4 +337,4 @@ def _find_matches(
         axis=1,
     )
 
-    return dfi.sort_values("similarity_score").reset_index(drop=True)
+    return dfi.sort_values("similarity_score", kind="stable").reset_index(drop=True)

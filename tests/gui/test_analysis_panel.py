@@ -30,6 +30,31 @@ def run_page(panel, name="Ray Fan"):
     return page
 
 
+@pytest.mark.parametrize(("annotation", "value"), [(int, 37), (float, 1.25)])
+def test_numeric_settings_restore_with_protected_editors(panel, annotation, value):
+    widget = panel.settings_form.create_widget("sample_value", annotation, 0)
+    try:
+        editor = widget.lineEdit()
+        assert editor._spinbox_hit_area_guard.parent() is editor
+        panel.settings_form.set_widget_value(widget, value, "sample_value")
+        assert widget.value() == value
+        panel.settings_form.set_widget_value(widget, None, "sample_value")
+        assert widget.value() == value
+        widget.setProperty("allowNone", True)
+        panel.settings_form.set_widget_value(widget, None, "sample_value")
+        assert widget.value() == widget.minimum()
+    finally:
+        widget.deleteLater()
+
+
+def test_settings_restore_leaves_unsupported_controls_unchanged(panel):
+    from PySide6.QtWidgets import QLabel
+
+    label = QLabel("Unchanged", panel)
+    panel.settings_form.set_widget_value(label, 37, "sample_value")
+    assert label.text() == "Unchanged"
+
+
 def test_pending_page_immediate_and_late_result_does_not_steal_focus(panel):
     first = run_page(panel)
     second = run_page(panel)
@@ -109,7 +134,7 @@ def test_result_retention_is_bounded_without_dropping_previous_data(panel):
     retained = page["prepared"]
     panel._execute_analysis(None, page["name"], {"num_points": 32}, {}, page=page)
     oversized = result_data()
-    oversized["size_bytes"] = panel._result_budget + 1
+    oversized["size_bytes"] = panel.pages.result_budget + 1
     jobs.complete(page["page_id"], oversized)
     assert page["state"] == "failed"
     assert page["prepared"] is retained
@@ -127,7 +152,7 @@ def test_optional_fft_settings_remain_auto_on_reopen(panel):
     panel.switch_plot_page(0)
     grid = panel.current_settings_widgets["grid_size"]
     assert grid.specialValueText() == "Auto"
-    assert panel._get_value_from_spinbox(grid) is None
+    assert panel.settings_form.spinbox_value(grid) is None
     panel._apply_settings_and_rerun_analysis_slot()
     assert page["constructor_args_used"]["grid_size"] is None
 
@@ -178,8 +203,8 @@ def test_settings_draft_survives_switch_and_closing_another_page(panel):
     panel.current_settings_widgets["num_points"].setValue(64)
     panel._remove_analysis_page(1)
     assert panel.current_settings_widgets["num_points"].value() == 64
-    panel.analysisTypeCombo.setCurrentText("Spot Diagram")
-    panel.analysisTypeCombo.setCurrentText("Ray Fan")
+    panel.on_analysis_type_changed("Spot Diagram", auto_run=False)
+    panel.on_analysis_type_changed("Ray Fan", auto_run=False)
     assert panel.current_settings_widgets["num_points"].value() == 64
     assert first["settings_dirty"]
     assert first["constructor_args_used"]["num_points"] == 16
@@ -246,7 +271,7 @@ def test_incomplete_text_and_control_drafts_survive_navigation(panel):
     assert panel.current_settings_widgets["remove_tilt"].isChecked()
     assert panel.current_settings_widgets["strategy"].currentText() == "centroid"
     assert (
-        panel._get_value_from_spinbox(panel.current_settings_widgets["grid_size"])
+        panel.settings_form.spinbox_value(panel.current_settings_widgets["grid_size"])
         is None
     )
     assert page["settings_dirty"]
@@ -266,7 +291,7 @@ def test_numeric_wavelength_survives_page_restoration(panel):
         None, "FFT PSF", {"wavelength": 0.45, "num_rays": 32}, {}
     )
     panel.switch_plot_page(0)
-    assert panel._collect_current_settings()[0]["wavelength"] == 0.45
+    assert panel.settings_form.values()[0]["wavelength"] == 0.45
     panel._apply_settings_and_rerun_analysis_slot()
     assert page["constructor_args_used"]["wavelength"] == 0.45
 
@@ -278,7 +303,7 @@ def test_selected_field_survives_json_settings_round_trip(panel):
     ]
     page = run_page(panel)
     panel.current_settings_widgets["fields"].setCurrentIndex(1)
-    args, view = panel._collect_current_settings()
+    args, view = panel.settings_form.values()
     saved = json.loads(
         json.dumps(
             {"analysis_name": "Ray Fan", "constructor_args": args, "view_args": view}
@@ -286,7 +311,7 @@ def test_selected_field_survives_json_settings_round_trip(panel):
     )
     panel.current_settings_widgets["fields"].setCurrentIndex(0)
     panel._apply_loaded_settings_to_ui(saved)
-    assert panel._collect_current_settings()[0]["fields"] == [(0.0, 0.5)]
+    assert panel.settings_form.values()[0]["fields"] == [(0.0, 0.5)]
     panel._apply_settings_and_rerun_analysis_slot()
     assert page["constructor_args_used"]["fields"] == [(0.0, 0.5)]
 
@@ -316,8 +341,8 @@ def test_loaded_json_settings_restore_coordinates_choices_and_pending_draft(
     )
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(path), ""))
     panel._load_analysis_settings_slot()
-    assert panel._validate_all_inputs() == (True, "")
-    args, _ = panel._collect_current_settings()
+    assert panel.settings_form.validate() == (True, "")
+    args, _ = panel.settings_form.values()
     assert args["field"] == (0.2, 0.3)
     assert args["strategy"] == "centroid" and args["remove_tilt"]
     assert args["num_rays"] == 48
@@ -333,3 +358,24 @@ def test_loading_unknown_analysis_keeps_current_settings(panel):
     with pytest.raises(ValueError, match="supported analysis"):
         panel._apply_loaded_settings_to_ui({"analysis_name": "Unknown analysis"})
     assert panel.current_settings_widgets["num_points"].value() == 16
+
+
+def test_showing_a_page_is_not_a_settings_edit(panel):
+    page = run_page(panel)
+    panel.switch_plot_page(0)
+    assert panel.current_settings_widgets["num_points"].value() == 16
+    assert not page["settings_dirty"]
+    assert "Settings changed" not in panel.dataInfoLabel.text()
+
+
+def test_a_full_panel_refuses_more_pages(panel):
+    from optiland_gui.services.analysis_pages import PAGE_LIMIT
+
+    for _ in range(PAGE_LIMIT):
+        run_page(panel)
+    assert not panel.btnRun.isEnabled()
+    panel._clone_analysis_page(0)
+    assert panel._execute_analysis(None, "Ray Fan", {}, {}) is None
+    assert len(panel.analysis_results_pages) == PAGE_LIMIT
+    messages = [c.args[0] for c in panel.connector.toast_manager.notify.mock_calls]
+    assert messages == ["Close a page before adding another (limit 16)."] * 2

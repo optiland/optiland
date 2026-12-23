@@ -5,11 +5,14 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import dataclasses
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from optiland.nonsequential.components.base import _get_transform
+from optiland.nonsequential.ir import _tabulate
 from optiland.nonsequential.ir.bsdf_ir import BsdfIR
 from optiland.nonsequential.ir.medium_ir import MediumIR
 from optiland.nonsequential.ir.scene_ir import (
@@ -19,13 +22,18 @@ from optiland.nonsequential.ir.scene_ir import (
     SamplingPolicy,
     SceneIR,
     SensorIR,
+    VolumeIR,
 )
 
 if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.base import BaseComponent
+    from optiland.nonsequential.components.volume import Volume
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.scene import NSQScene
+
+# Maps a component or surface name to the ids of the primitives it covers.
+NameResolver = Callable[[str], tuple[int, ...]]
 
 
 def _to_world_matrix(cs: CoordinateSystem) -> np.ndarray:
@@ -53,6 +61,9 @@ class _MediumRegistry:
     def __init__(self) -> None:
         self._index: dict[tuple, int] = {}
         self.media: list[MediumIR] = []
+        # The live material behind each id, so tables can be sampled once
+        # the wavelength span of every emitter is known.
+        self.materials: list[NSQMaterial | None] = []
 
     def get_id(self, material: NSQMaterial | None, *, strict: bool = True) -> int:
         """Return the ``MediumIR`` id for ``material``, adding it if new.
@@ -68,10 +79,9 @@ class _MediumRegistry:
                 round-trip through JSON), such a material is still assigned
                 a distinct id -- keyed by Python object identity, tagged
                 ``n_model={"kind": "opaque"}`` -- rather than blocking the
-                trace. Its ``n(wavelength)`` is never evaluated from the IR
-                (the interpreter reads it from the live component instead;
-                see :mod:`optiland.nonsequential.ir.interpreter`), so this
-                only affects introspection/serialization, never physics.
+                trace. Its tables (when lowered with ``tables=True``) are
+                still sampled from the live material, so a table-based
+                backend can trace it; only the descriptor is opaque.
 
         Returns:
             Index into ``self.media``.
@@ -124,8 +134,41 @@ class _MediumRegistry:
                     k_model={"kind": "catalog", "name": key[1]},
                 )
             self.media.append(medium)
+            self.materials.append(material)
             self._index[key] = idx
         return self._index[key]
+
+
+def _lower_adapter(adapter: object) -> tuple[str, dict[str, Any]]:
+    """Lower a ``SequentialGeometryAdapter`` to ``bspline_sag`` or ``sag_newton``.
+
+    A B-spline sag surface is fully described by its coefficients, so it
+    lowers to data any backend can read. Every other adapted geometry lowers
+    to ``"sag_newton"``, which keeps the adapter itself as an opaque
+    ``reference`` for the reference engines (see
+    :data:`~optiland.nonsequential.ir.scene_ir.REFERENCE_ONLY_KINDS`).
+
+    Args:
+        adapter: The adapter of a scene surface.
+
+    Returns:
+        ``(kind, params)``.
+    """
+    from optiland.geometries.bspline_sag import BSplineSagGeometry  # noqa: PLC0415
+
+    geom = adapter.geometry
+    if isinstance(geom, BSplineSagGeometry):
+        return "bspline_sag", {
+            "radius": geom.radius,
+            "conic": geom.k,
+            "domain": list(geom.domain),
+            "coefficients": geom.coefficients,
+            "aperture_radius": adapter.aperture_radius,
+        }
+    return "sag_newton", {
+        "reference": adapter,
+        "aperture_radius": adapter.aperture_radius,
+    }
 
 
 def _lower_geometry(geometry: object) -> tuple[str, dict[str, Any]]:
@@ -141,6 +184,9 @@ def _lower_geometry(geometry: object) -> tuple[str, dict[str, Any]]:
     Raises:
         TypeError: If no lowering is registered for this geometry type.
     """
+    from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+        SequentialGeometryAdapter,
+    )
     from optiland.nonsequential.components.geometry.analytic.annulus import (  # noqa: PLC0415
         AnnularPlaneGeometry,
     )
@@ -202,6 +248,8 @@ def _lower_geometry(geometry: object) -> tuple[str, dict[str, Any]]:
             "vertices": np.asarray(mesh.vertices, dtype=np.float64).tolist(),
             "faces": np.asarray(mesh.faces, dtype=np.int64).tolist(),
         }
+    if isinstance(geometry, SequentialGeometryAdapter):
+        return _lower_adapter(geometry)
     raise TypeError(
         f"No scene-IR lowering registered for geometry type {type(geometry).__name__}."
     )
@@ -332,6 +380,7 @@ def _lower_source(
         CollimatedSource,  # noqa: PLC0415
     )
     from optiland.nonsequential.sources.extended import ExtendedSource  # noqa: PLC0415
+    from optiland.nonsequential.sources.ies import IESSource  # noqa: PLC0415
     from optiland.nonsequential.sources.point import PointSource  # noqa: PLC0415
 
     common: dict[str, Any] = {
@@ -358,6 +407,19 @@ def _lower_source(
             "aperture_radius": source.aperture_radius,
             "half_angle_deg": source.half_angle_deg,
         }
+    elif isinstance(source, IESSource):
+        kind = "ies"
+        rect = source.size if source.emitter == "rect" else (None, None)
+        params = {
+            **common,
+            "aperture_radius": 0.5 * source.size if source.emitter == "disk" else None,
+            "width": rect[0],
+            "height": rect[1],
+            **{
+                f.name: getattr(source.table, f.name)
+                for f in dataclasses.fields(source.table)
+            },
+        }
     else:
         raise TypeError(
             f"No scene-IR lowering registered for source type {type(source).__name__}."
@@ -375,12 +437,43 @@ def _lower_source(
     )
 
 
-def _lower_detector(idx: int, detector: object) -> SensorIR:
+def _name_resolver(scene: NSQScene) -> NameResolver:
+    """Resolver from component and surface names to primitive ids.
+
+    Args:
+        scene: The scene whose ``surfaces`` order defines the ids.
+
+    Returns:
+        A function mapping ``"L1"`` to every surface of the component and
+        ``"L1.front"`` to that surface. It raises ``ValueError`` for an
+        unknown name.
+    """
+    ids: dict[str, list[int]] = {}
+    index_of = {id(s): i for i, s in enumerate(scene.surfaces)}
+    for i, surface in enumerate(scene.surfaces):
+        ids.setdefault(surface.name or f"component_{i}", []).append(i)
+    for name, compound in scene.component_registry._registry.items():
+        ids[name] = [index_of[id(s)] for s in compound.surfaces]
+
+    def resolve(name: str) -> tuple[int, ...]:
+        if name not in ids:
+            raise ValueError(
+                f"Path filter refers to {name!r}, which is not a component or "
+                f"surface of this scene. Known names: {sorted(ids)}."
+            )
+        return tuple(ids[name])
+
+    return resolve
+
+
+def _lower_detector(idx: int, detector: object, resolve_name: NameResolver) -> SensorIR:
     """Map a live detector to a :class:`SensorIR`.
 
     Args:
         idx: Index to assign in ``SceneIR.sensors``.
         detector: A ``BaseDetector`` instance.
+        resolve_name: Maps a component or surface name used by the detector's
+            path filter to primitive ids.
 
     Returns:
         The corresponding :class:`SensorIR`.
@@ -443,6 +536,7 @@ def _lower_detector(idx: int, detector: object) -> SensorIR:
             f"{type(detector).__name__}."
         )
 
+    path_filter = getattr(detector, "path_filter", None)
     return SensorIR(
         id=idx,
         kind=kind,
@@ -451,25 +545,68 @@ def _lower_detector(idx: int, detector: object) -> SensorIR:
         primitive_id=None,  # still not literally in SceneIR.primitives
         absorb=detector.absorb,
         name=getattr(detector, "name", "") or f"detector_{idx}",
+        path_filter=None if path_filter is None else path_filter.lower(resolve_name),
     )
 
 
-def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
+def _scene_volumes(scene: NSQScene) -> list[tuple[Volume, tuple[int, ...]]]:
+    """Every validated ``Volume`` of the scene, with its boundary primitive ids.
+
+    Args:
+        scene: The scene being lowered.
+
+    Returns:
+        ``(volume, boundary_primitive_ids)`` pairs, in registration order.
+    """
+    index_of = {id(component): i for i, component in enumerate(scene.surfaces)}
+    return [
+        (volume, tuple(index_of[id(c)] for c in volume.boundary))
+        for compound in scene.component_registry.compounds
+        for volume in getattr(compound, "volumes", [])
+    ]
+
+
+def _surface_tables(
+    component: BaseComponent, kind: str, span: tuple[float, float] | None
+) -> dict[str, Any]:
+    """Coating and mirror-reflectance fields of one primitive.
+
+    Args:
+        component: The live surface.
+        kind: Its :data:`~optiland.nonsequential.ir.scene_ir.ComponentKind`.
+        span: Emitter wavelength span [um], or ``None`` to skip tables.
+
+    Returns:
+        Keyword arguments for :class:`PrimitiveIR`.
+    """
+    if span is None:
+        return {}
+    if kind == "refractive":
+        front, back = _tabulate.coating_tables(component, span)
+        return {"coating_front": front, "coating_back": back}
+    if kind == "reflective":
+        return {"mirror_reflectance": _tabulate.mirror_reflectance(component, span)}
+    return {}
+
+
+def lower(scene: NSQScene, *, strict: bool = True, tables: bool = True) -> SceneIR:
     """Lower a live :class:`NSQScene` to a data-only :class:`SceneIR`.
 
     Args:
         scene: The scene to lower. Not mutated.
         strict: Forwarded to :meth:`_MediumRegistry.get_id` for every
-            material referenced by a surface or a source. Defaults to True
-            (every ``MediumIR`` must be losslessly identifiable -- vacuum or
-            catalog-backed), which is what JSON export and the
-            translatability checklist require. The backends pass
-            ``strict=False`` for the ``lower()`` call they make before every
-            ``trace()``: that IR only needs to drive dispatch (D-1
-            sidedness is resolved from geometry, not from a medium id --
-            see :mod:`optiland.nonsequential.components.refractive`), so a
-            custom, non-catalog material must not block tracing the way it
-            would block serialization.
+            material referenced by a surface, a volume or a source. Defaults
+            to True (every ``MediumIR`` descriptor must be losslessly
+            identifiable -- vacuum or catalog-backed), which is what JSON
+            export and the translatability checklist require.
+            ``strict=False`` keeps a custom, non-catalog material traceable
+            under an ``"opaque"`` descriptor instead of raising.
+        tables: If True (the default), sample ``n``/``k`` of every medium,
+            every coating and every mirror reflectance onto tables over the
+            span of the emitter spectra, each checked at its grid midpoints
+            (see :mod:`optiland.nonsequential.ir.tables`). The reference
+            engines pass False: they evaluate the live objects exactly and
+            never read the tables.
 
     Returns:
         The scene, described as plain data.
@@ -480,12 +617,24 @@ def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
         ValueError: If ``strict`` and a material cannot be losslessly
             identified (mirrors :meth:`NSQScene.to_json`'s existing
             limitation).
+        TableRefinementError: If ``tables`` and a table cannot meet its
+            midpoint tolerance within the point cap.
+        NotImplementedError: If a surface carries a polarized coating.
     """
     media = _MediumRegistry()
+    span = _tabulate.emitter_span(scene) if tables else None
+    scene_volumes = _scene_volumes(scene)
+    first_volume: dict[int, int] = {}
+    for vid, (_, boundary) in enumerate(scene_volumes):
+        for pid in boundary:
+            first_volume.setdefault(pid, vid)
 
     primitives = []
     for i, component in enumerate(scene.surfaces):
         kind, params = _lower_geometry(component.geometry)
+        component_kind = _component_kind(component)
+        front_id = media.get_id(component.material_front, strict=strict)
+        back_id = media.get_id(component.material_back, strict=strict)
         primitives.append(
             PrimitiveIR(
                 id=i,
@@ -493,33 +642,57 @@ def lower(scene: NSQScene, *, strict: bool = True) -> SceneIR:
                 to_world=_to_world_matrix(component.cs),
                 params=params,
                 bsdf=_lower_bsdf(component.bsdf),
-                # Descriptive metadata only -- not consumed by the
-                # interpreter. The actual D-1 fix (geometric sidedness) is
-                # in each geometry's n_geom, not in these ids; see
-                # RefractiveComponent.interact().
-                exterior_medium_id=media.get_id(
-                    component.material_front, strict=strict
-                ),
-                interior_medium_id=media.get_id(component.material_back, strict=strict),
-                volume_id=None,
-                component_kind=_component_kind(component),
+                exterior_medium_id=front_id,
+                interior_medium_id=back_id,
+                volume_id=first_volume.get(i),
+                component_kind=component_kind,
                 scatter_fraction=component.scatter_fraction,
                 name=component.name or f"component_{i}",
+                front_medium_id=front_id,
+                back_medium_id=back_id,
+                **_surface_tables(component, component_kind, span),
             )
         )
 
+    volumes = [
+        VolumeIR(
+            id=vid,
+            name=volume.name,
+            boundary_primitive_ids=boundary,
+            interior_medium_id=media.get_id(volume.interior, strict=strict),
+        )
+        for vid, (volume, boundary) in enumerate(scene_volumes)
+    ]
     emitters = [
         _lower_source(i, source, media, strict=strict)
         for i, source in enumerate(scene.sources)
     ]
+    resolve_name = _name_resolver(scene)
     sensors = [
-        _lower_detector(i, detector) for i, detector in enumerate(scene.detectors)
+        _lower_detector(i, detector, resolve_name)
+        for i, detector in enumerate(scene.detectors)
     ]
+
+    medium_list = media.media
+    if span is not None:
+        medium_list = [
+            dataclasses.replace(
+                medium,
+                **dict(
+                    zip(
+                        ("n_table", "k_table"),
+                        _tabulate.medium_tables(material, span, medium.name),
+                        strict=True,
+                    )
+                ),
+            )
+            for medium, material in zip(media.media, media.materials, strict=True)
+        ]
 
     return SceneIR(
         primitives=tuple(primitives),
-        volumes=(),
-        media=tuple(media.media),
+        volumes=tuple(volumes),
+        media=tuple(medium_list),
         emitters=tuple(emitters),
         sensors=tuple(sensors),
         rng=RngContract(),

@@ -103,9 +103,10 @@ class PhaseInteractionModel(BaseInteractionModel):
         alpha_mag = be.sqrt(R_sq)
 
         # 9. Choose sign for alpha (Normal component)
-        # Refraction: points along +N
-        # Reflection: points along -N
-        alpha_sign = -1.0 if self.is_reflective else 1.0
+        # Transmission preserves the incident normal hemisphere; reflection
+        # reverses it, independently of the geometry's normal orientation.
+        continuity_sign = be.where(k_in_dot_N < 0.0, -1.0, 1.0)
+        alpha_sign = -continuity_sign if self.is_reflective else continuity_sign
         alpha = alpha_sign * alpha_mag
 
         # 10. Build full outgoing wavevector (k_out = k_out,‖ + alpha*N)
@@ -123,14 +124,15 @@ class PhaseInteractionModel(BaseInteractionModel):
         rays.L, rays.M, rays.N = l_o, m_o, n_o
 
         # Update OPD
-        opd_shift = -phase_val / k0
+        # Match k_out_parallel = k_in_parallel + grad(phase).
+        opd_shift = phase_val / k0
         rays.opd = rays.opd + opd_shift
 
         # Apply coating/BSDF
         rays = self._apply_coating_and_bsdf(rays, nx, ny, nz)
 
         # Apply phase profile efficiency
-        rays.i = rays.i * self.phase_profile.efficiency
+        rays.attenuate(self.phase_profile.efficiency)
 
         return rays
 
@@ -157,22 +159,22 @@ class PhaseInteractionModel(BaseInteractionModel):
         y = rays.y
 
         # Get paraxial gradient from the strategy
-        paraxial_gradient = self.phase_profile.get_paraxial_gradient(y)
+        paraxial_gradient = self.phase_profile.get_paraxial_gradient(y, rays.w)
 
         # Apply geometric + gradient deflection
         grad_deflection = paraxial_gradient / k0
 
+        geometry = self.parent_surface.geometry
+        R = getattr(geometry, "paraxial_radius", geometry.radius)
         if self.is_reflective:
             n = n1
-            power = (
-                -2 * n / self.parent_surface.geometry.radius
-            )  # Will be zero for Plane
+            power = -2 * n / R  # Will be zero for Plane
             u_geom = rays.u - y * power / n
             rays.u = u_geom + grad_deflection / n
         else:
             # The sign of grad_deflection is flipped to match the convention
             # in the legacy DiffractiveInteractionModel.
-            power = (n2 - n1) / self.parent_surface.geometry.radius
+            power = (n2 - n1) / R
             u_geom = (n1 / n2) * rays.u - y * power / n2
             rays.u = u_geom - grad_deflection / n2
 

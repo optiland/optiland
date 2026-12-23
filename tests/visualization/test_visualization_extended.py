@@ -3,8 +3,19 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 
+import optiland.backend as be
+from optiland.materials import (
+    AbbeMaterial,
+    AbbeMaterialE,
+    IdealMaterial,
+    Material,
+    OffsetMaterial,
+)
+from optiland.materials.base import BaseMaterial
+from optiland.optic import Optic
 from optiland.visualization.info import providers
 from optiland.visualization.system import interaction, lens, ray_bundle, surface
 
@@ -67,6 +78,54 @@ class TestInfoProviders:
         assert "Lens (Surfaces: 0-1)" in info
         assert "Material: n_d=1.5000, Vd=60.0" in info
         assert "Center Thickness: 10.000" in info
+
+    @pytest.mark.parametrize(
+        "kind", ["buchdahl", "polynomial", "e_line", "catalog", "ideal", "offset_ideal"]
+    )
+    def test_lens_info_provider_real_lens(self, set_test_backend, kind):
+        # A made-up singlet: the glass is an Abbe material (which stores its
+        # Abbe number as ``abbe``), a catalog glass, or a material without
+        # dispersion (whose abbe() returns the float 0.0).
+        if kind == "buchdahl":
+            material = AbbeMaterial(1.52, 58.0, model="buchdahl")
+        elif kind == "polynomial":
+            material = AbbeMaterial(1.52, 58.0, model="polynomial")
+        elif kind == "e_line":
+            material = AbbeMaterialE(1.52, 58.0)
+        elif kind == "ideal":
+            material = IdealMaterial(n=1.5)
+        elif kind == "offset_ideal":
+            material = OffsetMaterial(IdealMaterial(n=1.5), delta_nd=0.01)
+        else:
+            material = Material("N-BK7")
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=np.inf)
+        optic.surfaces.add(
+            index=1, radius=20.0, thickness=3.0, material=material, is_stop=True
+        )
+        optic.surfaces.add(index=2, radius=-20.0, thickness=40.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 5.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+
+        lens_2d = MagicMock(spec=lens.Lens2D)
+        lens_2d.surfaces = [
+            MagicMock(surf=optic.surfaces[1]),
+            MagicMock(surf=optic.surfaces[2]),
+        ]
+        info = providers.LensInfoProvider(optic.surfaces).get_info(lens_2d)
+
+        nd = float(np.ravel(be.to_numpy(material.n(0.5875618)))[0])
+        if kind in ("buchdahl", "polynomial"):
+            # AbbeMaterial: the stored V_d (the computed V_d differs from it)
+            vd = 58.0
+        else:
+            vd = float(np.ravel(be.to_numpy(BaseMaterial.abbe(material)))[0])
+        assert f"Material: n_d={nd:.4f}, Vd={vd:.1f}" in info
+        if kind in ("ideal", "offset_ideal"):
+            assert "Vd=0.0" in info
 
     def test_ray_bundle_info_provider(self):
         provider = providers.RayBundleInfoProvider()

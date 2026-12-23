@@ -103,7 +103,7 @@ class DocumentState(QObject):
         surface_indices, columns = tuple(surface_indices), tuple(columns)
         self._surface_indices.update(surface_indices)
         self._columns.update(columns)
-        if category not in {"presentation", "polarization"}:
+        if category not in {"presentation", "polarization", "gui"}:
             self._all_surfaces |= not surface_indices
             self._all_columns |= not columns
         if not self._transaction_depth:
@@ -189,11 +189,14 @@ class CalculationJobs(QObject):
         max_pending: int = 16,
         cancel_grace_ms: int = 1000,
         worker_command: list[str] | None = None,
+        stale_progress: bool = False,
     ) -> None:
         super().__init__(parent)
         self.document = document
         self.max_pending = max_pending
         self._cancel_grace_ms = cancel_grace_ms
+        self._stale_progress = stale_progress
+        self._releasing = False
         self._command = worker_command or [
             sys.executable,
             "-u",
@@ -235,6 +238,7 @@ class CalculationJobs(QObject):
         cancel_on_document_change: bool = True,
         document_token: DocumentToken | None = None,
         context: Any = None,
+        priority: str = "normal",
     ) -> JobRequest:
         """Queue detached inputs; replace previews while keeping explicit FIFO jobs."""
         if self._closed:
@@ -257,6 +261,7 @@ class CalculationJobs(QObject):
             pickle.loads(pickle.dumps(parameters, protocol=5)),
             cancel_on_document_change,
             context,
+            priority=priority,
         )
         self._pending.append(request)
         self.state_changed.emit(request, "queued")
@@ -269,15 +274,24 @@ class CalculationJobs(QObject):
         Detached explicit jobs may finish against an older document; their data
         can be offered for review but never automatically overwrite current edits.
         """
+        return self._is_live_target(request) and (
+            request.snapshot is None
+            or request.snapshot.backend == BackendConfig.capture()
+        )
+
+    def has_target(self, target: str) -> bool:
+        """Return ``True`` if *target* is currently active or queued."""
+        if self._active is not None and self._active.target == target:
+            return True
+        return any(req.target == target for req in self._pending)
+
+    def _is_live_target(self, request: JobRequest) -> bool:
+        """Whether *request* still matches the open document and its target."""
         return (
             not self._closed
             and request.document == self.document.token
             and request.generation == self._generations.get(request.target, 0)
             and self._visible.get(request.target, True)
-            and (
-                request.snapshot is None
-                or request.snapshot.backend == BackendConfig.capture()
-            )
         )
 
     def set_target_visible(self, target: str, visible: bool) -> None:
@@ -324,14 +338,31 @@ class CalculationJobs(QObject):
     def _dispatch(self) -> None:
         if self._closed or self._active is not None or not self._pending:
             return
-        request = self._pending[0]
+        # Prefer normal-priority jobs over low-priority background jobs (e.g. health).
+        idx = 0
+        for i, candidate in enumerate(self._pending):
+            if getattr(candidate, "priority", "normal") != "low":
+                idx = i
+                break
+        if idx > 0:
+            self._pending.rotate(-idx)
+            request = self._pending[0]
+            self._pending.rotate(idx)
+        else:
+            request = self._pending[0]
         eligible = (
             request.generation == self._generations.get(request.target, 0)
             and self._visible.get(request.target, True)
             and (not request.cancel_on_document_change or self.is_current(request))
         )
         if not eligible:
-            self._terminal(self._pending.popleft(), "cancelled")
+            if idx > 0:
+                self._pending.rotate(-idx)
+                dropped = self._pending.popleft()
+                self._pending.rotate(idx)
+            else:
+                dropped = self._pending.popleft()
+            self._terminal(dropped, "cancelled")
             QTimer.singleShot(0, self._dispatch)
             return
         if self._process is None:
@@ -339,7 +370,12 @@ class CalculationJobs(QObject):
             return
         if not self._ready:
             return
-        request = self._pending.popleft()
+        if idx > 0:
+            self._pending.rotate(-idx)
+            request = self._pending.popleft()
+            self._pending.rotate(idx)
+        else:
+            request = self._pending.popleft()
         self._active = request
         self._cancelling = False
         try:
@@ -415,7 +451,9 @@ class CalculationJobs(QObject):
         if request is None or message.get("job_id") != request.job_id:
             return
         if message["event"] == "progress":
-            if not self._cancelling and self.is_current(request):
+            if not self._cancelling and (
+                self._stale_progress or self.is_current(request)
+            ):
                 self.progress.emit(request, message)
         elif message["event"] == "result":
             self._kill_timer.stop()
@@ -484,6 +522,7 @@ class CalculationJobs(QObject):
         self._ready = False
         self._kill_timer.stop()
         process.deleteLater()
+        releasing, self._releasing = self._releasing, False
         if self._active is not None:
             request, self._active = self._active, None
             self._terminal(
@@ -492,7 +531,7 @@ class CalculationJobs(QObject):
                 error=self._stderr or "Calculation worker exited unexpectedly.",
                 infrastructure_error=not self._cancelling,
             )
-        elif not self._closed and self._pending:
+        elif not self._closed and not releasing and self._pending:
             # A failed launch must not loop forever, or leave queued controls busy.
             pending, self._pending = self._pending, deque()
             for request in pending:
@@ -507,6 +546,17 @@ class CalculationJobs(QObject):
             self.stopped.emit()
         else:
             QTimer.singleShot(0, self._dispatch)
+
+    @Slot()
+    def release_worker(self) -> None:
+        """Stop an idle worker process; the next submit starts a new one."""
+        if self._closed or not self._ready or self.running:
+            return
+        # Not ready: jobs submitted now wait for the replacement process.
+        self._ready = False
+        self._releasing = True
+        self._send({"command": "shutdown"})
+        self._kill_timer.start(self._cancel_grace_ms)
 
     @Slot()
     def shutdown(self) -> None:

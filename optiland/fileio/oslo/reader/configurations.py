@@ -20,44 +20,82 @@ def _configuration(data: OsloDataModel, token: str, *, minimum=1):
     return data.configurations[index]
 
 
+def _thickness_target(data: OsloDataModel, tokens: list[str]) -> tuple[dict, int]:
+    """Validate a ``TH surface configuration value`` record.
+
+    Args:
+        data: The data model receiving the configuration.
+        tokens: The record's tokens, starting with ``TH``.
+
+    Returns:
+        The thickness table of the addressed configuration and the surface key.
+    """
+    if len(tokens) != 4:
+        raise ValueError("configuration TH requires surface, configuration, value")
+    surface = int(tokens[1])
+    if not 0 <= surface <= data.num_surfaces:
+        raise ValueError("configuration TH surface is outside the declared lens")
+    configuration = _configuration(data, tokens[2], minimum=2)
+    return configuration.thicknesses, surface
+
+
+def _wavelength_target(
+    data: OsloDataModel, command: str, tokens: list[str]
+) -> tuple[dict, int]:
+    """Validate a ``WVn``/``WWn configuration value`` record.
+
+    Args:
+        data: The data model receiving the configuration.
+        command: The record's command, such as ``WV2`` or ``WW1``.
+        tokens: The record's tokens, starting with ``command``.
+
+    Returns:
+        The wavelength or weight table of the configuration and the slot key.
+    """
+    if len(tokens) != 3:
+        raise ValueError(f"configuration {command} requires configuration and value")
+    configuration = _configuration(data, tokens[1], minimum=2)
+    key = int(command[2:])
+    if key > 1001:
+        raise ValueError("configuration wavelength index exceeds 1001")
+    if command.startswith("WV"):
+        return configuration.wavelengths, key
+    return configuration.wavelength_weights, key
+
+
+def _read_configuration_control(
+    data: OsloDataModel, command: str, tokens: list[str]
+) -> None:
+    """Apply a ``CFWT`` (weight) or ``CFAC`` (active flag) record.
+
+    Args:
+        data: The data model receiving the configuration.
+        command: Either ``CFWT`` or ``CFAC``.
+        tokens: The record's tokens, starting with ``command``.
+    """
+    if len(tokens) != 3:
+        raise ValueError(f"{command} requires configuration and value")
+    configuration = _configuration(data, tokens[1])
+    if command == "CFAC":
+        if tokens[2].upper() not in {"YES", "NO"}:
+            raise ValueError("CFAC expects YES or NO")
+        configuration.active = tokens[2].upper() == "YES"
+        return
+    value = float(tokens[2])
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("CFWT weight must be finite and nonnegative")
+    configuration.weight = value
+
+
 def read_configuration_record(data: OsloDataModel, tokens: list[str]) -> bool:
     """Read supported table or metadata records; return False for unknown items."""
     command = tokens[0]
     if command == "TH":
-        if len(tokens) != 4:
-            raise ValueError("configuration TH requires surface, configuration, value")
-        surface = int(tokens[1])
-        if not 0 <= surface <= data.num_surfaces:
-            raise ValueError("configuration TH surface is outside the declared lens")
-        configuration = _configuration(data, tokens[2], minimum=2)
-        target, key = configuration.thicknesses, surface
+        target, key = _thickness_target(data, tokens)
     elif re.fullmatch(r"W[VW][1-9]\d*", command):
-        if len(tokens) != 3:
-            raise ValueError(
-                f"configuration {command} requires configuration and value"
-            )
-        configuration = _configuration(data, tokens[1], minimum=2)
-        key = int(command[2:])
-        if key > 1001:
-            raise ValueError("configuration wavelength index exceeds 1001")
-        target = (
-            configuration.wavelengths
-            if command.startswith("WV")
-            else configuration.wavelength_weights
-        )
+        target, key = _wavelength_target(data, command, tokens)
     elif command in {"CFWT", "CFAC"}:
-        if len(tokens) != 3:
-            raise ValueError(f"{command} requires configuration and value")
-        configuration = _configuration(data, tokens[1])
-        if command == "CFAC":
-            if tokens[2].upper() not in {"YES", "NO"}:
-                raise ValueError("CFAC expects YES or NO")
-            configuration.active = tokens[2].upper() == "YES"
-            return True
-        value = float(tokens[2])
-        if not math.isfinite(value) or value < 0:
-            raise ValueError("CFWT weight must be finite and nonnegative")
-        configuration.weight = value
+        _read_configuration_control(data, command, tokens)
         return True
     else:
         return False

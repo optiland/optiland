@@ -18,6 +18,14 @@ from .distortion_strategies import (
     create_distortion_model,
 )
 from .field_curvature import FieldCurvature
+from .field_map import FieldMap
+from .chromatic_focal_shift import ChromaticFocalShift
+from .thermal_focus_shift import ThermalFocusShift
+from .footprint import FootprintDiagram
+from .lateral_color import LateralColor
+from .relative_illumination import RelativeIllumination
+from .longitudinal_aberration import LongitudinalAberration
+from .seidel_diagram import SeidelDiagram
 from .rms_vs_field import RmsSpotSizeVsField, RmsWavefrontErrorVsField
 from .pupil_aberration import PupilAberration
 from .irradiance import IncoherentIrradiance
@@ -26,6 +34,8 @@ from .mtf_vs_field import MTFvsField
 from .through_focus_mtf import ThroughFocusMTF
 from .through_focus_spot_diagram import ThroughFocusSpotDiagram
 from .jones_pupil import JonesPupil
+from .gaussian_beam import GaussianBeamAnalysis
+from .ghost import GhostAnalysis
 
 import optiland.plugins as _plugins
 

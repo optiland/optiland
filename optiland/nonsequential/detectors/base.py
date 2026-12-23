@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.nonsequential import _tol
 from optiland.nonsequential.components.base import _get_transform
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.geometry.base import AABB, ComponentGeometry
+    from optiland.nonsequential.paths import PathFilter
     from optiland.nonsequential.ray_bundle import NSQRayBundle
 
 
@@ -41,7 +43,13 @@ class BaseDetector(ABC):
         name: Optional human-readable label.
         absorb: Whether a hit terminates the ray. False => the ray is
             recorded and passes through unaffected.
+        path_filter: Records only the rays whose path matches, see
+            :mod:`optiland.nonsequential.paths`. ``None`` (the default)
+            records every ray. A rejected ray still ends at an absorbing
+            detector.
     """
+
+    path_filter: PathFilter | None = None
 
     def __init__(
         self,
@@ -87,8 +95,10 @@ class BaseDetector(ABC):
         positions_l = (positions_g - t_arr) @ R_arr
         directions_l = directions_g @ R_arr
 
+        # Per-ray self-intersection accept threshold; see BaseComponent.intersect.
+        t_min = _tol.accept_t_min(rays.coordinate_scale())
         t_hit, normals_l, hit_mask, _n_geom_l = self.geometry.ray_intersect(
-            positions_l, directions_l
+            positions_l, directions_l, eps=t_min
         )
 
         # Geometry may return numpy arrays even in torch-backend mode (geometry
@@ -98,10 +108,9 @@ class BaseDetector(ABC):
         normals_l = be.array(normals_l)
         hit_mask = be.array(hit_mask)
 
-        # T_EPSILON guard: prevent self-intersection
-        T_EPSILON = 1e-9
-        t_hit = be.where(t_hit > T_EPSILON, t_hit, be.full_like(t_hit, be.inf))
-        hit_mask = hit_mask & (t_hit > T_EPSILON)
+        # Guard against self-intersection
+        t_hit = be.where(t_hit > t_min, t_hit, be.full_like(t_hit, be.inf))
+        hit_mask = hit_mask & (t_hit > t_min)
 
         alive_be = be.array(rays.alive)
         t_hit = be.where(alive_be, t_hit, be.full_like(t_hit, be.inf))

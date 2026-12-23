@@ -21,6 +21,7 @@ import pytest
 import optiland.backend as be
 from optiland.optic import Optic
 from optiland.paraxial_path import (
+    NONCOLLINEAR_VERTEX_CHAIN,
     ParaxialDomainWarning,
     UnsupportedParaxialGeometryError,
 )
@@ -1343,3 +1344,66 @@ class TestBackendBehavior:
             f2_vals.append(float(be.to_numpy(probe.paraxial.f2())))
         grad_fd = (f2_vals[0] - f2_vals[1]) / (2 * h)
         assert_allclose(grad, grad_fd, rtol=1e-5)
+
+
+def _relay(dy_first=0.0, dx_first=0.0, rx_first=0.0):
+    """Finite-conjugate relay with an ``object_height`` field (issue #1135)."""
+    optic = Optic()
+    optic.surfaces.add(index=0, radius=be.inf, thickness=100)
+    first = {"dx": dx_first, "dy": dy_first, "rx": rx_first}
+    optic.surfaces.add(index=1, radius=be.inf, thickness=4, material="N-BK7", **first)
+    optic.surfaces.add(index=2, radius=-52.51, thickness=100, dx=dx_first, dy=dy_first)
+    optic.surfaces.add(index=3, radius=be.inf, thickness=50, is_stop=True)
+    optic.surfaces.add(index=4, radius=26.25, thickness=5, material="N-BK7")
+    optic.surfaces.add(index=5, radius=be.inf, thickness=47.5)
+    optic.surfaces.add(index=6)
+    optic.set_aperture(aperture_type="float_by_stop_size", value=4.0)
+    optic.fields.set_type(field_type="object_height")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(value=0.525, is_primary=True)
+    return optic
+
+
+class TestDecenteredFirstSurfaceKeepsPositiveZEntry:
+    """A pure decenter of the first surface does not steer the beam (#1135)."""
+
+    @pytest.mark.parametrize("decenter", [{"dy_first": 0.2}, {"dx_first": 0.2}])
+    def test_entry_stays_positive_z(self, set_test_backend, decenter):
+        path = _relay(**decenter).surfaces.build_paraxial_path()
+        assert path.entry_is_positive_z
+        assert path.positions_are_global_z
+        assert not path.diagnostics
+        assert any(
+            a.code == NONCOLLINEAR_VERTEX_CHAIN and a.surface_index == 1
+            for a in path.advisories
+        )
+
+    @pytest.mark.parametrize("pupil", [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0)])
+    def test_matches_the_system_decentered_the_other_way(
+        self, set_test_backend, pupil
+    ):
+        """Shifting the first lens by +dy equals shifting all else by -dy."""
+        decentered = _relay(dy_first=0.2)
+
+        # Same system seen from the first lens: it stays centered while the
+        # object point, stop, second lens and image move by -0.2.
+        reference = _relay()
+        for k in range(3, 7):
+            reference.surfaces[k].geometry.cs.y = be.array(-0.2)
+        reference.fields.add(y=-0.2)
+
+        heights = []
+        for optic, Hy in ((decentered, 0.0), (reference, -1.0)):
+            rays = optic.trace_generic(0.0, Hy, *pupil, 0.525)
+            image_y = optic.surfaces[6].geometry.cs.y
+            heights.append(be.ravel(rays.y) - image_y)
+
+        assert_allclose(heights[0], heights[1])
+        if pupil == (0.0, 0.0):
+            assert_allclose(heights[0], 0.098784, atol=1e-5)
+
+    def test_tilted_and_decentered_first_surface_is_not_positive_z(
+        self, set_test_backend
+    ):
+        path = _relay(dy_first=0.2, rx_first=0.01).surfaces.build_paraxial_path()
+        assert not path.entry_is_positive_z

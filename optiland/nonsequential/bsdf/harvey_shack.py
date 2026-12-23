@@ -42,11 +42,13 @@ class HarveyShackBSDF(BaseBSDF):
         l0: Break-point spatial frequency (dimensionless direction cosine).
         s: Power-law roll-off slope (positive).
         transmissive_fraction: Probability in [0, 1] that a given scatter
-            event blurs the undeviated straight-through ray (the
-            transmissive lobe, e.g. a diffuser sheet) instead of the
-            specular reflection. Defaults to 0.0: a purely reflective
-            blur, identical to this class's behaviour before D-5.
+            event blurs the transmitted ray (the transmissive lobe, e.g. a
+            diffuser sheet) instead of the specular reflection. That is the
+            refracted ray at a refractive interface. Defaults to 0.0: a purely
+            reflective blur.
     """
+
+    uses_refracted_dirs = True
 
     def __init__(
         self, b0: float, l0: float, s: float, transmissive_fraction: float = 0.0
@@ -58,8 +60,8 @@ class HarveyShackBSDF(BaseBSDF):
             l0: Break-point spatial frequency in direction-cosine space.
             s: Power-law roll-off exponent (positive).
             transmissive_fraction: Probability in [0, 1] that a scatter
-                event blurs the straight-through ray instead of the
-                specular reflection.
+                event blurs the transmitted ray instead of the specular
+                reflection.
         """
         self.b0 = float(b0)
         self.l0 = float(l0)
@@ -126,6 +128,7 @@ class HarveyShackBSDF(BaseBSDF):
         rng: NSQRng,
         ray_id: np.ndarray,
         bounce: np.ndarray,
+        refracted_dirs: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Sample scattered directions from the ABg lobe about a reference ray.
 
@@ -139,8 +142,9 @@ class HarveyShackBSDF(BaseBSDF):
 
         A per-ray draw against :attr:`transmissive_fraction` picks the
         reference ray the lobe is centred on: the specular reflection for a
-        reflective draw, or the undeviated straight-through ray (the
-        incident direction itself, unrefracted) for a transmissive one. Both
+        reflective draw, or the transmitted ray for a transmissive one: the
+        refracted direction if ``refracted_dirs`` is given, else the
+        undeviated incident direction. Both
         references are expressed in the same tangent frame about ``normals``,
         so the existing ``spec_normal_sign`` (the reference ray's own sign
         against ``normals``) places the reconstructed sample on the correct
@@ -167,6 +171,8 @@ class HarveyShackBSDF(BaseBSDF):
             rng: Keyed PCG32 RNG.
             ray_id: Per-ray identifiers, shape (N,).
             bounce: Per-ray bounce/step index, shape (N,).
+            refracted_dirs: Directions behind a refractive interface,
+                shape (N, 3). None where there is no change of index.
 
         Returns:
             (scattered_dirs, flux_weights, transmitted).
@@ -182,14 +188,18 @@ class HarveyShackBSDF(BaseBSDF):
         d_spec = d_np - 2.0 * cos_i * n_np
 
         # Per-ray reflective-vs-transmissive lobe draw: the reference
-        # ray the ABg blur is centred on. d_np itself (unrefracted) is
-        # already a unit vector; only d_spec needs the below norm-guard.
+        # ray the ABg blur is centred on.
+        d_trans = (
+            d_np
+            if refracted_dirs is None
+            else np.asarray(to_numpy(refracted_dirs), dtype=np.float64)
+        )
         if self.transmissive_fraction > 0.0:
             u_lobe = rng.uniform(ray_id, bounce, EventSlot.BSDF_LOBE_BRANCH)
             transmitted_np = u_lobe < self.transmissive_fraction
         else:
             transmitted_np = np.zeros(n_np.shape[0], dtype=bool)
-        d_ref = np.where(transmitted_np[:, None], d_np, d_spec)
+        d_ref = np.where(transmitted_np[:, None], d_trans, d_spec)
 
         # Rays that hit nothing carry zero direction and normal, so the
         # reference vector is zero. Guard the normalisation: a NaN here

@@ -13,16 +13,39 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 import optiland.backend as be
+from optiland._host_values import host
 from optiland.rays import RealRays
 
 if TYPE_CHECKING:
-    import numpy as np
     from numpy.typing import NDArray
 
     from optiland._types import BEArray, ScalarOrArray
+
+
+def _needs_rotation(angle: BEArray) -> bool:
+    """Return whether a rotation by ``angle`` must be applied to rays.
+
+    Skipping zero rotations saves a full pass over the rays per axis, but it
+    is only exact when every element of ``angle`` is zero and ``angle`` is not
+    tracked by autograd: a tracked angle must enter the graph even at zero so
+    that its gradient is defined. Scalars avoid the ``any()`` call, which
+    costs an order of magnitude more than ``bool()`` on a 0-d array.
+
+    In a CUDA trace, a one-element angle is read from the host copy of the
+    host-value scope (:mod:`optiland._host_values`), so the check does not
+    wait for the device. The requires_grad check runs first, so a tracked
+    angle is applied without a host read.
+    """
+    if getattr(angle, "requires_grad", False):
+        return True
+    value = host(angle)
+    if value is not None:
+        return bool(value)
+    return bool(angle.any()) if angle.ndim else bool(angle)
 
 
 class CoordinateSystem:
@@ -135,11 +158,11 @@ class CoordinateSystem:
             self.reference_cs.localize(rays)
 
         rays.translate(-self.x, -self.y, -self.z)
-        if self.rz:
+        if _needs_rotation(self.rz):
             rays.rotate_z(-self.rz)
-        if self.ry:
+        if _needs_rotation(self.ry):
             rays.rotate_y(-self.ry)
-        if self.rx:
+        if _needs_rotation(self.rx):
             rays.rotate_x(-self.rx)
 
     def globalize(self, rays: RealRays):
@@ -149,11 +172,11 @@ class CoordinateSystem:
             rays: The rays to be globalized.
 
         """
-        if self.rx:
+        if _needs_rotation(self.rx):
             rays.rotate_x(self.rx)
-        if self.ry:
+        if _needs_rotation(self.ry):
             rays.rotate_y(self.ry)
-        if self.rz:
+        if _needs_rotation(self.rz):
             rays.rotate_z(self.rz)
         rays.translate(self.x, self.y, self.z)
 
@@ -176,15 +199,19 @@ class CoordinateSystem:
         """
         # Fast path: with no rotation anywhere in the reference chain,
         # ``globalize`` reduces to pure translation, so the origin is the
-        # accumulated (x, y, z) and the axis is global +z. The truthiness
-        # checks mirror the ``if rx:`` branches of ``globalize`` exactly.
+        # accumulated (x, y, z) and the axis is global +z. The checks are the
+        # ``_needs_rotation`` tests that ``globalize`` applies.
         # This matters because ``build_paraxial_path`` reads one frame per
         # surface per first-order operation; the probe below costs an order
         # of magnitude more per call.
         cs: CoordinateSystem | None = self
         rotation_free = True
         while cs is not None:
-            if cs._rx or cs._ry or cs._rz:
+            if (
+                _needs_rotation(cs._rx)
+                or _needs_rotation(cs._ry)
+                or _needs_rotation(cs._rz)
+            ):
                 rotation_free = False
                 break
             cs = cs.reference_cs
@@ -200,6 +227,18 @@ class CoordinateSystem:
                 y = y + ref._y
                 z = z + ref._z
                 ref = ref.reference_cs
+            if be.get_backend() == "numpy":
+                # Same arrays as the backend calls below: the NumPy
+                # atleast_1d casts to float64, so the axis is float64 for
+                # all precisions. Direct calls skip the backend dispatch.
+                return (
+                    (
+                        np.atleast_1d(x).astype(float),
+                        np.atleast_1d(y).astype(float),
+                        np.atleast_1d(z).astype(float),
+                    ),
+                    (np.zeros(1), np.zeros(1), np.ones(1)),
+                )
             zero = be.atleast_1d(be.array(0.0))
             one = be.atleast_1d(be.array(1.0))
             return (
@@ -324,3 +363,36 @@ class CoordinateSystem:
             data.get("rz", 0),
             reference_cs,
         )
+
+
+def transform(x, y, z, surface, is_global=True):
+    """Transforms the coordinates (x, y, z) based on the surface geometry.
+
+    Args:
+        x (numpy.ndarray): The x-coordinates of the points.
+        y (numpy.ndarray): The y-coordinates of the points.
+        z (numpy.ndarray): The z-coordinates of the points.
+        surface (Surface): The surface object that contains the geometry for
+            transformation.
+        is_global (bool, optional): If True, localize the points to the
+            surface geometry. If False, globalize the points. Defaults to True.
+
+    Returns:
+        tuple: Transformed x, y, and z coordinates as numpy arrays.
+
+    """
+    if be.isscalar(x):
+        x = be.array([x])
+    if be.isscalar(y):
+        y = be.array([y])
+    if be.isscalar(z):
+        z = be.array([z])
+
+    t = be.zeros(x.shape[0])
+    points = RealRays(x, y, z, t, t, t, t, t)
+    if is_global:
+        surface.geometry.localize(points)
+    else:
+        surface.geometry.globalize(points)
+
+    return points.x, points.y, points.z

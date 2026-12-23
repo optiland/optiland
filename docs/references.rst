@@ -1,5 +1,33 @@
-References
-==========
+Citing and References
+=====================
+
+Citing Optiland
+---------------
+
+If you use Optiland in your work, please cite our paper in the Journal of Open
+Source Software:
+
+   Harrison, K., Mendes, M. F., Haasjes, C., & Hein, G. (2026). Optiland:
+   Open-Source Optical Design Software in Python. *Journal of Open Source
+   Software*, 11(127), 11170. https://doi.org/10.21105/joss.11170
+
+.. code-block:: bibtex
+
+   @article{Harrison2026,
+     doi = {10.21105/joss.11170},
+     url = {https://doi.org/10.21105/joss.11170},
+     year = {2026},
+     publisher = {The Open Journal},
+     volume = {11},
+     number = {127},
+     pages = {11170},
+     author = {Harrison, Kramer and Mendes, Manuel Fragata and Haasjes, Corné and Hein, Grégoire},
+     title = {Optiland: Open-Source Optical Design Software in Python},
+     journal = {Journal of Open Source Software}
+   }
+
+Bibliography
+------------
 
 The following references were used in the development of this project:
 
@@ -14,8 +42,3 @@ The following references were used in the development of this project:
 9. Martin, R. C. (2009). Clean code : a handbook of agile software craftsmanship. Prentice Hall.
 10. Smith, W. J. (2005). Modern lens design (2nd ed). McGraw-Hill.
 11. Smith, W. J. (2008). Modern optical engineering : the design of optical systems (4th ed). McGraw-Hill Professional.
-
-.. toctree::
-   :hidden:
-
-   references/AbbeMaterial_Model_Building

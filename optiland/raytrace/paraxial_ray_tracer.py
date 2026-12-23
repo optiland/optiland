@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.interactions.abbe_lens_interaction_model import _abbe_ray_matrix
+from optiland.paraxial_path import _is_abbe_lens, _power_follows_travel_direction
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.raytrace.base import BaseRayTracer
 from optiland.surfaces import ObjectSurface
@@ -151,13 +153,18 @@ class ParaxialRayTracer(BaseRayTracer):
                 slopes.append(be.copy(u_))
                 continue
 
-            # propagate to surface
+            # propagate to surface through the medium before it
             t = pos[k] - z_
             z_ = pos[k]
-            y_ = y_ + t * u_
+            medium = surfs[k].material_post if reverse else surfs[k].material_pre
+            y_, u_ = medium.propagation_model.paraxial_transfer(y_, u_, t)
 
             # reflect or refract
-            if surfs[k].interaction_model.is_reflective:
+            if _is_abbe_lens(surfs[k]):
+                f = f_signs[k] * surfs[k].interaction_model.f
+                A, B, C, D = _abbe_ray_matrix(f, n[k - 1], n[k])
+                y_, u_ = A * y_ + B * u_, C * y_ + D * u_
+            elif surfs[k].interaction_model.is_reflective:
                 if surfs[k].surface_type == "paraxial":
                     f = f_signs[k] * surfs[k].interaction_model.f
                     f = -f if reverse else f
@@ -203,7 +210,9 @@ class ParaxialRayTracer(BaseRayTracer):
            collinear orientation policy
            (``path.effective_orientation_signs``), preserving radius
            infinities exactly -- genuinely oblique surfaces are never
-           re-signed by a heuristic;
+           re-signed by a heuristic. Refracting thin lenses and Abbe lenses
+           have the same power from both sides, so their focal lengths take
+           the sign of the travel direction (``path.parity_before``) instead;
         5. the reverse transformation is applied exactly once when
            requested.
 
@@ -227,7 +236,7 @@ class ParaxialRayTracer(BaseRayTracer):
         if path is None:
             path = surface_group.build_paraxial_path()
 
-        R = surface_group.radii
+        R = surface_group.paraxial_radii
         n = surface_group.n(wavelength)
         pos = be.ravel(path.axial_positions)
         surfaces = tuple(surface_group.surfaces)
@@ -259,6 +268,16 @@ class ParaxialRayTracer(BaseRayTracer):
         if any(s != 1.0 for s in f_signs):
             sign = be.array(list(f_signs))
             R = be.where(be.isfinite(R), sign * R, R)
+
+        # Abbe lenses and refracting thin lenses are symmetric: they focus along
+        # the direction of travel, whichever way their local axis points.
+        if f_signs != path.parity_before:
+            f_signs = tuple(
+                parity if _power_follows_travel_direction(surface) else sign
+                for surface, sign, parity in zip(
+                    surfaces, f_signs, path.parity_before, strict=True
+                )
+            )
 
         if reverse:
             # The reverse transform (flip order, negate radii, mirror
