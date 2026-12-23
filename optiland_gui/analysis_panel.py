@@ -316,7 +316,7 @@ class AnalysisPanel(QWidget):
         self.current_settings_widgets = {}
         # Mapping of display name → class, built from the registry at init.
         self._analysis_class_map: dict[str, type] = {}
-        self.runner = connector._analysis_runner
+        self.runner = connector.analysis_runner
         self._page_limit = 16
         self._result_budget = 128 * 1024 * 1024
         self._last_durations: dict[str, float] = {}
@@ -376,7 +376,7 @@ class AnalysisPanel(QWidget):
         the registry returns nothing (e.g. during unit tests with a stub
         connector).
         """
-        registry = self.connector._analysis_runner.get_analysis_registry()
+        registry = self.connector.analysis_runner.get_analysis_registry()
         if registry:
             self._analysis_class_map = {name: cls for _, name, cls in registry}
         else:
@@ -391,7 +391,7 @@ class AnalysisPanel(QWidget):
         from ``ANALYSIS_MAP``.
         """
         self.analysisTypeCombo.clear()
-        registry = self.connector._analysis_runner.get_analysis_registry()
+        registry = self.connector.analysis_runner.get_analysis_registry()
         if not registry:
             self.analysisTypeCombo.addItems(list(self.ANALYSIS_MAP.keys()))
             return

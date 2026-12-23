@@ -77,7 +77,7 @@ def connector_for(optic):
         get_field_options=lambda: [("All", "all")],
         get_wavelength_options=lambda: [("Primary", "primary")],
     )
-    connector._analysis_runner = AnalysisRunner(connector)
+    connector.analysis_runner = connector._analysis_runner = AnalysisRunner(connector)
     return connector
 
 

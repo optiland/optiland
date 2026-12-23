@@ -37,7 +37,7 @@ def test_real_huygens_stop_and_fft_result_keep_qt_alive(
         get_field_options=lambda: [("All", "all")],
         get_wavelength_options=lambda: [("Primary", "primary")],
     )
-    connector._analysis_runner = AnalysisRunner(connector)
+    connector.analysis_runner = AnalysisRunner(connector)
     panel = AnalysisPanel(connector)
     panel.resize(1000, 750)
     panel.show()

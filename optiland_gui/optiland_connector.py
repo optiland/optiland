@@ -526,6 +526,11 @@ class OptilandConnector(QObject):
         """The :class:`OptimizationService` that owns variables and runs."""
         return self._optimization_service
 
+    @property
+    def analysis_runner(self) -> AnalysisRunner:
+        """The :class:`AnalysisRunner` that runs and caches analyses."""
+        return self._analysis_runner
+
     # ------------------------------------------------------------------
     # SystemService delegation
     # ------------------------------------------------------------------

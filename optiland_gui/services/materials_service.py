@@ -11,12 +11,9 @@ How it connects to the rest of the GUI:
   register through ``connector.gui_state.register(self)`` in ``__init__``,
   as ``TolerancingService`` does. Undoable GUI-state edits run inside
   ``with connector.gui_state_edit(label):``.
-* Optic edits as one undo step: ``old = connector._capture_optic_state()``,
-  mutate ``connector._optic``, ``connector._optic.updater.update()``, then
-  ``connector._undo_redo_manager.add_state(old)``,
-  ``connector.set_modified(True)`` and
-  ``connector.notify_change("optical", surface_indices=(...))``, inside
-  ``with connector.change_transaction():`` (pattern of
+* Optic edits as one undo step: ``old = connector.document.capture()``,
+  mutate ``connector.document.optic``, call its ``updater.update()``, then
+  ``connector.document.commit(old, surface_indices=(...))`` (pattern of
   ``SurfaceService.set_surface_data``).
 * Document changes: ``connector.document_state.changed`` (token) and
   ``.committed`` (change); ``connector.document_state.token`` is the
@@ -502,19 +499,17 @@ class MaterialsService(QObject):
             parts.append(f"S{surface} {row.ref.name} → {ref.name}")
         label = "Glass: " + ", ".join(parts or ["power"])
         mode = self.effective_compensation()
-        connector = self._connector
-        old = connector._capture_optic_state()
-        with connector.change_transaction():
-            optic = connector._optic
+        document = self._connector.document
+        old = document.capture()
+        with document.transaction():
+            optic = document.optic
             try:
                 substitute_in_place(optic, dict(swaps), mode, powers)
             except Exception:
-                connector._restore_optic_state(old)
+                document.restore(old)
                 raise
-            connector._undo_redo_manager.add_state(old)
-            connector.set_modified(True)
             surfaces = {s for s, _ in swaps} | {s for s, _ in (powers or ())}
-            connector.notify_change("optical", surface_indices=tuple(sorted(surfaces)))
+            document.commit(old, surface_indices=tuple(sorted(surfaces)))
         self.last_apply_label = label
         logger.info(label)
 
@@ -693,7 +688,7 @@ class MaterialsService(QObject):
             if not names:
                 raise ValueError("The palette has no glasses with nd and Vd.")
         connector = self._connector
-        old = connector._capture_optic_state()
+        old = connector.document.capture()
         try:
             with connector.gui_state_edit(f"Vary S{surface}: {mode}"):
                 for index in reversed(self._glass_variable_indices(surface)):
@@ -704,7 +699,7 @@ class MaterialsService(QObject):
                             GlassKind.MODEL, "Model", None, row.ref.nd, row.ref.vd
                         )
                         with connector.change_transaction():
-                            optic = connector._optic
+                            optic = connector.document.optic
                             optic.updater.set_material(model_ref.to_material(), surface)
                             optic.updater.update()
                             connector.set_modified(True)
@@ -725,7 +720,7 @@ class MaterialsService(QObject):
                     )
                 self._vary[surface] = mode
         except Exception:
-            connector._restore_optic_state(old)
+            connector.document.restore(old)
             raise
         self._invalidate()
         self.rowsChanged.emit(self.rows())
