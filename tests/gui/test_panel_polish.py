@@ -132,9 +132,9 @@ def test_tolerancing_hierarchy(qapp, tmp_path):
         assert panel.btnTable.property("variant") == "secondary"
         assert panel.btnDrawing.property("variant") == "secondary"
         assert panel.btnStop.property("variant") == "secondary"
-        panel._refresh_run_buttons(0, [])
+        panel.run_tab._refresh_buttons(0, [])
         panel.service.state = "running"
-        panel._refresh_run_buttons(0, [])
+        panel.run_tab._refresh_buttons(0, [])
         assert panel.btnStop.property("variant") == "danger"
     finally:
         panel.deleteLater()
