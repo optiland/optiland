@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("mcp")
 
 from optiland.fileio import save_optiland_file  # noqa: E402
+from optiland.mcp.design_tools import DesignSession  # noqa: E402
 from optiland.mcp.server import create_server  # noqa: E402
 from optiland.mcp.tools import LensSession  # noqa: E402
 from optiland.optic import Optic  # noqa: E402
@@ -128,18 +129,88 @@ def test_load_rejects_other_file_types(session, tmp_path):
 
 def test_server_registers_and_calls_tools(tmp_path):
     server = create_server(tmp_path)
-    tools = asyncio.run(server.list_tools())
-    assert [tool.name for tool in tools] == [
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    assert list(tools) == [
         "load_lens",
         "describe_lens",
         "check_lens",
         "first_order",
         "analyze",
+        "edit_surface",
+        "render",
+        "save_lens",
+        "close_lens",
+        "evaluate_spec",
+        "optimize",
+        "explore",
+        "list_metrics",
     ]
-    assert tools[-1].input_schema["required"] == ["handle", "kind"]
-    assert all(tool.annotations.read_only_hint for tool in tools)
+    assert tools["analyze"].input_schema["required"] == ["handle", "kind"]
+    assert tools["save_lens"].input_schema["required"] == ["handle", "path"]
+    read_only = {n for n, t in tools.items() if t.annotations.read_only_hint}
+    assert set(tools) - read_only == {"save_lens"}
+    open_world = {n for n, t in tools.items() if t.annotations.open_world_hint}
+    assert open_world == {"explore"}
+    assert tools["optimize"].input_schema["required"] == ["handle", "spec"]
+    assert tools["explore"].input_schema["required"] == ["spec"]
     result = asyncio.run(server.call_tool("load_lens", {"sample": "CookeTriplet"}))
     assert "lens-1" in str(result)
+
+
+def test_render_is_returned_as_an_image(tmp_path, capsys):
+    server = create_server(tmp_path)
+    asyncio.run(server.call_tool("load_lens", {"sample": "CookeTriplet"}))
+    result = asyncio.run(
+        server.call_tool("render", {"handle": "lens-1", "kind": "layout"})
+    )
+    (content,) = result.content
+    assert content.type == "image"
+    assert content.mime_type == "image/png"
+    assert result.structured_content is None
+    assert capsys.readouterr().out == ""
+
+
+def test_printed_output_goes_to_stderr(monkeypatch, tmp_path, capsys):
+    def list_metrics(self):
+        print("library chatter")
+        return {}
+
+    monkeypatch.setattr(DesignSession, "list_metrics", list_metrics)
+    server = create_server(tmp_path)
+    asyncio.run(server.call_tool("list_metrics", {}))
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "library chatter" in captured.err
+
+
+async def _design_loop(client, handle):
+    """Evaluate, edit, render and save; any stray stdout would break the reply."""
+    spec = {"efl": 50, "fno": 5, "hfov": 20}
+
+    async def call(name, arguments):
+        result = await client.call_tool(name, arguments)
+        assert not result.is_error, result.content[0].text
+        return result
+
+    await call("list_metrics", {})
+    edit = {"handle": handle, "surface": 6, "changes": {"thickness": 60}}
+    worse = (await call("edit_surface", edit)).structured_content["handle"]
+    report = await call("evaluate_spec", {"handle": worse, "spec": spec})
+    assert report.structured_content["results"]
+    search = {"handle": worse, "spec": spec, "max_evaluations": 20}
+    better = (await call("optimize", search)).structured_content
+    assert better["merit_after"] < better["merit_before"]
+    for kind in ("layout", "spot", "rayfan", "mtf"):
+        image = await call("render", {"handle": worse, "kind": kind})
+        assert image.content[0].type == "image"
+    await call("save_lens", {"handle": worse, "path": "out.json"})
+    await call("close_lens", {"handle": worse})
+    bad = await client.call_tool(
+        "edit_surface",
+        {"handle": handle, "surface": 1, "changes": {"material": "NSF11"}},
+    )
+    assert bad.is_error
+    assert "N-SF11" in bad.content[0].text
 
 
 def test_stdio_round_trip(tmp_path):
@@ -162,9 +233,11 @@ def test_stdio_round_trip(tmp_path):
             handle = loaded.structured_content["handle"]
             spot = await client.call_tool("analyze", {"handle": handle, "kind": "spot"})
             outside = await client.call_tool("load_lens", {"path": "../lens.json"})
+            await _design_loop(client, handle)
             return spot, outside
 
     spot, outside = asyncio.run(run())
+    assert (tmp_path / "out.json").is_file()
     assert not spot.is_error
     assert spot.structured_content["analysis"] == "SpotDiagram"
     assert outside.is_error
