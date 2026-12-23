@@ -180,7 +180,7 @@ class ActionManager:
         self._refresh_history_actions()
 
     def _refresh_history_actions(self, *args):
-        manager = self.connector._undo_redo_manager
+        manager = self.connector.document.undo_stack
         available = not self.connector.history.busy
         self.actions["undo"].setEnabled(available and manager.can_undo())
         self.actions["redo"].setEnabled(available and manager.can_redo())

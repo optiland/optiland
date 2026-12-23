@@ -252,7 +252,7 @@ class CommandPaletteWidget(QWidget):
         if self._visible:
             return
         self._visible = True
-        self._reposition()
+        self.reposition()
         self._overlay.setGeometry(self.parent().rect())
         self._overlay.show()
         self._overlay.raise_()
@@ -322,7 +322,10 @@ class CommandPaletteWidget(QWidget):
     # Positioning and animation
     # ------------------------------------------------------------------
 
-    def _reposition(self) -> None:
+    def reposition(self) -> None:
+        """Centre the open palette on its parent; a closed one stays put."""
+        if not self._visible:
+            return
         pw = self.parent().width()
         x = (pw - _PALETTE_WIDTH) // 2
         y = _PALETTE_TOP_OFFSET

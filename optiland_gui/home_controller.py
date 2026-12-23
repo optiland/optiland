@@ -81,7 +81,7 @@ class HomeController:
 
     # -- actions -------------------------------------------------------
     def _to_design(self) -> None:
-        self.window._show_workspace("design")
+        self.window.show_workspace("design")
 
     def new_from_template(self, key: str) -> None:
         """Start a new design from template *key* (see ``TEMPLATES``)."""

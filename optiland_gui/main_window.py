@@ -103,6 +103,8 @@ from .widgets.toast import ToastManager
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from .layout_store import StoredLayout
+
 try:
     from .resources import resources_rc  # noqa: F401
 except ImportError as e:
@@ -185,6 +187,38 @@ def _fit_rect(rectangle: QRect, available: QRect, minimum: QSize) -> QRect:
     x = max(available.left(), min(rectangle.x(), available.right() + 1 - width))
     y = max(available.top(), min(rectangle.y(), available.bottom() + 1 - height))
     return QRect(x, y, width, height)
+
+
+def _stored_layout_problem(
+    name: str, stored: StoredLayout | None
+) -> tuple[str, str] | None:
+    """Return why a layout cannot be restored, as message and severity.
+
+    Args:
+        name: Layout name, for the message.
+        stored: The layout read from the store.
+    """
+    if stored is None:
+        return f"No saved layout for {name}.", "info"
+    # Layouts saved before versioning have no version and stay restorable.
+    if stored.version not in (None, LAYOUT_VERSION):
+        # Dock arrangements from older releases no longer match the
+        # current panels; ignore them rather than restore a broken layout.
+        return (
+            f"{name} was saved with an older layout and was skipped. "
+            "Save it again to keep your arrangement.",
+            "info",
+        )
+    if not (
+        isinstance(stored.geometry, QByteArray)
+        and isinstance(stored.state, QByteArray)
+        and (
+            stored.terminal_state is None
+            or isinstance(stored.terminal_state, QByteArray)
+        )
+    ):
+        return f"Invalid layout data for {name}.", "warning"
+    return None
 
 
 class MainWindow(FramelessWindow):
@@ -501,7 +535,7 @@ class MainWindow(FramelessWindow):
         surfaces = issue.get("surfaces") or []
         if not surfaces:
             return
-        self._show_workspace("design")
+        self.show_workspace("design")
         dock = getattr(self.panel_manager, "lens_editor_dock", None)
         if dock is not None:
             dock.show()
@@ -1159,62 +1193,15 @@ class MainWindow(FramelessWindow):
     def _restore_stored_layout(self, name: str) -> bool:
         """Restore outer and optional nested layout, rolling back failed restores."""
         stored = self.layout_store.read(name)
-        if stored is None:
+        problem = _stored_layout_problem(name, stored)
+        if problem is not None:
             if self.toast_manager:
-                self.toast_manager.notify(f"No saved layout for {name}.", "info")
+                self.toast_manager.notify(*problem)
             return False
-        # Layouts saved before versioning have no version and stay restorable.
-        saved_version = LAYOUT_VERSION if stored.version is None else stored.version
-        if saved_version != LAYOUT_VERSION:
-            # Dock arrangements from older releases no longer match the
-            # current panels; ignore them rather than restore a broken layout.
-            if self.toast_manager:
-                self.toast_manager.notify(
-                    f"{name} was saved with an older layout and was skipped. "
-                    "Save it again to keep your arrangement.",
-                    "info",
-                )
-            return False
-        window_geometry = stored.geometry
-        dock_toolbar_state = stored.state
-        terminal_state = stored.terminal_state
-        if not (
-            isinstance(window_geometry, QByteArray)
-            and isinstance(dock_toolbar_state, QByteArray)
-            and (terminal_state is None or isinstance(terminal_state, QByteArray))
-        ):
-            if self.toast_manager:
-                self.toast_manager.notify(f"Invalid layout data for {name}.", "warning")
-            return False
-        terminal = self.panel_manager.python_terminal.dock_area
-        previous_geometry, previous_state = (
-            self.saveGeometry(),
-            self.saveState(),
-        )
-        previous_rectangle = self.geometry()
-        previous_window_state = self.windowState()
-        previous_normal_rectangle = self.normalGeometry()
-        previous_terminal = terminal.saveState()
         updates_enabled = self.updatesEnabled()
         self.setUpdatesEnabled(False)
         try:
-            restored = self.restoreGeometry(window_geometry) and self.restoreState(
-                dock_toolbar_state
-            )
-            if restored and terminal_state is not None:
-                restored = terminal.restoreState(terminal_state)
-            if not restored:
-                self.restoreGeometry(previous_geometry)
-                self.restoreState(previous_state)
-                terminal.restoreState(previous_terminal)
-                # Retain the active state and the user's original normal
-                # rectangle; restoreGeometry can clamp that rectangle.
-                if previous_window_state & (Qt.WindowMaximized | Qt.WindowFullScreen):
-                    self.setWindowState(Qt.WindowNoState)
-                    self.setGeometry(previous_normal_rectangle)
-                    self.setWindowState(previous_window_state)
-                else:
-                    self.setGeometry(previous_rectangle)
+            if not self._apply_stored_layout(stored):
                 logger.warning("Failed to restore layout %r.", name)
                 if self.toast_manager:
                     self.toast_manager.notify(
@@ -1232,6 +1219,37 @@ class MainWindow(FramelessWindow):
             return True
         finally:
             self.setUpdatesEnabled(updates_enabled)
+
+    def _apply_stored_layout(self, stored: StoredLayout) -> bool:
+        """Apply a layout; put the current one back if Qt rejects a part of it."""
+        terminal = self.panel_manager.python_terminal.dock_area
+        previous_geometry, previous_state = (
+            self.saveGeometry(),
+            self.saveState(),
+        )
+        previous_rectangle = self.geometry()
+        previous_window_state = self.windowState()
+        previous_normal_rectangle = self.normalGeometry()
+        previous_terminal = terminal.saveState()
+        restored = self.restoreGeometry(stored.geometry) and self.restoreState(
+            stored.state
+        )
+        if restored and stored.terminal_state is not None:
+            restored = terminal.restoreState(stored.terminal_state)
+        if restored:
+            return True
+        self.restoreGeometry(previous_geometry)
+        self.restoreState(previous_state)
+        terminal.restoreState(previous_terminal)
+        # Retain the active state and the user's original normal
+        # rectangle; restoreGeometry can clamp that rectangle.
+        if previous_window_state & (Qt.WindowMaximized | Qt.WindowFullScreen):
+            self.setWindowState(Qt.WindowNoState)
+            self.setGeometry(previous_normal_rectangle)
+            self.setWindowState(previous_window_state)
+        else:
+            self.setGeometry(previous_rectangle)
+        return False
 
     def reset_workspace_action(self) -> None:
         """Re-dock and re-size the panels of the active workspace."""
@@ -1286,7 +1304,12 @@ class MainWindow(FramelessWindow):
         """
         QDesktopServices.openUrl(QUrl(url))
 
-    def _show_workspace(self, name: str) -> None:
+    def show_workspace(self, name: str) -> None:
+        """Open a workspace unless it is already shown.
+
+        Args:
+            name: Workspace key.
+        """
         manager = self.panel_manager
         if manager.current_workspace != name and name in manager.workspaces:
             manager.activate_workspace(name)
@@ -1294,13 +1317,13 @@ class MainWindow(FramelessWindow):
     @Slot()
     def run_analysis_action(self) -> None:
         """Show the Analysis workspace and run the selected analysis (F5)."""
-        self._show_workspace("analysis")
+        self.show_workspace("analysis")
         self.panel_manager.analysis_panel.btnRun.click()
 
     @Slot()
     def run_optimize_action(self) -> None:
         """Show the Optimization workspace and start the optimizer (F6)."""
-        self._show_workspace("optimization")
+        self.show_workspace("optimization")
         self.panel_manager.optimization_panel.run_action.trigger()
 
     @Slot()
@@ -1309,7 +1332,7 @@ class MainWindow(FramelessWindow):
         panel = getattr(self.panel_manager, "tolerancing_panel", None)
         if panel is None:
             return
-        self._show_workspace("tolerancing")
+        self.show_workspace("tolerancing")
         panel.btnSensitivity.click()
 
     @Slot()
@@ -1474,8 +1497,8 @@ class MainWindow(FramelessWindow):
 
         # --- Analysis types ---
         if hasattr(self, "panel_manager") and self.panel_manager.analysis_panel:
-            ap = self.panel_manager.analysis_panel
-            for analysis_name in ap._analysis_class_map:
+            registry = self.connector.analysis_runner.get_analysis_registry()
+            for _, analysis_name, _ in registry:
                 reg.register(
                     PaletteCommand(
                         name=f"Run {analysis_name}",
@@ -1596,8 +1619,8 @@ class MainWindow(FramelessWindow):
         super().resizeEvent(event)
         if self.toast_manager:
             self.toast_manager.reposition()
-        if self.command_palette and self.command_palette._visible:
-            self.command_palette._reposition()
+        if self.command_palette:
+            self.command_palette.reposition()
         self._schedule_reclassify()
 
     def _resolve_window_size_class(self) -> SizeClass:
