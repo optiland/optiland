@@ -16,10 +16,10 @@ import logging
 import os
 import re
 from collections import defaultdict
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
-    QByteArray,
     QEasingCurve,
     QEvent,
     QPropertyAnimation,
@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDockWidget,
     QFileDialog,
-    QInputDialog,
     QLabel,
     QMenu,
     QMenuBar,
@@ -78,7 +77,8 @@ from .help import (
     install_help_tooltips,
     release_help_tooltips,
 )
-from .layout_store import LayoutStore, clean_layout_name
+from .layout_controller import LAYOUT_VERSION as LAYOUT_VERSION
+from .layout_controller import LayoutController
 from .optiland_connector import OptilandConnector
 from .panel_manager import PanelManager, default_window_size
 from .services import preferences as prefs
@@ -103,7 +103,7 @@ from .widgets.toast import ToastManager
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .layout_store import StoredLayout
+    from .layout_store import LayoutStore
 
 try:
     from .resources import resources_rc  # noqa: F401
@@ -113,10 +113,6 @@ except ImportError as e:
     _import_logging.getLogger(__name__).warning(
         "Could not import resources_rc.py: %s", e
     )
-
-# Bump when the dock arrangement changes incompatibly; saved workspace slots
-# from other versions are then ignored instead of restored.
-LAYOUT_VERSION = 3
 
 logger = logging.getLogger(__name__)
 
@@ -187,38 +183,6 @@ def _fit_rect(rectangle: QRect, available: QRect, minimum: QSize) -> QRect:
     x = max(available.left(), min(rectangle.x(), available.right() + 1 - width))
     y = max(available.top(), min(rectangle.y(), available.bottom() + 1 - height))
     return QRect(x, y, width, height)
-
-
-def _stored_layout_problem(
-    name: str, stored: StoredLayout | None
-) -> tuple[str, str] | None:
-    """Return why a layout cannot be restored, as message and severity.
-
-    Args:
-        name: Layout name, for the message.
-        stored: The layout read from the store.
-    """
-    if stored is None:
-        return f"No saved layout for {name}.", "info"
-    # Layouts saved before versioning have no version and stay restorable.
-    if stored.version not in (None, LAYOUT_VERSION):
-        # Dock arrangements from older releases no longer match the
-        # current panels; ignore them rather than restore a broken layout.
-        return (
-            f"{name} was saved with an older layout and was skipped. "
-            "Save it again to keep your arrangement.",
-            "info",
-        )
-    if not (
-        isinstance(stored.geometry, QByteArray)
-        and isinstance(stored.state, QByteArray)
-        and (
-            stored.terminal_state is None
-            or isinstance(stored.terminal_state, QByteArray)
-        )
-    ):
-        return f"Invalid layout data for {name}.", "warning"
-    return None
 
 
 class MainWindow(FramelessWindow):
@@ -590,7 +554,7 @@ class MainWindow(FramelessWindow):
         if not self._initial_narrow_check_done:
             self._initial_narrow_check_done = True
             self._connect_screen_signals()
-            self._fit_to_screen()
+            self.fit_to_screen()
             # The window now has its real size; re-classify if needed and
             # make dock proportions follow it.
             if not self.panel_manager.set_size_class(self._resolve_window_size_class()):
@@ -679,9 +643,9 @@ class MainWindow(FramelessWindow):
             am.get_actions("arrange_two_panes", "arrange_four_panes", "equalize_panes")
         )
         menu.addSeparator()
-        self._workspace_slot_menus = {}
+        self.workspace_slot_menus = {}
         for slot in (1, 2):
-            name = self._workspace_name(slot).replace("&", "&&")
+            name = self.layouts.slot_name(slot).replace("&", "&&")
             slot_menu = menu.addMenu(f"&{slot}: {name}")
             slot_menu.addActions(
                 am.get_actions(
@@ -690,7 +654,7 @@ class MainWindow(FramelessWindow):
                     f"rename_layout_{slot}",
                 )
             )
-            self._workspace_slot_menus[slot] = slot_menu
+            self.workspace_slot_menus[slot] = slot_menu
         menu.addSeparator()
         scripts = menu.addMenu("&Scripts Terminal")
         terminal = self.panel_manager.python_terminal
@@ -1047,209 +1011,56 @@ class MainWindow(FramelessWindow):
     # Named layouts
     # ------------------------------------------------------------------
 
+    @cached_property
+    def layouts(self) -> LayoutController:
+        """Saves and restores the named layouts."""
+        return LayoutController(self)
+
     @property
     def layout_store(self) -> LayoutStore:
         """The named-layout store backed by this window's settings."""
-        store = getattr(self, "_layout_store", None)
-        if store is None:
-            store = self._layout_store = LayoutStore(self.settings)
-            store.migrate_legacy_slots(LAYOUT_VERSION)
-        return store
-
-    def _workspace_name(self, slot_number: int) -> str:
-        return self.settings.value(
-            f"Layouts/Config{slot_number}Name", f"Workspace {slot_number}", type=str
-        )
-
-    def _refresh_workspace_actions(self) -> None:
-        self.action_manager.update_layout_actions()
-        for slot, menu in getattr(self, "_workspace_slot_menus", {}).items():
-            name = self._workspace_name(slot).replace("&", "&&")
-            menu.setTitle(f"&{slot}: {name}")
-        if getattr(self, "command_registry", None) is not None:
-            self._register_workspace_commands()
+        return self.layouts.store
 
     def named_layout_names(self) -> list[str]:
         """Return the names of the saved layouts."""
-        return self.layout_store.names()
+        return self.layouts.named_layout_names()
 
     def save_named_layout(self, name: str) -> bool:
-        """Save the current window and script-dock layout under *name*.
-
-        Args:
-            name: Layout name; an existing layout of that name is replaced.
-
-        Returns:
-            ``True`` if the layout was saved.
-        """
-        name = clean_layout_name(name)
-        if not name:
-            return False
-        self.layout_store.write(
-            name,
-            self.saveGeometry(),
-            self.saveState(),
-            self.panel_manager.python_terminal.dock_area.saveState(),
-            LAYOUT_VERSION,
-        )
-        self._refresh_workspace_actions()
-        if self.toast_manager:
-            self.toast_manager.notify(f"Layout saved \u2014 {name}", "success")
-        return True
+        """See :meth:`LayoutController.save_named_layout`."""
+        return self.layouts.save_named_layout(name)
 
     def prompt_save_named_layout(self) -> None:
         """Ask for a name and save the current layout under it."""
-        name, accepted = QInputDialog.getText(
-            self, "Save Layout", "Name for this layout:"
-        )
-        if accepted and name.strip():
-            self.save_named_layout(name)
+        self.layouts.prompt_save_named_layout()
 
     def load_named_layout(self, name: str) -> bool:
-        """Restore the layout saved as *name*, rolling back a failed restore.
-
-        Args:
-            name: Layout name.
-
-        Returns:
-            ``True`` if the layout was restored.
-        """
-        return self._restore_stored_layout(name)
+        """See :meth:`LayoutController.load_named_layout`."""
+        return self.layouts.load_named_layout(name)
 
     def prompt_rename_named_layout(self, name: str) -> None:
         """Ask for a new name for the layout *name* and rename it."""
-        new, accepted = QInputDialog.getText(
-            self, "Rename Layout", f"New name for {name}:", text=name
-        )
-        if accepted:
-            self.rename_named_layout(name, new)
+        self.layouts.prompt_rename_named_layout(name)
 
     def rename_named_layout(self, old: str, new: str) -> bool:
-        """Rename a saved layout (and the legacy slot name that points at it).
-
-        Args:
-            old: Existing layout name.
-            new: New name; must be non-empty and unused.
-
-        Returns:
-            ``True`` if the layout was renamed.
-        """
-        new = clean_layout_name(new)
-        if not new or not self.layout_store.rename(old, new):
-            return False
-        for slot in (1, 2):
-            if self._workspace_name(slot) == old:
-                self.settings.setValue(f"Layouts/Config{slot}Name", new)
-        self._refresh_workspace_actions()
-        return True
+        """See :meth:`LayoutController.rename_named_layout`."""
+        return self.layouts.rename_named_layout(old, new)
 
     def delete_named_layout(self, name: str) -> None:
         """Delete the saved layout *name*."""
-        self.layout_store.delete(name)
-        self._refresh_workspace_actions()
+        self.layouts.delete_named_layout(name)
 
     def rename_layout_slot(self, slot_number: int) -> None:
         """Rename one of the two original workspace layouts."""
-        if slot_number not in (1, 2):
-            raise ValueError(f"Unknown workspace slot: {slot_number}")
-        old = self._workspace_name(slot_number)
-        name, accepted = QInputDialog.getText(
-            self,
-            "Rename Workspace",
-            f"Name for workspace {slot_number}:",
-            text=old,
-        )
-        name = clean_layout_name(name) if accepted else ""
-        if name:
-            self.settings.setValue(f"Layouts/Config{slot_number}Name", name)
-            self.layout_store.rename(old, name)
-            self._refresh_workspace_actions()
+        self.layouts.rename_layout_slot(slot_number)
 
     def save_named_layout_slot(self, slot_number: int) -> None:
         """Save to a specific workspace without changing the alternating save slot."""
-        if slot_number not in (1, 2):
-            raise ValueError(f"Unknown workspace slot: {slot_number}")
-        self.save_named_layout(self._workspace_name(slot_number))
+        self.layouts.save_named_layout_slot(slot_number)
 
     @Slot()
-    def save_layout_slot(self):
-        target_slot = self.next_save_slot_index
-        self.save_named_layout_slot(target_slot)
-        self.next_save_slot_index = 2 if target_slot == 1 else 1
-        self.settings.setValue("Layouts/NextSaveSlot", self.next_save_slot_index)
-        self._refresh_workspace_actions()
-        logger.debug(
-            "Layout saved to slot %d. Next save will be slot %d.",
-            target_slot,
-            self.next_save_slot_index,
-        )
-
-    def _load_layout_from_slot(self, slot_number):
-        """Restore the layout the legacy workspace slot now stands for."""
-        if slot_number not in (1, 2):
-            raise ValueError(f"Unknown workspace slot: {slot_number}")
-        return self._restore_stored_layout(self._workspace_name(slot_number))
-
-    def _restore_stored_layout(self, name: str) -> bool:
-        """Restore outer and optional nested layout, rolling back failed restores."""
-        stored = self.layout_store.read(name)
-        problem = _stored_layout_problem(name, stored)
-        if problem is not None:
-            if self.toast_manager:
-                self.toast_manager.notify(*problem)
-            return False
-        updates_enabled = self.updatesEnabled()
-        self.setUpdatesEnabled(False)
-        try:
-            if not self._apply_stored_layout(stored):
-                logger.warning("Failed to restore layout %r.", name)
-                if self.toast_manager:
-                    self.toast_manager.notify(
-                        f"Could not restore {name}; the current workspace was kept.",
-                        "warning",
-                    )
-                return False
-            # A layout saved on a larger monitor must not leave the
-            # window taller or wider than this screen.
-            self._fit_to_screen()
-            if self.toast_manager:
-                self.toast_manager.notify(
-                    f"Workspace restored \u2014 {name}", "success"
-                )
-            return True
-        finally:
-            self.setUpdatesEnabled(updates_enabled)
-
-    def _apply_stored_layout(self, stored: StoredLayout) -> bool:
-        """Apply a layout; put the current one back if Qt rejects a part of it."""
-        terminal = self.panel_manager.python_terminal.dock_area
-        previous_geometry, previous_state = (
-            self.saveGeometry(),
-            self.saveState(),
-        )
-        previous_rectangle = self.geometry()
-        previous_window_state = self.windowState()
-        previous_normal_rectangle = self.normalGeometry()
-        previous_terminal = terminal.saveState()
-        restored = self.restoreGeometry(stored.geometry) and self.restoreState(
-            stored.state
-        )
-        if restored and stored.terminal_state is not None:
-            restored = terminal.restoreState(stored.terminal_state)
-        if restored:
-            return True
-        self.restoreGeometry(previous_geometry)
-        self.restoreState(previous_state)
-        terminal.restoreState(previous_terminal)
-        # Retain the active state and the user's original normal
-        # rectangle; restoreGeometry can clamp that rectangle.
-        if previous_window_state & (Qt.WindowMaximized | Qt.WindowFullScreen):
-            self.setWindowState(Qt.WindowNoState)
-            self.setGeometry(previous_normal_rectangle)
-            self.setWindowState(previous_window_state)
-        else:
-            self.setGeometry(previous_rectangle)
-        return False
+    def save_layout_slot(self) -> None:
+        """Save to the alternating workspace slot and advance it."""
+        self.layouts.save_layout_slot()
 
     def reset_workspace_action(self) -> None:
         """Re-dock and re-size the panels of the active workspace."""
@@ -1265,7 +1076,7 @@ class MainWindow(FramelessWindow):
         anchor = self.panel_manager.sidebar_content_widget.layout_button
         self.layout_popover.popup_above(anchor)
 
-    def _fit_to_screen(self) -> None:
+    def fit_to_screen(self) -> None:
         """Keep the normal window geometry inside the screen's available area.
 
         Maximized and full-screen windows are left to the window manager.
@@ -1284,13 +1095,13 @@ class MainWindow(FramelessWindow):
     def load_layout_1_slot(self) -> None:
         """Load the first workspace layout (the migrated legacy slot 1)."""
         logger.debug("Loading layout from slot 1.")
-        self._load_layout_from_slot(1)
+        self.layouts.load_layout_slot(1)
 
     @Slot()
     def load_layout_2_slot(self) -> None:
         """Load the second workspace layout (the migrated legacy slot 2)."""
         logger.debug("Loading layout from slot 2.")
-        self._load_layout_from_slot(2)
+        self.layouts.load_layout_slot(2)
 
     # ------------------------------------------------------------------
     # Run menu and help links
@@ -1492,7 +1303,7 @@ class MainWindow(FramelessWindow):
                 )
             )
 
-        self._register_workspace_commands()
+        self.register_workspace_commands()
         self._register_tolerancing_commands()
 
         # --- Analysis types ---
@@ -1557,7 +1368,7 @@ class MainWindow(FramelessWindow):
                 )
             )
 
-    def _register_workspace_commands(self) -> None:
+    def register_workspace_commands(self) -> None:
         """Refresh searchable names while keeping workspace command IDs stable."""
         reg, am = self.command_registry, self.action_manager
         for key, name, description in (
@@ -1590,7 +1401,7 @@ class MainWindow(FramelessWindow):
                 slot = 1 if key.endswith("_1") else 2 if key.endswith("_2") else None
                 keywords = []
                 if slot is not None:
-                    workspace_name = self._workspace_name(slot)
+                    workspace_name = self.layouts.slot_name(slot)
                     description = f"{description}: {workspace_name}"
                     keywords.append(workspace_name)
                 reg.register(

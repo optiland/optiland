@@ -203,7 +203,7 @@ def test_invalid_preset_and_slots_do_not_mutate_layout(workspace):
     for callback in (
         workspace.save_named_layout_slot,
         workspace.rename_layout_slot,
-        workspace._load_layout_from_slot,
+        workspace.layouts.load_layout_slot,
     ):
         with pytest.raises(ValueError, match="Unknown workspace slot"):
             callback(3)
@@ -295,7 +295,7 @@ def test_script_dock_identities_and_outer_inner_states_restore_repeatedly(
         terminal.editor_dock.show()
         terminal.console_dock.setFloating(True)
         qapp.processEvents()
-        assert workspace._load_layout_from_slot(1)
+        assert workspace.layouts.load_layout_slot(1)
         qapp.processEvents()
         assert topology(workspace, manager.all_docks) == outer
         assert (
@@ -321,7 +321,7 @@ def test_supported_old_outer_slot_restores_without_changing_nested_state(
     terminal.console_dock.setFloating(True)
     qapp.processEvents()
     inner = topology(terminal.dock_area, [terminal.editor_dock, terminal.console_dock])
-    assert workspace._load_layout_from_slot(2)
+    assert workspace.layouts.load_layout_slot(2)
     qapp.processEvents()
     assert manager.viewer_dock.isHidden()
     assert (
@@ -360,7 +360,7 @@ def test_failed_restore_keeps_working_outer_inner_state_and_geometry(
         workspace.settings.setValue(
             key, "wrong type" if failure == "type" else QByteArray(b"invalid")
         )
-    assert not workspace._load_layout_from_slot(1)
+    assert not workspace.layouts.load_layout_slot(1)
     qapp.processEvents()
     assert workspace.geometry() == geometry
     assert topology(workspace, workspace.panel_manager.all_docks) == outer
@@ -440,10 +440,10 @@ def test_restore_without_notifications_keeps_return_value(workspace, saved):
     if saved:
         workspace.save_named_layout_slot(1)
     workspace.toast_manager = None
-    assert workspace._load_layout_from_slot(1) is saved
+    assert workspace.layouts.load_layout_slot(1) is saved
     workspace.settings.setValue("layouts/named/Workspace 1/geometry", "invalid")
     workspace.settings.setValue("layouts/named/Workspace 1/state", QByteArray())
-    assert not workspace._load_layout_from_slot(1)
+    assert not workspace.layouts.load_layout_slot(1)
 
 
 def test_named_explicit_and_alternating_slots_update_actions_and_persist(
@@ -452,12 +452,12 @@ def test_named_explicit_and_alternating_slots_update_actions_and_persist(
     next_save = workspace.action_manager.get_action("save_layout")
     assert next_save.text() == "Save to Next Workspace (1)"
     monkeypatch.setattr(
-        "optiland_gui.main_window.QInputDialog.getText",
+        "optiland_gui.layout_controller.QInputDialog.getText",
         lambda *args, **kwargs: ("  Optical Review  ", True),
     )
     workspace.action_manager.get_action("rename_layout_1").trigger()
-    assert workspace._workspace_name(1) == "Optical Review"
-    assert workspace._workspace_slot_menus[1].title() == "&1: Optical Review"
+    assert workspace.layouts.slot_name(1) == "Optical Review"
+    assert workspace.workspace_slot_menus[1].title() == "&1: Optical Review"
     assert (
         workspace.action_manager.get_action("save_layout_1").text()
         == "Save to Optical Review"
@@ -491,12 +491,12 @@ def test_workspace_names_are_literal_menu_text_with_no_new_mnemonics(
     workspace, monkeypatch, name
 ):
     monkeypatch.setattr(
-        "optiland_gui.main_window.QInputDialog.getText", lambda *a, **k: (name, True)
+        "optiland_gui.layout_controller.QInputDialog.getText", lambda *a, **k: (name, True)
     )
     workspace.rename_layout_slot(1)
     escaped = name.replace("&", "&&")
-    assert workspace._workspace_name(1) == name
-    assert workspace._workspace_slot_menus[1].title() == f"&1: {escaped}"
+    assert workspace.layouts.slot_name(1) == name
+    assert workspace.workspace_slot_menus[1].title() == f"&1: {escaped}"
     action = workspace.action_manager.get_action("load_layout_1")
     assert action.text() == f"Restore {escaped}"
     assert action.toolTip() == f"Restore workspace 1: {name}"
@@ -514,9 +514,9 @@ def test_workspace_palette_tracks_literal_names_and_runs_existing_actions(
     workspace, monkeypatch
 ):
     workspace.command_registry = CommandRegistry()
-    workspace._register_workspace_commands()
+    workspace.register_workspace_commands()
     monkeypatch.setattr(
-        "optiland_gui.main_window.QInputDialog.getText",
+        "optiland_gui.layout_controller.QInputDialog.getText",
         lambda *a, **k: ("Ray & Fan", True),
     )
     workspace.rename_layout_slot(1)
@@ -545,7 +545,7 @@ def test_failed_restore_preserves_window_state_and_original_normal_geometry(
     workspace.settings.setValue(
         f"layouts/named/Workspace 1/{key}", QByteArray(b"invalid")
     )
-    assert not workspace._load_layout_from_slot(1)
+    assert not workspace.layouts.load_layout_slot(1)
     qapp.processEvents()
     assert workspace.windowState() == window_state
     workspace.showNormal()
@@ -558,10 +558,10 @@ def test_cancelled_or_blank_workspace_name_keeps_saved_name(
     workspace, monkeypatch, answer
 ):
     monkeypatch.setattr(
-        "optiland_gui.main_window.QInputDialog.getText", lambda *a, **k: answer
+        "optiland_gui.layout_controller.QInputDialog.getText", lambda *a, **k: answer
     )
     workspace.rename_layout_slot(1)
-    assert workspace._workspace_name(1) == "Workspace 1"
+    assert workspace.layouts.slot_name(1) == "Workspace 1"
 
 
 def test_workspace_menu_keyboard_and_nested_recovery_remain_accessible(qapp, workspace):
@@ -597,7 +597,7 @@ def test_initial_plot_is_requested_once_and_layout_recovery_never_recalculates(
     workspace.arrange_four_panes()
     workspace.equalize_panes()
     workspace.save_named_layout_slot(1)
-    assert workspace._load_layout_from_slot(1)
+    assert workspace.layouts.load_layout_slot(1)
     qapp.processEvents()
     assert panel.viewer2D.plot_optic.call_count == 1
     assert panel.viewer3D.render_optic.call_count == 1

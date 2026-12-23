@@ -42,7 +42,7 @@ def main_window(qapp, tmp_path_factory):
         )
         window = MainWindow()
         window.settings = QSettings(str(path), QSettings.Format.IniFormat)
-        window._layout_store = None
+        window.layouts._store = None
         window.show()
         qapp.processEvents()
         yield window
