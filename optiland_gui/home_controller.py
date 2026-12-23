@@ -85,7 +85,7 @@ class HomeController:
 
     def new_from_template(self, key: str) -> None:
         """Start a new design from template *key* (see ``TEMPLATES``)."""
-        if not self.window._confirm_discard_changes():
+        if not self.window.files.confirm_discard_changes():
             return
         classes = {k: cls for k, _label, cls in TEMPLATES}
         class_name = classes.get(key)
@@ -104,7 +104,7 @@ class HomeController:
 
     def open_path(self, path: str) -> None:
         """Open a recent file after confirming that unsaved work may go."""
-        if not self.window._confirm_discard_changes():
+        if not self.window.files.confirm_discard_changes():
             return
         self.window.connector.file_operations.request_load(path)
         self._to_design()
@@ -112,7 +112,7 @@ class HomeController:
     def open_sample(self, key: str) -> None:
         """Load the gallery sample ``module:Class``."""
         module, _, name = key.partition(":")
-        if self.window._load_sample_action(
+        if self.window.files.load_sample(
             getattr(importlib.import_module(module), name)
         ):
             self._to_design()
@@ -144,7 +144,7 @@ class HomeController:
     def restore_recovery(self) -> None:
         """Load the offered recovery snapshot as an unsaved, untitled design."""
         info = self._offered
-        if info is None or not self.window._confirm_discard_changes():
+        if info is None or not self.window.files.confirm_discard_changes():
             return
         from optiland_gui.services.recovery import restore_into
 

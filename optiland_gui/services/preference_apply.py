@@ -169,8 +169,8 @@ class PreferenceApplier(QObject):
         Returns:
             ``True`` if a new process was started.
         """
-        confirm = getattr(self._window, "_confirm_discard_changes", None)
-        if callable(confirm) and not confirm():
+        files = getattr(self._window, "files", None)
+        if files is not None and not files.confirm_discard_changes():
             return False
         main = sys.modules.get("__main__")
         spec = getattr(main, "__spec__", None)

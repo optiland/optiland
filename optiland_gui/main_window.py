@@ -44,7 +44,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDockWidget,
-    QFileDialog,
     QLabel,
     QMenu,
     QMenuBar,
@@ -69,6 +68,7 @@ from .config import (
     ORGANIZATION_NAME,
     THEME_DARK_PATH,
 )
+from .file_controller import FileController
 from .help import (
     ShortcutKeyFilter,
     ShortcutSheet,
@@ -792,146 +792,54 @@ class MainWindow(FramelessWindow):
         """Re-emit :attr:`opticChanged` to refresh all connected panels."""
         self.connector.opticChanged.emit()
 
+    # ------------------------------------------------------------------
+    # File actions
+    # ------------------------------------------------------------------
+
+    @cached_property
+    def files(self) -> FileController:
+        """Runs the file actions."""
+        return FileController(self, self._update_project_name_in_title_bar)
+
     @Slot()
     def new_system_action(self) -> None:
         """Slot for the *New System* action."""
-        if not self._confirm_discard_changes():
-            return
-        self.connector.new_system()
-        self._update_project_name_in_title_bar()
-        logger.debug("New System action triggered")
+        self.files.new()
 
     @Slot()
     def open_system_action(self) -> None:
         """Slot for the *Open System* action — shows a file chooser dialog."""
-        if not self._confirm_discard_changes():
-            return
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open Optiland System",
-            "",
-            "Optiland JSON Files (*.json);;Zemax Files (*.zmx);;All Files (*)",
-        )
-        if filepath:
-            self.connector.file_operations.request_load(filepath)
-            self._update_project_name_in_title_bar()
-            logger.debug("Open System action triggered: %s", filepath)
+        self.files.open()
 
     @Slot()
     def save_system_action(self) -> None:
         """Slot for the *Save System* action — saves to the current file path."""
-        current_path = self.connector.get_current_filepath()
-        if current_path:
-            self.connector.save_optic_to_file(current_path)
-            self.home_controller.after_save(current_path)
-            self._update_project_name_in_title_bar()
-            logger.debug("Save System action triggered: %s", current_path)
-        else:
-            self.save_system_as_action()
+        self.files.save()
 
     @Slot()
     def save_system_as_action(self) -> None:
         """Slot for *Save System As* — prompts for a file path."""
-        filepath, selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Save Optiland System As...",
-            "",
-            "Optiland JSON Files (*.json);;All Files (*)",
-        )
-        if filepath:
-            if (
-                not filepath.lower().endswith(".json")
-                and "(*.json)" in selected_filter.split(";;")[0]
-            ):
-                filepath += ".json"
-            self.connector.save_optic_to_file(filepath)
-            self.home_controller.after_save(filepath)
-            self._update_project_name_in_title_bar()
-            logger.debug("Save System As action triggered: %s", filepath)
-
-    def _confirm_discard_changes(self) -> bool:
-        """Offer to save unsaved changes before they are replaced or closed.
-
-        Returns:
-            ``True`` if the caller may go on (saved, discarded or nothing to
-            save), ``False`` if the user cancelled or the save did not finish.
-        """
-        if not self.connector.is_modified():
-            return True
-        path = self.connector.get_current_filepath()
-        name = os.path.basename(path) if path else "Untitled"
-        edits = self.connector.edits_since_save()
-        buttons = QMessageBox.StandardButton
-        reply = QMessageBox.question(
-            self,
-            "Unsaved changes",
-            f"Save changes to {name}?\n\n"
-            f"{edits} edit{'s' if edits != 1 else ''} since last save",
-            buttons.Save | buttons.Discard | buttons.Cancel,
-            buttons.Save,
-        )
-        if reply == buttons.Save:
-            self.save_system_action()
-            return not self.connector.is_modified()
-        return reply == buttons.Discard
+        self.files.save_as()
 
     @Slot()
-    def import_zemax_action(self):
+    def import_zemax_action(self) -> None:
         """Show a file dialog and import a Zemax .zmx file."""
-        if not self._confirm_discard_changes():
-            return
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import Zemax File",
-            "",
-            "Zemax Files (*.zmx);;All Files (*)",
-        )
-        if filepath:
-            self.connector.file_operations.request_load(filepath, "zemax")
-            self._update_project_name_in_title_bar()
+        self.files.import_zemax()
 
     @Slot()
-    def import_codev_action(self):
+    def import_codev_action(self) -> None:
         """Show a file dialog and import a CODE V .seq file."""
-        if not self._confirm_discard_changes():
-            return
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import CODE V File",
-            "",
-            "CODE V Files (*.seq);;All Files (*)",
-        )
-        if filepath:
-            self.connector.file_operations.request_load(filepath, "codev")
-            self._update_project_name_in_title_bar()
+        self.files.import_codev()
 
     @Slot()
-    def export_zemax_action(self):
+    def export_zemax_action(self) -> None:
         """Show a file dialog and export the current system as a Zemax .zmx file."""
-        filepath, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export to Zemax",
-            "",
-            "Zemax Files (*.zmx);;All Files (*)",
-        )
-        if filepath:
-            if not filepath.lower().endswith(".zmx"):
-                filepath += ".zmx"
-            self.connector.export_zemax(filepath)
+        self.files.export_zemax()
 
     @Slot()
-    def export_codev_action(self):
+    def export_codev_action(self) -> None:
         """Show a file dialog and export the current system as a CODE V .seq file."""
-        filepath, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export to CODE V",
-            "",
-            "CODE V Files (*.seq);;All Files (*)",
-        )
-        if filepath:
-            if not filepath.lower().endswith(".seq"):
-                filepath += ".seq"
-            self.connector.export_codev(filepath)
+        self.files.export_codev()
 
     @Slot()
     def export_tolerance_report_action(self) -> None:
@@ -1160,7 +1068,7 @@ class MainWindow(FramelessWindow):
             event.ignore()
             if (
                 not getattr(self, "_calculation_shutdown_requested", False)
-                and self._confirm_discard_changes()
+                and self.files.confirm_discard_changes()
             ):
                 self._calculation_shutdown_requested = True
                 lanes = [self.connector.calculation_jobs]
@@ -1241,7 +1149,7 @@ class MainWindow(FramelessWindow):
             for optic_class in sorted(classes, key=lambda c: c.__name__):
                 action = QAction(_display_name(optic_class), self)
                 action.triggered.connect(
-                    lambda checked=False, cls=optic_class: self._load_sample_action(cls)
+                    lambda checked=False, cls=optic_class: self.files.load_sample(cls)
                 )
                 submenu.addAction(action)
 
@@ -1484,31 +1392,6 @@ class MainWindow(FramelessWindow):
             self._reclassify_timer.start()
             return
         self.reapply_size_class()
-
-    def _load_sample_action(self, optic_class: type[Optic]) -> bool:
-        """Instantiate and load the selected sample class.
-
-        Args:
-            optic_class: The sample :class:`~optiland.optic.Optic` subclass to load.
-
-        Returns:
-            ``True`` if the sample was loaded, ``False`` if cancelled or failed.
-        """
-        if not self._confirm_discard_changes():
-            return False
-        try:
-            optic_instance = optic_class()
-            self.connector.load_optic_from_object(optic_instance)
-            print(f"Loaded sample: {optic_class.__name__}")
-            return True
-
-        except Exception as e:
-            msg = f"Could not load sample '{optic_class.__name__}': {e}"
-            if self.toast_manager:
-                self.toast_manager.notify(msg, "error")
-            else:
-                QMessageBox.critical(self, "Sample Load Error", msg)
-            return False
 
     @Slot(str, str)
     def _resolve_file_candidate(self, identifier, path):
