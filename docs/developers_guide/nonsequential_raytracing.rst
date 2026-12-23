@@ -471,6 +471,9 @@ gradients flow (see :mod:`optiland.nonsequential.bsdf.lambertian`; its
 ``transmissive_fraction`` parameter is the reference implementation of a
 detached branch draw with an attached weight). Implement ``reflectance()``
 for the total hemispherical reflectance used by flux bookkeeping.
+``sample()`` gets the directions in which the rays arrive, before the Fresnel branch.
+A transmissive lobe that should follow the refracted ray sets
+``uses_refracted_dirs = True`` and takes the keyword argument ``refracted_dirs``.
 
 **Add a detector.** Subclass :class:`~optiland.nonsequential.detectors.BaseDetector`,
 accumulate via the splat helpers, support the ``absorb`` flag, and expose a
