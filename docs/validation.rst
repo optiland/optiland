@@ -107,12 +107,6 @@ OpticStudio is closed. Measured again, the largest difference is 0.005.
 
    * - Item
      - Status
-   * - Gradient-index tracing is less accurate than the rest: about
-       1 × 10\ :sup:`-5` mm at the default step size
-     - Known cause. The last partial step onto the next surface is a straight
-       line, so the error is bounded by the square of ``step_size``, not by its
-       fourth power. Use a smaller ``step_size`` in ``GRINPropagation`` if this
-       matters to you
    * - Aspheric and freeform surfaces added with ``surfaces.add`` are intersected
        to 1 × 10\ :sup:`-6` mm by default, not to double precision
      - Known cause: the default ``tol`` of these surface types. On the test

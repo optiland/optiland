@@ -47,8 +47,8 @@ Real rays
      - 1.1 × 10\ :sup:`-16`
    * - Axial gradient n = 1.5 + 0.02 z: height after 10 mm
      - **Closed form.** n sin θ is conserved; elementary integral
-     - 3 × 10\ :sup:`-5` mm: the last partial step (up to 0.1 mm) is a straight chord
-     - 1 × 10\ :sup:`-5` mm
+     - 1 × 10\ :sup:`-11` mm: fourth-order integration error at a step of 0.1 mm, and round-off
+     - 1.2 × 10\ :sup:`-13` mm
    * - Cooke triplet, skew rays at 14°: position, direction and optical path
      - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``
      - 1 × 10\ :sup:`-12` mm: float64 round-off

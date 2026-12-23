@@ -222,13 +222,11 @@ def grating_equation():
     kind="exact",
     quantity="Axial gradient n = 1.5 + 0.02 z: height after 10 mm",
     source="n sin θ is conserved; elementary integral",
-    tolerance=3e-5,
-    why="the last partial step (up to 0.1 mm) is a straight chord",
+    tolerance=1e-11,
+    why="fourth-order integration error at a step of 0.1 mm, and round-off",
     unit="mm",
 )
 def axial_gradient():
-    # A chord of length h departs from a path of curvature K by up to K h^2 / 2.
-    # Here K <= slope * sin(theta) / n = 0.0057 per mm, which gives 2.9e-5 mm.
     n0, slope, length = 1.5, 0.02, 10.0
     medium = GradientMaterial(n0=n0, nz1=slope, propagation_model=GRINPropagation(0.1))
     optic = build([{"thickness": length, "material": medium}])
