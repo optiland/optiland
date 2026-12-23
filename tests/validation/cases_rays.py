@@ -368,11 +368,12 @@ def hubble_astigmatic_foci():
 # Aspheric, toroidal and freeform surfaces, and tilts: a single lens whose first
 # surface is the one under test. The coefficients bend rays strongly, but follow
 # no real design. The Newton tolerance of the surfaces is 1e-13 mm, so that it
-# does not limit the comparison. The default of 1e-6 mm does: with it, the
-# optical paths here are wrong by up to 6e-7 mm.
+# does not limit the comparison. test_default_surface_tolerance runs the same
+# lenses with the default tolerance.
 # ---------------------------------------------------------------------------
 
 GLASS = 1.6
+SOLVER = {"tol": 1e-13}
 # Skew rays, up to 13 mm off axis and 7 degrees in angle.
 LENS_STARTS = [(x, y, -5.0) for x in (-9.0, -2.0, 6.0) for y in (-8.0, 1.0, 10.0)]
 LENS_DIRECTION = (0.05, -0.1, 1.0)
@@ -383,7 +384,7 @@ def _lens_rays(front, sag, placement=None):
     placement = placement or {}
     optic = build(
         [
-            {"z": 0.0, "material": GLASS, "tol": 1e-13, **front, **placement},
+            {"z": 0.0, "material": GLASS, **SOLVER, **front, **placement},
             {"z": 6.0, "radius": -80.0},
         ]
     )
