@@ -35,11 +35,16 @@ __all__ = ["SagErrorGeometry"]
 
 
 class _Points:
-    """The points at which ``surface_normal(rays)`` of a base is evaluated."""
+    """The points at which ``surface_normal(rays)`` of a base is evaluated.
 
-    def __init__(self, x: Any, y: Any) -> None:
+    z is only needed for a base whose ``surface_normal`` reads it, such as
+    ``StandardGeometry``.
+    """
+
+    def __init__(self, x: Any, y: Any, z: Any = None) -> None:
         self.x = x
         self.y = y
+        self.z = z
 
 
 class _BaseIntersectionSeed(StandardGeometry):
@@ -219,7 +224,7 @@ class SagErrorGeometry(NewtonRaphsonGeometry, _BaseIntersectionSeed):
     def _surface_normal(self, x, y):
         """Return the unit normal from the sum of the base and Zernike slopes."""
         if self._is_zero:
-            return self.base.surface_normal(_Points(x, y))
+            return self.base.surface_normal(_Points(x, y, self.base.sag(x, y)))
         fx, fy = self._base_slopes(x, y)
         zx, zy = self._zernike._slopes_from_tables(self._zernike_tables(x, y))
         fx, fy = fx + zx, fy + zy
