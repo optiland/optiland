@@ -65,6 +65,14 @@ def test_min_margin_violated(set_test_backend):
     assert report.worst is result
 
 
+def test_worst_of_a_passing_lens_is_not_its_field_of_view(set_test_backend):
+    report = cooke_spec().evaluate(CookeTriplet())
+    assert report.passed
+    assert report.worst.requirement.metric != "hfov_deg"
+    narrow = LensSpec(efl=50, fno=5, hfov=30).evaluate(CookeTriplet())
+    assert narrow.worst.requirement.metric == "hfov_deg"
+
+
 def test_range_margin_scales_with_half_width(set_test_backend):
     result = last(cooke_spec().require("ttl_mm", min=ttl() - 1, max=ttl() + 3))
     assert result.margin == pytest.approx(1.0)

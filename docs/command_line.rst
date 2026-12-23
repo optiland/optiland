@@ -89,7 +89,7 @@ frequency in cycles/mm. Judging the Cooke triplet sample, saved as
    | Back focal distance          |  at least 40 mm |  42.21 mm | +2.21 mm | -                                   | PASS     |
    | RMS spot radius              |   at most 20 um |  16.79 um | +3.21 um | field (0, 0.7), 0.55 um             | PASS     |
    | Maximum distortion           |   at most 0.5 % | 0.06202 % | +0.438 % | field (0, 1), 0.55 um               | PASS     |
-   | MTF at 50 cycles/mm, 0.55 um |    at least 0.3 |   0.06176 |   -0.238 | field (0, 0.7), 0.55 um, tangential | FAIL     |
+   | MTF at 50 cycles/mm, 0.55 um |    at least 0.3 |   0.06031 |    -0.24 | field (0, 0.7), 0.55 um, tangential | FAIL     |
    +------------------------------+-----------------+-----------+----------+-------------------------------------+----------+
    Evaluated at fields (Hx, Hy) (0, 0), (0, 0.7), (0, 1) and wavelengths 0.48, 0.55, 0.65 um.
 

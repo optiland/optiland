@@ -8,11 +8,13 @@ import pytest
 import optiland.backend as be
 from optiland.analysis import Distortion, LateralColor, RelativeIllumination
 from optiland.design import Metric, MetricRegistry, Sample, metric_registry
+from optiland.distribution import UniformDistribution
 from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.optimization.operand.operand import operand_registry
 from optiland.physical_apertures import RadialAperture
 from optiland.samples.objectives import CookeTriplet
+from optiland.wavefront import Wavefront
 
 NAMES = [
     "efl_mm",
@@ -163,20 +165,62 @@ def test_rms_wavefront_against_operand(set_test_backend):
 
 
 def test_mtf_against_fft_mtf_on_both_azimuths(set_test_backend):
+    # At the frequencies where FFTMTF has a sample, the metric returns it.
     lens = CookeTriplet()
-    samples = measure("mtf", lens, frequency=50.0)
     source = FFTMTF(lens, wavelength=0.55, num_rays=128)
-    assert len(samples) == 6
     for k in range(3):
-        tangential, sagittal = samples[2 * k], samples[2 * k + 1]
-        assert (tangential.detail, sagittal.detail) == ("tangential", "sagittal")
-        for sample, freq, curve in (
-            (tangential, source.freq_tang[k], source.mtf[k][0]),
-            (sagittal, source.freq_sag[k], source.mtf[k][1]),
+        for azimuth, steps, curve in (
+            ("tangential", source.freq_tang[k], source.mtf[k][0]),
+            ("sagittal", source.freq_sag[k], source.mtf[k][1]),
         ):
-            expected = np.interp(50.0, be.to_numpy(freq), be.to_numpy(curve))
-            assert sample.value == pytest.approx(expected, abs=1e-9)
-            assert sample.wavelength == 0.55
+            for index in (3, 9):
+                frequency = float(be.to_numpy(steps)[index])
+                samples = measure("mtf", lens, frequency=frequency)
+                sample = samples[2 * k + (azimuth == "sagittal")]
+                assert len(samples) == 6
+                assert sample.detail == azimuth
+                assert sample.wavelength == 0.55
+                expected = float(be.to_numpy(curve)[index])
+                assert sample.value == pytest.approx(expected, abs=1e-6)
+
+
+def blurred_triplet(scale):
+    lens = CookeTriplet()
+    lens.updater.set_radius(lens.surfaces.radii[1] * scale, 1)
+    return lens
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.004, 1.01, 1.03])
+def test_mtf_of_a_blurred_lens(set_test_backend, scale):
+    # On axis, near kinks of the contrast curve and beyond what the default
+    # sampling resolves. The reference is the overlap of two shifted pupils,
+    # from a dense trace. Interpolating FFTMTF is off by up to 0.2 here.
+    lens = blurred_triplet(scale)
+    samples = 400
+    axis = (np.arange(samples) + 0.5) / samples * 2 - 1
+    x, y = (v.ravel() for v in np.meshgrid(axis, axis))
+    slope = abs(float(be.to_numpy(lens.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55).M)[0]))
+
+    for frequency in (7.0, 10.0, 20.0):
+        shift = frequency * 0.55e-3 / (2 * slope)
+        inside = np.hypot(x, np.abs(y) + shift) <= 1
+
+        def opd(height, inside=inside):
+            pupil = UniformDistribution()
+            pupil.x, pupil.y = be.array(x[inside]), be.array(height)
+            wavefront = Wavefront(lens, [(0.0, 0.0)], [0.55], 1, pupil)
+            return be.to_numpy(wavefront.get_data((0.0, 0.0), 0.55).opd)
+
+        phase = 2 * np.pi * (opd(y[inside] + shift) - opd(y[inside] - shift))
+        total = np.count_nonzero(np.hypot(x, y) <= 1)
+        expected = abs(np.exp(1j * phase).sum()) / total
+        measured = measure("mtf", lens, frequency=frequency)[0].value
+        assert measured == pytest.approx(expected, abs=0.01)
+
+
+def test_mtf_of_a_hopeless_blur_is_not_a_number_made_up(set_test_backend):
+    with pytest.raises(ValueError, match="too blurred"):
+        measure("mtf", blurred_triplet(1.2), frequency=10.0)
 
 
 @pytest.mark.parametrize("frequency", [400.0, 5000.0])

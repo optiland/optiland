@@ -43,6 +43,10 @@ if TYPE_CHECKING:
 # the pupil rim, where total internal reflection and missed surfaces start.
 _CHECK_RINGS = 12
 
+# How the MTF metric notices, and cures, a pupil sampled too coarsely.
+_MIN_CENTRAL_ENERGY = 0.5
+_MTF_REFINEMENTS = 2
+
 _FAILED = "rays fail to trace (total internal reflection or a missed surface)"
 _DARK = "no ray reaches the image"
 
@@ -320,13 +324,50 @@ def _rms_wavefront(
     return _per_field(optic, wavelength, value)
 
 
-def _mtf_at(source: Any, frequency: float, steps: Any, curve: Any) -> float:
-    """Interpolate one MTF curve; nothing passes the pupil above the cutoff."""
-    frequencies = _array(steps)
-    cutoff = frequencies[1] * (source.num_rays - 1)
-    if frequency >= min(cutoff, frequencies[-1]):
-        return 0.0
-    return float(np.interp(frequency, frequencies, _array(curve)))
+def _spills(psf: np.ndarray) -> bool:
+    """Whether a point spread function is too wide for its window.
+
+    The pupil is then sampled too coarsely, the pattern wraps around, and the
+    MTF is wrong. Energy that is spread evenly puts 75 % outside the central
+    half of the window. The MTF is still right to 0.01 at 60 %.
+    """
+    quarter = len(psf) // 4
+    inner = psf[quarter:-quarter, quarter:-quarter]
+    return bool(inner.sum() < _MIN_CENTRAL_ENERGY * psf.sum())
+
+
+def _resolved_fft_mtf(optic: Optic, wavelength: float, num_rays: int) -> Any:
+    """The FFT MTF of all fields, sampled finely enough for a blurred lens.
+
+    Raises:
+        ValueError: If the blur is too large for the finest sampling tried.
+    """
+    source = FFTMTF(optic, wavelength=wavelength, num_rays=num_rays)
+    for refinement in range(_MTF_REFINEMENTS + 1):
+        if refinement:
+            source = FFTMTF(
+                optic,
+                wavelength=wavelength,
+                num_rays=2 * source.num_rays,
+                grid_size=2 * source.grid_size,
+            )
+        if not any(_spills(_array(psf)) for psf in source.psf):
+            return source
+    raise ValueError("the image is too blurred to calculate an MTF")
+
+
+def _mtf_at(source: Any, frequency: float, steps: Any, line: np.ndarray) -> float:
+    """The MTF at exactly this frequency, from a line spread function.
+
+    ``source.mtf`` holds it only at multiples of one frequency step. A contrast
+    curve has kinks where it touches zero, so interpolating it is not safe.
+    """
+    step = float(_array(steps)[1])
+    if frequency >= step * (source.num_rays - 1):
+        return 0.0  # Above the cutoff.
+    position = np.arange(len(line)) - len(line) // 2
+    phase = 2 * np.pi * frequency / step * position / len(line)
+    return float(min(1.0, abs(np.exp(-1j * phase) @ line) / line.sum()))
 
 
 def _mtf(
@@ -348,14 +389,15 @@ def _mtf(
             continue
         source = _cached(
             ("fftmtf", id(optic), wave, num_rays),
-            lambda wave=wave: FFTMTF(optic, wavelength=wave, num_rays=num_rays),
+            lambda wave=wave: _resolved_fft_mtf(optic, wave, num_rays),
         )
         for k, field in enumerate(fields):
-            for azimuth, steps, curve in (
-                ("tangential", source.freq_tang[k], source.mtf[k][0]),
-                ("sagittal", source.freq_sag[k], source.mtf[k][1]),
+            psf = _array(source.psf[k])
+            for azimuth, steps, line in (
+                ("tangential", source.freq_tang[k], psf.sum(axis=1)),
+                ("sagittal", source.freq_sag[k], psf.sum(axis=0)),
             ):
-                value = _mtf_at(source, frequency, steps, curve)
+                value = _mtf_at(source, frequency, steps, line)
                 samples.append(Sample(value, field, wave, azimuth))
     return samples
 

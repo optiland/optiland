@@ -136,9 +136,18 @@ class SpecReport(Sequence):
 
     @property
     def worst(self) -> RequirementResult:
-        """The first ERROR, else the result with the smallest relative margin."""
+        """The first ERROR, else the result with the smallest relative margin.
+
+        The field of view counts only if it does not pass. A lens evaluated at
+        the requested field has no margin there, which says nothing about it.
+        """
+        candidates = [
+            r
+            for r in self
+            if r.status is not Status.PASS or r.requirement.metric != "hfov_deg"
+        ]
         return min(
-            self,
+            candidates,
             key=lambda r: (r.status is not Status.ERROR, r.relative_margin or 0.0),
         )
 
