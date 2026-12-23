@@ -1005,7 +1005,7 @@
   "optiland_gui/analysis_panel.py": {
    "BLE001": 4,
    "PLR0913": 1,
-   "SLF001": 8,
+   "SLF001": 5,
    "lines": 2142
   },
   "optiland_gui/analysis_panel.py::AnalysisPanel": {
@@ -1079,12 +1079,10 @@
    "PLC0415": 2
   },
   "optiland_gui/optiland_connector.py": {
-   "PLC0415": 1,
-   "SLF001": 2,
-   "lines": 957
+   "lines": 806
   },
   "optiland_gui/optiland_connector.py::OptilandConnector": {
-   "lines": 905
+   "lines": 763
   },
   "optiland_gui/optimization_panel.py": {
    "PLC0415": 3,
@@ -1159,8 +1157,7 @@
   "optiland_gui/services/file_service.py": {
    "BLE001": 5,
    "PLC0415": 4,
-   "PLR0913": 1,
-   "SLF001": 10
+   "PLR0913": 1
   },
   "optiland_gui/services/file_tasks.py": {
    "PLC0415": 2
@@ -1179,8 +1176,7 @@
    "BLE001": 2
   },
   "optiland_gui/services/history_service.py": {
-   "BLE001": 3,
-   "SLF001": 6
+   "BLE001": 3
   },
   "optiland_gui/services/job_records.py": {
    "PLC0415": 4
@@ -1216,11 +1212,10 @@
    "BLE001": 4,
    "C901": 1,
    "PLC0415": 4,
-   "SLF001": 7,
-   "lines": 811
+   "lines": 803
   },
   "optiland_gui/services/materials_service.py::MaterialsService": {
-   "lines": 726
+   "lines": 724
   },
   "optiland_gui/services/operand_preview_worker.py": {
    "BLE001": 1
@@ -1235,7 +1230,6 @@
   "optiland_gui/services/optimization_service.py": {
    "BLE001": 9,
    "PLC0415": 10,
-   "SLF001": 8,
    "lines": 1192
   },
   "optiland_gui/services/optimization_service.py::OptimizationService": {
@@ -1251,7 +1245,7 @@
   "optiland_gui/services/recovery.py": {
    "BLE001": 1,
    "PLC0415": 3,
-   "SLF001": 4
+   "SLF001": 2
   },
   "optiland_gui/services/surface_parameters.py": {
    "BLE001": 4
@@ -1259,14 +1253,13 @@
   "optiland_gui/services/surface_service.py": {
    "BLE001": 7,
    "PLC0415": 8,
-   "SLF001": 63,
-   "lines": 988
+   "lines": 986
   },
   "optiland_gui/services/surface_service.py::SurfaceService": {
-   "lines": 933
+   "lines": 926
   },
   "optiland_gui/services/system_service.py": {
-   "SLF001": 5
+   "SLF001": 1
   },
   "optiland_gui/services/thumbnails.py": {
    "BLE001": 6,
