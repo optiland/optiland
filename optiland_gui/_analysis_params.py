@@ -1,4 +1,7 @@
-"""Normalization of analysis constructor parameters for the settings form."""
+"""Parameters of an analysis: which ones it has, and how their text is parsed.
+
+Nothing here uses a widget. ``AnalysisSettingsForm`` turns the result into one.
+"""
 
 from __future__ import annotations
 
@@ -104,13 +107,18 @@ def apply_param_overrides(
     return override(annotation, default_value)
 
 
-def prepare_param_details(param_name, param_info, default_override=None):
-    """Prepares the label, default value, and annotation for a parameter."""
-    label_text = param_name.replace("_", " ").title() + ":"
-    default_value = (
-        default_override if default_override is not None else param_info.get("default")
-    )
+def prepare_param_details(param_name: str, param_info: dict) -> tuple[str, Any, Any]:
+    """Return the label, default value and annotation of a parameter.
 
+    Args:
+        param_name: Constructor or view parameter name.
+        param_info: Its entry from :func:`get_analysis_params`.
+
+    Returns:
+        The label text, the default value and the resolved annotation.
+    """
+    label_text = param_name.replace("_", " ").title() + ":"
+    default_value = param_info.get("default")
     annotation = resolve_annotation(param_info.get("annotation"), default_value)
     annotation, default_value = apply_param_overrides(
         param_name, annotation, default_value
@@ -118,8 +126,25 @@ def prepare_param_details(param_name, param_info, default_override=None):
     return label_text, default_value, annotation
 
 
-def get_analysis_params(analysis_class):
-    """Gets constructor and view parameters for a given analysis class."""
+#: Parameters of ``view`` that the form offers, with their type and default.
+VIEW_PARAMS = {
+    "add_airy_disk": (bool, False),
+    "cmap": (str, "inferno"),
+    "normalize": (bool, True),
+    "cross_section": (str, ""),
+}
+
+
+def get_analysis_params(analysis_class: type) -> tuple[dict, dict]:
+    """Return the parameters of an analysis that the settings form offers.
+
+    Args:
+        analysis_class: The analysis class to inspect.
+
+    Returns:
+        The constructor parameters and the ``view`` parameters. Each maps a name
+        to a dict with ``"default"`` and ``"annotation"``.
+    """
     try:
         module = inspect.getmodule(analysis_class)
         resolved_hints = get_type_hints(
@@ -139,39 +164,36 @@ def get_analysis_params(analysis_class):
     view_params = {}
     if hasattr(analysis_class, "view") and callable(analysis_class.view):
         view_sig = inspect.signature(analysis_class.view)
-        view_arg_defaults = {
-            "add_airy_disk": (bool, False),
-            "cmap": (str, "inferno"),
-            "normalize": (bool, True),
-            "cross_section": (str, ""),
-        }
-        for arg, (arg_type, default) in view_arg_defaults.items():
+        for arg, (arg_type, default) in VIEW_PARAMS.items():
             if arg in view_sig.parameters and arg not in init_params:
                 view_params[arg] = {"default": default, "annotation": arg_type}
 
     return init_params, view_params
 
 
-def parse_tuple_str(s, expected_type=float, expected_len=2):
-    if not s or not isinstance(s, str):
-        return None
+#: Parameters typed as ``x, y`` text, with the type of the two numbers.
+PAIR_PARAMS = {"field": float, "pupil": float, "res": int, "px_size": int}
+
+
+def _parse_pair(text: str, kind: type) -> tuple | None:
+    """Return the two comma-separated numbers in *text*, or ``None``."""
     try:
-        parts = tuple(map(expected_type, s.split(",")))
-        return parts if len(parts) == expected_len else None
-    except (ValueError, TypeError):
+        parts = tuple(map(kind, text.split(",")))
+    except ValueError:
         return None
+    return parts if len(parts) == 2 else None
 
 
-def parse_max_freq(text):
-    """Parses an integer frequency, keeping the text when it is not one."""
+def _parse_max_freq(text: str) -> int | str:
+    """Parse a whole number; keep a keyword such as ``cutoff`` as text."""
     try:
         return int(text)
-    except (ValueError, TypeError):
-        return text  # Return text on failure
+    except ValueError:
+        return text
 
 
-def parse_cross_section(text):
-    """Parses a cross-section string (e.g., 'cross-x, 128')."""
+def _parse_cross_section(text: str) -> tuple[str, int] | str:
+    """Parse text such as ``cross-x, 128``; keep any other text as it is."""
     parts = [p.strip() for p in text.split(",")]
     if len(parts) == 2 and parts[0].lower() in ["cross-x", "cross-y"]:
         try:
@@ -179,3 +201,48 @@ def parse_cross_section(text):
         except ValueError:
             pass  # Fall through to return the original text
     return text
+
+
+#: How to read the other parameters whose text is not used as it is.
+_TEXT_PARSERS = {"max_freq": _parse_max_freq, "cross_section": _parse_cross_section}
+
+
+def parse_param_text(param_name: str, text: str) -> Any:
+    """Return the parameter value that the user typed as text.
+
+    Args:
+        param_name: Constructor or view parameter name.
+        text: The text of the input.
+
+    Returns:
+        The value, or ``None`` for empty text and for an invalid pair.
+    """
+    text = text.strip()
+    if not text:
+        return None
+    if param_name in PAIR_PARAMS:
+        return _parse_pair(text, PAIR_PARAMS[param_name])
+    parse = _TEXT_PARSERS.get(param_name)
+    return text if parse is None else parse(text)
+
+
+def pair_text_error(param_name: str, text: str) -> str | None:
+    """Return why *text* is no valid value of a pair parameter.
+
+    Args:
+        param_name: A key of :data:`PAIR_PARAMS`.
+        text: The text of the input.
+
+    Returns:
+        The error message, or ``None`` when the text is valid.
+    """
+    pair = parse_param_text(param_name, text)
+    if pair is None:
+        return f"Invalid '{param_name}'. Expected 'x, y' format."
+
+    # Range check for normalized coords
+    if param_name in ["field", "pupil"]:
+        for v in pair:
+            if not (-1.0001 <= v <= 1.0001):
+                return f"'{param_name}' coord {v} outside [-1, 1]."
+    return None

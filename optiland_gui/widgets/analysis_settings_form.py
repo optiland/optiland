@@ -9,7 +9,6 @@ from __future__ import annotations
 import ast
 import copy
 from enum import Enum
-from functools import partial
 from typing import Literal, get_args, get_origin
 
 from PySide6.QtCore import QRegularExpression, Signal
@@ -28,10 +27,11 @@ from PySide6.QtWidgets import (
 )
 
 from .._analysis_params import (
+    PAIR_PARAMS,
+    VIEW_PARAMS,
     get_analysis_params,
-    parse_cross_section,
-    parse_max_freq,
-    parse_tuple_str,
+    pair_text_error,
+    parse_param_text,
     prepare_param_details,
 )
 from .spinbox_hit_areas import DoubleSpinBox, SpinBox
@@ -222,38 +222,6 @@ def _get_data_value_from_combobox(widget, param_name):
     return value[0] if param_name == "wavelength" and is_single else value
 
 
-def _get_value_from_lineedit(widget, param_name):
-    """Extracts and parses the value from a QLineEdit."""
-    text = widget.text().strip()
-    if not text:
-        return None
-    parsers = {
-        "max_freq": parse_max_freq,
-        "field": partial(parse_tuple_str, expected_type=float, expected_len=2),
-        "pupil": partial(parse_tuple_str, expected_type=float, expected_len=2),
-        "res": partial(parse_tuple_str, expected_type=int, expected_len=2),
-        "px_size": partial(parse_tuple_str, expected_type=int, expected_len=2),
-        "cross_section": parse_cross_section,
-    }
-    parser = parsers.get(param_name)
-    return text if parser is None else parser(text)
-
-
-def _tuple_input_error(param_name, widget):
-    """Returns the error message for a tuple input, or None when valid."""
-    # Check tuple logic (field, pupil, res, etc.)
-    val = _get_value_from_lineedit(widget, param_name)
-    if val is None:
-        return f"Invalid '{param_name}'. Expected 'x, y' format."
-
-    # Range check for normalized coords
-    if param_name in ["field", "pupil"]:
-        for v in val:
-            if not (-1.0001 <= v <= 1.0001):
-                return f"'{param_name}' coord {v} outside [-1, 1]."
-    return None
-
-
 #: Widget types and the signal that reports a user edit of each.
 _EDIT_SIGNALS = (
     ((QSpinBox, QDoubleSpinBox), "valueChanged"),
@@ -359,15 +327,13 @@ class AnalysisSettingsForm(QWidget):
             widget = _create_tuple_line_edit(default_value)
         return widget
 
-    def _add_setting_widget(
-        self, param_name: str, param_info: dict, default_value_override=None
-    ):
+    def _add_setting_widget(self, param_name: str, param_info: dict):
         """Adds a settings widget to the form layout for a given parameter."""
         if param_name == "kwargs":
             return
 
         label_text, default_value, annotation = prepare_param_details(
-            param_name, param_info, default_value_override
+            param_name, param_info
         )
         widget = self.create_widget(param_name, annotation, default_value)
 
@@ -449,14 +415,10 @@ class AnalysisSettingsForm(QWidget):
             Tuple[bool, str]: (Is valid, Error message)
         """
         for param_name, widget in self.current_settings_widgets.items():
-            if not (
-                isinstance(widget, QLineEdit)
-                and param_name in ["field", "pupil", "res", "px_size"]
-            ):
-                continue
-            error = _tuple_input_error(param_name, widget)
-            if error:
-                return False, error
+            if isinstance(widget, QLineEdit) and param_name in PAIR_PARAMS:
+                error = pair_text_error(param_name, widget.text())
+                if error:
+                    return False, error
         return True, ""
 
     def spinbox_value(self, widget):
@@ -476,7 +438,6 @@ class AnalysisSettingsForm(QWidget):
             A tuple containing two dictionaries: (constructor_args, view_args).
         """
         constructor_args, view_args = {}, {}
-        known_view_args = ["add_airy_disk", "cmap", "normalize", "cross_section"]
 
         for param_name, widget in self.current_settings_widgets.items():
             value = None
@@ -487,10 +448,10 @@ class AnalysisSettingsForm(QWidget):
             elif isinstance(widget, QComboBox):
                 value = _get_value_from_combobox(widget, param_name)
             elif isinstance(widget, QLineEdit):
-                value = _get_value_from_lineedit(widget, param_name)
+                value = parse_param_text(param_name, widget.text())
 
             if value is not None:
-                if param_name in known_view_args:
+                if param_name in VIEW_PARAMS:
                     view_args[param_name] = value
                 else:
                     constructor_args[param_name] = value
