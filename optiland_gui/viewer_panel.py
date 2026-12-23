@@ -10,6 +10,7 @@ plots and `VTKViewer` for 3D rendering.
 
 from __future__ import annotations
 
+import logging
 import sys
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -67,6 +68,8 @@ from .widgets.ray_count import RayCountSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+logger = logging.getLogger(__name__)
 
 PREF_RAY_COLOR_MODE = Pref(
     "viewer/ray_color_mode",
@@ -903,6 +906,7 @@ class MatplotlibViewer(QWidget):
                 context={"surfaces": len(list(optic.surfaces))},
             )
         except Exception as exc:  # reported on the canvas
+            logger.debug("Could not draw the trial.", exc_info=True)
             if self._preview_active:  # the previous trial: show the design
                 self._preview_active = False
                 reset_preview_state(self)

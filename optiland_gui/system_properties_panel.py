@@ -10,6 +10,7 @@ with a live one-line summary per page switches between the editors.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -77,6 +78,8 @@ from .widgets.spinbox_hit_areas import DoubleSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+logger = logging.getLogger(__name__)
 
 _FIELD_TYPE_MAP: dict[type, str] = {
     AngleField: "angle",
@@ -792,7 +795,8 @@ class ApertureEditor(PropertyEditorBase):
         self.lblDerivedNote.setVisible(shown > 0)
         try:
             wavelength = float(optic.primary_wavelength)
-        except Exception:  # noqa: BLE001 - note is decorative
+        except Exception:  # note is decorative
+            logger.debug("No primary wavelength.", exc_info=True)
             self.lblDerivedNote.setText("")
             return
         if is_rotationally_symmetric(optic):

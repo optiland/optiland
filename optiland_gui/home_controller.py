@@ -150,7 +150,8 @@ class HomeController:
 
         try:
             restore_into(self.window.connector, info)
-        except Exception as exc:  # noqa: BLE001 - corrupt payload: keep the file
+        except Exception as exc:  # corrupt payload: keep the file
+            logger.debug("Recovery file unusable.", exc_info=True)
             logger.warning("Could not restore %s: %s", info.path, exc)
             self.panel.set_recovery_banner(None)
             return

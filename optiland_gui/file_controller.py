@@ -187,6 +187,7 @@ class FileController:
             return True
 
         except Exception as e:
+            logger.debug("Could not load the sample.", exc_info=True)
             msg = f"Could not load sample '{optic_class.__name__}': {e}"
             if self._window.toast_manager:
                 self._window.toast_manager.notify(msg, "error")

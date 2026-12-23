@@ -8,6 +8,7 @@ with ``MaterialRegistry``. Parsing runs in a worker thread.
 
 from __future__ import annotations
 
+import logging
 import pathlib
 from typing import TYPE_CHECKING, Any
 
@@ -42,6 +43,8 @@ from optiland_gui.services.material_library import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+logger = logging.getLogger(__name__)
+
 FORMATS = (
     ("Auto (by extension)", None),
     ("AGF", "agf"),
@@ -64,6 +67,7 @@ class _ParseThread(QThread):
         try:
             self.parsed.emit(parse_import(self._path, self._fmt))
         except Exception as exc:
+            logger.debug("Could not read the glass file.", exc_info=True)
             self.failed.emit(str(exc))
 
 
@@ -305,6 +309,7 @@ class GlassImportDialog(QDialog):
                 registry=self._registry,
             )
         except Exception as exc:
+            logger.debug("Glass import failed.", exc_info=True)
             self.last_error = str(exc)
             self.status.setText(f"Import failed: {exc}")
             return

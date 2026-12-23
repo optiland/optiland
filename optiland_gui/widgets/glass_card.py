@@ -9,6 +9,7 @@ each value, and offers Apply and Find partners.
 from __future__ import annotations
 
 import html
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -35,6 +36,8 @@ from optiland_gui.widgets.design_glass_table import row_badges
 
 if TYPE_CHECKING:
     from optiland_gui.services.materials_service import MaterialsService
+
+logger = logging.getLogger(__name__)
 
 #: ``(label, value column, provenance column, format)`` of the card grid.
 FIELDS = (
@@ -301,6 +304,7 @@ class GlassCard(QWidget):
         try:
             return self._service.table().lookup(ref.name, ref.catalog)
         except Exception:
+            logger.debug("Glass not in the table.", exc_info=True)
             return None
 
     # -- actions --------------------------------------------------------

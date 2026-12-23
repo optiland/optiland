@@ -19,6 +19,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import logging
 import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -46,6 +47,8 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.theme.engine import current_theme
+
+logger = logging.getLogger(__name__)
 
 _MAX_RESULTS = 20
 _MAX_RECENT = 5
@@ -442,7 +445,8 @@ class CommandPaletteWidget(QWidget):
         self._record_recent(item.command.name)
         try:
             item.command.callback()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
+            logger.debug("Command failed.", exc_info=True)
             print(f"CommandPalette: error executing '{item.command.name}': {exc}")
 
     def _record_recent(self, name: str) -> None:

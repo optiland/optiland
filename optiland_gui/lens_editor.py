@@ -10,6 +10,7 @@ Author: Manuel Fragata Mendes, 2025
 from __future__ import annotations
 
 import contextlib
+import logging
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -86,6 +87,8 @@ from .widgets.spinbox_hit_areas import protect_spinbox_editor
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
     from .services.tolerancing_heat import SurfaceHeat, ToleranceHeat
+
+logger = logging.getLogger(__name__)
 
 #: Width of the heat bar in the row header.
 _GUTTER = 4
@@ -891,6 +894,7 @@ class LensEditor(QWidget):
                 self.connector.get_optic(), self.connector.get_optimization_variables()
             )
         except Exception:
+            logger.debug("No free-parameter marks.", exc_info=True)
             return {}
 
     @Slot()
@@ -1215,6 +1219,7 @@ class LensEditor(QWidget):
         try:
             self._advance_table_batch(synchronous=synchronous)
         except Exception as exc:
+            logger.debug("Lens table batch failed.", exc_info=True)
             self._finish_table_loading(str(exc) or type(exc).__name__)
 
     def _advance_table_batch(self, *, synchronous):
@@ -1399,6 +1404,7 @@ class LensEditor(QWidget):
                 self.connector.set_surface_data(surface_index, col, text)
                 self._flash_cell(row, col, valid=True)
             except Exception:
+                logger.debug("Cell edit rejected.", exc_info=True)
                 self._flash_cell(row, col, valid=False)
 
     @Slot()

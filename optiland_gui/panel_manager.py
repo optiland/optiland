@@ -1211,6 +1211,7 @@ class PanelManager:
         try:
             return pickle.dumps(self.connector.get_optic().to_dict(), protocol=5)
         except Exception:  # not serializable: assume it changed
+            logger.debug("Optic cannot be serialized.", exc_info=True)
             return None
 
     def _remember_optic(self) -> None:
