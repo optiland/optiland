@@ -12,6 +12,7 @@ Local Optimization
 
 .. nbgallery::
     optimization/rms_spot_size
+    optimization/merit_sensitivity
     optimization/wavefront_error
     optimization/asphere
     optimization/freeform
