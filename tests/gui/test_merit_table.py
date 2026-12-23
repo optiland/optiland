@@ -118,9 +118,9 @@ def _install(panel, shares):
     preview = panel._operand_previews
     for row, share in zip(preview.rows, shares, strict=True):
         row.update(value=50.0, error="", state="current", share=share)
-    panel._queue_operand_rows(list(range(len(shares))))
-    panel._operand_install_timer.stop()
-    panel._install_operand_rows()
+    panel.tblOperands.queue_rows(list(range(len(shares))))
+    panel.tblOperands._install_timer.stop()
+    panel.tblOperands.install_rows()
 
 
 def test_panel_share_bar_and_summary(panel):
@@ -136,14 +136,14 @@ def test_panel_share_bar_and_summary(panel):
 def test_panel_sort_by_contribution_keeps_actions_on_the_right_operand(panel):
     _install(panel, [10.0, 70.0, 20.0])
     panel.btnSortOperands.setChecked(True)
-    assert panel._order == [1, 2, 0]
+    assert panel.tblOperands.order == [1, 2, 0]
     panel.tblOperands.selectRow(0)
     assert panel.selected_operand_index() == 1
     panel.btnRemoveOperand.click()
     targets = [od["target"] for od in panel.connector.get_optimization_operands()]
     assert targets == [1.0, 3.0]
     panel.btnSortOperands.setChecked(False)
-    assert panel._order == [0, 1]
+    assert panel.tblOperands.order == [0, 1]
 
 
 def test_duplicate_and_inline_edit(panel):

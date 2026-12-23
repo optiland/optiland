@@ -59,7 +59,18 @@ The `MainWindow` class is the entry point and central hub of the GUI. It uses an
 *   **Theme Handling**: Supports light and dark themes, rendering the token-based stylesheet and propagating theme changes to child widgets and plots.
 *   **Window Control**: Implements a custom title bar for a modern look and feel, handling minimize, maximize, and close operations.
 *   **Settings Persistence**: Uses `QSettings` to save and load window geometry and layout configurations.
-*   **Dialogs**: Manages application-level dialogs like "About" and file open/save.
+*   **Dialogs**: Manages application-level dialogs like "About".
+
+The window delegates three jobs. Its public methods and slots stay the entry points:
+
+*   ``window.files`` (``FileController`` in ``file_controller.py``) asks for paths and
+    confirmations for new, open, save, import, export and samples.
+*   ``window.layouts`` (``LayoutController`` in ``layout_controller.py``) saves, restores,
+    renames and deletes named layouts, and puts the current layout back if a restore fails.
+*   ``palette_commands.py`` lists what the command palette offers.
+
+The ``iface`` object of the Python console is ``OptilandInterface`` in
+``scripting_interface.py``.
 
 Optiland Connector (`optiland_connector.py`)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -155,6 +166,13 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
         against the current `Optic` instance.
     *   Lets users add/edit variables and operands (with dialogs for adding and auto-generating
         operands), choose an optimizer and its settings, and run/stop the optimization.
+    *   ``panel.tblOperands`` (``OperandTable`` in ``widgets/operand_table.py``) knows which
+        operand each row shows and fills in preview values a bounded number of rows at a time.
+        ``panel.optimizer_form`` (``OptimizerSettingsForm`` in
+        ``widgets/optimizer_settings_form.py``) turns optimizer settings into widgets and back.
+        The panel is the view that connects them to ``OptimizationService``.
+    *   The operand categories, required keys and descriptions are tables in
+        ``services/_optimization_catalog.py``.
     *   ``widgets/optimization_monitor.py`` provides ``OptimizationMonitor`` (merit history and
         a variables table with sparklines, updated in place from
         ``OptimizationService.progressChanged``) and ``OptimizationResultBar``.
@@ -201,6 +219,20 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   **Fields Editor**: Defines field points (e.g., angle or object height) and their vignetting factors.
     *   **Wavelengths Editor**: Manages the wavelengths used for analysis and their weights, including setting the primary wavelength.
     *   Changes made here are applied to the `Optic` object through the `OptilandConnector`.
+
+*   **Tolerancing Panel (`tolerancing_panel.py`)**:
+
+    *   Edits the criteria, tolerances and compensators of a ``TolerancingService``.
+    *   ``panel.run_tab`` (``TolerancingRunTab`` in ``widgets/tolerancing_run_tab.py``) holds
+        the Monte Carlo settings, the run buttons and the reason why a run is not possible.
+
+Error Handling
+~~~~~~~~~~~~~~
+
+Name the exceptions you expect. A handler that must catch everything, because user code or
+an optical model may raise anything, logs the traceback with
+``logger.debug("What failed.", exc_info=True)``. Use the debug level: the log handler shows
+every warning and error as a toast, and the user has usually been told already.
 
 Workspaces
 ~~~~~~~~~~

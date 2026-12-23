@@ -997,13 +997,12 @@
   },
   "optiland_gui/action_manager.py": {
    "PLR0913": 1,
-   "SLF001": 7
+   "SLF001": 4
   },
   "optiland_gui/action_manager.py::ActionManager": {
    "lines": 559
   },
   "optiland_gui/analysis_panel.py": {
-   "BLE001": 4,
    "PLR0913": 1,
    "SLF001": 5,
    "lines": 1399
@@ -1012,7 +1011,6 @@
    "lines": 1209
   },
   "optiland_gui/dash_panel.py": {
-   "BLE001": 2,
    "PLR0915": 1,
    "SLF001": 1,
    "lines": 1078
@@ -1027,9 +1025,7 @@
    "PLC0415": 1
   },
   "optiland_gui/home_controller.py": {
-   "BLE001": 1,
-   "PLC0415": 4,
-   "SLF001": 5
+   "PLC0415": 4
   },
   "optiland_gui/home_panel.py": {
    "PLC0415": 7,
@@ -1049,25 +1045,21 @@
    "lines": 636
   },
   "optiland_gui/lens_editor.py": {
-   "BLE001": 3,
    "PLC0415": 1,
    "lines": 1604
   },
   "optiland_gui/lens_editor.py::LensEditor": {
-   "lines": 964
+   "lines": 963
   },
   "optiland_gui/main_window.py": {
-   "BLE001": 1,
-   "C901": 2,
+   "C901": 1,
    "PLC0415": 7,
-   "SLF001": 3,
-   "lines": 1693
+   "lines": 1166
   },
   "optiland_gui/main_window.py::MainWindow": {
-   "lines": 1504
+   "lines": 979
   },
   "optiland_gui/materials_panel.py": {
-   "BLE001": 1,
    "PLC0415": 4,
    "PLR0915": 1,
    "lines": 690
@@ -1085,16 +1077,14 @@
    "lines": 763
   },
   "optiland_gui/optimization_panel.py": {
-   "PLC0415": 3,
+   "PLC0415": 1,
    "PLR0915": 3,
-   "SLF001": 7,
-   "lines": 2013
+   "lines": 1598
   },
   "optiland_gui/optimization_panel.py::OptimizationPanel": {
-   "lines": 1242
+   "lines": 836
   },
   "optiland_gui/panel_manager.py": {
-   "BLE001": 1,
    "C901": 1,
    "PLC0415": 8,
    "PLR0913": 1,
@@ -1104,23 +1094,17 @@
    "lines": 1030
   },
   "optiland_gui/property_summaries.py": {
-   "BLE001": 3,
    "C901": 1
   },
   "optiland_gui/run_gui.py": {
    "PLC0415": 2
   },
   "optiland_gui/services/_dash_health.py": {
-   "BLE001": 2,
    "PLC0415": 1
   },
   "optiland_gui/services/_optimization_run.py": {
-   "BLE001": 1,
    "PLC0415": 1,
    "SLF001": 4
-  },
-  "optiland_gui/services/_tolerancing_build.py": {
-   "BLE001": 2
   },
   "optiland_gui/services/analysis_plots.py": {
    "PLC0415": 2,
@@ -1135,27 +1119,20 @@
    "PLR0913": 1
   },
   "optiland_gui/services/calculation_jobs.py": {
-   "BLE001": 2,
    "C901": 1,
    "PLR0913": 2
   },
   "optiland_gui/services/calculation_jobs.py::CalculationJobs": {
    "lines": 404
   },
-  "optiland_gui/services/calculation_worker.py": {
-   "BLE001": 1
-  },
   "optiland_gui/services/dash_tasks.py": {
-   "BLE001": 5,
    "PLC0415": 6,
    "SLF001": 1
   },
   "optiland_gui/services/file_operations.py": {
-   "BLE001": 2,
    "SLF001": 2
   },
   "optiland_gui/services/file_service.py": {
-   "BLE001": 5,
    "PLC0415": 4,
    "PLR0913": 1
   },
@@ -1163,20 +1140,12 @@
    "PLC0415": 2
   },
   "optiland_gui/services/glass_finder.py": {
-   "BLE001": 2,
    "PLC0415": 3,
    "PLR0913": 1
   },
   "optiland_gui/services/glass_substitution.py": {
-   "BLE001": 1,
    "C901": 1,
    "PLR0913": 1
-  },
-  "optiland_gui/services/health_service.py": {
-   "BLE001": 2
-  },
-  "optiland_gui/services/history_service.py": {
-   "BLE001": 3
   },
   "optiland_gui/services/job_records.py": {
    "PLC0415": 4
@@ -1191,25 +1160,20 @@
    "SLF001": 7
   },
   "optiland_gui/services/material_library.py": {
-   "BLE001": 3,
    "PLC0415": 17,
    "SLF001": 6,
    "lines": 1236
   },
   "optiland_gui/services/material_preview_worker.py": {
-   "BLE001": 2,
    "PLC0415": 3
   },
   "optiland_gui/services/material_previews.py": {
-   "BLE001": 1,
    "SLF001": 1
   },
   "optiland_gui/services/materials_model.py": {
-   "BLE001": 1,
    "PLC0415": 4
   },
   "optiland_gui/services/materials_service.py": {
-   "BLE001": 4,
    "C901": 1,
    "PLC0415": 4,
    "lines": 803
@@ -1217,41 +1181,30 @@
   "optiland_gui/services/materials_service.py::MaterialsService": {
    "lines": 724
   },
-  "optiland_gui/services/operand_preview_worker.py": {
-   "BLE001": 1
-  },
   "optiland_gui/services/operand_previews.py": {
-   "BLE001": 1,
    "SLF001": 1
   },
   "optiland_gui/services/optimization_jobs.py": {
    "PLC0415": 1
   },
   "optiland_gui/services/optimization_service.py": {
-   "BLE001": 9,
    "PLC0415": 10,
-   "lines": 1192
+   "lines": 996
   },
   "optiland_gui/services/optimization_service.py::OptimizationService": {
-   "lines": 1111
+   "lines": 912
   },
   "optiland_gui/services/planar_layout_mesh.py": {
    "SLF001": 1
   },
   "optiland_gui/services/preference_apply.py": {
-   "BLE001": 1,
    "PLC0415": 3
   },
   "optiland_gui/services/recovery.py": {
-   "BLE001": 1,
    "PLC0415": 3,
    "SLF001": 2
   },
-  "optiland_gui/services/surface_parameters.py": {
-   "BLE001": 4
-  },
   "optiland_gui/services/surface_service.py": {
-   "BLE001": 7,
    "PLC0415": 8,
    "lines": 986
   },
@@ -1262,17 +1215,14 @@
    "SLF001": 1
   },
   "optiland_gui/services/thumbnails.py": {
-   "BLE001": 6,
    "C901": 1,
    "PLC0415": 8,
    "PLR0915": 1
   },
   "optiland_gui/services/tolerance_tables.py": {
-   "BLE001": 3,
    "SLF001": 1
   },
   "optiland_gui/services/tolerancing_jobs.py": {
-   "BLE001": 2,
    "PLC0415": 3
   },
   "optiland_gui/services/tolerancing_lane.py": {
@@ -1282,7 +1232,6 @@
    "PLC0415": 2
   },
   "optiland_gui/services/tolerancing_service.py": {
-   "BLE001": 1,
    "PLC0415": 1,
    "PLR0913": 1,
    "lines": 613
@@ -1298,10 +1247,9 @@
    "lines": 721
   },
   "optiland_gui/system_properties_panel.py": {
-   "BLE001": 1,
    "PLR0915": 1,
-   "SLF001": 8,
-   "lines": 1787
+   "SLF001": 4,
+   "lines": 1786
   },
   "optiland_gui/theme/icons.py": {
    "PLC0415": 2
@@ -1317,10 +1265,10 @@
   },
   "optiland_gui/tolerancing_panel.py": {
    "PLR0913": 1,
-   "lines": 1119
+   "lines": 926
   },
   "optiland_gui/tolerancing_panel.py::TolerancingPanel": {
-   "lines": 1038
+   "lines": 862
   },
   "optiland_gui/tolerancing_results_panel.py": {
    "lines": 825
@@ -1332,7 +1280,6 @@
    "BLE001": 1
   },
   "optiland_gui/viewer_panel.py": {
-   "BLE001": 1,
    "PLC0415": 1,
    "PLR0915": 2,
    "SLF001": 1,
@@ -1342,7 +1289,6 @@
    "lines": 545
   },
   "optiland_gui/widgets/command_palette.py": {
-   "BLE001": 1,
    "PLC0415": 1
   },
   "optiland_gui/widgets/compensator_list.py": {
@@ -1356,9 +1302,6 @@
   },
   "optiland_gui/widgets/design_glass_table.py": {
    "PLR0915": 1
-  },
-  "optiland_gui/widgets/dispersion_strip.py": {
-   "BLE001": 1
   },
   "optiland_gui/widgets/finder_section.py": {
    "PLR0915": 1
@@ -1376,12 +1319,8 @@
    "SLF001": 1
   },
   "optiland_gui/widgets/glass_card.py": {
-   "BLE001": 1,
    "C901": 1,
    "PLR0915": 1
-  },
-  "optiland_gui/widgets/glass_import_dialog.py": {
-   "BLE001": 2
   },
   "optiland_gui/widgets/glass_map_view.py": {
    "PLC0415": 2
@@ -1395,9 +1334,6 @@
   },
   "optiland_gui/widgets/glass_picker.py::GlassPicker": {
    "lines": 580
-  },
-  "optiland_gui/widgets/layout_job_view.py": {
-   "BLE001": 2
   },
   "optiland_gui/widgets/merit_chart.py": {
    "C901": 1,
@@ -1414,7 +1350,6 @@
    "SLF001": 1
   },
   "optiland_gui/widgets/python_terminal.py": {
-   "BLE001": 1,
    "PLR0915": 1,
    "SLF001": 1,
    "lines": 819

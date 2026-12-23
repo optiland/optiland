@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import pickle
 import uuid
 from collections import defaultdict, deque
@@ -10,6 +11,8 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from .job_records import BackendConfig, OpticSnapshot
 from .operand_preview_worker import MAX_OPERAND_ROWS
+
+logger = logging.getLogger(__name__)
 
 
 def definition_key(definitions):
@@ -54,6 +57,10 @@ class OperandPreviews(QObject):
         # Destruction revokes this target, without a callback into a dead widget.
         jobs, target = self.jobs, self.target
         self.destroyed.connect(lambda: jobs.cancel_target(target))
+
+    def matches(self, definitions: list[dict]) -> bool:
+        """Whether :attr:`rows` belongs to these operand definitions."""
+        return definition_key(definitions) == self._key
 
     def refresh(self, *, explicit=False):
         definitions = self.connector.get_optimization_operands()
@@ -184,6 +191,7 @@ class OperandPreviews(QObject):
                 context=self._key,
             )
         except Exception as error:
+            logger.debug("Could not submit the operand previews.", exc_info=True)
             self._fail(str(error))
             return
         for row in self.rows:

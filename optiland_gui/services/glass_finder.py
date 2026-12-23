@@ -19,6 +19,7 @@ Notation, for element ``k`` with marginal ray height ``y_k``, thin-lens power
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any
@@ -36,6 +37,8 @@ from .materials_model import (
     GlassRef,
     Palette,
 )
+
+logger = logging.getLogger(__name__)
 
 #: g line (mercury), in micrometres; defines PgF.
 WAVELENGTH_G = 0.4358343
@@ -91,6 +94,7 @@ def _dispersion(material: Any) -> tuple[float | None, float | None]:
         nc = _index(material, WAVELENGTH_C)
         ng = _index(material, WAVELENGTH_G)
     except Exception:
+        logger.debug("No dispersion for a glass.", exc_info=True)
         return None, None
     span = nf - nc
     if not math.isfinite(span) or abs(span) < 1e-12:
@@ -131,6 +135,7 @@ def glass_layers(optic: Any) -> list[GlassLayer]:
             c1 = _curvature(first)
             c2 = _curvature(second)
         except Exception:
+            logger.debug("Skipped a glass layer.", exc_info=True)
             continue
         if abs(n - 1.0) < 1e-6 or not math.isfinite(n):
             continue

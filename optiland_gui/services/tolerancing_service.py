@@ -7,6 +7,7 @@ lens; the setup is, as the ``"tolerancing"`` GUI state section.
 
 from __future__ import annotations
 
+import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -39,6 +40,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from optiland_gui.services.job_records import JobRequest, JobResult
+
+logger = logging.getLogger(__name__)
 
 
 _HANDLERS = "optiland_gui.services.tolerancing_jobs:"
@@ -373,6 +376,7 @@ class TolerancingService(QObject):
         try:
             snapshot = OpticSnapshot.capture(self._connector.get_optic())
         except Exception as exc:  # unsupported custom components
+            logger.debug("Lens cannot be captured.", exc_info=True)
             self.failed.emit(str(exc))
             return None
         return _Job(kind, setup, snapshot, self._document.token, name)

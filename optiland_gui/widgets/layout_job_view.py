@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import pickle
 import uuid
 from dataclasses import replace
@@ -10,6 +11,8 @@ from PySide6.QtCore import QEvent, QObject, QTimer, Slot
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QPushButton, QWidget
 
 from optiland_gui.services.job_records import BackendConfig, OpticSnapshot
+
+logger = logging.getLogger(__name__)
 
 
 class LayoutJobView(QObject):
@@ -121,6 +124,7 @@ class LayoutJobView(QObject):
             # synchronously inside submit. Install the new key afterwards.
             self._requested_key = key
         except Exception as exc:
+            logger.debug("Could not start the layout update.", exc_info=True)
             self._requested_key = None
             self._set_busy(False)
             self.label.setText(f"Unable to update layout: {exc}")
@@ -206,6 +210,7 @@ class LayoutJobView(QObject):
             try:
                 self.present(result.data, request.context, False)
             except Exception as exc:
+                logger.debug("Could not present the layout.", exc_info=True)
                 self.label.setText(f"Error presenting layout: {exc}")
                 return
             self.data = result.data

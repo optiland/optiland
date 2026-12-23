@@ -47,7 +47,7 @@ _DEFAULT_THEME = "dark"
 # Name of the workspace shown on first launch and by "Reset Window Layout".
 DEFAULT_WORKSPACE = "design"
 
-# Matches MainWindow.LAYOUT_VERSION for auto-saved per-class layouts.
+# Matches layout_controller.LAYOUT_VERSION for auto-saved per-class layouts.
 _AUTO_LAYOUT_VERSION = 3
 _AUTO_LAYOUT_PREFIX = "layouts/auto"
 
@@ -1211,6 +1211,7 @@ class PanelManager:
         try:
             return pickle.dumps(self.connector.get_optic().to_dict(), protocol=5)
         except Exception:  # not serializable: assume it changed
+            logger.debug("Optic cannot be serialized.", exc_info=True)
             return None
 
     def _remember_optic(self) -> None:

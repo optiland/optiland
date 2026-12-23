@@ -468,12 +468,12 @@ def test_panel_shows_each_operands_share_of_the_merit(qapp, owned_service):
     assert panel.tblOperands.horizontalHeaderItem(6).text() == "% of Merit"
     row = panel._operand_previews.rows[0]
     row.update(value=50.0, error="", state="current", share=42.0)
-    panel._queue_operand_rows([0])
-    panel._install_operand_rows()
+    panel.tblOperands.queue_rows([0])
+    panel.tblOperands.install_rows()
     assert panel.tblOperands.item(0, 6).text() == "42.00"
     row.update(state="stale")
-    panel._queue_operand_rows([0])
-    panel._install_operand_rows()
+    panel.tblOperands.queue_rows([0])
+    panel.tblOperands.install_rows()
     assert panel.tblOperands.item(0, 6).text() == "—"
     panel.close()
 
@@ -484,8 +484,8 @@ def test_panel_selects_native_dls_by_default(qapp, owned_service):
 
     connector, _service = owned_service
     panel = OptimizationPanel(connector)
-    assert panel.cmbAlgorithm.currentData() is DampedLeastSquares
-    assert set(panel._collect_optimizer_kwargs()) == {"maxiter", "tol", "scheme"}
+    assert panel.optimizer_form.cmbAlgorithm.currentData() is DampedLeastSquares
+    assert set(panel.optimizer_form.settings()) == {"maxiter", "tol", "scheme"}
     panel.close()
 
 

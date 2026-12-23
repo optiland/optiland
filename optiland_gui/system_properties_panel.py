@@ -10,6 +10,7 @@ with a live one-line summary per page switches between the editors.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -77,6 +78,8 @@ from .widgets.spinbox_hit_areas import DoubleSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+logger = logging.getLogger(__name__)
 
 _FIELD_TYPE_MAP: dict[type, str] = {
     AngleField: "angle",
@@ -524,10 +527,6 @@ class PropertyEditorBase(QWidget):
         self._burst_timer.timeout.connect(self.commit_pending)
         self.init_ui()
 
-    def _notify_optical_edit(self):
-        self.connector.set_modified(True)
-        self.connector.notify_change("optical")
-
     def _commit(self, mutate) -> None:
         """Run ``mutate(optic)`` as one undoable edit and publish it once.
 
@@ -537,19 +536,18 @@ class PropertyEditorBase(QWidget):
         Args:
             mutate: Callable taking the active optic and changing it.
         """
-        connector = self.connector
-        old = connector._capture_optic_state()
-        with connector.change_transaction():
+        document = self.connector.document
+        old = document.capture()
+        with document.transaction():
             try:
-                mutate(connector.get_optic())
+                mutate(document.optic)
             except Exception:
                 # A rejected value usually fails before touching anything;
                 # only roll back when the system really changed.
-                if not same_state(connector._capture_optic_state(), old):
-                    connector._restore_optic_state(old)
+                if not same_state(document.capture(), old):
+                    document.restore(old)
                 raise
-            connector._undo_redo_manager.add_state(old)
-            self._notify_optical_edit()
+            document.commit(old)
 
     @staticmethod
     def _set_invalid(widget: QWidget, reason: str | None, tip: str = "") -> None:
@@ -797,7 +795,8 @@ class ApertureEditor(PropertyEditorBase):
         self.lblDerivedNote.setVisible(shown > 0)
         try:
             wavelength = float(optic.primary_wavelength)
-        except Exception:  # noqa: BLE001 - note is decorative
+        except Exception:  # note is decorative
+            logger.debug("No primary wavelength.", exc_info=True)
             self.lblDerivedNote.setText("")
             return
         if is_rotationally_symmetric(optic):

@@ -14,6 +14,7 @@ elements in air and generalises to cemented elements:
 from __future__ import annotations
 
 import copy
+import logging
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from optiland.optic import Optic
+
+logger = logging.getLogger(__name__)
 
 _EPS = 1e-12
 
@@ -172,6 +175,7 @@ def _range_note(material: Any, optic: Optic, k: int) -> str | None:
     try:
         span = material.spectral_range("n")
     except Exception:
+        logger.debug("No spectral range for a glass.", exc_info=True)
         return None
     if span is None:
         return None

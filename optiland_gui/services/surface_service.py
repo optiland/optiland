@@ -451,6 +451,7 @@ class SurfaceService:
                 columns=(self.COL_MATERIAL,),
             )
         except Exception as exc:
+            logger.debug("Glass rejected.", exc_info=True)
             logger.warning(
                 "SurfaceService: Error applying glass %s to surface %d: %s",
                 ref.label(),
@@ -567,6 +568,7 @@ class SurfaceService:
                 old_state, "optical", surface_indices=(row,), columns=(col_idx,)
             )
         except Exception as exc:
+            logger.debug("Cell value rejected.", exc_info=True)
             logger.warning(
                 "SurfaceService: Error setting data at (%d, %d) to '%s': %s",
                 row,
@@ -669,6 +671,7 @@ class SurfaceService:
             self._document.commit(old_state, "structure", surface_indices=(row,))
             return True
         except Exception as exc:
+            logger.debug("Surface type rejected.", exc_info=True)
             logger.warning("SurfaceService: Error setting surface type: %s", exc)
             self._document.restore(old_state)
             label = new_type.replace("_", " ")
@@ -729,6 +732,7 @@ class SurfaceService:
                 old_state, "structure", surface_indices=(lde_row_index,), remap=mapping
             )
         except Exception:
+            logger.debug("Could not remove surface %d.", lde_row_index, exc_info=True)
             self._document.restore(old_state)
 
     def set_stop_surface(self, row: int) -> None:
@@ -750,6 +754,7 @@ class SurfaceService:
             # The old stop label and system aperture information also change.
             self._document.commit(old_state)
         except Exception as exc:
+            logger.debug("Stop surface rejected.", exc_info=True)
             logger.warning("SurfaceService: Error setting stop surface: %s", exc)
             self._document.restore(old_state)
 
@@ -877,6 +882,7 @@ class SurfaceService:
             self._document.commit(old_state, "optical", surface_indices=(row,))
 
         except Exception as exc:
+            logger.debug("Geometry parameters rejected.", exc_info=True)
             logger.warning("SurfaceService: Error setting geometry params: %s", exc)
             self._document.restore(old_state)
 
@@ -981,6 +987,7 @@ class SurfaceService:
             self._document.commit(old_state, "optical", surface_indices=(row,))
             return True
         except Exception as exc:
+            logger.debug("Parameter edit rejected.", exc_info=True)
             logger.warning("SurfaceService: Error editing parameter: %s", exc)
             self._document.restore(old_state)
             return False

@@ -6,6 +6,7 @@ only ``QSettings`` is used, to store the user's own tables.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import replace
 from typing import Any
@@ -47,6 +48,8 @@ from .tolerancing_model import (  # noqa: F401 (DISTRIBUTIONS re-exported)
     validate_row,
 )
 from .tolerancing_units import UNITS, family_of  # noqa: F401 (re-exported)
+
+logger = logging.getLogger(__name__)
 
 #: Tolerance type to the name shown in the UI, in menu order.
 TYPE_LABELS: dict[str, str] = {
@@ -258,7 +261,7 @@ def group_title(optic: Any, group: tuple[int, int], count: int) -> str:
         ]
         parts.append("/".join(dict.fromkeys(glasses)))
     except Exception:  # a row may point outside the lens
-        pass
+        logger.debug("No glass names for a group.", exc_info=True)
     parts.append(f"{count} tolerance{'s' if count != 1 else ''}")
     return " · ".join(parts)
 
@@ -300,6 +303,7 @@ def nominal_value(optic: Any, row_type: str, target: dict) -> float | None:
     try:
         value = read(optic.surfaces[target["surface_number"]])
     except Exception:  # no such target
+        logger.debug("No nominal value.", exc_info=True)
         return None
     return value if math.isfinite(value) else None
 
@@ -341,6 +345,7 @@ def _target_error(optic: Any, row: ToleranceRow) -> str | None:
             optic, row, wavelength
         )
     except Exception as exc:
+        logger.debug("Invalid tolerance target.", exc_info=True)
         return f"Invalid target: {exc}"
 
 

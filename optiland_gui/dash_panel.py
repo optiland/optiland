@@ -10,6 +10,7 @@ snapshot, debounces document changes and paints the returned arrays with
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -57,6 +58,8 @@ from optiland_gui.widgets.spectrum_strip import SpectrumStrip
 if TYPE_CHECKING:
     from optiland_gui.optiland_connector import OptilandConnector
     from optiland_gui.services.job_records import JobResult
+
+logger = logging.getLogger(__name__)
 
 TARGET = "dash"
 HANDLER = "optiland_gui.services.dash_tasks:prepare_dash"
@@ -808,6 +811,7 @@ class DashPanel(QWidget):
         try:
             return list(self.connector.get_optimization_operands())
         except Exception:
+            logger.debug("No operands for the Dash.", exc_info=True)
             return []
 
     def _operands_changed(self) -> bool:
@@ -867,6 +871,7 @@ class DashPanel(QWidget):
                 {"operands": operands, "operand_metadata": metadata},
             )
         except Exception as error:
+            logger.debug("Could not submit the Dash calculation.", exc_info=True)
             self._fail(str(error))
             return
         self._operand_key = repr(operands)

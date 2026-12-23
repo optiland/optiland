@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
+import logging
 import time
 from typing import TYPE_CHECKING
 
@@ -89,6 +90,8 @@ from .widgets.ring_spinner import RingSpinner
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
     from .services.analysis_pages import AnalysisPage
+
+logger = logging.getLogger(__name__)
 
 
 #: Navigation actions that use a themed glyph; pan and zoom keep their masks.
@@ -1277,6 +1280,7 @@ class AnalysisPanel(QWidget):
                 cancel_on_document_change=cancel_on_document_change,
             )
         except Exception as exc:
+            logger.debug("Could not start the analysis.", exc_info=True)
             self._notify_analysis_error(str(exc))
             return None
         self.pages.record_request(page, request, keep_draft=preserve_draft)
@@ -1329,6 +1333,7 @@ class AnalysisPanel(QWidget):
         try:
             self.runner.run_batch(entries, self.connector.get_optic())
         except Exception as exc:
+            logger.debug("Could not start the analyses.", exc_info=True)
             self._notify_analysis_error(str(exc))
 
     @Slot()
@@ -1364,6 +1369,7 @@ class AnalysisPanel(QWidget):
                     f"Settings for {current_analysis_name} saved to {filepath}"
                 )
             except Exception as e:
+                logger.debug("Could not save analysis settings.", exc_info=True)
                 msg = f"Could not save settings:\n{e}"
                 tm = getattr(self.connector, "toast_manager", None)
                 if tm:
@@ -1391,6 +1397,7 @@ class AnalysisPanel(QWidget):
                 )
 
             except Exception as e:
+                logger.debug("Could not load analysis settings.", exc_info=True)
                 msg = f"Could not load or apply settings:\n{e}"
                 tm = getattr(self.connector, "toast_manager", None)
                 if tm:

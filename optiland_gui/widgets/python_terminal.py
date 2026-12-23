@@ -18,6 +18,7 @@ Author: Manuel Fragata Mendes, 2025
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 from typing import Any
 
@@ -58,6 +59,8 @@ from optiland_gui.theme.tokens import resolve_tokens
 from ..config import DEFAULT_TAB_POSITION
 from .custom_dock_title_bar import CustomDockTitleBar
 from .custom_dock_widget import CustomDockWidget
+
+logger = logging.getLogger(__name__)
 
 
 class PythonHighlighter(QSyntaxHighlighter):
@@ -660,6 +663,7 @@ class PythonTerminalWidget(QWidget):
             self.script_tabs.setTabText(index_to_save, title)
             return True
         except Exception as e:
+            logger.debug("Could not save the script.", exc_info=True)
             QMessageBox.critical(self, "Error", f"Could not save file:\n{e}")
             return False
 

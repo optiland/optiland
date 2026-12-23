@@ -88,7 +88,7 @@ def test_restored_geometry_is_clamped_to_the_screen(qapp, window):
     available = window.screen().availableGeometry()
     window.setGeometry(available.x() - 50, available.y() - 50, 4000, 3000)
     qapp.processEvents()
-    window._fit_to_screen()
+    window.fit_to_screen()
     qapp.processEvents()
     minimum = window.minimumSizeHint()
     assert window.width() == max(minimum.width(), available.width())

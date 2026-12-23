@@ -5,12 +5,15 @@ Re-exported by :mod:`optiland_gui.services.tolerancing_model`.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from optiland.tolerancing import Tolerancing
 
 if TYPE_CHECKING:
     from .tolerancing_model import ToleranceRow, ToleranceSetup
+
+logger = logging.getLogger(__name__)
 
 
 class BuildResult(NamedTuple):
@@ -56,6 +59,7 @@ def validate_row(optic: Any, row: ToleranceRow) -> str | None:
     try:
         _add_row(Tolerancing(optic), row)
     except Exception as exc:  # any core rejection makes the row invalid
+        logger.debug("Invalid tolerance row.", exc_info=True)
         return str(exc) or type(exc).__name__
     return None
 
@@ -85,6 +89,7 @@ def _add_rows(
         try:
             _add_row(tolerancing, row)
         except Exception as exc:  # reported to the user, not fatal
+            logger.debug("Skipped a tolerance row.", exc_info=True)
             invalid.append((row.uid, str(exc) or type(exc).__name__))
         else:
             row_uids.append(row.uid)

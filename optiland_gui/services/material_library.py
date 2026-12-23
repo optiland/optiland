@@ -17,6 +17,7 @@ from a slow path over ``MaterialRegistry`` (see :func:`load_glass_frame`).
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import pathlib
 import re
@@ -43,6 +44,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 #: Wavelength of the g line (mercury), in micrometres.
 WAVELENGTH_G = 0.4358343
@@ -785,6 +788,7 @@ def collect_embedded(optic: Any) -> list[EmbeddedGlass]:
             try:
                 definition = definition_dict_from_file(material.filename)
             except Exception:
+                logger.debug("Material has no definition file.", exc_info=True)
                 definition = None
             if definition is not None:
                 found[key] = EmbeddedGlass(ref.name, ref.catalog, definition)
@@ -881,6 +885,7 @@ def register_embedded(
                 )
             (report.clashes if clash else report.registered).append(entry.key)
         except Exception as exc:
+            logger.debug("Could not register an embedded glass.", exc_info=True)
             name = raw.get("name", "?") if isinstance(raw, dict) else raw.name
             report.failed.append((str(name), str(exc)))
     return report
@@ -1076,6 +1081,7 @@ def parse_agf(path: str | pathlib.Path) -> list[ImportedGlass]:
             data = {"REFERENCE": f"AGF {path}", "DATA": [block]}
             out.append(_summarize(glass.name, data, note))
         except Exception:
+            logger.debug("Skipped an AGF glass.", exc_info=True)
             continue
     return out
 

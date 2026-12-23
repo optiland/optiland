@@ -492,7 +492,7 @@ def test_optimization_numeric_controls_are_protected(
         styled_app.processEvents()
         if dialog_kind != "automatic":
             create = (
-                window._create_optimizer_widget
+                window.optimizer_form._create_widget
                 if dialog_kind == "optimizer"
                 else window._create_widget
             )
