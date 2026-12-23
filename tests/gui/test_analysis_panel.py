@@ -32,16 +32,16 @@ def run_page(panel, name="Ray Fan"):
 
 @pytest.mark.parametrize(("annotation", "value"), [(int, 37), (float, 1.25)])
 def test_numeric_settings_restore_with_protected_editors(panel, annotation, value):
-    widget = panel._create_widget_for_param("sample_value", annotation, 0)
+    widget = panel.settings_form.create_widget("sample_value", annotation, 0)
     try:
         editor = widget.lineEdit()
         assert editor._spinbox_hit_area_guard.parent() is editor
-        panel._set_widget_value(widget, value, "sample_value")
+        panel.settings_form.set_widget_value(widget, value, "sample_value")
         assert widget.value() == value
-        panel._set_widget_value(widget, None, "sample_value")
+        panel.settings_form.set_widget_value(widget, None, "sample_value")
         assert widget.value() == value
         widget.setProperty("allowNone", True)
-        panel._set_widget_value(widget, None, "sample_value")
+        panel.settings_form.set_widget_value(widget, None, "sample_value")
         assert widget.value() == widget.minimum()
     finally:
         widget.deleteLater()
@@ -51,7 +51,7 @@ def test_settings_restore_leaves_unsupported_controls_unchanged(panel):
     from PySide6.QtWidgets import QLabel
 
     label = QLabel("Unchanged", panel)
-    panel._set_widget_value(label, 37, "sample_value")
+    panel.settings_form.set_widget_value(label, 37, "sample_value")
     assert label.text() == "Unchanged"
 
 
@@ -152,7 +152,7 @@ def test_optional_fft_settings_remain_auto_on_reopen(panel):
     panel.switch_plot_page(0)
     grid = panel.current_settings_widgets["grid_size"]
     assert grid.specialValueText() == "Auto"
-    assert panel._get_value_from_spinbox(grid) is None
+    assert panel.settings_form.spinbox_value(grid) is None
     panel._apply_settings_and_rerun_analysis_slot()
     assert page["constructor_args_used"]["grid_size"] is None
 
@@ -271,7 +271,7 @@ def test_incomplete_text_and_control_drafts_survive_navigation(panel):
     assert panel.current_settings_widgets["remove_tilt"].isChecked()
     assert panel.current_settings_widgets["strategy"].currentText() == "centroid"
     assert (
-        panel._get_value_from_spinbox(panel.current_settings_widgets["grid_size"])
+        panel.settings_form.spinbox_value(panel.current_settings_widgets["grid_size"])
         is None
     )
     assert page["settings_dirty"]
@@ -291,7 +291,7 @@ def test_numeric_wavelength_survives_page_restoration(panel):
         None, "FFT PSF", {"wavelength": 0.45, "num_rays": 32}, {}
     )
     panel.switch_plot_page(0)
-    assert panel._collect_current_settings()[0]["wavelength"] == 0.45
+    assert panel.settings_form.values()[0]["wavelength"] == 0.45
     panel._apply_settings_and_rerun_analysis_slot()
     assert page["constructor_args_used"]["wavelength"] == 0.45
 
@@ -303,7 +303,7 @@ def test_selected_field_survives_json_settings_round_trip(panel):
     ]
     page = run_page(panel)
     panel.current_settings_widgets["fields"].setCurrentIndex(1)
-    args, view = panel._collect_current_settings()
+    args, view = panel.settings_form.values()
     saved = json.loads(
         json.dumps(
             {"analysis_name": "Ray Fan", "constructor_args": args, "view_args": view}
@@ -311,7 +311,7 @@ def test_selected_field_survives_json_settings_round_trip(panel):
     )
     panel.current_settings_widgets["fields"].setCurrentIndex(0)
     panel._apply_loaded_settings_to_ui(saved)
-    assert panel._collect_current_settings()[0]["fields"] == [(0.0, 0.5)]
+    assert panel.settings_form.values()[0]["fields"] == [(0.0, 0.5)]
     panel._apply_settings_and_rerun_analysis_slot()
     assert page["constructor_args_used"]["fields"] == [(0.0, 0.5)]
 
@@ -341,8 +341,8 @@ def test_loaded_json_settings_restore_coordinates_choices_and_pending_draft(
     )
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(path), ""))
     panel._load_analysis_settings_slot()
-    assert panel._validate_all_inputs() == (True, "")
-    args, _ = panel._collect_current_settings()
+    assert panel.settings_form.validate() == (True, "")
+    args, _ = panel.settings_form.values()
     assert args["field"] == (0.2, 0.3)
     assert args["strategy"] == "centroid" and args["remove_tilt"]
     assert args["num_rays"] == 48
