@@ -1006,10 +1006,10 @@
    "BLE001": 4,
    "PLR0913": 1,
    "SLF001": 5,
-   "lines": 2142
+   "lines": 1399
   },
   "optiland_gui/analysis_panel.py::AnalysisPanel": {
-   "lines": 1896
+   "lines": 1209
   },
   "optiland_gui/dash_panel.py": {
    "BLE001": 2,
