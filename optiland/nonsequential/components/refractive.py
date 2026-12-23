@@ -436,6 +436,24 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         return do_reflect, weight
 
     @staticmethod
+    def _refracted_dirs(iface: _Interface, normals) -> be.ndarray:
+        """Refracted unit directions (Snell's law, vector form).
+
+        Not meaningful for rays under total internal reflection.
+        """
+        dirs = iface.dirs
+        raw_dot = (dirs * normals).sum(axis=1, keepdims=True)
+        n_facing = be.where(raw_dot < 0, normals, -normals)
+        cos_i_pos = be.abs(raw_dot)
+        n_ratio_col = iface.n_ratio[:, None]
+        cos_t_col = iface.cos_theta_t[:, None]
+        refracted = (
+            n_ratio_col * dirs + (n_ratio_col * cos_i_pos - cos_t_col) * n_facing
+        )
+        norms_t = (refracted * refracted).sum(axis=1, keepdims=True) ** 0.5
+        return refracted / (norms_t + 1e-30)
+
+    @staticmethod
     def _redirect(
         rays: NSQRayBundle, iface: _Interface, normals, hit_mask, do_reflect
     ) -> None:
@@ -447,16 +465,7 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         norms_r = (reflected * reflected).sum(axis=1, keepdims=True) ** 0.5
         reflected = reflected / (norms_r + 1e-30)
 
-        # Compute refracted direction (Snell's law, vector form)
-        n_facing = be.where(raw_dot < 0, normals, -normals)
-        cos_i_pos = be.abs(raw_dot)
-        n_ratio_col = iface.n_ratio[:, None]
-        cos_t_col = iface.cos_theta_t[:, None]
-        refracted = (
-            n_ratio_col * dirs + (n_ratio_col * cos_i_pos - cos_t_col) * n_facing
-        )
-        norms_t = (refracted * refracted).sum(axis=1, keepdims=True) ** 0.5
-        refracted = refracted / (norms_t + 1e-30)
+        refracted = RefractiveComponent._refracted_dirs(iface, normals)
 
         # Select direction based on branch decision
         do_reflect_col = do_reflect[:, None]
@@ -559,15 +568,24 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         draw: _DrawKey,
     ) -> None:
         """Route a ``scatter_fraction`` of the hit rays through the BSDF."""
-        # Compute BSDF for all N rays; where-select only hit rays
+        # Compute BSDF for all N rays; where-select only hit rays. The lobe
+        # gets the incident directions: the rays already hold the direction of
+        # their Fresnel branch, and mirroring a reflected ray once more would
+        # send it through the surface.
+        extra = {}
+        if self.bsdf.uses_refracted_dirs:
+            extra["refracted_dirs"] = be.where(
+                iface.tir[:, None], iface.dirs, self._refracted_dirs(iface, normals)
+            )
         bsdf_dirs, bsdf_weights, bsdf_transmitted = self.bsdf.sample(
             rays.num_rays,
-            be.stack([rays.L, rays.M, rays.N], axis=1),
+            iface.dirs,
             normals,
             rays.wavelength,
             draw.rng,
             draw.ray_id,
             draw.bounce,
+            **extra,
         )
         # Route only a scatter_fraction of the hit rays through the BSDF;
         # the rest keep the refracted direction computed above. The

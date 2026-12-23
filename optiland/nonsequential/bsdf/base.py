@@ -31,7 +31,16 @@ class BaseBSDF(ABC):
     the medium a scattered ray ends up in is decided by its own lobe choice,
     never by the independent Fresnel branch draw that only applies to
     unscattered rays.
+
+    Attributes:
+        uses_refracted_dirs: Whether ``sample()`` takes the keyword argument
+            ``refracted_dirs``, shape (N, 3): the direction in which a smooth
+            interface would transmit each ray (the incident direction under
+            total internal reflection). ``RefractiveComponent`` passes it to a
+            BSDF whose transmissive lobe follows the refracted ray.
     """
+
+    uses_refracted_dirs: bool = False
 
     @abstractmethod
     def sample(
@@ -48,7 +57,8 @@ class BaseBSDF(ABC):
 
         Args:
             num_rays: Number of rays to scatter.
-            incident_dirs: Incident ray directions, shape (N, 3), unit vectors.
+            incident_dirs: Incident ray directions, shape (N, 3), unit vectors,
+                before any reflection or refraction at this surface.
             normals: Surface normals at hit points, shape (N, 3), unit vectors
                 pointing toward the incoming ray side.
             wavelengths: Per-ray wavelengths [nm], shape (N,).
