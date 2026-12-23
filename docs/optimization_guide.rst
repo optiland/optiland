@@ -221,7 +221,9 @@ Many starting lenses
 
 :func:`~optiland.optimization.multi_start` runs the same optimization from
 several lenses and ranks the results. It needs a function that builds the
-problem for one lens. The lenses you pass in are not changed.
+problem for one lens. The lenses you pass in are not changed. Give the problem
+thickness limits (:meth:`~optiland.optimization.OptimizationProblem.add_physical_constraints`),
+or the best merit can belong to a lens whose surfaces cross.
 
 .. code-block:: python
 

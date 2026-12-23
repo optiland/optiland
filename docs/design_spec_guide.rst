@@ -154,11 +154,15 @@ in ``starts`` stay as they are, so they must already suit the spec.
 
 **Often nothing passes.** This search is young. It works well when a start is
 already close to the spec. From generated starts it seldom meets a demanding
-spec: in our trials with an MTF limit of 0.3 at 50 cycles/mm and a distortion
-limit of 1 %, none of the lenses it found from F/2.8 to F/8 passed. The result
-then has ``passed=False``, and the report of the best lens names what is
+spec. In one trial we asked for f = 50 mm, a half field of 10°, an MTF of 0.3 at
+50 cycles/mm and at most 1 % distortion, with four generated lenses each at
+F/2.8, F/4 and F/8. Two of the twelve passed, both at F/4. If nothing passes, the
+result has ``passed=False``, and the report of the best lens names what is
 missing. Use it as a starting point for your own work, not as a verdict that the
 spec is impossible.
+
+Set ``max_ttl`` when you let ``explore`` generate the starts. Without it, one
+generated lens in that trial was over 1.5 m long.
 
 To run an optimization of your own on the same goals, use
 :meth:`LensSpec.problem() <optiland.design.LensSpec.problem>` with
