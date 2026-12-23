@@ -468,12 +468,12 @@ def test_panel_shows_each_operands_share_of_the_merit(qapp, owned_service):
     assert panel.tblOperands.horizontalHeaderItem(6).text() == "% of Merit"
     row = panel._operand_previews.rows[0]
     row.update(value=50.0, error="", state="current", share=42.0)
-    panel._queue_operand_rows([0])
-    panel._install_operand_rows()
+    panel.tblOperands.queue_rows([0])
+    panel.tblOperands.install_rows()
     assert panel.tblOperands.item(0, 6).text() == "42.00"
     row.update(state="stale")
-    panel._queue_operand_rows([0])
-    panel._install_operand_rows()
+    panel.tblOperands.queue_rows([0])
+    panel.tblOperands.install_rows()
     assert panel.tblOperands.item(0, 6).text() == "—"
     panel.close()
 

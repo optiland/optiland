@@ -55,6 +55,10 @@ class OperandPreviews(QObject):
         jobs, target = self.jobs, self.target
         self.destroyed.connect(lambda: jobs.cancel_target(target))
 
+    def matches(self, definitions: list[dict]) -> bool:
+        """Whether :attr:`rows` belongs to these operand definitions."""
+        return definition_key(definitions) == self._key
+
     def refresh(self, *, explicit=False):
         definitions = self.connector.get_optimization_operands()
         key = definition_key(definitions)

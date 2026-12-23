@@ -653,7 +653,7 @@ def test_large_operand_table_installs_in_batches_and_keeps_selection(
     monkeypatch.setattr(connector.calculation_jobs, "_dispatch", lambda: None)
     panel = OptimizationPanel(connector)
     try:
-        panel._operand_install_timer.stop()
+        panel.tblOperands._install_timer.stop()
         preview = panel._operand_previews
         preview._install(
             [
@@ -664,15 +664,15 @@ def test_large_operand_table_installs_in_batches_and_keeps_selection(
         panel.tblOperands.selectRow(200)
         target = panel.tblOperands.item(200, 3)
         panel.tblOperands.takeItem(10, 2)
-        panel._operand_rows_pending.add(1000)
-        panel._install_operand_rows()
+        panel.tblOperands._pending_rows.add(1000)
+        panel.tblOperands.install_rows()
         assert panel.tblOperands.item(0, 2).text() == "0.000000"
         assert panel.tblOperands.item(10, 2).text() == "10.000000"
         assert panel.tblOperands.item(259, 2).text() == "—"
-        assert panel._operand_install_timer.isActive()
-        while panel._operand_rows_pending:
-            panel._operand_install_timer.stop()
-            panel._install_operand_rows()
+        assert panel.tblOperands._install_timer.isActive()
+        while panel.tblOperands._pending_rows:
+            panel.tblOperands._install_timer.stop()
+            panel.tblOperands.install_rows()
         assert panel.tblOperands.item(259, 2).text() == "259.000000"
         assert panel.tblOperands.currentRow() == 200
         assert panel.tblOperands.item(200, 3) is target
@@ -680,18 +680,18 @@ def test_large_operand_table_installs_in_batches_and_keeps_selection(
         preview.rows[0].update(state="pending")
         preview.rows[1].update(state="error", error="calculation failed")
         preview.rows[2].update(value=None, state="pending")
-        panel._queue_operand_rows([0, 1, 2])
-        panel._operand_install_timer.stop()
-        panel._install_operand_rows()
+        panel.tblOperands.queue_rows([0, 1, 2])
+        panel.tblOperands._install_timer.stop()
+        panel.tblOperands.install_rows()
         assert panel.tblOperands.item(0, 2).text() == "0.000000 (updating)"
         assert panel.tblOperands.item(1, 2).text() == "1.000000 (stale; error)"
         assert panel.tblOperands.item(1, 2).toolTip() == "calculation failed"
         assert panel.tblOperands.item(2, 2).text() == "Pending…"
 
         connector._optimization_service._operands.pop()
-        panel._queue_operand_rows([259])
-        panel._operand_install_timer.stop()
-        panel._install_operand_rows()
+        panel.tblOperands.queue_rows([259])
+        panel.tblOperands._install_timer.stop()
+        panel.tblOperands.install_rows()
         assert panel.tblOperands.rowCount() == 259
         panel._refresh_operands_current_values()
         assert preview._explicit
