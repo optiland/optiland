@@ -1419,3 +1419,77 @@ def test_iterative_report_names_the_rays_that_did_not_converge(set_test_backend)
     for i in np.flatnonzero(~mask):
         with pytest.raises(ValueError, match="failed to converge"):
             generator.generate_rays(0.0, 1.0, Px[i : i + 1], Py[i : i + 1], 0.55)
+
+
+def _finite_object_lens(object_distance=300.0, decenter=0.0, field_type="angle"):
+    """Two singlets around a flat stop, the object at a finite distance."""
+    optic = Optic()
+    surfaces = [
+        (be.inf, object_distance, "air"),
+        (40.0, 4.0, "N-BK7"),
+        (-200.0, 3.0, "air"),
+        (be.inf, 3.0, "air"),
+        (-50.0, 2.0, "N-SF11"),
+        (-120.0, 40.0, "air"),
+        (be.inf, 0.0, "air"),
+    ]
+    for i, (radius, thickness, material) in enumerate(surfaces):
+        optic.surfaces.add(
+            index=i,
+            radius=radius,
+            thickness=thickness,
+            material=material,
+            is_stop=(i == 3),
+        )
+    optic.set_aperture("EPD", 8.0)
+    optic.fields.set_type(field_type)
+    optic.fields.add(y=0)
+    optic.fields.add(y=4 if field_type == "angle" else 20)
+    optic.wavelengths.add(value=0.5876, is_primary=True)
+    optic.updater.set_thickness(object_distance, 0)
+    optic.surfaces[1].geometry.cs.y = decenter
+    return optic
+
+
+def _rms_opd(optic):
+    from optiland.wavefront import Wavefront
+
+    field = (0.0, 0.7)
+    data = Wavefront(optic, fields=[field], wavelengths=[0.5876], num_rays=6)
+    opd = data.get_data(field, 0.5876).opd
+    return be.sqrt(be.mean((opd - be.mean(opd)) ** 2))
+
+
+def _central_difference_check(build, metric, aiming, p0, h):
+    import torch
+
+    def value(p):
+        optic = build(p)
+        if aiming != "paraxial":
+            optic.ray_tracer.set_aiming(aiming, tol=1e-12, max_iter=50)
+        return metric(optic)
+
+    p = torch.tensor(p0, dtype=torch.float64, requires_grad=True)
+    (autograd,) = torch.autograd.grad(value(p), p)
+    with torch.no_grad():
+        fd = (value(p + h) - value(p - h)) / (2 * h)
+    assert_allclose(autograd, fd, rtol=1e-5, atol=1e-9)
+
+
+@pytest.mark.parametrize("aiming", ["paraxial", "iterative"])
+@pytest.mark.parametrize("field_type", ["angle", "object_height"])
+def test_finite_object_distance_gradient(set_test_backend, aiming, field_type):
+    """The object point and the pupil-center launch must keep the object
+    distance in the graph."""
+    if be.get_backend() != "torch":
+        pytest.skip("Autograd check only applies to the torch backend.")
+
+    def build(p):
+        return _finite_object_lens(object_distance=p, field_type=field_type)
+
+    def mean_y(optic):
+        rays = optic.trace(0.0, 1.0, 0.5876, num_rays=6, distribution="hexapolar")
+        return be.mean(rays.y)
+
+    _central_difference_check(build, mean_y, aiming, 300.0, 0.05)
+    _central_difference_check(build, _rms_opd, aiming, 300.0, 0.05)
