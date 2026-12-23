@@ -391,10 +391,12 @@ def test_render(monkeypatch, session, handle, kind, capsys):
 
     monkeypatch.setattr(plt, "show", no_show)
     mine = plt.figure()
+    # Other tests in the same process may have left figures open.
+    figures = plt.get_fignums()
     before = _state(session, handle)
     try:
         image = session.render(handle, kind)
-        assert plt.get_fignums() == [mine.number]
+        assert plt.get_fignums() == figures
     finally:
         plt.close(mine)
     assert image[:8] == b"\x89PNG\r\n\x1a\n"
@@ -412,9 +414,10 @@ def test_render_closes_figures_after_an_error(monkeypatch, session, handle):
         raise ValueError("boom")
 
     monkeypatch.setattr("optiland.mcp.design_tools.RayFan.view", fail)
+    figures = plt.get_fignums()
     with pytest.raises(ValueError, match="boom"):
         session.render(handle, "rayfan")
-    assert plt.get_fignums() == []
+    assert plt.get_fignums() == figures
 
 
 def test_render_bounds_a_tall_figure(set_test_backend, session, root):
