@@ -135,6 +135,30 @@ estimate per tolerance limit, inverse sensitivity, seeded and parallel Monte
 Carlo) are built for tolerances; the notes below say where perturbations are
 not supported.
 
+.. _tolerancing_rebind:
+
+After the design changes
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Tolerances, perturbations and compensators store the nominal design at the
+moment they are added, and every analysis restores that design. If you optimize
+or edit the lens afterwards, call ``rebind()`` before the next analysis:
+
+.. code-block:: python
+
+   minimize(problem)        # the lens is now a different design
+   tolerancing.rebind()     # take it as the new nominal
+   MonteCarlo(tolerancing).run(500, seed=1)
+
+.. warning::
+
+   Without ``rebind()``, the analysis puts the old values of the toleranced and
+   compensated parameters back into the lens. It gives no error.
+
+Operand targets are kept, also those captured when ``add_operand`` got no
+``target``. A multi-configuration problem has no ``rebind()``: create a new
+``MultiConfigTolerancing``.
+
 Tolerance types
 ---------------
 
@@ -478,6 +502,104 @@ vendor and change with the part size and the process, and no standard defines
 them: ISO 10110 defines how a tolerance is written on a drawing, not its value.
 Built-in values would look authoritative without being so. Use the table your
 shop or vendor quotes, and keep it with your project.
+
+.. _tolerancing_as_built:
+
+Optimizing the as-built lens
+----------------------------
+
+.. note::
+
+   ``AsBuiltMeritBlock`` is **experimental**: its details may still change.
+
+The design with the best nominal performance is often not the one that performs
+best after it is built. :class:`~tolerancing.as_built_merit.AsBuiltMeritBlock`
+puts the tolerances and compensators of a ``Tolerancing`` problem into the
+optimization merit: the expected square of the RMS wavefront error of the lens
+as built.
+
+.. code-block:: python
+
+   from optiland.optimization import OptimizationProblem, minimize
+   from optiland.tolerancing import AsBuiltMeritBlock, Tolerancing
+
+   tolerancing = Tolerancing(lens)
+   tolerancing.add_default_tolerances(shop_table)
+   tolerancing.add_compensator("thickness", surface_number=6)   # refocus
+
+   block = AsBuiltMeritBlock(tolerancing)
+   print(block.estimate())            # before
+
+   problem = OptimizationProblem()
+   problem.add_residual_block(block)
+   ...                                # variables and constraints
+   minimize(problem, "dls")
+
+   print(block.estimate())            # after
+   tolerancing.rebind()               # before a Monte Carlo run
+
+``estimate()`` also works without an optimization. It gives the expected RMS
+wavefront error, its median and 90th percentile, and in ``contributions`` what
+each tolerance adds, without any trace of a perturbed lens.
+
+**The model.** With :math:`W` the nominal wavefront, :math:`D_j` its derivative
+by deviation :math:`j` (mean :math:`m_j`, standard deviation :math:`s_j`), and
+:math:`P` the removal of what the compensators can correct,
+
+.. math::
+
+   E\,|W|^2 = \Big|P\Big(W + \sum_j m_j D_j\Big)\Big|^2
+            + \sum_j s_j^2\,|P D_j|^2 .
+
+All :math:`D_j` come from the rays of the nominal lens, so no tolerance needs a
+trace of its own. In the merit, the first term keeps its focus error, so that
+the nominal design stays in focus. See Bauman and Schneider, *Design of optical
+systems that maximize as-built performance using tolerance/compensator-informed
+optimization*, Opt. Express 26, 13819 (2018).
+
+**What to know before you use it:**
+
+- Start from a good nominal design. The model leaves out a term that grows with
+  the aberrations of the nominal lens.
+- The gain depends on the lens. Where the nominal aberrations dominate, as in
+  many fast lenses, it can be a few percent only.
+- Check the final design with a denser pupil:
+  ``AsBuiltMeritBlock(tolerancing, rings=8, arms=16).estimate()``. If it is
+  clearly worse than the default ``rings=4, arms=8``, the optimizer has hidden
+  aberrations between the rays; optimize again with more rings.
+- The model is linear, and compensators have no travel limits. Always check the
+  final design with Monte Carlo.
+- Piston and tilt are removed for each field and wavelength. Distortion,
+  boresight and lateral color are not in the merit; add operands for them.
+- By default, each field point gets a mirror image (``fields="mirrored"``).
+  With fields on one side only, a tilted image surface looks like defocus, and
+  the focus compensator would remove it.
+  A lens that half a turn about the axis would change needs ``fields="all"``.
+- The pupil is evenly filled: apodization and clipping apertures have no effect.
+- ``tolerance_weight`` above 1 favors the worst lenses of a batch over the
+  typical one.
+- Not supported, with a ``ConfigurationError`` that names the cause:
+  ``add_perturbation``, multiple configurations, solves, pickups on toleranced
+  surfaces, gradient-index media, diffractive and phase surfaces, a curved image
+  surface, surfaces placed relative to another coordinate system,
+  ``quick_focus`` (use a ``"thickness"`` compensator), and power or form tolerances on surfaces other than spheres,
+  conics and aspheres on a conic base.
+
+**Without tolerances at hand**, a limit on the angles of incidence is a simple
+way to a less sensitive lens. It does not know which tolerances matter, and the
+limit and its weight must be found by trial:
+
+.. code-block:: python
+
+   for surface in range(1, 7):
+       for Py in (-1.0, 1.0):
+           problem.add_operand(
+               "AOI",
+               max_val=35.0,     # degrees
+               weight=0.01,
+               input_data={"optic": lens, "surface_number": surface, "Hx": 0.0,
+                           "Hy": 1.0, "Px": 0.0, "Py": Py, "wavelength": 0.55},
+           )
 
 .. _tolerancing_iso10110:
 

@@ -17,10 +17,13 @@ import optiland.backend as be
 from optiland.optimization.scaling.identity import IdentityScaler
 from optiland.optimization.variable import Variable
 from optiland.tolerancing.base import Phase
+from optiland.tolerancing.ray_path import base_conic
 from optiland.tolerancing.registry import ToleranceType
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.optic import Optic
+    from optiland.tolerancing.ray_path import RayPath
 
 
 def _scalar(value) -> float:
@@ -120,6 +123,11 @@ class RadiusTolerance(VariableTolerance):
                 'undefined. Use the "fringes" tolerance type instead.'
             )
 
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the radius."""
+        curvature, _ = base_conic(self.optic.surfaces[self.surface_number].geometry)
+        return -(curvature**2) * path.change_curvature(self.surface_number)
+
 
 class ConicTolerance(VariableTolerance):
     """Deviation of the conic constant."""
@@ -127,6 +135,10 @@ class ConicTolerance(VariableTolerance):
     variable_type = "conic"
     name = "Conic"
     pickup_attr = "conic"
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the conic constant."""
+        return path.change_conic(self.surface_number)
 
 
 class SurfaceDecenterTolerance(VariableTolerance):
@@ -141,6 +153,12 @@ class SurfaceDecenterTolerance(VariableTolerance):
             raise ValueError(f'axis must be "x" or "y", got {axis!r}.')
         self.name = f"Decenter {axis.upper()}"
         super().__init__(optic, surface_number, axis=axis)
+        self.axis = axis
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the decenter, along the global axis."""
+        direction = [float(name == self.axis) for name in "xyz"]
+        return path.translate(self.surface_number, self.surface_number, direction)
 
 
 class SurfaceTiltTolerance(VariableTolerance):
@@ -157,6 +175,13 @@ class SurfaceTiltTolerance(VariableTolerance):
             raise ValueError(f'axis must be "x" or "y", got {axis!r}.')
         self.name = f"Tilt {axis.upper()}"
         super().__init__(optic, surface_number, axis=axis)
+        self.axis = axis
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the tilt about the vertex."""
+        k = self.surface_number
+        axis = path.axis(k, self.axis, tilt_order=True)
+        return self.scale * path.rotate(k, k, axis, path.vertex(k))
 
 
 class ThicknessTolerance(ToleranceType):
@@ -215,6 +240,21 @@ class ThicknessTolerance(ToleranceType):
     def reset(self) -> None:
         """Restore both thicknesses."""
         self.apply(0.0)
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the shift of the later surfaces."""
+        change = self._shift(path, self.surface_number)
+        if self.adjust is not None:
+            change = change - self._shift(path, self.adjust)
+        return change
+
+    @staticmethod
+    def _shift(path: RayPath, surface_number: int) -> BEArray:
+        """Path change per unit thickness after one surface."""
+        if surface_number == 0:
+            # the object moves away; the lens stays in place
+            return path.translate(0, 0, (0.0, 0.0, -1.0))
+        return path.translate(surface_number + 1, path.last_surface, (0.0, 0.0, 1.0))
 
 
 class FringesTolerance(ToleranceType):
@@ -303,3 +343,14 @@ class FringesTolerance(ToleranceType):
     def reset(self) -> None:
         """Restore the nominal radius."""
         self.variable.update(self.nominal)
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the power deviation."""
+        c, k = base_conic(self.optic.surfaces[self.surface_number].geometry)
+        h2 = self.semi_aperture**2
+        sag = c * h2 / (1 + be.sqrt(1 - (1 + k) * c**2 * h2))
+        # d(radius_for)/d(fringes): the curvature change per unit of edge sag
+        slope = 2 * (h2 - (1 + k) * sag**2) / (h2 + (1 + k) * sag**2) ** 2
+        sign = 1.0 if _scalar(sag) >= 0 else -1.0
+        fringe = self.test_wavelength * 1e-3 / 2.0
+        return sign * fringe * slope * path.change_curvature(self.surface_number)

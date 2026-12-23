@@ -110,6 +110,23 @@ class BlockContext:
         view, start, stop = entry
         return getattr(view, attr)[surface, start:stop]
 
+    def read_surfaces(self, request: BundleRequest, attr: str) -> BEArray:
+        """Return one ray attribute on every surface.
+
+        Args:
+            request: The request whose rays to read.
+            attr: Ray attribute, one of ``request.attrs``.
+
+        Returns:
+            An array of shape ``(surfaces, request.size)``, all ``NaN`` if the
+            trace failed.
+        """
+        entry = self._reads.get(request.key)
+        if entry is None:
+            return be.full((request.optic.surfaces.num_surfaces, request.size), be.nan)
+        view, start, stop = entry
+        return getattr(view, attr)[:, start:stop]
+
 
 class ResidualBlock(ABC):
     """A vectorized group of residual rows of the merit. *Experimental.*

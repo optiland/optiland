@@ -17,6 +17,7 @@ Local Optimization
     optimization/freeform
     optimization/beam_expander
     optimization/orthogonal_descent
+    optimization/as_built
 
 Constraints, Pickups and Scaling
 --------------------------------

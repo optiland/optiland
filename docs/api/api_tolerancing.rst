@@ -29,6 +29,7 @@ Core and Analyses
    :toctree: tolerancing/
    :caption: Tolerancing Modules
 
+   tolerancing.as_built_merit
    tolerancing.base
    tolerancing.compensator
    tolerancing.core
@@ -39,6 +40,7 @@ Core and Analyses
    tolerancing.multiconfig
    tolerancing.perturbation
    tolerancing.presets
+   tolerancing.ray_path
    tolerancing.registry
    tolerancing.sensitivity_analysis
    tolerancing.tolerance

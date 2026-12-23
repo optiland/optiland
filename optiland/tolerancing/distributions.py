@@ -8,9 +8,13 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 
 import numpy as np
+
+# Draws used for the moments of a distribution without a closed form.
+_MOMENT_SAMPLES = 20_000
 
 
 class Distribution(ABC):
@@ -33,6 +37,39 @@ class Distribution(ABC):
             A deviation in ``[minus, plus]``.
         """
 
+    def moments(self, minus: float, plus: float) -> tuple[float, float]:
+        """Return the mean and the standard deviation of the deviation.
+
+        The built-in distributions use closed forms. The default draws samples
+        with a fixed seed, which is accurate to about 1 %, and keeps the
+        result, so a distribution must not change after its first use. A
+        subclass that can change must override this method.
+
+        Args:
+            minus: The lower limit (signed).
+            plus: The upper limit (signed).
+
+        Returns:
+            The mean and the standard deviation.
+        """
+        relative_std = self._relative_std()
+        if relative_std is not None:
+            return 0.5 * (minus + plus), relative_std * 0.5 * (plus - minus)
+        known = self.__dict__.setdefault("_sampled_moments", {})
+        if (minus, plus) not in known:
+            rng = np.random.default_rng(0)
+            draws = [self.sample(rng, minus, plus) for _ in range(_MOMENT_SAMPLES)]
+            known[minus, plus] = float(np.mean(draws)), float(np.std(draws))
+        return known[minus, plus]
+
+    def _relative_std(self) -> float | None:
+        """Standard deviation, divided by half the distance of the limits.
+
+        Only for distributions that are symmetric about the midpoint of the
+        limits. None (the default) if there is no closed form.
+        """
+        return None
+
 
 class TruncatedNormal(Distribution):
     """Normal distribution truncated at the limits.
@@ -50,6 +87,12 @@ class TruncatedNormal(Distribution):
             raise ValueError("num_sigma must be positive.")
         self.num_sigma = num_sigma
 
+    def _relative_std(self) -> float:
+        a = self.num_sigma
+        density = math.exp(-0.5 * a * a) / math.sqrt(2 * math.pi)
+        inside = math.erf(a / math.sqrt(2))
+        return math.sqrt(1 - 2 * a * density / inside) / a
+
     def sample(self, rng: np.random.Generator, minus: float, plus: float) -> float:
         """Draw one deviation by rejection sampling."""
         center = 0.5 * (minus + plus)
@@ -65,6 +108,9 @@ class TruncatedNormal(Distribution):
 class Uniform(Distribution):
     """Uniform distribution between the limits."""
 
+    def _relative_std(self) -> float:
+        return math.sqrt(1 / 3)
+
     def sample(self, rng: np.random.Generator, minus: float, plus: float) -> float:
         """Draw one deviation."""
         return float(rng.uniform(minus, plus))
@@ -74,6 +120,9 @@ class Parabolic(Distribution):
     """Distribution with density proportional to the squared distance from the
     midpoint, so that values near the limits are the most likely."""
 
+    def _relative_std(self) -> float:
+        return math.sqrt(3 / 5)
+
     def sample(self, rng: np.random.Generator, minus: float, plus: float) -> float:
         """Draw one deviation by inverting the cumulative distribution."""
         u = float(np.cbrt(rng.uniform(-1.0, 1.0)))
@@ -82,6 +131,9 @@ class Parabolic(Distribution):
 
 class EndPoint(Distribution):
     """Distribution that returns either limit with equal probability."""
+
+    def _relative_std(self) -> float:
+        return 1.0
 
     def sample(self, rng: np.random.Generator, minus: float, plus: float) -> float:
         """Draw one deviation."""
