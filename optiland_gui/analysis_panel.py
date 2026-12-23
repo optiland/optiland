@@ -78,8 +78,6 @@ from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 from . import gui_plot_utils
 from .services.analysis_pages import PAGE_LIMIT, AnalysisPages
 from .services.analysis_plots import draw_analysis_plot
-from .services.job_records import BackendConfig
-from .services.preferences import Pref, preferences, register_pref
 from .utils.plot_theme import style_figure
 from .utils.variants import set_variant
 from .widgets.analysis_canvas_viewport import AnalysisCanvasViewport
@@ -100,33 +98,6 @@ _NAV_GLYPHS = {
     "subplots": "settings",
     "save": "save",
 }
-
-register_pref(
-    Pref(
-        key="compute/auto_refresh_analyses",
-        type=bool,
-        default=True,
-        label="Auto-refresh analyses",
-        help_key="settings.auto_refresh_analyses",
-        section="Compute",
-        description="Automatically rerun fast analyses when the design changes.",
-    )
-)
-register_pref(
-    Pref(
-        key="compute/auto_refresh_threshold_s",
-        type=float,
-        default=1.0,
-        label="Auto-refresh threshold",
-        help_key="settings.auto_refresh_threshold_s",
-        section="Compute",
-        minimum=0.1,
-        maximum=30.0,
-        suffix=" s",
-        enabled_by="compute/auto_refresh_analyses",
-        description="Analyses faster than this threshold rerun automatically.",
-    )
-)
 
 
 class CustomMatplotlibToolbar(PlotNavigationToolbar):
@@ -994,7 +965,7 @@ class AnalysisPanel(QWidget):
             plot_layout.addWidget(content_widget)
             # The toolbar exports this completed revision even while a rerun is pending.
             self.active_mpl_toolbar_widget.setToolTip(self.dataInfoLabel.text())
-        elif page.get("state") in ("queued", "running", "cancelling"):
+        elif self.pages.is_active(page):
             self._display_running_state(plot_layout, page["name"])
         else:
             self._display_empty_page_state(plot_layout, page)
@@ -1040,37 +1011,9 @@ class AnalysisPanel(QWidget):
         plot_layout.addWidget(container)
 
     def _update_page_status(self, page):
-        state = page.get("state", "idle")
-        token = page.get("result_token")
-        parts = [state.capitalize()]
-        if state == "running" and page.get("stage"):
-            parts.append(page["stage"])
-        if token:
-            stale = (
-                token != self.connector.document_state.token
-                or page.get("result_backend") != BackendConfig.capture()
-            )
-            parts.append(
-                f"{'Out of date — ' if stale else ''}result revision {token.revision}"
-            )
-        if state in ("queued", "running", "cancelling") and page.get("prepared"):
-            parts.append("Showing previous completed result")
-        if page.get("error"):
-            parts.append(page["error"].splitlines()[-1])
-        if page.get("result_summary"):
-            parts.append(page["result_summary"])
-        if page.get("warnings"):
-            parts.append("Warning: " + " ".join(page["warnings"]))
-        if page.get("settings_dirty"):
-            parts.append("Settings changed — Apply to recalculate")
-        elif page.get("result_settings") and (
-            page["result_settings"]["constructor_args"] != page["constructor_args_used"]
-            or page["result_settings"]["view_args"] != page["view_args"]
-        ):
-            parts.append("Result uses previous settings")
-        self.dataInfoLabel.setText(" · ".join(parts))
+        self.dataInfoLabel.setText(self.pages.status_text(page))
         self.dataInfoLabel.setWordWrap(True)
-        self.analysisProgress.setVisible(state in ("queued", "running", "cancelling"))
+        self.analysisProgress.setVisible(self.pages.is_active(page))
 
     @Slot()
     def _update_analysis_controls(self, *args):
@@ -1121,21 +1064,6 @@ class AnalysisPanel(QWidget):
         """Return the last recorded wall-clock duration in seconds, if any."""
         return self.pages.last_duration(analysis_name)
 
-    def _is_page_stale(self, page: dict) -> bool:
-        """Return ``True`` if *page* has a result or request that is out of date."""
-        token = page.get("result_token") or page.get("requested_token")
-        if not token:
-            return False
-        if page.get("result_token") is None and page.get("state") not in (
-            "cancelled",
-            "cancelling",
-        ):
-            return False
-        return token != self.connector.document_state.token or (
-            page.get("result_backend") is not None
-            and page.get("result_backend") != BackendConfig.capture()
-        )
-
     def _position_stale_rerun_chip(self) -> None:
         """Keep the 'Out of date · Rerun' chip pinned to top-right of plot area."""
         if not self.stale_rerun_chip.isVisible():
@@ -1156,12 +1084,7 @@ class AnalysisPanel(QWidget):
 
     def _sync_stale_overlay(self, page: dict | None) -> None:
         """Show or hide the 'Out of date · Rerun' chip and 60% plot dimming."""
-        is_stale = (
-            page is not None
-            and bool(page.get("prepared"))
-            and self._is_page_stale(page)
-            and page.get("state") not in ("queued", "running", "cancelling")
-        )
+        is_stale = page is not None and self.pages.shows_stale_plot(page)
         content = self._plot_content_widget
         if content is not None and isValid(content):
             effect = content.graphicsEffect()
@@ -1193,22 +1116,6 @@ class AnalysisPanel(QWidget):
             self.runner.cancel(page_id)
         self.pages.auto_runs.clear()
 
-    def _should_auto_refresh(self, page: dict) -> bool:
-        """Return ``True`` when *page* should rerun automatically after an edit."""
-        prefs = preferences()
-        if not bool(prefs.get("compute/auto_refresh_analyses")):
-            return False
-        if not self._is_page_stale(page):
-            return False
-        threshold = float(prefs.get("compute/auto_refresh_threshold_s"))
-        last_duration = self.pages.last_duration(page["name"])
-        # If an initial auto-pick was interrupted before completing, rerun it.
-        if page.get("result_token") is None:
-            return self._is_optic_valid_for_analysis(self.connector.get_optic())
-        if last_duration is None or last_duration >= threshold:
-            return False
-        return self._is_optic_valid_for_analysis(self.connector.get_optic())
-
     def _auto_refresh_page(self, page: dict) -> bool:
         """Submit an auto-refresh run for *page*, keeping its retained plot."""
         executed = self._execute_analysis(
@@ -1234,7 +1141,11 @@ class AnalysisPanel(QWidget):
         page = self.pages.current
         if page is None:
             return
-        if self._should_auto_refresh(page) and self._auto_refresh_page(page):
+        if (
+            self.pages.wants_auto_refresh(page)
+            and self._is_optic_valid_for_analysis(self.connector.get_optic())
+            and self._auto_refresh_page(page)
+        ):
             return
         self._update_page_status(page)
         self._sync_stale_overlay(page)

@@ -10,12 +10,14 @@ import copy
 import uuid
 from typing import TYPE_CHECKING, Any, TypedDict
 
+from optiland_gui.services.job_records import BackendConfig
+from optiland_gui.services.preferences import Pref, preferences, register_pref
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from optiland_gui.services.calculation_jobs import DocumentState
     from optiland_gui.services.job_records import (
-        BackendConfig,
         DocumentToken,
         JobRequest,
         JobResult,
@@ -23,6 +25,36 @@ if TYPE_CHECKING:
 
 #: The most pages that can be open.
 PAGE_LIMIT = 16
+
+#: States of a page whose job has not ended.
+_ACTIVE_STATES = ("queued", "running", "cancelling")
+
+register_pref(
+    Pref(
+        key="compute/auto_refresh_analyses",
+        type=bool,
+        default=True,
+        label="Auto-refresh analyses",
+        help_key="settings.auto_refresh_analyses",
+        section="Compute",
+        description="Automatically rerun fast analyses when the design changes.",
+    )
+)
+register_pref(
+    Pref(
+        key="compute/auto_refresh_threshold_s",
+        type=float,
+        default=1.0,
+        label="Auto-refresh threshold",
+        help_key="settings.auto_refresh_threshold_s",
+        section="Compute",
+        minimum=0.1,
+        maximum=30.0,
+        suffix=" s",
+        enabled_by="compute/auto_refresh_analyses",
+        description="Analyses faster than this threshold rerun automatically.",
+    )
+)
 
 
 class AnalysisPage(TypedDict, total=False):
@@ -251,3 +283,81 @@ class AnalysisPages:
             The duration, or ``None`` if no run has completed.
         """
         return self._durations.get(name)
+
+    @staticmethod
+    def is_active(page: AnalysisPage) -> bool:
+        """Return whether a job of *page* is waiting or running."""
+        return page.get("state") in _ACTIVE_STATES
+
+    def is_stale(self, page: AnalysisPage) -> bool:
+        """Return whether *page* no longer describes the open lens.
+
+        This is so when the lens or the backend changed after its result. A page
+        without a result is stale only if its run was cancelled.
+        """
+        result_token = page.get("result_token")
+        if result_token is None:
+            requested_token = page.get("requested_token")
+            return (
+                requested_token is not None
+                and page.get("state") in ("cancelled", "cancelling")
+                and requested_token != self._document_state.token
+            )
+        return (
+            result_token != self._document_state.token
+            or page.get("result_backend") != BackendConfig.capture()
+        )
+
+    def shows_stale_plot(self, page: AnalysisPage) -> bool:
+        """Return whether the plot of *page* is out of date and not being rerun."""
+        return (
+            bool(page.get("prepared"))
+            and self.is_stale(page)
+            and not self.is_active(page)
+        )
+
+    def wants_auto_refresh(self, page: AnalysisPage) -> bool:
+        """Return whether *page* should rerun without a request from the user.
+
+        This is so when the page is stale and its analysis is known to be fast. A
+        first run that an edit interrupted starts again, however long it takes.
+        """
+        prefs = preferences()
+        if not bool(prefs.get("compute/auto_refresh_analyses")):
+            return False
+        if not self.is_stale(page):
+            return False
+        if page.get("result_token") is None:
+            return True
+        duration = self.last_duration(page["name"])
+        threshold = float(prefs.get("compute/auto_refresh_threshold_s"))
+        return duration is not None and duration < threshold
+
+    def status_text(self, page: AnalysisPage) -> str:
+        """Return the line that describes *page* below its plot."""
+        state = page.get("state", "idle")
+        token = page.get("result_token")
+        parts = [state.capitalize()]
+        if state == "running" and page.get("stage"):
+            parts.append(page["stage"])
+        if token:
+            parts.append(
+                f"{'Out of date — ' if self.is_stale(page) else ''}"
+                f"result revision {token.revision}"
+            )
+        if self.is_active(page) and page.get("prepared"):
+            parts.append("Showing previous completed result")
+        if page.get("error"):
+            parts.append(page["error"].splitlines()[-1])
+        if page.get("result_summary"):
+            parts.append(page["result_summary"])
+        if page.get("warnings"):
+            parts.append("Warning: " + " ".join(page["warnings"]))
+        if page.get("settings_dirty"):
+            parts.append("Settings changed — Apply to recalculate")
+        elif page.get("result_settings") and (
+            page["result_settings"]["constructor_args"] != page["constructor_args_used"]
+            or page["result_settings"]["view_args"] != page["view_args"]
+        ):
+            parts.append("Result uses previous settings")
+        return " · ".join(parts)
