@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QElapsedTimer, QPoint, Qt
+from PySide6.QtGui import QCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
 
@@ -12,6 +13,9 @@ from optiland_gui.widgets.custom_dock_widget import CustomDockWidget
 
 @pytest.fixture
 def dock_window(qapp):
+    # QTest moves send events but leave the cursor where an earlier test put it.
+    # Over the panel, Qt drags the panel to the cursor and not to the event.
+    QCursor.setPos(10, 10)
     window = QMainWindow()
     window.setAnimated(False)
     window.setDockNestingEnabled(True)
