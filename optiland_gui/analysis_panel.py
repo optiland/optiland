@@ -24,6 +24,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QPropertyAnimation,
+    QSignalBlocker,
     Qt,
     Slot,
 )
@@ -626,7 +627,7 @@ class AnalysisPanel(QWidget):
     @property
     def current_settings_widgets(self) -> dict[str, QWidget]:
         """The input widget of each parameter in the settings form."""
-        return self.settings_form.current_settings_widgets
+        return self.settings_form.inputs
 
     def _update_settings_ui(self, analysis_name: str):
         """Updates the settings panel with widgets for the selected analysis."""
@@ -861,18 +862,15 @@ class AnalysisPanel(QWidget):
 
     def _populate_settings_from_page_data(self, page_data):
         """Updates the settings UI widgets with values from a saved analysis page."""
-        page_args = {
-            **page_data.get("constructor_args_used", {}),
-            **page_data.get("view_args", {}),
-        }
-        for param_name, widget in self.current_settings_widgets.items():
-            if param_name in page_args:
-                widget.blockSignals(True)
-                self.settings_form.set_widget_value(
-                    widget, page_args[param_name], param_name
-                )
-                widget.blockSignals(False)
-        self.settings_form.restore_draft(page_data.get("draft_settings") or {})
+        # Showing a page is not a user edit.
+        with QSignalBlocker(self.settings_form):
+            self.settings_form.set_values(
+                {
+                    **page_data.get("constructor_args_used", {}),
+                    **page_data.get("view_args", {}),
+                }
+            )
+            self.settings_form.restore_draft(page_data.get("draft_settings") or {})
 
     # --- Load/Save Settings ---
     def _apply_loaded_settings_to_ui(self, loaded_settings):
@@ -890,15 +888,12 @@ class AnalysisPanel(QWidget):
             analysis_name, auto_run=False
         )  # Rebuilds the UI for this analysis
 
-        all_args = {
-            **loaded_settings.get("constructor_args", {}),
-            **loaded_settings.get("view_args", {}),
-        }
-
-        for param_name, value in all_args.items():
-            if param_name in self.current_settings_widgets:
-                widget = self.current_settings_widgets[param_name]
-                self.settings_form.set_widget_value(widget, value, param_name)
+        self.settings_form.set_values(
+            {
+                **loaded_settings.get("constructor_args", {}),
+                **loaded_settings.get("view_args", {}),
+            }
+        )
         self._settings_edited()
 
     def _initial_figsize(self, page_data):

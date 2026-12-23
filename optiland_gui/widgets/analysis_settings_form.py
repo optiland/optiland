@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import copy
 from enum import Enum
-from typing import Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
 from PySide6.QtCore import QRegularExpression, Signal
 from PySide6.QtGui import QRegularExpressionValidator
@@ -36,22 +36,53 @@ from .._analysis_params import (
 )
 from .spinbox_hit_areas import DoubleSpinBox, SpinBox
 
+if TYPE_CHECKING:
+    from ..optiland_connector import OptilandConnector
+
+
+#: Parameters whose choices come from the open lens. The item data is the value.
+_LENS_CHOICES = ("fields", "wavelengths", "wavelength")
+
+_INT_RANGES = {
+    "num_rays": (1, 10000000),
+    "num_points": (1, 10000000),
+    "num_rings": (1, 1024),
+    "num_fields": (1, 1024),
+    "num_steps": (1, 51),
+    "surface_idx": (-100, 1000),
+    "detector_surface": (-100, 1000),
+    "grid_size": (32, 8192),
+}
+
+#: Normalized coordinates, which range from -1 to 1.
+_NORMALIZED = ("hx", "hy", "px", "py", "field_x", "field_y", "pupil_x", "pupil_y")
+
+#: String parameters with a fixed set of values.
+_TEXT_CHOICES = {
+    "distribution": [
+        "hexapolar",
+        "grid",
+        "random",
+        "ring",
+        "line_x",
+        "line_y",
+        "gaussian",
+        "uniform",
+    ],
+    "coordinates": ["local", "global"],
+    "distortion_type": ["f-tan", "f-theta"],
+    "cmap": ["inferno", "viridis", "plasma", "magma", "gray", "jet"],
+    "strategy": ["chief_ray", "centroid", "best_fit"],
+    "reference": ["chief_ray", "centroid"],
+    "zernike_type": ["fringe", "standard", "noll"],
+}
+
 
 def _create_spinbox_for_parameter(param_name, default_value, annotation):
     """Creates and configures a QSpinBox or QDoubleSpinBox."""
     if annotation is int:
         widget = SpinBox()
-        ranges = {
-            "num_rays": (1, 10000000),
-            "num_points": (1, 10000000),
-            "num_rings": (1, 1024),
-            "num_fields": (1, 1024),
-            "num_steps": (1, 51),
-            "surface_idx": (-100, 1000),
-            "detector_surface": (-100, 1000),
-            "grid_size": (32, 8192),
-        }
-        min_v, max_v = ranges.get(param_name, (-1000000, 1000000))
+        min_v, max_v = _INT_RANGES.get(param_name, (-1000000, 1000000))
         step_v = 32 if param_name == "grid_size" else 1
         widget.setRange(min_v, max_v)
         widget.setSingleStep(step_v)
@@ -60,18 +91,7 @@ def _create_spinbox_for_parameter(param_name, default_value, annotation):
         widget = DoubleSpinBox()
         widget.setDecimals(4)
 
-        # Normalized coordinate ranges
-        norm_params = [
-            "hx",
-            "hy",
-            "px",
-            "py",
-            "field_x",
-            "field_y",
-            "pupil_x",
-            "pupil_y",
-        ]
-        if param_name.lower() in norm_params:
+        if param_name.lower() in _NORMALIZED:
             widget.setRange(-1.0, 1.0)
         else:
             widget.setRange(-1e9, 1e11)
@@ -83,27 +103,9 @@ def _create_spinbox_for_parameter(param_name, default_value, annotation):
 
 def _create_widget_for_string_parameter(param_name, default_value):
     """Creates a QComboBox or QLineEdit for a string parameter."""
-    combo_options = {
-        "distribution": [
-            "hexapolar",
-            "grid",
-            "random",
-            "ring",
-            "line_x",
-            "line_y",
-            "gaussian",
-            "uniform",
-        ],
-        "coordinates": ["local", "global"],
-        "distortion_type": ["f-tan", "f-theta"],
-        "cmap": ["inferno", "viridis", "plasma", "magma", "gray", "jet"],
-        "strategy": ["chief_ray", "centroid", "best_fit"],
-        "reference": ["chief_ray", "centroid"],
-        "zernike_type": ["fringe", "standard", "noll"],
-    }
-    if param_name in combo_options:
+    if param_name in _TEXT_CHOICES:
         widget = QComboBox()
-        widget.addItems(combo_options[param_name])
+        widget.addItems(_TEXT_CHOICES[param_name])
 
         # If default_value is an Enum, use its value or name for matching
         if isinstance(default_value, Enum):
@@ -160,7 +162,7 @@ def _set_line_edit_value(widget, value):
 
 def _set_combobox_value(widget, value, param_name):
     """Sets the value of a QComboBox, dispatching to a special handler if needed."""
-    if param_name in ["fields", "wavelengths", "wavelength"]:
+    if param_name in _LENS_CHOICES:
         _set_special_combobox_value(widget, value, param_name)
     elif param_name == "axis":
         widget.setCurrentIndex(0 if value == 1 else 1)
@@ -195,14 +197,9 @@ def _set_special_combobox_value(widget, value, param_name):
             return
 
 
-def _get_value_from_checkbox(widget):
-    """Extracts the value from a QCheckBox."""
-    return widget.isChecked()
-
-
 def _get_value_from_combobox(widget, param_name):
     """Extracts the value from a QComboBox, handling special cases."""
-    if param_name in ["fields", "wavelengths", "wavelength"]:
+    if param_name in _LENS_CHOICES:
         return _get_data_value_from_combobox(widget, param_name)
     if param_name == "axis":
         return 1 if "Y-Axis" in widget.currentText() else 0
@@ -250,14 +247,15 @@ class AnalysisSettingsForm(QWidget):
     #: The user changed a setting.
     edited = Signal()
 
-    def __init__(self, connector, parent=None):
+    def __init__(self, connector: OptilandConnector, parent: QWidget | None = None):
         super().__init__(parent)
-        self.connector = connector
-        self.settings_form_layout = QFormLayout(self)
-        self.current_settings_widgets = {}
+        self._connector = connector
+        self._layout = QFormLayout(self)
+        #: The input widget of each parameter, by parameter name.
+        self.inputs: dict[str, QWidget] = {}
         self._selected_name = ""
 
-    def show_analysis(self, analysis_class, selected_name: str) -> None:
+    def show_analysis(self, analysis_class: type | None, selected_name: str) -> None:
         """Rebuild the form with one widget per parameter of an analysis.
 
         Args:
@@ -265,23 +263,21 @@ class AnalysisSettingsForm(QWidget):
             selected_name: The analysis shown in the type selector.
         """
         self._selected_name = selected_name
-        while self.settings_form_layout.rowCount() > 0:
-            self.settings_form_layout.removeRow(0)
-        self.current_settings_widgets.clear()
+        while self._layout.rowCount() > 0:
+            self._layout.removeRow(0)
+        self.inputs.clear()
 
         if not analysis_class:
-            self.settings_form_layout.addRow(QLabel("No settings available."))
+            self._layout.addRow(QLabel("No settings available."))
             return
 
         init_params, view_params = get_analysis_params(analysis_class)
 
-        for param_name, param_info in init_params.items():
-            self._add_setting_widget(param_name, param_info)
+        for params in (init_params, view_params):
+            for param_name, param_info in params.items():
+                self._add_setting_widget(param_name, param_info)
 
-        for param_name, param_info in view_params.items():
-            self._add_setting_widget(param_name, param_info)
-
-        self.settings_form_layout.addItem(
+        self._layout.addItem(
             QSpacerItem(20, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         )
 
@@ -289,14 +285,14 @@ class AnalysisSettingsForm(QWidget):
         """Creates and configures a QComboBox for a given parameter."""
         widget = QComboBox()
         if param_name == "fields":
-            options = self.connector.get_field_options()
+            options = self._connector.get_field_options()
             for display_name, value_str in options:
                 widget.addItem(display_name, userData=value_str)
             all_index = widget.findText("all")
             if all_index != -1:
                 widget.setCurrentIndex(all_index)
         elif param_name in ["wavelengths", "wavelength"]:
-            options = self.connector.get_wavelength_options()
+            options = self._connector.get_wavelength_options()
             for display_name, value_str in options:
                 widget.addItem(display_name, userData=value_str)
             default_index = widget.findText(str(default_value))
@@ -308,12 +304,23 @@ class AnalysisSettingsForm(QWidget):
                 widget.setCurrentIndex(0 if default_value == 1 else 1)
         return widget
 
-    def create_widget(self, param_name, annotation, default_value):
-        """Factory function to create the appropriate widget for a parameter."""
+    def create_widget(
+        self, param_name: str, annotation: Any, default_value: Any
+    ) -> QWidget | None:
+        """Create the input of a parameter.
+
+        Args:
+            param_name: Constructor or view parameter name.
+            annotation: Its resolved type.
+            default_value: The value to start with.
+
+        Returns:
+            The widget, or ``None`` when the type has no input.
+        """
         widget = None
         if get_origin(annotation) is Literal:
             widget = _create_literal_combobox(annotation, default_value)
-        elif param_name in ["fields", "wavelengths", "wavelength", "axis"]:
+        elif param_name in _LENS_CHOICES or param_name == "axis":
             widget = self._create_combobox_for_parameter(param_name, default_value)
         elif annotation in [int, float]:
             widget = _create_spinbox_for_parameter(
@@ -345,10 +352,10 @@ class AnalysisSettingsForm(QWidget):
             return
         self._configure_setting_widget(widget, param_name, param_info)
         if isinstance(widget, QCheckBox):
-            self.settings_form_layout.addRow(widget)
+            self._layout.addRow(widget)
         else:
-            self.settings_form_layout.addRow(QLabel(label_text), widget)
-        self.current_settings_widgets[param_name] = widget
+            self._layout.addRow(QLabel(label_text), widget)
+        self.inputs[param_name] = widget
         signal = _edit_signal(widget)
         if signal is not None:
             signal.connect(self.edited)
@@ -374,94 +381,83 @@ class AnalysisSettingsForm(QWidget):
         if isinstance(widget, QDoubleSpinBox) and param_name == "pixel_pitch":
             widget.setDecimals(9)
 
-    def set_widget_value(self, widget, value, param_name: str):
+    def set_widget_value(self, widget: QWidget, value: Any, param_name: str) -> None:
+        """Show a parameter value in its input.
+
+        Args:
+            widget: The input of the parameter.
+            value: The value. ``None`` selects "Auto" where the input has it.
+            param_name: Constructor or view parameter name.
         """
-        Sets the value of a widget by dispatching to the correct handler
-        based on its type.
-        """
-        if value is None:
-            if isinstance(widget, (QSpinBox, QDoubleSpinBox)) and widget.property(
-                "allowNone"
-            ):
+        if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+            if value is not None:
+                widget.setValue(value)
+            elif widget.property("allowNone"):
                 widget.setValue(widget.minimum())
+        elif value is None:
             return
-        # A dictionary mapping widget types to their value-setting functions
-        handler_map = {
-            QSpinBox: lambda w, v, p: w.setValue(v),
-            QDoubleSpinBox: lambda w, v, p: w.setValue(v),
-            QCheckBox: lambda w, v, p: w.setChecked(bool(v)),
-            QLineEdit: lambda w, v, p: _set_line_edit_value(w, v),
-            QComboBox: _set_combobox_value,
-        }
+        elif isinstance(widget, QCheckBox):
+            widget.setChecked(bool(value))
+        elif isinstance(widget, QLineEdit):
+            _set_line_edit_value(widget, value)
+        elif isinstance(widget, QComboBox):
+            _set_combobox_value(widget, value, param_name)
 
-        # Get the correct handler function for the widget's type
-        handler = next(
-            (
-                handler
-                for kind, handler in handler_map.items()
-                if isinstance(widget, kind)
-            ),
-            None,
-        )
+    def set_values(self, args: dict[str, Any]) -> None:
+        """Show parameter values; names without an input are ignored.
 
-        # If a handler is found, call it with the required arguments
-        if handler:
-            handler(widget, value, param_name)
+        Args:
+            args: Constructor and view arguments by name.
+        """
+        for param_name, value in args.items():
+            if param_name in self.inputs:
+                self.set_widget_value(self.inputs[param_name], value, param_name)
 
-    def validate(self):
-        """Validates all input widgets in the current settings panel.
+    def validate(self) -> tuple[bool, str]:
+        """Check the inputs that take free text.
 
         Returns:
-            Tuple[bool, str]: (Is valid, Error message)
+            Whether all inputs are valid, and the first error message.
         """
-        for param_name, widget in self.current_settings_widgets.items():
+        for param_name, widget in self.inputs.items():
             if isinstance(widget, QLineEdit) and param_name in PAIR_PARAMS:
                 error = pair_text_error(param_name, widget.text())
                 if error:
                     return False, error
         return True, ""
 
-    def spinbox_value(self, widget):
-        """Extracts the value from a QSpinBox or QDoubleSpinBox."""
+    def spinbox_value(self, widget: QSpinBox | QDoubleSpinBox) -> float | None:
+        """Return the value of a number input, or ``None`` when it shows "Auto"."""
         if widget.property("allowNone") and widget.value() == widget.minimum():
             return None
         return widget.value()
 
-    def values(self):
-        """
-        Collects all analysis parameters from the current settings UI widgets.
+    def values(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return the constructor and view arguments that the form shows.
 
-        This method iterates through the UI widgets, extracts their values using
-        type-specific helpers, and sorts them into constructor or view arguments.
-
-        Returns:
-            A tuple containing two dictionaries: (constructor_args, view_args).
+        Empty and invalid inputs are left out; :meth:`validate` reports them.
         """
         constructor_args, view_args = {}, {}
-
-        for param_name, widget in self.current_settings_widgets.items():
+        for param_name, widget in self.inputs.items():
             value = None
-            if isinstance(widget, (QSpinBox | QDoubleSpinBox)):
+            if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
                 value = self.spinbox_value(widget)
             elif isinstance(widget, QCheckBox):
-                value = _get_value_from_checkbox(widget)
+                value = widget.isChecked()
             elif isinstance(widget, QComboBox):
                 value = _get_value_from_combobox(widget, param_name)
             elif isinstance(widget, QLineEdit):
                 value = parse_param_text(param_name, widget.text())
 
             if value is not None:
-                if param_name in VIEW_PARAMS:
-                    view_args[param_name] = value
-                else:
-                    constructor_args[param_name] = value
-
+                args = view_args if param_name in VIEW_PARAMS else constructor_args
+                args[param_name] = value
         return constructor_args, view_args
 
-    def capture_draft(self):
+    def capture_draft(self) -> dict[str, Any]:
         """Keep raw editor values, including incomplete text, without validation."""
         draft = {}
-        for name, widget in self.current_settings_widgets.items():
+        for name, widget in self.inputs.items():
             if isinstance(widget, QLineEdit):
                 draft[name] = widget.text()
             elif isinstance(widget, QComboBox):
@@ -475,25 +471,17 @@ class AnalysisSettingsForm(QWidget):
                 draft[name] = widget.value()
         return draft
 
-    def restore_draft(self, draft):
-        """Restore pending inputs without changing submitted/result settings."""
+    def restore_draft(self, draft: dict[str, Any]) -> None:
+        """Show the raw input values from :meth:`capture_draft` again."""
         for name, value in draft.items():
-            widget = self.current_settings_widgets.get(name)
-            if widget is None:
-                continue
-            blocked = widget.blockSignals(True)
-            try:
-                if isinstance(widget, QLineEdit):
-                    widget.setText(value)
-                elif isinstance(widget, QComboBox):
-                    text, data = value
-                    index = widget.findData(data) if data is not None else -1
-                    widget.setCurrentIndex(
-                        index if index != -1 else widget.findText(text)
-                    )
-                elif isinstance(widget, QCheckBox):
-                    widget.setChecked(value)
-                elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
-                    widget.setValue(value)
-            finally:
-                widget.blockSignals(blocked)
+            widget = self.inputs.get(name)
+            if isinstance(widget, QLineEdit):
+                widget.setText(value)
+            elif isinstance(widget, QComboBox):
+                text, data = value
+                index = widget.findData(data) if data is not None else -1
+                widget.setCurrentIndex(index if index != -1 else widget.findText(text))
+            elif isinstance(widget, QCheckBox):
+                widget.setChecked(value)
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+                widget.setValue(value)
