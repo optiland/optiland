@@ -72,8 +72,9 @@ def _count(minimum: int) -> Callable[[str, Any], int]:
 _OPTION_CHECKS: dict[str, Callable[[str, Any], Any]] = {
     "wavelength": _wavelength_choice,
     "frequency": _positive_number,
-    "num_rays": _count(1),
-    "num_rings": _count(1),
+    # One ring has no spread at its own focus, whatever the aberration.
+    "num_rays": _count(2),
+    "num_rings": _count(2),
     # One field or point is the axis alone, which would hide the edge.
     "num_points": _count(2),
     "num_fields": _count(2),
@@ -151,7 +152,11 @@ class Requirement:
 
 @dataclass
 class LensSpec:
-    """The requirements of a lens with a real image. *Experimental*.
+    """The requirements of a lens for an object at infinity. *Experimental*.
+
+    The focal length must be positive in Optiland's sign convention, which
+    leaves out systems with an odd number of mirrors. Set ``min_bfd`` to refuse
+    a lens with a virtual image.
 
     Attributes:
         efl: Effective focal length in mm, > 0.
@@ -274,22 +279,29 @@ class LensSpec:
             The spec.
 
         Raises:
-            ValueError: If the schema is newer than this version reads, a key
-                is unknown or missing, or a value is invalid.
+            ValueError: If this version does not read the schema, a key is
+                unknown or missing, or a value is invalid.
         """
         if not isinstance(data, Mapping):
             raise ValueError("A spec must be a mapping.")
         values = dict(data)
         schema = values.pop("schema", _SCHEMA)
-        if not isinstance(schema, int) or schema > _SCHEMA:
+        if isinstance(schema, bool) or schema != _SCHEMA:
             raise ValueError(
                 f"Spec schema {schema!r} is not supported; this version of "
                 f"Optiland reads schema {_SCHEMA}."
             )
         _check_keys(values, cls, ("efl", "fno", "hfov"))
         requirements = []
-        for entry in values.pop("requirements", []):
+        entries = values.pop("requirements", [])
+        if not isinstance(entries, list):
+            raise ValueError(f"requirements must be a list, got {entries!r}.")
+        for entry in entries:
             _check_keys(entry, Requirement, ("metric",))
+            if not isinstance(entry["metric"], str):
+                raise ValueError(f"metric must be a name, got {entry['metric']!r}.")
+            if not isinstance(entry.get("options", {}), Mapping):
+                raise ValueError(f"options must be a mapping, got {entry!r}.")
             requirements.append(Requirement(**entry))
         return cls(**values, requirements=requirements)
 

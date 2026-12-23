@@ -65,6 +65,22 @@ def test_min_margin_violated(set_test_backend):
     assert report.worst is result
 
 
+def test_report_keeps_the_spec_it_judged(set_test_backend):
+    spec = cooke_spec()
+    report = spec.evaluate(CookeTriplet())
+    spec.require("mtf", min=0.99, frequency=50)
+    assert report.to_dict()["spec"]["requirements"] == []
+    assert len(report) == len(report.spec.all_requirements())
+
+
+def test_virtual_image_fails_a_back_focal_distance_of_zero(set_test_backend):
+    lens = CookeTriplet()
+    lens.updater.set_thickness(-5.0, lens.surfaces.num_surfaces - 2)
+    report = LensSpec(efl=50, fno=5, hfov=20, min_bfd=0).evaluate(lens)
+    assert report[-1].requirement.metric == "bfd_mm"
+    assert report[-1].status is Status.FAIL
+
+
 def test_worst_of_a_passing_lens_is_not_its_field_of_view(set_test_backend):
     report = cooke_spec().evaluate(CookeTriplet())
     assert report.passed

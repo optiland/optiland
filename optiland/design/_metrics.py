@@ -225,13 +225,16 @@ def _inspect_rays(
     Returns:
         Whether a ray that carries light fails to trace, and whether any ray
         reaches the image. A ray that an aperture clips carries no light, so
-        vignetting alone is not a failure.
+        vignetting alone is not a failure. Every surface is looked at, because
+        an aperture behind the failure also clips the failed ray.
     """
-    rays = optic.trace(*field, wavelength, _CHECK_RINGS, "hexapolar")
-    intensity = _array(rays.i)
-    finite = np.all([np.isfinite(_array(v)) for v in (rays.x, rays.y, rays.z)], axis=0)
+    optic.trace(*field, wavelength, _CHECK_RINGS, "hexapolar")
+    surfaces = optic.surfaces
+    data = (surfaces.x, surfaces.y, surfaces.z, surfaces.L, surfaces.M, surfaces.N)
+    finite = np.all([np.isfinite(_array(v)) for v in data], axis=0)
+    intensity = _array(surfaces.intensity)
     failed = np.any(~finite & (intensity != 0))
-    lit = np.any(finite & (intensity > 0))
+    lit = np.any(finite[-1] & (intensity[-1] > 0))
     return bool(failed), bool(lit)
 
 
@@ -304,11 +307,15 @@ def _per_field(
 def _rms_spot(
     optic: Optic, wavelength: str = "primary", num_rings: int = 6
 ) -> list[Sample]:
-    operand = operand_registry.get("rms_spot_size")
-
+    # The rms_spot_size operand also counts the rays that an aperture clips.
     def value(field: tuple[float, float], wave: float) -> float:
-        spot = operand(optic, -1, *field, num_rings, wave, "hexapolar")
-        return 1000.0 * _number(spot)
+        optic.trace(*field, wave, num_rings, "hexapolar")
+        surfaces = optic.surfaces
+        lit = _array(surfaces.intensity[-1]) > 0
+        x, y = _array(surfaces.x[-1])[lit], _array(surfaces.y[-1])[lit]
+        if not x.size:
+            return math.nan
+        return 1000.0 * math.sqrt(np.var(x) + np.var(y))
 
     return _per_field(optic, wavelength, value)
 
@@ -370,6 +377,16 @@ def _mtf_at(source: Any, frequency: float, steps: Any, line: np.ndarray) -> floa
     return float(min(1.0, abs(np.exp(-1j * phase) @ line) / line.sum()))
 
 
+def _azimuth_names(field: tuple[float, float]) -> tuple[str, str]:
+    """What frequencies along image y and along image x are called at a field."""
+    x, y = field
+    if x == 0:
+        return "tangential", "sagittal"
+    if y == 0:
+        return "sagittal", "tangential"
+    return "along y", "along x"
+
+
 def _mtf(
     optic: Optic,
     frequency: float,
@@ -393,9 +410,10 @@ def _mtf(
         )
         for k, field in enumerate(fields):
             psf = _array(source.psf[k])
+            along_y, along_x = _azimuth_names(field)
             for azimuth, steps, line in (
-                ("tangential", source.freq_tang[k], psf.sum(axis=1)),
-                ("sagittal", source.freq_sag[k], psf.sum(axis=0)),
+                (along_y, source.freq_tang[k], psf.sum(axis=1)),
+                (along_x, source.freq_sag[k], psf.sum(axis=0)),
             ):
                 value = _mtf_at(source, frequency, steps, line)
                 samples.append(Sample(value, field, wave, azimuth))
@@ -443,6 +461,8 @@ def _relative_illumination(optic: Optic, num_fields: int = 16) -> list[Sample]:
 
 
 def _lateral_color(optic: Optic, num_points: int = 16) -> list[Sample]:
+    if len(set(_wavelengths(optic, "all"))) < 2:
+        raise ValueError("lateral color needs at least two wavelengths.")
     data = LateralColor(optic, num_points=num_points).data
     heights = np.stack([_array(v) for v in data["lateral_color"]])
     spread = 1000.0 * (heights.max(axis=0) - heights.min(axis=0))
@@ -481,7 +501,14 @@ _PRIMARY = {"wavelength": "primary"}
 
 for _metric in (
     Metric("efl_mm", "mm", "Effective focal length.", _efl, {}, label="Focal length"),
-    Metric("fno", "", "Image-space F-number.", _fno, {}, label="F-number"),
+    Metric(
+        "fno",
+        "",
+        "Image-space F-number of the unclipped aperture.",
+        _fno,
+        {},
+        label="F-number",
+    ),
     Metric(
         "hfov_deg",
         "deg",
@@ -510,7 +537,7 @@ for _metric in (
     Metric(
         "rms_spot_um",
         "um",
-        "RMS spot radius at every field.",
+        "RMS spot radius of the rays that reach the image, at every field.",
         _rms_spot,
         _PRIMARY | {"num_rings": 6},
         label="RMS spot radius",
@@ -518,7 +545,7 @@ for _metric in (
     Metric(
         "rms_wfe_waves",
         "waves",
-        "RMS wavefront error at every field.",
+        "RMS wavefront error at every field, against a sphere around the chief ray.",
         _rms_wavefront,
         _PRIMARY | {"num_rays": 6},
         label="RMS wavefront error",

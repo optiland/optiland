@@ -78,7 +78,7 @@ class SpecReport(Sequence):
     """One :class:`RequirementResult` per requirement. *Experimental*.
 
     Attributes:
-        spec: The spec that was evaluated.
+        spec: A copy of the spec that was evaluated.
         diagnostics: Findings of :func:`optiland.diagnostics.check_system`.
         fields: Normalized field coordinates of the lens.
         wavelengths: Wavelengths of the lens in um.
@@ -103,7 +103,8 @@ class SpecReport(Sequence):
             diagnostics: Findings on the lens.
             optic: The lens; only its fields and wavelengths are read.
         """
-        self.spec = spec
+        # The spec can still grow; the report is about what was judged.
+        self.spec = copy.deepcopy(spec)
         self.diagnostics = diagnostics
         self._results = list(results)
         self.fields: list[tuple[float, float]] = []

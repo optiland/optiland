@@ -329,11 +329,85 @@ def test_blocked_field_is_nan(set_test_backend, name):
     assert np.all(np.isnan(values(samples)))
 
 
-def test_vignetted_lens_is_measured(set_test_backend):
+def test_spot_leaves_out_clipped_rays(set_test_backend):
+    # A central obscuration removes the rays near the centroid, so counting
+    # them would flatter the lens.
     lens = CookeTriplet()
-    lens.surfaces[5].aperture = RadialAperture(r_max=4.5)
-    samples = measure("rms_spot_um", lens)
-    assert np.all(np.isfinite(values(samples)))
+    lens.surfaces[4].aperture = RadialAperture(r_max=8, r_min=3.09)
+    lens.updater.set_thickness(lens.surfaces.get_thickness(6)[0] + 0.3, 6)
+    sample = measure("rms_spot_um", lens)[0]
+    rays = lens.trace(0.0, 0.0, 0.55, 6, "hexapolar")
+    lit = be.to_numpy(rays.i) > 0
+    x, y = be.to_numpy(rays.x)[lit], be.to_numpy(rays.y)[lit]
+    assert 0 < lit.sum() < lit.size
+    expected = 1000 * np.sqrt(np.mean((x - x.mean()) ** 2 + (y - y.mean()) ** 2))
+    assert sample.value == pytest.approx(expected, rel=1e-5)
+    everything = operand_registry.get("rms_spot_size")(lens, -1, 0, 0, 6, 0.55)
+    assert sample.value > 1.2 * 1000 * float(be.to_numpy(everything))
+
+
+@pytest.mark.parametrize(
+    "name", ["rms_spot_um", "rms_wfe_waves", "mtf", "min_relative_illumination"]
+)
+def test_a_later_aperture_does_not_hide_failed_rays(set_test_backend, name):
+    # The aperture clips nothing real, but it sets the intensity of a ray
+    # without coordinates to zero, as if that ray had been vignetted.
+    lens = tir_lens()
+    lens.surfaces[3].aperture = RadialAperture(r_max=1000)
+    options = {"frequency": 10.0} if name == "mtf" else {}
+    samples = measure(name, lens, **options)
+    assert np.any(np.isnan(values(samples)))
+    assert any("fail to trace" in (s.detail or "") for s in samples)
+
+
+@pytest.mark.parametrize(
+    ("field", "names"),
+    [
+        ((0, 20), ("tangential", "sagittal")),
+        ((20, 0), ("sagittal", "tangential")),
+        ((14, 14), ("along y", "along x")),
+    ],
+)
+def test_mtf_azimuth_names_follow_the_field(set_test_backend, field, names):
+    lens = CookeTriplet()
+    lens.fields.fields.clear()
+    lens.fields.add(x=0, y=0)
+    lens.fields.add(x=field[0], y=field[1])
+    samples = measure("mtf", lens, frequency=50.0)[-2:]
+    assert tuple(s.detail for s in samples) == names
+    if "tangential" in names:
+        by_name = {s.detail: s.value for s in samples}
+        assert by_name["tangential"] == pytest.approx(0.139, abs=0.004)
+        assert by_name["sagittal"] == pytest.approx(0.112, abs=0.004)
+
+
+def test_lateral_color_needs_two_wavelengths(set_test_backend):
+    lens = CookeTriplet()
+    del lens.wavelengths.wavelengths[2]
+    del lens.wavelengths.wavelengths[0]
+    with pytest.raises(ValueError, match="two wavelengths"):
+        measure("lateral_color_um", lens)
+
+
+def test_field_of_view_of_a_dark_field_is_not_a_number(set_test_backend):
+    lens = CookeTriplet()
+    lens.surfaces[1].aperture = RadialAperture(r_max=0.01)
+    sample = measure("hfov_deg", lens)[0]
+    assert np.isnan(sample.value)
+    assert "no ray" in sample.detail
+
+
+def test_edge_thickness_does_not_use_stale_semi_apertures(set_test_backend):
+    lens = CookeTriplet()
+    fresh = values(measure("min_edge_thickness_mm", lens))
+    for surface in lens.surfaces[1:-1]:
+        surface.set_derived_semi_aperture(1.0)
+    assert values(measure("min_edge_thickness_mm", lens)) == pytest.approx(fresh)
+    stale = [
+        float(be.to_numpy(operand_registry.get("edge_thickness")(lens, k)).ravel()[0])
+        for k in (1, 3, 5)
+    ]
+    assert not np.allclose(stale, fresh)
 
 
 def test_sample_defaults():

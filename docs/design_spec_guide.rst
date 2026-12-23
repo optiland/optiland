@@ -12,8 +12,9 @@ merit function drives an optimizer with weights. A spec gives a verdict: each
 requirement passes or fails, with its margin and the place where the lens is
 worst.
 
-A spec works with any lens that images an object at infinity onto a real image,
-however it was made. It is plain data, so it can be saved next to the lens and
+A spec works with any lens that images an object at infinity, however it was
+made. The one exception is a system with an odd number of mirrors, whose focal
+length is negative in Optiland's sign convention. It is plain data, so it can be saved next to the lens and
 checked again after every change. The spec features are *experimental*: names
 may still change in a minor release.
 
@@ -33,7 +34,8 @@ The constructor takes the first-order requirements: focal length in mm,
 F-number, half field of view in degrees, and optionally the longest total track
 and the shortest back focal distance in mm. The focal length may differ from
 its target by 1 % and the F-number by 2 %. Change that with ``efl_tol`` and
-``fno_tol``.
+``fno_tol``. Set ``min_bfd=0`` if you want nothing more than a real image: a
+lens whose image lies in front of its last surface then fails.
 
 :meth:`~optiland.design.LensSpec.require` adds everything else. Give ``min``,
 ``max`` or both, in the unit of the metric. A misspelled metric or option
@@ -140,7 +142,7 @@ The unit is part of the name. ``wavelength`` is ``"primary"`` by default. With
      - -
    * - ``fno``
      - -
-     - Image-space F-number.
+     - Image-space F-number of the unclipped aperture.
      - -
    * - ``hfov_deg``
      - deg
@@ -156,11 +158,11 @@ The unit is part of the name. ``wavelength`` is ``"primary"`` by default. With
      - -
    * - ``rms_spot_um``
      - um
-     - RMS spot radius at every field.
+     - RMS spot radius of the rays that reach the image, at every field.
      - ``wavelength="primary"``, ``num_rings=6``
    * - ``rms_wfe_waves``
      - waves
-     - RMS wavefront error at every field.
+     - RMS wavefront error at every field, against a sphere around the chief ray.
      - ``wavelength="primary"``, ``num_rays=6``
    * - ``mtf``
      - -
@@ -204,7 +206,16 @@ sample the field along +y, up to the largest field.
 
 **Vignetting is not an error.** Rays that an aperture clips carry no light and
 are left out. Rays that fail to trace, through total internal reflection or a
-missed surface, make the result an ``ERROR``.
+missed surface, make the result an ``ERROR``. The F-number does not know about
+clipped rays, so a spec should also limit ``min_relative_illumination`` if the
+lens has apertures that clip.
+
+**Tangential and sagittal** depend on the field. For a field along x or y the
+report uses these names. For a field on a diagonal it says ``along y`` and
+``along x``, the image directions of the two frequencies.
+
+**Lateral color** needs a lens with at least two wavelengths; with one, the
+result is an ``ERROR``.
 
 **Precision.** PyTorch computes in float32 by default. Wavefront error, MTF and
 distortion can then be wrong for a lens with long paths, and the report says
