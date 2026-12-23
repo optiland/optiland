@@ -26,9 +26,14 @@ from optiland.surfaces.factories.geometry_factory import (
     config_registry,
 )
 from optiland_gui.services.materials_model import GlassKind, GlassRef
+from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from optiland.surfaces.factories.geometry_descriptors import ScalarParameter
+    from optiland_gui.services.document import Document
+    from optiland_gui.services.optimization_service import OptimizationService
 
 logger = logging.getLogger(__name__)
 
@@ -60,12 +65,29 @@ class SurfaceService:
     surfaces in the active :class:`~optiland.optic.Optic` instance.
 
     Args:
-        connector: The :class:`~optiland_gui.optiland_connector.OptilandConnector`
-            instance that owns this service.
+        document: The open document.
+        optimization: Owns the variables that point at surface parameters.
+        notify: Shows a toast: ``notify(message, severity)``.
     """
 
-    def __init__(self, connector: object) -> None:
-        self._connector = connector
+    #: Columns of the lens table.
+    COL_TYPE = 0
+    COL_COMMENT = 1
+    COL_RADIUS = 2
+    COL_THICKNESS = 3
+    COL_MATERIAL = 4
+    COL_CONIC = 5
+    COL_SEMI_DIAMETER = 6
+
+    def __init__(
+        self,
+        document: Document,
+        optimization: OptimizationService,
+        notify: Callable[..., None],
+    ) -> None:
+        self._document = document
+        self._optimization = optimization
+        self._notify = notify
 
     # ------------------------------------------------------------------
     # Column header helpers
@@ -80,9 +102,6 @@ class SurfaceService:
         Returns:
             A list of seven header strings corresponding to the LDE columns.
         """
-        # Column index constants are accessed through the connector for
-        # backward compatibility.
-        c = self._connector
         headers = [
             "Type",
             "Comment",
@@ -95,8 +114,8 @@ class SurfaceService:
         if not (0 <= row < self.get_surface_count()):
             return headers
 
-        surface = self._connector._optic.surfaces.surfaces[row]
-        for column, role in ((c.COL_RADIUS, "radius"), (c.COL_CONIC, "conic")):
+        surface = self._document.optic.surfaces.surfaces[row]
+        for column, role in ((self.COL_RADIUS, "radius"), (self.COL_CONIC, "conic")):
             _, parameter = _shape_column(surface, role)
             label = "N/A" if parameter is None else parameter.label
             headers[column] = " ".join(w[:1].upper() + w[1:] for w in label.split())
@@ -112,7 +131,7 @@ class SurfaceService:
         Returns:
             The surface count, or ``0`` if no optic is available.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         return optic.surfaces.num_surfaces if optic and optic.surfaces else 0
 
     def get_geometry_types(self) -> list[str]:
@@ -151,7 +170,7 @@ class SurfaceService:
         if not (0 <= row < self.get_surface_count()):
             return {"display_text": "Error", "is_changeable": False}
         self._ensure_types()
-        surface = self._connector._optic.surfaces.surfaces[row]
+        surface = self._document.optic.surfaces.surfaces[row]
         if row == 0:
             return {"display_text": "Object", "is_changeable": False}
         if row == self.get_surface_count() - 1:
@@ -177,8 +196,8 @@ class SurfaceService:
         Returns:
             The primary wavelength value in micrometres.
         """
-        optic = self._connector._optic
-        default = self._connector.DEFAULT_WAVELENGTH_UM
+        optic = self._document.optic
+        default = DEFAULT_WAVELENGTH_UM
         if optic.wavelengths.num_wavelengths > 0:
             primary_idx = optic.wavelengths.primary_index
             if primary_idx is not None:
@@ -263,7 +282,7 @@ class SurfaceService:
         Returns:
             A formatted thickness string, or ``"N/A"``.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         row = optic.surfaces.surfaces.index(surface)
         if row < self.get_surface_count() - 1:
             t = optic.surfaces.get_thickness(row)
@@ -287,16 +306,15 @@ class SurfaceService:
         if not (0 <= row < self.get_surface_count()):
             return None
         self._ensure_types()
-        c = self._connector
-        surface = c._optic.surfaces.surfaces[row]
+        surface = self._document.optic.surfaces.surfaces[row]
         column_handlers = {
-            c.COL_TYPE: lambda s: self.get_surface_type_info(row)["display_text"],
-            c.COL_COMMENT: lambda s: s.comment,
-            c.COL_RADIUS: self._get_dynamic_radius_data,
-            c.COL_THICKNESS: self._get_thickness_data,
-            c.COL_MATERIAL: self._get_material_data,
-            c.COL_CONIC: self._get_dynamic_conic_data,
-            c.COL_SEMI_DIAMETER: self._get_semi_diameter_data,
+            self.COL_TYPE: lambda s: self.get_surface_type_info(row)["display_text"],
+            self.COL_COMMENT: lambda s: s.comment,
+            self.COL_RADIUS: self._get_dynamic_radius_data,
+            self.COL_THICKNESS: self._get_thickness_data,
+            self.COL_MATERIAL: self._get_material_data,
+            self.COL_CONIC: self._get_dynamic_conic_data,
+            self.COL_SEMI_DIAMETER: self._get_semi_diameter_data,
         }
         handler = column_handlers.get(col_idx)
         return handler(surface) if handler else None
@@ -311,8 +329,8 @@ class SurfaceService:
         rows = tuple(range(count) if rows is None else rows)
         columns = tuple(range(7) if columns is None else columns)
         positions = (
-            self._connector._optic.surfaces.positions
-            if self._connector.COL_THICKNESS in columns and count > 1
+            self._document.optic.surfaces.positions
+            if self.COL_THICKNESS in columns and count > 1
             else None
         )
         return {
@@ -325,7 +343,7 @@ class SurfaceService:
         """Return the display value of each requested column of one row."""
         values = {}
         for column in columns:
-            if column == self._connector.COL_THICKNESS:
+            if column == self.COL_THICKNESS:
                 values[column] = self._spacing_text(positions, row, count)
             else:
                 values[column] = self.get_surface_data(row, column)
@@ -376,7 +394,7 @@ class SurfaceService:
                 except ValueError:
                     surface.material_post = OptilandMaterial(name=str(value).strip())
 
-        self._connector._optic.updater.update()
+        self._document.optic.updater.update()
 
     def get_surface_glass(self, row: int) -> tuple[GlassRef, bool]:
         """Describe the material of a surface for the glass picker.
@@ -388,7 +406,7 @@ class SurfaceService:
             ``(ref, bare_name)``: the glass and whether it is a catalog
             material created without a catalog (a legacy bare name).
         """
-        surface = self._connector._optic.surfaces.surfaces[row]
+        surface = self._document.optic.surfaces.surfaces[row]
         material = surface.material_post
         ref = GlassRef.from_material(
             material, reflective=bool(surface.interaction_model.is_reflective)
@@ -415,10 +433,9 @@ class SurfaceService:
         if not (0 <= row < self.get_surface_count()):
             return False
         self._ensure_types()
-        c = self._connector
-        old_state = c._capture_optic_state()
+        old_state = self._document.capture()
         try:
-            surface = c._optic.surfaces.surfaces[row]
+            surface = self._document.optic.surfaces.surfaces[row]
             if ref.kind is GlassKind.MIRROR:
                 surface.interaction_model.is_reflective = True
                 surface.material_post = surface.material_pre or IdealMaterial(n=1.0)
@@ -426,11 +443,12 @@ class SurfaceService:
                 material = ref.to_material()
                 surface.interaction_model.is_reflective = False
                 surface.material_post = material
-            c._optic.updater.update()
-            c._undo_redo_manager.add_state(old_state)
-            c.set_modified(True)
-            c.notify_change(
-                "optical", surface_indices=(row,), columns=(c.COL_MATERIAL,)
+            self._document.optic.updater.update()
+            self._document.commit(
+                old_state,
+                "optical",
+                surface_indices=(row,),
+                columns=(self.COL_MATERIAL,),
             )
         except Exception as exc:
             logger.warning(
@@ -439,7 +457,7 @@ class SurfaceService:
                 row,
                 exc,
             )
-            c._restore_optic_state(old_state)
+            self._document.restore(old_state)
             return False
         return True
 
@@ -450,7 +468,7 @@ class SurfaceService:
             surface: Target surface object.
             value: New thickness as a string-encoded float.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         row = optic.surfaces.surfaces.index(surface)
         if row < self.get_surface_count() - 1:
             optic.updater.set_thickness(float(value), row)
@@ -496,7 +514,7 @@ class SurfaceService:
         elif attribute not in _UPDATER_METHODS:
             setattr(owner, attribute, be.array(value))
         elif role == "radius" or hasattr(owner, attribute):  # a plane has no conic
-            optic = self._connector._optic
+            optic = self._document.optic
             row = optic.surfaces.surfaces.index(surface)
             getattr(optic.updater, _UPDATER_METHODS[attribute])(value, row)
 
@@ -518,39 +536,36 @@ class SurfaceService:
         if not (0 <= row < self.get_surface_count()):
             return
         self._ensure_types()
-        if col_idx == self._connector.COL_COMMENT and not (
-            self._connector._optic.pickups or self._connector._optic.solves
+        if col_idx == self.COL_COMMENT and not (
+            self._document.optic.pickups or self._document.optic.solves
         ):
-            surface = self._connector._optic.surfaces[row]
+            surface = self._document.optic.surfaces[row]
             if surface.comment == value_str:
                 return
-            old_state = self._connector._optic.to_dict()
+            old_state = self._document.optic.to_dict()
             self._set_comment_data(surface, value_str)
-            self._connector._undo_redo_manager.add_state(old_state)
-            self._connector.set_modified(True)
-            self._connector.notify_change(
-                "metadata", surface_indices=(row,), columns=(col_idx,)
+            self._document.commit(
+                old_state, "metadata", surface_indices=(row,), columns=(col_idx,)
             )
             return
-        old_state = self._connector._capture_optic_state()
+        old_state = self._document.capture()
         try:
-            c = self._connector
-            surface = c._optic.surfaces.surfaces[row]
+            surface = self._document.optic.surfaces.surfaces[row]
             handler_map = {
-                c.COL_COMMENT: self._set_comment_data,
-                c.COL_MATERIAL: self._set_material_data,
-                c.COL_THICKNESS: self._set_thickness_data,
-                c.COL_SEMI_DIAMETER: self._set_semi_diameter_data,
-                c.COL_RADIUS: self._set_dynamic_radius_data,
-                c.COL_CONIC: self._set_dynamic_conic_data,
+                self.COL_COMMENT: self._set_comment_data,
+                self.COL_MATERIAL: self._set_material_data,
+                self.COL_THICKNESS: self._set_thickness_data,
+                self.COL_SEMI_DIAMETER: self._set_semi_diameter_data,
+                self.COL_RADIUS: self._set_dynamic_radius_data,
+                self.COL_CONIC: self._set_dynamic_conic_data,
             }
             handler = handler_map.get(col_idx)
             if handler:
                 handler(surface, value_str)
-            c._optic.updater.update()
-            c._undo_redo_manager.add_state(old_state)
-            c.set_modified(True)
-            c.notify_change("optical", surface_indices=(row,), columns=(col_idx,))
+            self._document.optic.updater.update()
+            self._document.commit(
+                old_state, "optical", surface_indices=(row,), columns=(col_idx,)
+            )
         except Exception as exc:
             logger.warning(
                 "SurfaceService: Error setting data at (%d, %d) to '%s': %s",
@@ -559,13 +574,13 @@ class SurfaceService:
                 value_str,
                 exc,
             )
-            self._connector._restore_optic_state(old_state)
+            self._document.restore(old_state)
 
     def _ensure_types(self) -> None:
         """Restore ``surface_type`` on surfaces that lost it through undo/load."""
         from .surface_types import ensure_surface_type
 
-        optic = self._connector._optic
+        optic = self._document.optic
         if optic is not None and optic.surfaces is not None:
             for surface in optic.surfaces.surfaces:
                 ensure_surface_type(surface)
@@ -573,9 +588,7 @@ class SurfaceService:
     def _report_error(self, message: str) -> None:
         """Tell the user about a refused operation through the toast system."""
         logger.info("SurfaceService: %s", message)
-        manager = getattr(self._connector, "toast_manager", None)
-        if manager is not None:
-            manager.notify(message, "error")
+        self._notify(message, "error")
 
     def _swap_interaction_model(
         self, surface: object, target: str, kwargs: dict
@@ -631,12 +644,12 @@ class SurfaceService:
             self._report_error(f"'{new_type}' is not a known surface type.")
             return False
 
-        optic = self._connector._optic
+        optic = self._document.optic
         surface = optic.surfaces.surfaces[row]
         if surface.surface_type == new_type:
             return True
 
-        old_state = self._connector._capture_optic_state()
+        old_state = self._document.capture()
         try:
             old_geo = surface.geometry
             kwargs = geometry_kwargs(new_type, old_geo, _semi_diameter(optic, row))
@@ -653,13 +666,11 @@ class SurfaceService:
                 new_geo.fit_surface()
 
             optic.updater.update()
-            self._connector._undo_redo_manager.add_state(old_state)
-            self._connector.set_modified(True)
-            self._connector.notify_change("structure", surface_indices=(row,))
+            self._document.commit(old_state, "structure", surface_indices=(row,))
             return True
         except Exception as exc:
             logger.warning("SurfaceService: Error setting surface type: %s", exc)
-            self._connector._restore_optic_state(old_state)
+            self._document.restore(old_state)
             label = new_type.replace("_", " ")
             self._report_error(f"Could not change surface {row} to {label}: {exc}")
             return False
@@ -671,13 +682,13 @@ class SurfaceService:
             index: Insertion index in the surface list. ``-1`` (default) inserts
                 before the image surface.
         """
-        old_state = self._connector._capture_optic_state()
+        old_state = self._document.capture()
         num_rows = self.get_surface_count()
         insert_idx = num_rows - 1 if index == -1 or index >= num_rows else index
         if insert_idx <= 0:
             insert_idx = 1
 
-        self._connector._optic.surfaces.add(
+        self._document.optic.surfaces.add(
             surface_type="standard",
             radius=float("inf"),
             thickness=0.0,
@@ -685,13 +696,13 @@ class SurfaceService:
             comment="New Surface",
             index=insert_idx,
         )
-        self._connector._optic.updater.update()
-        self._connector._undo_redo_manager.add_state(old_state)
-        self._connector.set_modified(True)
-        self._connector.remap_surfaces(
-            {old: old + 1 for old in range(insert_idx, num_rows)}
+        self._document.optic.updater.update()
+        self._document.commit(
+            old_state,
+            "structure",
+            surface_indices=(insert_idx,),
+            remap={old: old + 1 for old in range(insert_idx, num_rows)},
         )
-        self._connector.notify_change("structure", surface_indices=(insert_idx,))
 
     def remove_surface(self, lde_row_index: int) -> None:
         """Remove a surface by its LDE row index.
@@ -705,21 +716,20 @@ class SurfaceService:
             logger.warning("SurfaceService: Cannot remove Object or Image surface.")
             return
 
-        old_state = self._connector._capture_optic_state()
+        old_state = self._document.capture()
         num_rows = self.get_surface_count()
         mapping: dict[int, int | None] = {
             old: old - 1 for old in range(lde_row_index + 1, num_rows)
         }
         mapping[lde_row_index] = None
         try:
-            self._connector._optic.surfaces.remove(lde_row_index)
-            self._connector._optic.updater.update()
-            self._connector._undo_redo_manager.add_state(old_state)
-            self._connector.set_modified(True)
-            self._connector.remap_surfaces(mapping)
-            self._connector.notify_change("structure", surface_indices=(lde_row_index,))
+            self._document.optic.surfaces.remove(lde_row_index)
+            self._document.optic.updater.update()
+            self._document.commit(
+                old_state, "structure", surface_indices=(lde_row_index,), remap=mapping
+            )
         except Exception:
-            self._connector._restore_optic_state(old_state)
+            self._document.restore(old_state)
 
     def set_stop_surface(self, row: int) -> None:
         """Set the surface at *row* as the aperture stop.
@@ -730,20 +740,18 @@ class SurfaceService:
         if not (0 < row < self.get_surface_count() - 1):
             logger.warning("SurfaceService: Stop must be an intermediate surface.")
             return
-        if self._connector._optic.surfaces.stop_index == row:
+        if self._document.optic.surfaces.stop_index == row:
             return
 
-        old_state = self._connector._capture_optic_state()
+        old_state = self._document.capture()
         try:
-            self._connector._optic.surfaces.stop_index = row
-            self._connector._optic.updater.update()
-            self._connector._undo_redo_manager.add_state(old_state)
-            self._connector.set_modified(True)
+            self._document.optic.surfaces.stop_index = row
+            self._document.optic.updater.update()
             # The old stop label and system aperture information also change.
-            self._connector.notify_change("optical")
+            self._document.commit(old_state)
         except Exception as exc:
             logger.warning("SurfaceService: Error setting stop surface: %s", exc)
-            self._connector._restore_optic_state(old_state)
+            self._document.restore(old_state)
 
     # ------------------------------------------------------------------
     # Geometry parameter helpers (private)
@@ -803,7 +811,7 @@ class SurfaceService:
         """
         if not (0 < row < self.get_surface_count() - 1):
             return {}
-        surface = self._connector._optic.surfaces.surfaces[row]
+        surface = self._document.optic.surfaces.surfaces[row]
         geometry = surface.geometry
         if self._is_flat_biconic(surface):
             return {"Radius X": float("inf"), "Conic X": 0.0}
@@ -857,22 +865,20 @@ class SurfaceService:
         if not (0 < row < self.get_surface_count() - 1):
             return
 
-        old_state = self._connector._capture_optic_state()
+        old_state = self._document.capture()
         try:
-            surface = self._connector._optic.surfaces.surfaces[row]
+            surface = self._document.optic.surfaces.surfaces[row]
             if self._is_flat_biconic(surface):
                 self._update_biconic_geometry(surface, params_dict)
             else:
                 self._apply_extra_params(surface.geometry, params_dict)
 
-            self._connector._optic.updater.update()
-            self._connector._undo_redo_manager.add_state(old_state)
-            self._connector.set_modified(True)
-            self._connector.notify_change("optical", surface_indices=(row,))
+            self._document.optic.updater.update()
+            self._document.commit(old_state, "optical", surface_indices=(row,))
 
         except Exception as exc:
             logger.warning("SurfaceService: Error setting geometry params: %s", exc)
-            self._connector._restore_optic_state(old_state)
+            self._document.restore(old_state)
 
     # ------------------------------------------------------------------
     # Surface Inspector parameter API
@@ -899,7 +905,7 @@ class SurfaceService:
         from .surface_parameters import describe_surface
 
         self._ensure_types()
-        optic = self._connector._optic
+        optic = self._document.optic
         return describe_surface(optic, row) if optic is not None else []
 
     def set_surface_parameter(self, row: int, key: str, value: float) -> bool:
@@ -918,12 +924,11 @@ class SurfaceService:
         """
         from .surface_parameters import get_descriptor
 
-        c = self._connector
-        descriptor = get_descriptor(c._optic, row, key)
+        descriptor = get_descriptor(self._document.optic, row, key)
         if descriptor is None or not descriptor.editable:
             return False
         if descriptor.lde_column is not None:
-            column = getattr(c, self._LDE_COLUMNS[descriptor.lde_column])
+            column = getattr(self, self._LDE_COLUMNS[descriptor.lde_column])
             self.set_surface_data(row, column, repr(float(value)))
             return True
         return self._apply_structural_edit(
@@ -934,7 +939,7 @@ class SurfaceService:
         """Append one coefficient term (an order for 2D polynomials)."""
         from .surface_parameters import add_term, supports_terms
 
-        if not supports_terms(self._connector._optic, row):
+        if not supports_terms(self._document.optic, row):
             return False
         return self._apply_structural_edit(row, lambda optic: add_term(optic, row))
 
@@ -947,14 +952,17 @@ class SurfaceService:
             supports_terms,
         )
 
-        c = self._connector
-        if not supports_terms(c._optic, row):
+        if not supports_terms(self._document.optic, row):
             return False
-        before = [d for d in describe_surface(c._optic, row) if d.kind == "coefficient"]
+        before = [
+            d
+            for d in describe_surface(self._document.optic, row)
+            if d.kind == "coefficient"
+        ]
         if not self._apply_structural_edit(row, lambda optic: remove_term(optic, row)):
             return False
-        after = {d.key for d in describe_surface(c._optic, row)}
-        variables = c.get_optimization_variables()
+        after = {d.key for d in describe_surface(self._document.optic, row)}
+        variables = self._optimization.get_variables()
         stale = sorted(
             (
                 state.index
@@ -965,24 +973,18 @@ class SurfaceService:
             reverse=True,
         )
         # Part of the edit's history step, which already holds the variables.
-        for index in stale:
-            c.optimization_service.remove_variable(index)
-        if stale:
-            c.optimizationVariablesChanged.emit()
+        self._optimization.remove_variables(stale)
         return True
 
     def _apply_structural_edit(self, row: int, edit) -> bool:
         """Run *edit(optic)* with undo capture, rollback and notification."""
-        c = self._connector
-        old_state = c._capture_optic_state()
+        old_state = self._document.capture()
         try:
-            edit(c._optic)
-            c._optic.updater.update()
-            c._undo_redo_manager.add_state(old_state)
-            c.set_modified(True)
-            c.notify_change("optical", surface_indices=(row,))
+            edit(self._document.optic)
+            self._document.optic.updater.update()
+            self._document.commit(old_state, "optical", surface_indices=(row,))
             return True
         except Exception as exc:
             logger.warning("SurfaceService: Error editing parameter: %s", exc)
-            c._restore_optic_state(old_state)
+            self._document.restore(old_state)
             return False

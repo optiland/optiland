@@ -72,13 +72,13 @@ class OptilandConnector(QObject):
     # ------------------------------------------------------------------
     # Class-level constants (used by LensEditor and other panels)
     # ------------------------------------------------------------------
-    COL_TYPE = 0
-    COL_COMMENT = 1
-    COL_RADIUS = 2
-    COL_THICKNESS = 3
-    COL_MATERIAL = 4
-    COL_CONIC = 5
-    COL_SEMI_DIAMETER = 6
+    COL_TYPE = SurfaceService.COL_TYPE
+    COL_COMMENT = SurfaceService.COL_COMMENT
+    COL_RADIUS = SurfaceService.COL_RADIUS
+    COL_THICKNESS = SurfaceService.COL_THICKNESS
+    COL_MATERIAL = SurfaceService.COL_MATERIAL
+    COL_CONIC = SurfaceService.COL_CONIC
+    COL_SEMI_DIAMETER = SurfaceService.COL_SEMI_DIAMETER
 
     DEFAULT_WAVELENGTH_UM = DEFAULT_WAVELENGTH_UM
 
@@ -107,25 +107,28 @@ class OptilandConnector(QObject):
         self.tolerancing_lane = TolerancingLane(self.document_state, self)
         self.history = HistoryService(self.document, self.calculation_jobs)
 
-        # Instantiate services — order does not matter; each receives *self*.
         self._file_service = FileService(
             self.document, self.calculation_jobs, self._toast
         )
         self.file_operations = self._file_service.operations
-        self._surface_service = SurfaceService(self)
-        self._system_service = SystemService(self.document)
-        self._analysis_runner = AnalysisRunner(self)
         self._optimization_service = OptimizationService(
             self.document, self.calculation_jobs, self._toast
         )
+        self._surface_service = SurfaceService(
+            self.document, self._optimization_service, self._toast
+        )
+        self._system_service = SystemService(self.document)
+        self._analysis_runner = AnalysisRunner(self)
         self.gui_state.register(self._optimization_service)
         # The algorithm and its settings are preferences, not edits.
         self.document.kept_on_undo["optimization"] = (
             self._optimization_service.optimizer_state
         )
-        self._optimization_service.definitionsRestored.connect(
-            self.optimizationVariablesChanged
-        )
+        for signal in (
+            self._optimization_service.definitionsRestored,
+            self._optimization_service.variablesRemoved,
+        ):
+            signal.connect(self.optimizationVariablesChanged)
 
         self._undo_redo_manager.undoStackAvailabilityChanged.connect(
             self.undoStackAvailabilityChanged
