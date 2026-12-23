@@ -169,12 +169,13 @@ The GUI
 ``MainWindow`` (``optiland_gui/main_window.py``) hosts the panels, and
 ``PanelManager`` creates and arranges them. Panels do not own the lens. They
 talk to ``OptilandConnector`` (``optiland_gui/optiland_connector.py``), which
-owns the current ``Optic``, the undo history and the change signals. It forwards
-most calls to the classes in ``optiland_gui/services/``.
+forwards most calls to the classes in ``optiland_gui/services/``. One of them,
+``Document``, owns the current ``Optic``, the undo history and the change
+signals.
 
 A change goes one way: a panel calls the connector, a service changes the
-``Optic``, the connector emits a signal, and all panels that show that data
-refresh. Long calculations run in a separate worker process. See :doc:`gui`.
+``Optic`` and commits it to the document, the connector emits a signal, and all
+panels that show that data refresh. Long calculations run in a separate worker process. See :doc:`gui`.
 
 A reading order
 ---------------
