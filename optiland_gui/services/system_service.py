@@ -7,6 +7,7 @@ Properties panel.
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -15,17 +16,19 @@ import optiland.backend as be
 from optiland.aperture import BaseSystemAperture
 from optiland.rays import PolarizationState
 
+if TYPE_CHECKING:
+    from optiland_gui.services.document import Document
+
 
 class SystemService:
     """Provides field and wavelength option lists for the GUI.
 
     Args:
-        connector: The :class:`~optiland_gui.optiland_connector.OptilandConnector`
-            instance that owns this service.
+        document: The open document.
     """
 
-    def __init__(self, connector: object) -> None:
-        self._connector = connector
+    def __init__(self, document: Document) -> None:
+        self._document = document
 
     def get_field_options(self) -> list[tuple[str, str]]:
         """Return field selector options for the analysis panel.
@@ -37,7 +40,7 @@ class SystemService:
             A list of tuples starting with ``("all", "'all'")`` followed by
             one entry per field.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         if not optic or optic.fields.num_fields == 0:
             return [("all", "'all'")]
         options = [("all", "'all'")]
@@ -58,7 +61,7 @@ class SystemService:
             A list of tuples starting with ``("all", "'all'")`` and
             ``("primary", "'primary'")`` followed by one entry per wavelength.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         if not optic or optic.wavelengths.num_wavelengths == 0:
             return [("all", "'all'"), ("primary", "'primary'")]
         options = [("all", "'all'"), ("primary", "'primary'")]
@@ -109,7 +112,7 @@ class SystemService:
             ValueError: If *mode* is ``"polarized"`` but any field value is
                 ``None``, or if :class:`~optiland.rays.PolarizationState` raises.
         """
-        optic = self._connector._optic
+        optic = self._document.optic
         if optic is None:
             return
         if mode == "ignore":
@@ -143,11 +146,9 @@ class SystemService:
             return
         old_state = optic.to_dict()
         optic.updater.set_polarization(state)
-        self._connector._undo_redo_manager.add_state(old_state)
-        self._connector.set_modified(True)
         # This setter changes no surface property or derived geometry. Traces
         # are invalidated, while the lens table can retain all existing cells.
-        self._connector.notify_change("polarization")
+        self._document.commit(old_state, "polarization")
 
     @staticmethod
     def _same_polarization(first, second) -> bool:

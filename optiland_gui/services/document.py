@@ -9,7 +9,9 @@ lens).
 
 from __future__ import annotations
 
+import logging
 import pickle
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
@@ -17,7 +19,11 @@ from PySide6.QtCore import QObject, Signal
 from optiland.optic import Optic
 from optiland_gui.services.calculation_jobs import DocumentState
 from optiland_gui.services.gui_state import GuiStateRegistry
-from optiland_gui.services.history_service import wrap_history_state
+from optiland_gui.services.history_service import (
+    same_state,
+    split_history_state,
+    wrap_history_state,
+)
 from optiland_gui.services.model_initialization import (
     create_default_structure,
     ensure_valid_structure,
@@ -25,8 +31,10 @@ from optiland_gui.services.model_initialization import (
 from optiland_gui.undo_redo_manager import UndoRedoManager
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Iterator
     from contextlib import AbstractContextManager
+
+logger = logging.getLogger(__name__)
 
 
 class Document(QObject):
@@ -45,16 +53,25 @@ class Document(QObject):
         state: Revision tokens and classified change notifications.
         undo_stack: The undo and redo stacks.
         gui_state: The setup of the panels that is saved with the lens.
+        kept_on_undo: By section of ``gui_state``, a function that returns the
+            entries that are preferences, so undo and redo leave them alone.
     """
 
     opticLoaded = Signal()
     opticChanged = Signal()
     modifiedStateChanged = Signal(bool)
+    #: ``{old surface number: new number, or None if deleted}``; unchanged
+    #: surfaces are absent.
+    surfacesRemapped = Signal(object)
+    #: The same mapping, and descriptions of the setup entries it removed.
+    setupRemoved = Signal(object, list)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.state = DocumentState(self)
         self.gui_state = GuiStateRegistry()
+        self.kept_on_undo: dict[str, Callable[[], dict]] = {}
+        self._gui_edit_depth = 0
         self.undo_stack = UndoRedoManager(
             self,
             wrap_state=lambda state: wrap_history_state(
@@ -197,3 +214,170 @@ class Document(QObject):
         # The undo state must not alias mutable arrays in the current optic.
         # This transports our own serializer output, never an external pickle.
         return pickle.loads(pickle.dumps(self.optic.to_dict(), protocol=5))
+
+    def restore(self, state: dict) -> None:
+        """Replace the optic by a captured one, without a history step.
+
+        Args:
+            state: A dict returned by :meth:`capture`, or a history entry.
+        """
+        optic_state, gui = split_history_state(state)
+        self.optic = self._rebuild(optic_state)
+        self.notify_change("replacement")
+        self._restore_setup(gui)
+
+    def _rebuild(self, optic_state: dict) -> Optic:
+        """Return a new, initialised optic; the open one is not touched."""
+        candidate = Optic.from_dict(optic_state)
+        self.initialize(candidate)
+        return candidate
+
+    # ------------------------------------------------------------------
+    # History
+    # ------------------------------------------------------------------
+
+    def commit(
+        self,
+        before: dict,
+        category: str = "optical",
+        *,
+        surface_indices: Iterable[int] = (),
+        columns: Iterable[int] = (),
+        remap: dict[int, int | None] | None = None,
+    ) -> None:
+        """Record a finished edit of the optic as one undo step and publish it.
+
+        Args:
+            before: The state from :meth:`capture` before the edit.
+            category: See :meth:`notify_change`.
+            surface_indices: See :meth:`notify_change`.
+            columns: See :meth:`notify_change`.
+            remap: See :meth:`remap_surfaces`.
+        """
+        self.undo_stack.add_state(before)
+        self.set_modified(True)
+        self.remap_surfaces(remap)
+        self.notify_change(category, surface_indices=surface_indices, columns=columns)
+
+    def undo(self) -> None:
+        """Revert to the previous design state."""
+        self._step("undo")
+
+    def redo(self) -> None:
+        """Re-apply the next design state."""
+        self._step("redo")
+
+    def _step(self, direction: str) -> None:
+        entry = self.undo_stack.peek(direction)
+        if entry is None:
+            return
+        current = self.capture()
+        if self.is_setup_step(entry, current):
+            self.apply_setup_step(direction, current)
+            return
+        candidate = self._rebuild(split_history_state(entry)[0])
+        self.adopt_step(direction, current, candidate)
+
+    @staticmethod
+    def is_setup_step(entry: dict, current: dict) -> bool:
+        """Whether a history entry changes only the GUI setup, not the lens.
+
+        Args:
+            entry: A history entry.
+            current: The state of the open optic.
+        """
+        optic_state, gui = split_history_state(entry)
+        return gui is not None and same_state(optic_state, current)
+
+    def adopt_step(self, direction: str, current: dict, candidate: Optic) -> None:
+        """Move the history one step and open the optic prepared for it.
+
+        Args:
+            direction: ``"undo"`` or ``"redo"``.
+            current: The state of the open optic.
+            candidate: The initialised optic of the step.
+        """
+        # No signal dispatch or event processing occurs between the stack move
+        # and the model assignment.
+        entry = self.undo_stack.move(direction, current, notify=False)
+        self.optic = candidate
+        self.notify_change("replacement")
+        self._restore_setup(split_history_state(entry)[1])
+        self.set_modified(True)
+        self.undo_stack.emit_availability()
+
+    def apply_setup_step(self, direction: str, current: dict) -> None:
+        """Apply a history step for which :meth:`is_setup_step` holds.
+
+        Args:
+            direction: ``"undo"`` or ``"redo"``.
+            current: The state of the open optic.
+        """
+        entry = self.undo_stack.move(direction, current, notify=False)
+        self._restore_setup(split_history_state(entry)[1])
+        self._record_setup_edit()
+        self.undo_stack.emit_availability()
+
+    # ------------------------------------------------------------------
+    # GUI setup saved with the lens
+    # ------------------------------------------------------------------
+
+    @contextmanager
+    def gui_state_edit(self, label: str) -> Iterator[None]:
+        """Make the GUI-state changes of the block one undo step.
+
+        The document is marked modified, but optical calculations stay valid.
+        Nested blocks join the outer step. A block that changes nothing records
+        nothing, and one that raises is rolled back.
+
+        Args:
+            label: What the edit does.
+        """
+        if self._gui_edit_depth:
+            yield
+            return
+        before = self.gui_state.capture()
+        optic_state = self.capture()
+        self._gui_edit_depth += 1
+        try:
+            yield
+        except Exception:
+            self._restore_setup(before)
+            raise
+        finally:
+            self._gui_edit_depth -= 1
+        if same_state(before, self.gui_state.capture()):
+            return
+        logger.debug("GUI state edit: %s", label)
+        self.undo_stack.add_state({"optic": optic_state, "gui": before})
+        self._record_setup_edit()
+
+    def remap_surfaces(self, mapping: dict[int, int | None] | None) -> None:
+        """Make the GUI setup follow inserted, deleted or moved surfaces.
+
+        Call after recording the structural edit in the history, so that one
+        undo restores both.
+
+        Args:
+            mapping: Old surface number to new number, or None if deleted.
+        """
+        if not mapping:
+            return
+        removals = self.gui_state.remap_surfaces(mapping)
+        self.surfacesRemapped.emit(mapping)
+        if removals:
+            self.setupRemoved.emit(mapping, removals)
+
+    def _restore_setup(self, gui: dict | None) -> None:
+        """Restore the GUI setup of a history entry; None leaves it alone."""
+        if gui is None:
+            return
+        for name, kept in self.kept_on_undo.items():
+            if name in gui:
+                gui = {**gui, name: {**gui[name], **kept()}}
+        for warning in self.gui_state.restore(gui):
+            logger.warning("History: %s", warning)
+
+    def _record_setup_edit(self) -> None:
+        self.set_modified(True)
+        self.state.record("gui")

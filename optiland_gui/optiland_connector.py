@@ -11,12 +11,10 @@ Author: Manuel Fragata Mendes, 2025
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
-from optiland.optic import Optic
 from optiland_gui.services.analysis_runner import AnalysisRunner
 from optiland_gui.services.calculation_jobs import CalculationJobs
 from optiland_gui.services.document import Document
@@ -25,11 +23,7 @@ from optiland_gui.services.file_service import (
     SpecialFloatEncoder,  # re-exported for backward compat
     json_inf_nan_hook,  # re-exported for backward compat
 )
-from optiland_gui.services.history_service import (
-    HistoryService,
-    same_state,
-    split_history_state,
-)
+from optiland_gui.services.history_service import HistoryService
 from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
 from optiland_gui.services.optimization_service import OptimizationService
 from optiland_gui.services.surface_service import SurfaceService
@@ -37,7 +31,9 @@ from optiland_gui.services.system_service import SystemService
 from optiland_gui.services.tolerancing_lane import TolerancingLane
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from contextlib import AbstractContextManager
+
+    from optiland.optic import Optic
 
 logger = logging.getLogger(__name__)
 
@@ -104,20 +100,25 @@ class OptilandConnector(QObject):
         self.document.opticLoaded.connect(self.opticLoaded)
         self.document.opticChanged.connect(self.opticChanged)
         self.document.modifiedStateChanged.connect(self.modifiedStateChanged)
+        self.document.surfacesRemapped.connect(self.surfacesRemapped)
+        self.document.setupRemoved.connect(self._report_removed_setup)
         self.calculation_jobs = CalculationJobs(self.document_state, self)
 
         self.tolerancing_lane = TolerancingLane(self.document_state, self)
-        self._gui_edit_depth = 0
-        self.history = HistoryService(self)
+        self.history = HistoryService(self.document, self.calculation_jobs)
 
         # Instantiate services — order does not matter; each receives *self*.
         self._file_service = FileService(self)
         self.file_operations = self._file_service.operations
         self._surface_service = SurfaceService(self)
-        self._system_service = SystemService(self)
+        self._system_service = SystemService(self.document)
         self._analysis_runner = AnalysisRunner(self)
         self._optimization_service = OptimizationService(self)
         self.gui_state.register(self._optimization_service)
+        # The algorithm and its settings are preferences, not edits.
+        self.document.kept_on_undo["optimization"] = (
+            self._optimization_service.optimizer_state
+        )
         self._optimization_service.definitionsRestored.connect(
             self.optimizationVariablesChanged
         )
@@ -225,12 +226,7 @@ class OptilandConnector(QObject):
             state_data: A dict returned by :meth:`_capture_optic_state`, or a
                 history entry.
         """
-        optic_state, gui = split_history_state(state_data)
-        candidate = Optic.from_dict(optic_state)
-        self._initialize_optic_structure(candidate, is_specific_new_system=False)
-        self._optic = candidate
-        self.notify_change("replacement")
-        self._restore_gui_state(gui)
+        self.document.restore(state_data)
 
     # ------------------------------------------------------------------
     # Undo / Redo
@@ -238,56 +234,13 @@ class OptilandConnector(QObject):
 
     def undo(self) -> None:
         """Revert to the previous design state."""
-        self._apply_history("undo")
+        self.document.undo()
 
     def redo(self) -> None:
         """Re-apply the next design state."""
-        self._apply_history("redo")
+        self.document.redo()
 
-    def _apply_history(self, direction):
-        state = self._undo_redo_manager.peek(direction)
-        if state is None:
-            return
-        current = self._capture_optic_state()
-        optic_state, gui = split_history_state(state)
-        if gui is not None and same_state(optic_state, current):
-            self._apply_gui_history(direction, current)
-            return
-        candidate = Optic.from_dict(optic_state)
-        self._initialize_optic_structure(candidate, is_specific_new_system=False)
-        self._undo_redo_manager.move(direction, current, notify=False)
-        self._optic = candidate
-        self.notify_change("replacement")
-        self._restore_gui_state(gui)
-        self.set_modified(True)
-        self._undo_redo_manager.emit_availability()
-
-    def _apply_gui_history(self, direction: str, current: dict | None = None) -> None:
-        """Apply a history step whose lens equals the current one."""
-        if current is None:
-            current = self._capture_optic_state()
-        state = self._undo_redo_manager.move(direction, current, notify=False)
-        self._restore_gui_state(split_history_state(state)[1])
-        self._record_gui_edit()
-        self._undo_redo_manager.emit_availability()
-
-    def _restore_gui_state(self, gui: dict | None) -> None:
-        """Restore the GUI setup of a history entry; None leaves it alone."""
-        if gui is None:
-            return
-        if "optimization" in gui:
-            # The algorithm and its settings are preferences, not edits.
-            choice = self._optimization_service.optimizer_state()
-            gui = {**gui, "optimization": {**gui["optimization"], **choice}}
-        for warning in self.gui_state.restore(gui):
-            logger.warning("History: %s", warning)
-
-    def _record_gui_edit(self) -> None:
-        self.set_modified(True)
-        self.document_state.record("gui")
-
-    @contextmanager
-    def gui_state_edit(self, label: str) -> Iterator[None]:
+    def gui_state_edit(self, label: str) -> AbstractContextManager[None]:
         """Make the GUI-state changes of the block one undo step.
 
         The document is marked modified, but optical calculations stay valid.
@@ -297,24 +250,7 @@ class OptilandConnector(QObject):
         Args:
             label: What the edit does.
         """
-        if self._gui_edit_depth:
-            yield
-            return
-        before = self.gui_state.capture()
-        optic_state = self._capture_optic_state()
-        self._gui_edit_depth += 1
-        try:
-            yield
-        except Exception:
-            self._restore_gui_state(before)
-            raise
-        finally:
-            self._gui_edit_depth -= 1
-        if same_state(before, self.gui_state.capture()):
-            return
-        logger.debug("GUI state edit: %s", label)
-        self._undo_redo_manager.add_state({"optic": optic_state, "gui": before})
-        self._record_gui_edit()
+        return self.document.gui_state_edit(label)
 
     def remap_surfaces(self, mapping: dict[int, int | None]) -> None:
         """Make the GUI setup follow inserted, deleted or moved surfaces.
@@ -325,18 +261,19 @@ class OptilandConnector(QObject):
         Args:
             mapping: Old surface number to new number, or None if deleted.
         """
-        if not mapping:
-            return
-        removals = self.gui_state.remap_surfaces(mapping)
-        self.surfacesRemapped.emit(mapping)
-        deleted = ", ".join(f"S{old}" for old, new in mapping.items() if new is None)
+        self.document.remap_surfaces(mapping)
+
+    def _report_removed_setup(self, mapping: dict, removals: list[str]) -> None:
+        """Tell the user which setup entries a surface edit removed."""
         toast = getattr(self, "toast_manager", None)
-        if removals and toast is not None:
-            text = "; ".join(
-                item if "removed" in item else f"{item} removed with {deleted}"
-                for item in removals
-            )
-            toast.notify(text, "info", sub_message="Ctrl+Z to undo")
+        if toast is None:
+            return
+        deleted = ", ".join(f"S{old}" for old, new in mapping.items() if new is None)
+        text = "; ".join(
+            item if "removed" in item else f"{item} removed with {deleted}"
+            for item in removals
+        )
+        toast.notify(text, "info", sub_message="Ctrl+Z to undo")
 
     def request_undo(self):
         """Prepare Undo asynchronously for an interactive GUI action."""
