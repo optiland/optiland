@@ -6,7 +6,7 @@ import time
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QRect, QSize
-from PySide6.QtWidgets import QDockWidget
+from PySide6.QtWidgets import QDockWidget, QTabBar
 
 from optiland_gui.main_window import MainWindow, _fit_rect
 
@@ -33,11 +33,38 @@ def window(qapp):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+def behind_a_tab(window, dock):
+    """Whether another tab covers the dock; Qt then parks it outside the window."""
+    group = {d.windowTitle() for d in (dock, *window.tabifiedDockWidgets(dock))}
+    for bar in window.findChildren(QTabBar):
+        if {bar.tabText(i) for i in range(bar.count())} == group:
+            return bar.tabText(bar.currentIndex()) != dock.windowTitle()
+    return False
+
+
+def test_a_front_tab_outside_the_window_is_not_behind(qapp, window):
+    window.panel_manager.activate_workspace("dash")
+    qapp.processEvents()
+    tabbed = [d for d in window.findChildren(QDockWidget) if d.isVisible()]
+    tabbed = [d for d in tabbed if window.tabifiedDockWidgets(d)]
+    front = [d for d in tabbed if not behind_a_tab(window, d)]
+    assert front and len(front) < len(tabbed)
+    place = front[0].pos()
+    front[0].move(5000, 0)
+    try:
+        assert not behind_a_tab(window, front[0])
+    finally:
+        front[0].move(place)
+
+
 def docked_visible_docks(window):
     return [
         dock
         for dock in window.findChildren(QDockWidget)
-        if dock.isVisible() and not dock.isFloating() and dock.parent() is window
+        if dock.isVisible()
+        and not dock.isFloating()
+        and dock.parent() is window
+        and not behind_a_tab(window, dock)
     ]
 
 

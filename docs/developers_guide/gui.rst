@@ -211,6 +211,12 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Summary cards computed in one background job (``services/dash_tasks.py``) on the shared
         calculation worker, debounced after document changes. A hidden Dash submits no work.
 
+*   **Requirements Panel (`requirements_panel.py`)**:
+
+    *   Shows the ``LensSpec`` of the document with the value and margin of each limit.
+        ``services/requirements_service.py`` owns the spec as the ``requirements`` section of the
+        GUI state and evaluates it on the calculation worker. A hidden panel submits no work.
+
 *   **System Properties Panel (`system_properties_panel.py`)**:
 
     *   Manages system-wide settings that are not tied to individual surfaces.

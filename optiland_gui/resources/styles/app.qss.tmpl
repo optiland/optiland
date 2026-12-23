@@ -2871,3 +2871,161 @@ QComboBox[invalid="true"]:focus {
 QPushButton[invalid="true"] {
     border: 1px solid ${danger};
 }
+
+/* ===== Requirements panel ===== */
+QWidget#RequirementsPanel {
+    background-color: ${surface-0};
+}
+
+QWidget#RequirementsPlain,
+QScrollArea#RequirementsScroll,
+QScrollArea#RequirementsScroll > QWidget#qt_scrollarea_viewport,
+QWidget#RequirementsPanel QLabel {
+    background: transparent;
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+QFrame#RequirementsCard,
+QFrame#RequirementsEmpty {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+}
+
+QLabel#RequirementsVerdict {
+    font-size: ${font-size-xl};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#RequirementsVerdictDetail,
+QLabel#RequirementsEmptyText {
+    font-size: ${font-size-md};
+    color: ${text-secondary};
+}
+
+QLabel#RequirementsGoals {
+    font-size: ${font-size-md};
+    color: ${text-primary};
+}
+
+QLabel#RequirementsNote {
+    font-size: ${font-size-sm};
+    color: ${text-muted};
+}
+
+QFrame#RequirementsNotice {
+    background-color: ${danger-bg};
+    border-radius: ${radius-md};
+}
+
+QLabel#RequirementsNoticeText {
+    color: ${danger-text};
+}
+
+QWidget#RequirementsPanel QPushButton:disabled {
+    color: ${text-disabled};
+}
+
+QToolButton#RequirementsMenu::menu-indicator {
+    image: none;
+}
+
+QFrame#RequirementRow {
+    background-color: transparent;
+    border: none;
+    border-top: 1px solid ${border};
+}
+
+QFrame#RequirementRow[first="true"] {
+    border-top: 1px solid transparent;
+}
+
+QFrame#RequirementRow:hover {
+    background-color: ${fill-ghost};
+}
+
+QFrame#RequirementRow[selected="true"] {
+    background-color: ${selection-bg};
+}
+
+QFrame#RequirementRow:focus {
+    border: 1px solid ${focus-ring};
+}
+
+QLabel#RequirementTitle,
+QLabel#RequirementValue {
+    font-size: ${font-size-lg};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#RequirementLimit,
+QLabel#RequirementMargin,
+QLabel#RequirementMessage {
+    font-size: ${font-size-md};
+    color: ${text-secondary};
+}
+
+QLabel#RequirementMessage {
+    color: ${text-primary};
+}
+
+QLabel#RequirementDetail {
+    font-size: ${font-size-md};
+    color: ${text-muted};
+}
+
+QFrame#RequirementRow[selected="true"] QLabel#RequirementDetail,
+QFrame#RequirementRow[selected="true"] QLabel#RequirementLimit,
+QFrame#RequirementRow[selected="true"] QLabel#RequirementMargin {
+    color: ${text-primary};
+}
+
+QLabel#RequirementMargin[status="fail"] {
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QFrame#RequirementRow[stale="true"] QLabel#RequirementValue,
+QFrame#RequirementRow[stale="true"] QLabel#RequirementMargin,
+QFrame#RequirementRow[stale="true"] QLabel#RequirementDetail,
+QFrame#RequirementRow[stale="true"] QLabel#RequirementMessage {
+    color: ${text-muted};
+}
+
+QFrame#RequirementForm {
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-md};
+}
+
+QLabel#RequirementCaption,
+QLabel#RequirementUnit {
+    font-size: ${font-size-sm};
+    color: ${text-secondary};
+}
+
+QLabel#RequirementFieldError {
+    font-size: ${font-size-sm};
+    color: ${danger-text};
+}
+
+QFrame#RequirementForm QLineEdit[invalid="true"],
+QFrame#RequirementForm QLineEdit[invalid="true"]:focus {
+    border: 1px solid ${danger};
+}
+
+QComboBox#RequirementChoice::drop-down {
+    border: none;
+    background-color: transparent;
+    width: 20px;
+}
+
+QComboBox#RequirementChoice::down-arrow {
+    image: none;
+    border: none;
+    background-color: transparent;
+}
