@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from optiland_gui.action_manager import ActionManager
 from optiland_gui.main_window import MainWindow
+from optiland_gui.palette_commands import register_workspace_commands
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.panel_manager import PanelManager
 from optiland_gui.widgets.command_palette import CommandRegistry
@@ -514,7 +515,7 @@ def test_workspace_palette_tracks_literal_names_and_runs_existing_actions(
     workspace, monkeypatch
 ):
     workspace.command_registry = CommandRegistry()
-    workspace.register_workspace_commands()
+    register_workspace_commands(workspace)
     monkeypatch.setattr(
         "optiland_gui.layout_controller.QInputDialog.getText",
         lambda *a, **k: ("Ray & Fan", True),

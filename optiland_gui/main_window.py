@@ -49,7 +49,6 @@ from PySide6.QtWidgets import (
     QMenuBar,
     QMessageBox,
     QPushButton,
-    QTabWidget,
     QToolBar,
     QVBoxLayout,
 )
@@ -80,7 +79,9 @@ from .help import (
 from .layout_controller import LAYOUT_VERSION as LAYOUT_VERSION
 from .layout_controller import LayoutController
 from .optiland_connector import OptilandConnector
+from .palette_commands import register_palette_commands
 from .panel_manager import PanelManager, default_window_size
+from .scripting_interface import OptilandInterface
 from .services import preferences as prefs
 from .services.preference_apply import PreferenceApplier
 from .services.size_class import SizeClass, available_geometry_for, resolve_size_class
@@ -91,7 +92,6 @@ from .utils.plot_theme import apply_plot_theme, set_active_palette
 from .widgets.command_palette import (
     CommandPaletteWidget,
     CommandRegistry,
-    PaletteCommand,
 )
 from .widgets.context_bar import ContextBar
 from .widgets.custom_title_bar import CustomTitleBar
@@ -201,75 +201,7 @@ class MainWindow(FramelessWindow):
                                     window.
     """
 
-    class OptilandInterface:
-        """A high-level interface for controlling the Optiland GUI via scripting.
-
-        This object is made available in the integrated Python console as 'iface',
-        allowing users to programmatically interact with the main application
-        components, such as opening panels, refreshing views, and accessing data.
-
-        Args:
-            main_window (MainWindow): A reference to the main application window.
-        """
-
-        def __init__(self, main_window):
-            self._win = main_window
-
-        def get_main_window(self):
-            """Returns the main application window instance.
-
-            Returns:
-                MainWindow: The main QMainWindow instance.
-            """
-            return self._win
-
-        def get_analysis_panel(self):
-            """Returns the primary AnalysisPanel widget instance.
-
-            Returns:
-                AnalysisPanel: The main analysis panel widget.
-            """
-            return self._win.panel_manager.analysis_panel
-
-        def get_lens_editor(self):
-            """Returns the LensEditor widget instance.
-
-            Returns:
-                LensEditor: The lens data editor widget.
-            """
-            return self._win.panel_manager.lens_editor
-
-        def get_viewer_panel(self):
-            """Returns the ViewerPanel widget instance.
-
-            Returns:
-                ViewerPanel: The 2D/3D viewer panel widget.
-            """
-            return self._win.panel_manager.viewer_panel
-
-        def show_lens_editor(self):
-            """Brings the Lens Data Editor dock widget to the front."""
-            self._win.panel_manager.lens_editor_dock.show()
-            self._win.panel_manager.lens_editor_dock.raise_()
-
-        def show_analysis_panel(self):
-            """Brings the Analysis Panel dock widget to the front."""
-            dock = self._win.panel_manager.analysis_dock
-            dock.show()
-            dock.raise_()
-            # Also ensure its tab is selected
-            parent_tab_widget = dock.parentWidget()
-            if isinstance(parent_tab_widget, QTabWidget):
-                parent_tab_widget.setCurrentWidget(dock)
-
-        def refresh_all(self):
-            """Triggers a full refresh of all GUI panels.
-
-            This is a convenience method that emits the `opticChanged` signal from
-            the connector, prompting all connected widgets to reload their data.
-            """
-            print("GUI refresh requested via iface.refresh_all()")
-            self._win.connector.opticChanged.emit()
+    OptilandInterface = OptilandInterface
 
     DOCS_URL = "https://docs.optiland.org/"
     GITHUB_URL = "https://github.com/optiland/optiland"
@@ -1155,183 +1087,7 @@ class MainWindow(FramelessWindow):
 
     def _register_palette_commands(self) -> None:
         """Populate the :class:`CommandRegistry` with app-level commands."""
-        reg = self.command_registry
-        am = self.action_manager
-
-        # --- File actions ---
-        _file_cmds = [
-            ("New", "Create a new optical system", "new", "Ctrl+N", "File"),
-            ("Open", "Open an existing system file", "open", "Ctrl+O", "File"),
-            ("Save", "Save the current system", "save", "Ctrl+S", "File"),
-            ("Save As", "Save to a new file", "save_as", "", "File"),
-        ]
-        for name, desc, action_key, shortcut, cat in _file_cmds:
-            action = am.get_action(action_key)
-            if action:
-                reg.register(
-                    PaletteCommand(
-                        name=name,
-                        description=desc,
-                        callback=action.trigger,
-                        shortcut=shortcut,
-                        category=cat,
-                    )
-                )
-
-        # --- View / theme ---
-        dark_action = am.get_action("dark_theme")
-        light_action = am.get_action("light_theme")
-        if dark_action:
-            reg.register(
-                PaletteCommand(
-                    "Dark Theme",
-                    "Switch to dark mode",
-                    dark_action.trigger,
-                    category="Settings",
-                )
-            )
-        if light_action:
-            reg.register(
-                PaletteCommand(
-                    "Light Theme",
-                    "Switch to light mode",
-                    light_action.trigger,
-                    category="Settings",
-                )
-            )
-
-        reset_action = am.get_action("reset_layout")
-        if reset_action:
-            reg.register(
-                PaletteCommand(
-                    "Reset Layout",
-                    "Reset to default dock layout",
-                    reset_action.trigger,
-                    category="Settings",
-                )
-            )
-
-        self.register_workspace_commands()
-        self._register_tolerancing_commands()
-
-        # --- Analysis types ---
-        if hasattr(self, "panel_manager") and self.panel_manager.analysis_panel:
-            registry = self.connector.analysis_runner.get_analysis_registry()
-            for _, analysis_name, _ in registry:
-                reg.register(
-                    PaletteCommand(
-                        name=f"Run {analysis_name}",
-                        description=f"Open Analysis panel and run {analysis_name}",
-                        callback=lambda n=analysis_name: (
-                            self._run_analysis_from_palette(n)
-                        ),
-                        keywords=["analysis", analysis_name.lower()],
-                        category="Analysis",
-                    )
-                )
-
-    def _register_tolerancing_commands(self) -> None:
-        """Add the tolerancing actions to the command palette."""
-        manager = getattr(self, "panel_manager", None)
-        if getattr(manager, "tolerancing_service", None) is None:
-            return
-        service, panel = manager.tolerancing_service, manager.tolerancing_panel
-
-        def open_then(action):
-            def run() -> None:
-                manager.activate_workspace("tolerancing")
-                action()
-
-            return run
-
-        for name, description, action in (
-            (
-                "Tolerancing: Run sensitivity",
-                "Perturb one tolerance at a time",
-                service.run_sensitivity,
-            ),
-            (
-                "Tolerancing: Run Monte Carlo",
-                "Simulate as-built lenses",
-                service.run_monte_carlo,
-            ),
-            (
-                "Tolerancing: Apply grade table…",
-                "Fill the setup from a table",
-                panel.open_apply_table_dialog,
-            ),
-            (
-                "Tolerancing: Export report…",
-                "HTML or PDF report",
-                self.export_tolerance_report_action,
-            ),
-        ):
-            self.command_registry.register(
-                PaletteCommand(
-                    name=name,
-                    description=description,
-                    callback=open_then(action),
-                    keywords=["tolerancing", "tolerance"],
-                    category="Tolerancing",
-                )
-            )
-
-    def register_workspace_commands(self) -> None:
-        """Refresh searchable names while keeping workspace command IDs stable."""
-        reg, am = self.command_registry, self.action_manager
-        for key, name, description in (
-            (
-                "arrange_two_panes",
-                "Arrange Two Panes",
-                "Design/viewer and analysis/scripts",
-            ),
-            (
-                "arrange_four_panes",
-                "Arrange Four Panes",
-                "Design, viewer, analysis and scripts",
-            ),
-            ("equalize_panes", "Equalize Split Panes", "Balance visible panel sizes"),
-            ("load_layout_1", "Restore Workspace 1", "Restore saved workspace 1"),
-            ("load_layout_2", "Restore Workspace 2", "Restore saved workspace 2"),
-            (
-                "save_layout_1",
-                "Save Workspace 1",
-                "Save the current layout to workspace 1",
-            ),
-            (
-                "save_layout_2",
-                "Save Workspace 2",
-                "Save the current layout to workspace 2",
-            ),
-        ):
-            action = am.get_action(key)
-            if action:
-                slot = 1 if key.endswith("_1") else 2 if key.endswith("_2") else None
-                keywords = []
-                if slot is not None:
-                    workspace_name = self.layouts.slot_name(slot)
-                    description = f"{description}: {workspace_name}"
-                    keywords.append(workspace_name)
-                reg.register(
-                    PaletteCommand(
-                        name,
-                        description,
-                        action.trigger,
-                        keywords=keywords,
-                        category="Workspace",
-                    )
-                )
-
-    def _run_analysis_from_palette(self, analysis_name: str) -> None:
-        """Show the analysis panel and run *analysis_name*."""
-        pm = self.panel_manager
-        if hasattr(pm, "analysis_dock") and pm.analysis_dock:
-            pm.analysis_dock.show()
-            pm.analysis_dock.raise_()
-        if hasattr(pm, "analysis_panel") and pm.analysis_panel:
-            ap = pm.analysis_panel
-            ap.analysisTypeCombo.setCurrentText(analysis_name)
-            ap.run_analysis_slot()
+        register_palette_commands(self)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Reposition toasts and schedule size-class reclassification on resize."""

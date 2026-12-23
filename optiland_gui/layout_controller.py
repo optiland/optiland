@@ -9,6 +9,7 @@ from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtWidgets import QInputDialog
 
 from .layout_store import LayoutStore, clean_layout_name
+from .palette_commands import register_workspace_commands
 
 if TYPE_CHECKING:
     from .layout_store import StoredLayout
@@ -93,7 +94,7 @@ class LayoutController:
             name = self.slot_name(slot).replace("&", "&&")
             menu.setTitle(f"&{slot}: {name}")
         if getattr(self._window, "command_registry", None) is not None:
-            self._window.register_workspace_commands()
+            register_workspace_commands(self._window)
 
     def named_layout_names(self) -> list[str]:
         """Return the names of the saved layouts."""
