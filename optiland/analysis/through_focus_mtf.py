@@ -40,8 +40,8 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
         optic: The optiland.optic.Optic object to analyze.
         spatial_frequency (float): The single spatial frequency (in cycles/mm)
             at which to calculate MTF. The calculation will be performed
-            for both tangential (fx = spatial_frequency, fy = 0) and
-            sagittal (fx = 0, fy = spatial_frequency) orientations.
+            for both tangential (fx = 0, fy = spatial_frequency) and
+            sagittal (fx = spatial_frequency, fy = 0) orientations.
         delta_focus (float, optional): The increment of focal shift in mm.
             Defaults to 0.1.
         num_steps (int, optional): The number of focal planes to analyze
@@ -114,8 +114,8 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
                 zernike_type="fringe",
             )
 
-            freq_tan = (self.spatial_frequency, 0.0)
-            freq_sag = (0.0, self.spatial_frequency)
+            freq_tan = (0.0, self.spatial_frequency)
+            freq_sag = (self.spatial_frequency, 0.0)
 
             mtf_t = sampled_mtf.calculate_mtf([freq_tan])[0]
             mtf_s = sampled_mtf.calculate_mtf([freq_sag])[0]
