@@ -14,7 +14,6 @@ import contextlib
 import copy
 import json
 import time
-import uuid
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
@@ -77,6 +76,7 @@ from optiland_gui.theme.icons import icon
 from optiland_gui.widgets.plot_navigation import PlotNavigationToolbar
 
 from . import gui_plot_utils
+from .services.analysis_pages import PAGE_LIMIT, AnalysisPages
 from .services.analysis_plots import draw_analysis_plot
 from .services.job_records import BackendConfig
 from .services.preferences import Pref, preferences, register_pref
@@ -89,6 +89,7 @@ from .widgets.ring_spinner import RingSpinner
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+    from .services.analysis_pages import AnalysisPage
 
 
 #: Navigation actions that use a themed glyph; pan and zoom keep their masks.
@@ -231,8 +232,8 @@ class AnalysisPanel(QWidget):
         connector (OptilandConnector): An object that handles communication with
                                        the main Optiland backend.
         current_theme (str): The name of the current UI theme (e.g., "dark").
-        analysis_results_pages (list): A cache for storing generated plot pages.
-        current_plot_page_index (int): The index of the currently displayed plot page.
+        pages (AnalysisPages): The open analysis pages and the current one.
+        settings_form (AnalysisSettingsForm): The settings of the selected analysis.
     """
 
     GEOMETRIC_MTF = "Geometric MTF"
@@ -280,15 +281,13 @@ class AnalysisPanel(QWidget):
         self.setObjectName("AnalysisPanel")
         gui_plot_utils.apply_gui_matplotlib_styles()
 
-        self.analysis_results_pages = []
-        self.current_plot_page_index = -1
+        self.pages = AnalysisPages()
         self.active_mpl_canvas_widget = None
         self.active_mpl_toolbar_widget = None
         self.motion_notify_cid = None
         # Mapping of display name → class, built from the registry at init.
         self._analysis_class_map: dict[str, type] = {}
         self.runner = connector.analysis_runner
-        self._page_limit = 16
         self._result_budget = 128 * 1024 * 1024
         self._last_durations: dict[str, float] = {}
         self._run_start_times: dict[str, float] = {}
@@ -593,7 +592,7 @@ class AnalysisPanel(QWidget):
             self.analysisTypeCombo.currentText(), auto_run=False
         )
         self.update_pagination_ui()
-        self.display_plot_page(self.current_plot_page_index)
+        self.display_plot_page(self.pages.current_index)
         self.settings_area_widget.setVisible(False)
 
     # --- Layout and Widget Management ---
@@ -622,6 +621,17 @@ class AnalysisPanel(QWidget):
                 widget.deleteLater()
             elif (sub_layout := item.layout()) is not None:
                 self._clear_layout(sub_layout)
+
+    # --- Pages ---
+    @property
+    def analysis_results_pages(self) -> list[AnalysisPage]:
+        """The open analysis pages, in the order of their buttons."""
+        return self.pages.items
+
+    @property
+    def current_plot_page_index(self) -> int:
+        """Position of the displayed page, or -1 for none."""
+        return self.pages.current_index
 
     # --- Settings form ---
     @property
@@ -653,12 +663,11 @@ class AnalysisPanel(QWidget):
         if analysis_name not in self._analysis_class_map:
             return  # category header or unrecognised item — skip
         self._update_settings_ui(analysis_name)
-        if 0 <= self.current_plot_page_index < len(self.analysis_results_pages):
-            page = self.analysis_results_pages[self.current_plot_page_index]
-            if page["name"] == analysis_name:
-                self._populate_settings_from_page_data(page)
-        if self.current_plot_page_index == -1 or not self.analysis_results_pages:
+        page = self.pages.current
+        if page is None:
             self._set_empty_state_text(analysis_name)
+        elif page["name"] == analysis_name:
+            self._populate_settings_from_page_data(page)
         if auto_run and self._is_optic_valid_for_analysis(self.connector.get_optic()):
             self._cancel_in_flight_auto_runs()
             page = self._execute_analysis(
@@ -668,7 +677,7 @@ class AnalysisPanel(QWidget):
             )
             if page is not None:
                 self._in_flight_auto_runs.add(page["page_id"])
-                self.switch_plot_page(len(self.analysis_results_pages) - 1)
+                self.switch_plot_page(len(self.pages.items) - 1)
 
     def update_theme(self, theme="dark"):
         """Updates themes for icons AND all plots in the analysis panel."""
@@ -687,7 +696,7 @@ class AnalysisPanel(QWidget):
         self._style_stale_rerun_chip(theme_name)
 
         # Reinstall detached results only; changing theme never runs optics.
-        self.display_plot_page(self.current_plot_page_index, update_settings=False)
+        self.display_plot_page(self.pages.current_index, update_settings=False)
 
     def _style_stale_rerun_chip(self, mode: str) -> None:
         """Apply theme-token styling to the 'Out of date · Rerun' overlay chip."""
@@ -709,11 +718,11 @@ class AnalysisPanel(QWidget):
 
     def update_pagination_ui(self):
         self._clear_layout(self.vertical_page_buttons_layout)
-        for i, _page_data in enumerate(self.analysis_results_pages):
+        for i, _page_data in enumerate(self.pages.items):
             btn_page = QPushButton(str(i + 1))
             btn_page.setObjectName(f"PageButton_{i + 1}")
             btn_page.setCheckable(True)
-            btn_page.setChecked(i == self.current_plot_page_index)
+            btn_page.setChecked(i == self.pages.current_index)
             btn_page.clicked.connect(
                 lambda checked=False, index=i: self.switch_plot_page(index)
             )
@@ -744,45 +753,28 @@ class AnalysisPanel(QWidget):
 
     def _clone_analysis_page(self, page_index):
         """Clone configuration and share immutable completed data, never an optic."""
-        if not 0 <= page_index < len(self.analysis_results_pages):
+        if not 0 <= page_index < len(self.pages.items):
             return
-        if len(self.analysis_results_pages) >= self._page_limit:
+        if self._refuse_page_when_full():
+            return
+        self.pages.clone(page_index)
+        self.switch_plot_page(len(self.pages.items) - 1)
+
+    def _refuse_page_when_full(self) -> bool:
+        """Return whether no page can be added, and tell the user if so."""
+        if self.pages.is_full:
             self._notify_analysis_error(
-                "Close a page before adding another (limit 16)."
+                f"Close a page before adding another (limit {PAGE_LIMIT})."
             )
-            return
-        original = self.analysis_results_pages[page_index]
-        cloned = {
-            **original,
-            "page_id": uuid.uuid4().hex,
-            "constructor_args_used": copy.deepcopy(original["constructor_args_used"]),
-            "view_args": copy.deepcopy(original["view_args"]),
-            "draft_settings": copy.deepcopy(original.get("draft_settings")),
-            "state": "succeeded" if original.get("prepared") else "idle",
-            "error": "",
-        }
-        self.analysis_results_pages.append(cloned)
-        self.switch_plot_page(len(self.analysis_results_pages) - 1)
+        return self.pages.is_full
 
     def _remove_analysis_page(self, page_index):
         """Removes an analysis page from the analysis results."""
-        if 0 <= page_index < len(self.analysis_results_pages):
-            removed = self.analysis_results_pages.pop(page_index)
+        if 0 <= page_index < len(self.pages.items):
+            removed = self.pages.remove(page_index)
             self.runner.cancel(removed["page_id"])
-
-            # If the current page was removed, switch to the nearest available page
-            if self.current_plot_page_index == page_index:
-                if not self.analysis_results_pages:
-                    self.current_plot_page_index = -1
-                elif self.current_plot_page_index >= len(self.analysis_results_pages):
-                    self.current_plot_page_index = len(self.analysis_results_pages) - 1
-            # If a later page was removed, current_plot_page_index stays the same
-            # If an earlier page was removed, shift current_plot_page_index back 1
-            elif self.current_plot_page_index > page_index:
-                self.current_plot_page_index -= 1
-
             self.update_pagination_ui()
-            self.display_plot_page(self.current_plot_page_index)
+            self.display_plot_page(self.pages.current_index)
             self.logArea.append("Analysis removed.")
 
     def handle_resize_finished(self):
@@ -796,17 +788,17 @@ class AnalysisPanel(QWidget):
             self.active_mpl_canvas_widget.draw_idle()
 
     def switch_plot_page(self, page_index):
-        if 0 <= page_index < len(self.analysis_results_pages):
-            self.current_plot_page_index = page_index
+        if 0 <= page_index < len(self.pages.items):
+            self.pages.current_index = page_index
             self.update_pagination_ui()
             self.display_plot_page(page_index)
-            page_data = self.analysis_results_pages[page_index]
+            page_data = self.pages.items[page_index]
             self.logArea.append(
                 f"Switched to page {page_index + 1}: "
                 f"{page_data.get('name', 'Analysis')}"
             )
         else:
-            self.current_plot_page_index = -1
+            self.pages.current_index = -1
             self.update_pagination_ui()
             self.display_plot_page(-1)
             self._update_settings_ui(self.analysisTypeCombo.currentText())
@@ -973,11 +965,11 @@ class AnalysisPanel(QWidget):
     def display_plot_page(self, page_index, *, update_settings=True):
         """Display a pending or completed stable page without rerunning analysis."""
         plot_layout = self._cleanup_plot_area()
-        if not 0 <= page_index < len(self.analysis_results_pages):
+        if not 0 <= page_index < len(self.pages.items):
             self._display_placeholder(plot_layout)
             self._update_analysis_controls()
             return
-        page = self.analysis_results_pages[page_index]
+        page = self.pages.items[page_index]
         self.plotTitleLabel.setText(page["name"])
         self._update_page_status(page)
         if update_settings:
@@ -1086,14 +1078,14 @@ class AnalysisPanel(QWidget):
         busy = self.runner.busy
         self.btnStop.setEnabled(busy)
         set_variant(self.btnStop, "danger" if busy else "ghost")
-        self.btnRunAll.setEnabled(bool(self.analysis_results_pages) and not busy)
+        self.btnRunAll.setEnabled(bool(self.pages.items) and not busy)
         self.btnRunAll.setToolTip(
             "Run all configured pages against one design revision"
-            if self.analysis_results_pages
+            if self.pages.items
             else "Create analysis pages before Run All"
         )
-        self.btnRun.setEnabled(len(self.analysis_results_pages) < self._page_limit)
-        selected = 0 <= self.current_plot_page_index < len(self.analysis_results_pages)
+        self.btnRun.setEnabled(not self.pages.is_full)
+        selected = self.pages.current is not None
         self.btnRefreshPlot.setEnabled(selected)
         self.btnApplySettings.setEnabled(selected)
 
@@ -1101,10 +1093,10 @@ class AnalysisPanel(QWidget):
     def _analysis_state_changed(self, page_id, state):
         if state == "running" and page_id in self._run_start_times:
             self._run_start_times[page_id] = time.monotonic()
-        for index, page in enumerate(self.analysis_results_pages):
+        for index, page in enumerate(self.pages.items):
             if page["page_id"] == page_id:
                 page["state"] = state
-                if index == self.current_plot_page_index:
+                if index == self.pages.current_index:
                     self._update_page_status(page)
                     if state == "cancelled" and not page.get("prepared"):
                         self.display_plot_page(index, update_settings=False)
@@ -1113,10 +1105,10 @@ class AnalysisPanel(QWidget):
 
     @Slot(str, str)
     def _analysis_progress(self, page_id, stage):
-        for index, page in enumerate(self.analysis_results_pages):
+        for index, page in enumerate(self.pages.items):
             if page["page_id"] == page_id:
                 page["stage"] = stage
-                if index == self.current_plot_page_index:
+                if index == self.pages.current_index:
                     self._update_page_status(page)
                 break
 
@@ -1125,9 +1117,7 @@ class AnalysisPanel(QWidget):
         was_auto = page_id in self._in_flight_auto_runs
         self._in_flight_auto_runs.discard(page_id)
         start_time = self._run_start_times.pop(page_id, None)
-        page = next(
-            (p for p in self.analysis_results_pages if p["page_id"] == page_id), None
-        )
+        page = next((p for p in self.pages.items if p["page_id"] == page_id), None)
         if page is None:
             return
         # Ignore late auto-run completions whose document token is already superseded.
@@ -1140,10 +1130,8 @@ class AnalysisPanel(QWidget):
             and result.request.document != self.connector.document_state.token
         ):
             page["state"] = "cancelled"
-            if self.analysis_results_pages.index(page) == self.current_plot_page_index:
-                self.display_plot_page(
-                    self.current_plot_page_index, update_settings=False
-                )
+            if self.pages.items.index(page) == self.pages.current_index:
+                self.display_plot_page(self.pages.current_index, update_settings=False)
             self._update_analysis_controls()
             return
         page["state"] = result.status
@@ -1155,7 +1143,7 @@ class AnalysisPanel(QWidget):
                 )
             retained = {
                 id(p.get("prepared")): p.get("size_bytes", 0)
-                for p in self.analysis_results_pages
+                for p in self.pages.items
                 if p is not page
             }
             size = result.data["size_bytes"]
@@ -1179,8 +1167,8 @@ class AnalysisPanel(QWidget):
         if page["error"]:
             self._notify_analysis_error(page["error"].splitlines()[-1])
         # Completion must never switch the user's current page or overwrite edits.
-        if self.analysis_results_pages.index(page) == self.current_plot_page_index:
-            self.display_plot_page(self.current_plot_page_index, update_settings=False)
+        if self.pages.items.index(page) == self.pages.current_index:
+            self.display_plot_page(self.pages.current_index, update_settings=False)
         self._update_analysis_controls()
 
     def get_last_duration(self, analysis_name: str) -> float | None:
@@ -1250,10 +1238,8 @@ class AnalysisPanel(QWidget):
     def _on_stale_rerun_clicked(self) -> None:
         """Rerun the current analysis page and let overlay sync clear dimming."""
         self._refresh_current_plot_page_slot()
-        if 0 <= self.current_plot_page_index < len(self.analysis_results_pages):
-            self._sync_stale_overlay(
-                self.analysis_results_pages[self.current_plot_page_index]
-            )
+        if self.pages.current is not None:
+            self._sync_stale_overlay(self.pages.current)
 
     def _cancel_in_flight_auto_runs(self) -> None:
         """Cancel any in-flight auto-runs so stale results cannot land."""
@@ -1299,9 +1285,9 @@ class AnalysisPanel(QWidget):
     def mark_results_stale(self, token):
         """Auto-refresh fast analyses on document change, or mark stale."""
         self._cancel_in_flight_auto_runs()
-        if not (0 <= self.current_plot_page_index < len(self.analysis_results_pages)):
+        page = self.pages.current
+        if page is None:
             return
-        page = self.analysis_results_pages[self.current_plot_page_index]
         if self._should_auto_refresh(page) and self._auto_refresh_page(page):
             return
         self._update_page_status(page)
@@ -1315,12 +1301,11 @@ class AnalysisPanel(QWidget):
 
     @Slot()
     def _settings_edited(self, *args):
-        if 0 <= self.current_plot_page_index < len(self.analysis_results_pages):
-            page = self.analysis_results_pages[self.current_plot_page_index]
-            if page["name"] == self.analysisTypeCombo.currentText():
-                page["settings_dirty"] = True
-                page["draft_settings"] = self.settings_form.capture_draft()
-                self._update_page_status(page)
+        page = self.pages.current
+        if page is not None and page["name"] == self.analysisTypeCombo.currentText():
+            page["settings_dirty"] = True
+            page["draft_settings"] = self.settings_form.capture_draft()
+            self._update_page_status(page)
 
     def closeEvent(self, event):
         self.runner.stop()
@@ -1421,20 +1406,9 @@ class AnalysisPanel(QWidget):
             constructor_args, view_args = self.settings_form.values()
         new_page = page is None
         if new_page:
-            if len(self.analysis_results_pages) >= self._page_limit:
-                self._notify_analysis_error(
-                    "Close a page before adding another (limit 16)."
-                )
+            if self._refuse_page_when_full():
                 return None
-            page = {
-                "page_id": uuid.uuid4().hex,
-                "name": analysis_name,
-                "prepared": None,
-                "state": "idle",
-                "error": "",
-                "constructor_args_used": {},
-                "view_args": {},
-            }
+            page = self.pages.new_page(analysis_name)
         try:
             request = self.runner.run(
                 analysis_name,
@@ -1462,16 +1436,16 @@ class AnalysisPanel(QWidget):
             updates["draft_settings"] = None
         page.update(updates)
         if new_page:
-            self.analysis_results_pages.append(page)
+            self.pages.items.append(page)
         self._run_start_times[page["page_id"]] = time.monotonic()
         self._update_analysis_controls()
         return page
 
     @Slot()
     def _apply_settings_and_rerun_analysis_slot(self):
-        if not 0 <= self.current_plot_page_index < len(self.analysis_results_pages):
+        page = self.pages.current
+        if page is None:
             return
-        page = self.analysis_results_pages[self.current_plot_page_index]
         self._execute_analysis(
             self._analysis_class_map.get(page["name"]), page["name"], page=page
         )
@@ -1480,7 +1454,7 @@ class AnalysisPanel(QWidget):
     @Slot()
     def _refresh_current_plot_page_slot(self):
         """Refreshes the currently displayed analysis plot."""
-        if not (0 <= self.current_plot_page_index < len(self.analysis_results_pages)):
+        if self.pages.current is None:
             self.logArea.append("No analysis page selected to refresh.")
             return
 
@@ -1494,7 +1468,7 @@ class AnalysisPanel(QWidget):
             return
         page = self._execute_analysis(self._analysis_class_map[name], name)
         if page is not None:
-            self.switch_plot_page(len(self.analysis_results_pages) - 1)
+            self.switch_plot_page(len(self.pages.items) - 1)
 
     @Slot()
     def run_all_analysis_slot(self):
@@ -1506,7 +1480,7 @@ class AnalysisPanel(QWidget):
                 "view_args": p["view_args"],
                 "theme": self.current_theme,
             }
-            for p in self.analysis_results_pages
+            for p in self.pages.items
         ]
         try:
             self.runner.run_batch(entries, self.connector.get_optic())
