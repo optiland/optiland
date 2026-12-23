@@ -30,13 +30,16 @@ from optiland._suggest import did_you_mean
 from optiland.analysis.distortion import Distortion
 from optiland.analysis.lateral_color import LateralColor
 from optiland.analysis.relative_illumination import RelativeIllumination
+from optiland.design import _operands
 from optiland.design._mtf import _array, mtf_at, resolved_fft_mtf
+from optiland.design._operands import _fields, _wavelengths
 from optiland.design._problem import _is_glass_gap
 from optiland.optimization.operand.operand import operand_registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
+    from optiland.design._operands import OperandSpec
     from optiland.optic import Optic
 
 # Rings of the pupil bundle that looks for failed rays. Its outer ring lies on
@@ -92,8 +95,10 @@ class Metric:
             option without a default.
         label: Name in plain words, used in printed reports. Defaults to
             ``name``.
-        operands: Builds the optimization operands of a requirement on this
-            metric. None means the metric is only judged, not optimized.
+        operands: ``operands(optic, **options)``, returning one
+            :class:`OperandSpec` per value that an optimizer or a Monte Carlo
+            run can use in place of ``measure``. None, or an empty list for
+            this optic, means that the metric is only judged.
     """
 
     name: str
@@ -101,7 +106,7 @@ class Metric:
     description: str
     measure: Callable[..., list[Sample]]
     options: Mapping[str, Any]
-    operands: Callable[..., list[Any]] | None = None
+    operands: Callable[..., list[OperandSpec]] | None = None
     label: str = ""
 
     def __post_init__(self) -> None:
@@ -197,16 +202,6 @@ def _cached(key: tuple[Any, ...], build: Callable[[], Any]) -> Any:
 
 def _number(value: Any) -> float:
     return float(np.asarray(be.to_numpy(value)).ravel()[0])
-
-
-def _wavelengths(optic: Optic, choice: str) -> list[float]:
-    if choice == "all":
-        return [float(w) for w in optic.wavelengths.get_wavelengths()]
-    return [float(optic.primary_wavelength)]
-
-
-def _fields(optic: Optic) -> list[tuple[float, float]]:
-    return [(float(x), float(y)) for x, y in optic.fields.get_field_coords()]
 
 
 def _inspect_rays(
@@ -446,7 +441,15 @@ def _edge_thickness(optic: Optic) -> list[Sample]:
 _PRIMARY = {"wavelength": "primary"}
 
 for _metric in (
-    Metric("efl_mm", "mm", "Effective focal length.", _efl, {}, label="Focal length"),
+    Metric(
+        "efl_mm",
+        "mm",
+        "Effective focal length.",
+        _efl,
+        {},
+        operands=_operands.whole_lens("f2"),
+        label="Focal length",
+    ),
     Metric(
         "fno",
         "",
@@ -470,6 +473,7 @@ for _metric in (
         "Track length, first optical surface to image.",
         _ttl,
         {},
+        operands=_operands.whole_lens("total_track"),
         label="Total track length",
     ),
     Metric(
@@ -478,6 +482,7 @@ for _metric in (
         "Last gap before the image.",
         _bfd,
         {},
+        operands=_operands.back_focus,
         label="Back focal distance",
     ),
     Metric(
@@ -486,6 +491,7 @@ for _metric in (
         "RMS spot radius of the rays that reach the image, at every field.",
         _rms_spot,
         _PRIMARY | {"num_rings": 6},
+        operands=_operands.rms_spot,
         label="RMS spot radius",
     ),
     Metric(
@@ -494,6 +500,7 @@ for _metric in (
         "RMS wavefront error at every field, against a sphere around the chief ray.",
         _rms_wavefront,
         _PRIMARY | {"num_rays": 6},
+        operands=_operands.rms_wavefront,
         label="RMS wavefront error",
     ),
     Metric(
@@ -503,6 +510,7 @@ for _metric in (
         "sagittal, at every field.",
         _mtf,
         {"frequency": REQUIRED} | _PRIMARY | {"num_rays": 128},
+        operands=_operands.mtf,
         label="MTF",
     ),
     Metric(
@@ -511,6 +519,7 @@ for _metric in (
         "Largest absolute distortion for fields along +y.",
         _max_distortion,
         _PRIMARY | {"num_points": 32},
+        operands=_operands.distortion,
         label="Maximum distortion",
     ),
     Metric(
@@ -535,6 +544,7 @@ for _metric in (
         "Center thickness of each glass gap.",
         _center_thickness,
         {},
+        operands=_operands.glass_gaps("center_thickness"),
         label="Minimum center thickness",
     ),
     Metric(
@@ -543,6 +553,7 @@ for _metric in (
         "Edge thickness of each glass gap.",
         _edge_thickness,
         {},
+        operands=_operands.glass_gaps("edge_thickness"),
         label="Minimum edge thickness",
     ),
 ):

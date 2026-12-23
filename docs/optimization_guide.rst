@@ -216,6 +216,25 @@ step, the optic holds the best design so far, and ``result.stop_reason`` ends wi
    threading.Timer(30.0, token.cancel).start()      # give up after 30 s
    result = minimize(problem, "dls", cancel_token=token)
 
+Many starting lenses
+--------------------
+
+:func:`~optiland.optimization.multi_start` runs the same optimization from
+several lenses and ranks the results. It needs a function that builds the
+problem for one lens. The lenses you pass in are not changed. Give the problem
+thickness limits (:meth:`~optiland.optimization.OptimizationProblem.add_physical_constraints`),
+or the best merit can belong to a lens whose surfaces cross.
+
+.. code-block:: python
+
+   from optiland.optimization import multi_start, perturbed_starts
+
+   starts = perturbed_starts(lens, build_problem, n=8, spread=0.1, seed=0)
+   result = multi_start(starts, build_problem)
+   best = result.best.optic
+
+:doc:`gallery/optimization/multi_start` shows a complete example.
+
 Making it fast
 --------------
 

@@ -356,6 +356,7 @@ _OPERANDS: dict[str, tuple[str, str | None]] = {
     "f1": ("Front focal length of the system.", "mm"),
     "f2": ("Back focal length of the system.", "mm"),
     "rms_wavefront": ("RMS wavefront error of a field and wavelength.", "waves"),
+    "distortion": ("Signed f-tan distortion of a field and wavelength.", "%"),
     "OPD_difference": ("Optical path difference against a reference ray.", "waves"),
     "AOI": ("Angle of incidence of a ray on a surface.", "radians"),
     "EPD": ("Entrance pupil diameter.", "mm"),

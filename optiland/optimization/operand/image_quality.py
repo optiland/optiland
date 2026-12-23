@@ -2,9 +2,9 @@
 
 This module provides operands that summarize the image quality of an optical
 system at a single field point and wavelength: RMS wavefront error, MTF at one
-spatial frequency, and boresight error. They are intended for optimization and,
-in particular, for tolerancing, where they are evaluated once per Monte Carlo
-trial or sensitivity step.
+spatial frequency, distortion, and boresight error. They are intended for
+optimization and, in particular, for tolerancing, where they are evaluated once
+per Monte Carlo trial or sensitivity step.
 
 Kramer Harrison, 2026
 """
@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 import optiland.backend as be
+from optiland.analysis.distortion_strategies import RotationalDistortionModel
 from optiland.distribution import GaussianQuadrature
 from optiland.paraxial_path import ParaxialDomainWarning
 from optiland.utils import resolve_wavelength
@@ -48,6 +49,7 @@ class ImageQualityOperand:
     Methods:
         rms_wavefront: RMS wavefront error (piston removed) in waves.
         mtf: Modulation transfer function at one spatial frequency.
+        distortion: Signed distortion of the chief ray in percent.
         boresight_x: Boresight error along the image x axis in milliradians.
         boresight_y: Boresight error along the image y axis in milliradians.
 
@@ -190,6 +192,44 @@ class ImageQualityOperand:
         raise ValueError(
             f"Invalid method '{method}'. Must be 'sampled' or 'geometric'."
         )
+
+    @staticmethod
+    def distortion(
+        optic: Optic,
+        Hx: float,
+        Hy: float,
+        wavelength: str | float,
+    ) -> be.ndarray:
+        """Calculates the signed distortion of the chief ray at one field.
+
+        The value matches the ``f-tan`` model of
+        :class:`~optiland.analysis.Distortion`. The image scale comes from a
+        chief ray near the axis of the lens as it is, so a change of focal
+        length or focus alone is not distortion.
+
+        Args:
+            optic: The optic to evaluate.
+            Hx: The normalized x field coordinate.
+            Hy: The normalized y field coordinate. The field must be off axis.
+            wavelength: The wavelength in microns, or ``"primary"``.
+
+        Returns:
+            The radial distortion in percent, positive for pincushion.
+
+        """
+        # In 32-bit floats a tiny step drowns in rounding once the image is off
+        # the axis. Distortion at a thousandth of the field is a millionth of
+        # the full one.
+        single = int(be.get_precision()) == 32
+        model = RotationalDistortionModel(**({"near_axis": 1e-3} if single else {}))
+        result = model.compute(
+            optic,
+            be.array([float(Hx)]),
+            be.array([float(Hy)]),
+            resolve_wavelength(optic, wavelength),
+        )
+        along = result.x_real * result.x_ideal + result.y_real * result.y_ideal
+        return 100 * (along / (result.x_ideal**2 + result.y_ideal**2) - 1)[0]
 
     @staticmethod
     def boresight_x(

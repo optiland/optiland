@@ -1,4 +1,4 @@
-"""Tests for the rms_wavefront, mtf and boresight operands."""
+"""Tests for the rms_wavefront, mtf, distortion and boresight operands."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import math
 import pytest
 
 import optiland.backend as be
+from optiland.analysis import Distortion
 from optiland.mtf import GeometricMTF, SampledMTF
 from optiland.optic import Optic
 from optiland.optimization.operand import ImageQualityOperand, operand_registry
@@ -255,3 +256,26 @@ def test_tolerancing_add_operand(set_test_backend):
     assert_allclose(rms.value, rms.target)
     assert 0.0 < float(mtf.target) <= 1.0
     assert_allclose(boresight.target, 0.0, atol=1e-10)
+
+
+class TestDistortion:
+    def test_matches_the_analysis_with_its_sign(self, set_test_backend):
+        lens = CookeTriplet()
+        curve = be.to_numpy(Distortion(lens, [WAVELENGTH], 3).data[0])
+        distortion = operand_registry.get("distortion")
+        for hy, expected in ((0.5, curve[1]), (1.0, curve[2])):
+            assert_allclose(distortion(lens, 0.0, hy, WAVELENGTH), expected, atol=1e-6)
+
+    def test_a_larger_image_is_not_distortion(self, set_test_backend):
+        lens = CookeTriplet()
+        before = ImageQualityOperand.distortion(lens, 0.0, 1.0, "primary")
+        lens.updater.scale_system(1.1)
+        after = ImageQualityOperand.distortion(lens, 0.0, 1.0, "primary")
+        assert abs(float(be.to_numpy(before))) > 0.01
+        assert_allclose(after, before, rtol=1e-3)
+
+    def test_does_not_depend_on_the_field_direction(self, set_test_backend):
+        lens = CookeTriplet()
+        along_y = ImageQualityOperand.distortion(lens, 0.0, 1.0, "primary")
+        along_x = ImageQualityOperand.distortion(lens, 1.0, 0.0, "primary")
+        assert_allclose(along_x, along_y, rtol=1e-3)
