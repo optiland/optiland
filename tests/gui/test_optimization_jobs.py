@@ -484,8 +484,8 @@ def test_panel_selects_native_dls_by_default(qapp, owned_service):
 
     connector, _service = owned_service
     panel = OptimizationPanel(connector)
-    assert panel.cmbAlgorithm.currentData() is DampedLeastSquares
-    assert set(panel._collect_optimizer_kwargs()) == {"maxiter", "tol", "scheme"}
+    assert panel.optimizer_form.cmbAlgorithm.currentData() is DampedLeastSquares
+    assert set(panel.optimizer_form.settings()) == {"maxiter", "tol", "scheme"}
     panel.close()
 
 

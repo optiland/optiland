@@ -33,7 +33,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QRadioButton,
-    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -62,6 +61,7 @@ from .widgets.merit_table import (
 )
 from .widgets.operand_table import OperandTable, set_number_item, style_setup_table
 from .widgets.optimization_monitor import OptimizationMonitor, OptimizationResultBar
+from .widgets.optimizer_settings_form import OptimizerSettingsForm
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
@@ -830,7 +830,8 @@ class OptimizationPanel(QWidget):
         self._tabs.setTabPosition(DEFAULT_TAB_POSITION)
         self._tabs.addTab(self._build_variables_tab(), "Variables")
         self._tabs.addTab(self._build_operands_tab(), "Operands")
-        self._tabs.addTab(self._build_optimizer_tab(), "Optimizer")
+        self.optimizer_form = OptimizerSettingsForm(self.connector)
+        self._tabs.addTab(self.optimizer_form, "Optimizer")
         top_layout.addWidget(self._tabs, 1)
 
         top_layout.addWidget(self._build_live_updates_widget())
@@ -998,52 +999,6 @@ class OptimizationPanel(QWidget):
 
         return w
 
-    def _build_optimizer_tab(self) -> QWidget:
-        """Build the Optimizer tab with algorithm selector and dynamic settings."""
-        w = QWidget()
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(6)
-
-        form_top = QFormLayout()
-        self.cmbAlgorithm = QComboBox()
-        model = self.cmbAlgorithm.model()
-        groups = self.connector.get_optimizer_groups()
-        for group_name, entries in groups.items():
-            # Non-selectable group header
-            self.cmbAlgorithm.addItem(group_name)
-            header_idx = self.cmbAlgorithm.count() - 1
-            header_item = model.item(header_idx)
-            if header_item:
-                header_item.setEnabled(False)
-                font = header_item.font()
-                font.setBold(True)
-                header_item.setFont(font)
-            for name, cls, _bounds_mode in entries:
-                self.cmbAlgorithm.addItem(f"  {name}", userData=cls)
-        form_top.addRow("Algorithm:", self.cmbAlgorithm)
-        layout.addLayout(form_top)
-
-        # Scrollable dynamic settings area
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        self._optimizer_settings_widget = QWidget()
-        self._optimizer_settings_layout = QFormLayout(self._optimizer_settings_widget)
-        self._optimizer_settings_layout.setSpacing(6)
-        scroll.setWidget(self._optimizer_settings_widget)
-        layout.addWidget(scroll, 1)
-
-        self._optimizer_param_widgets: dict[str, QWidget] = {}
-        self.cmbAlgorithm.currentIndexChanged.connect(self._rebuild_optimizer_settings)
-
-        # Select first valid algorithm (usually index 1 as 0 is "Local" header)
-        if self.cmbAlgorithm.count() > 1:
-            self.cmbAlgorithm.setCurrentIndex(1)
-            self._rebuild_optimizer_settings()
-
-        return w
-
     def _build_live_updates_widget(self) -> QWidget:
         """Build the Live Updates options as one compact row."""
         row = QWidget()
@@ -1075,114 +1030,12 @@ class OptimizationPanel(QWidget):
         layout.addWidget(self.spnFrequency)
         return row
 
-    # ------------------------------------------------------------------
-    # Optimizer settings form
-    # ------------------------------------------------------------------
-
-    def _rebuild_optimizer_settings(self) -> None:
-        """Clear and re-populate the Optimizer settings form."""
-        while self._optimizer_settings_layout.rowCount() > 0:
-            self._optimizer_settings_layout.removeRow(0)
-
-        self._optimizer_param_widgets.clear()
-        cls = self.cmbAlgorithm.currentData()
-        if not cls:
-            return
-
-        meta = self.connector.get_optimizer_metadata(cls)
-        if not meta:
-            return
-
-        for name, info in meta.items():
-            label = name.replace("_", " ").capitalize() + ":"
-            widget = self._create_optimizer_widget(name, info)
-            self._optimizer_settings_layout.addRow(label, widget)
-            self._optimizer_param_widgets[name] = widget
-
-    def _create_optimizer_widget(self, name: str, info: dict) -> QWidget:
-        """Create a widget based on metadata for optimizer settings."""
-        w_type = info.get("type", "float")
-
-        if w_type == "int":
-            w = SpinBox()
-            w.setRange(0, 1000000)
-            w.setValue(info.get("default", 1000))
-            return w
-
-        if w_type == "float":
-            w = DoubleSpinBox()
-            w.setRange(0, 1e9)
-            w.setDecimals(info.get("decimals", 4))
-            w.setValue(info.get("default", 0.001))
-            return w
-
-        if w_type == "choice":
-            w = QComboBox()
-            w.addItems(info.get("options", []))
-            idx = w.findText(info.get("default", ""))
-            if idx >= 0:
-                w.setCurrentIndex(idx)
-            return w
-
-        if w_type == "bool":
-            w = QCheckBox()
-            w.setChecked(info.get("default", True))
-            return w
-
-        return QLineEdit(str(info.get("default", "")))
-
-    def _collect_optimizer_kwargs(self) -> dict:
-        """Collect all optimizer settings from the dynamic widgets.
-
-        Returns:
-            A dict of ``param_name → value``.
-        """
-        kwargs = {}
-        for name, widget in self._optimizer_param_widgets.items():
-            if isinstance(widget, QSpinBox | QDoubleSpinBox):
-                kwargs[name] = widget.value()
-            elif isinstance(widget, QComboBox):
-                kwargs[name] = widget.currentText()
-            elif isinstance(widget, QCheckBox):
-                kwargs[name] = widget.isChecked()
-            elif isinstance(widget, QLineEdit):
-                kwargs[name] = widget.text()
-        return kwargs
-
-    def _optimizer_state(self) -> dict:
-        """The algorithm and settings, as saved with the lens."""
-        cls = self.cmbAlgorithm.currentData()
-        return {
-            "optimizer": cls.__qualname__ if cls else None,
-            "settings": self._collect_optimizer_kwargs(),
-        }
-
     @Slot()
     def _on_definitions_restored(self) -> None:
         """Show definitions replaced by a file load, undo or surface remap."""
-        saved = self.connector._optimization_service.restored_optimizer
-        names = [
-            getattr(self.cmbAlgorithm.itemData(i), "__qualname__", None)
-            for i in range(self.cmbAlgorithm.count())
-        ]
-        name = saved["optimizer"]
-        # Index 1 is the default; index 0 is a group header.
-        index = names.index(name) if name and name in names else 1
-        if index != self.cmbAlgorithm.currentIndex():
-            self.cmbAlgorithm.setCurrentIndex(index)
-        elif not saved["settings"]:
-            self._rebuild_optimizer_settings()
-        for key, value in saved["settings"].items():
-            widget = self._optimizer_param_widgets.get(key)
-            if isinstance(widget, QSpinBox | QDoubleSpinBox):
-                if isinstance(value, int | float):
-                    widget.setValue(value)
-            elif isinstance(widget, QComboBox):
-                widget.setCurrentText(str(value))
-            elif isinstance(widget, QCheckBox):
-                widget.setChecked(bool(value))
-            elif isinstance(widget, QLineEdit):
-                widget.setText(str(value))
+        self.optimizer_form.restore(
+            self.connector.optimization_service.restored_optimizer
+        )
         self.tblOperands.reload()
 
     # ------------------------------------------------------------------
@@ -1212,14 +1065,14 @@ class OptimizationPanel(QWidget):
         self.run_action.triggered.connect(self._on_run)
         self.stop_action.triggered.connect(self._on_stop)
         self.reset_action.triggered.connect(self._on_undo_applied)
-        service = self.connector._optimization_service
+        service = self.connector.optimization_service
         service.progressChanged.connect(self._on_optimization_progress)
         service.completed.connect(self._on_optimization_finished)
         service.failed.connect(self._on_optimization_error)
         service.stateChanged.connect(self._on_optimization_state)
         service.outcomeChanged.connect(self._on_outcome)
         service.definitionsRestored.connect(self._on_definitions_restored)
-        service.optimizer_state_provider = self._optimizer_state
+        service.optimizer_state_provider = self.optimizer_form.state
         self.resultBar.applyClicked.connect(self._on_apply_clicked)
         self.resultBar.applyConfirmed.connect(service.apply_candidate)
         self.resultBar.discardClicked.connect(service.discard_candidate)
@@ -1509,7 +1362,7 @@ class OptimizationPanel(QWidget):
         self.run_action.setEnabled(False)
         self.stop_action.setEnabled(True)
 
-        cls = self.cmbAlgorithm.currentData()
+        cls = self.optimizer_form.cmbAlgorithm.currentData()
         if cls is None:
             self.txtLog.append("Error: no optimizer selected.")
             self.run_action.setEnabled(True)
@@ -1542,8 +1395,8 @@ class OptimizationPanel(QWidget):
                 self.stop_action.setEnabled(False)
                 return
 
-        optimizer_kwargs = self._collect_optimizer_kwargs()
-        self.connector._optimization_service.preview_options = {
+        optimizer_kwargs = self.optimizer_form.settings()
+        self.connector.optimization_service.preview_options = {
             "enabled": self.chkLiveViz.isChecked(),
             "frequency": self.spnFrequency.value(),
         }
@@ -1652,7 +1505,7 @@ class OptimizationPanel(QWidget):
     def _on_outcome(self, outcome: dict) -> None:
         self.resultBar.show_outcome(outcome)
         self.reset_action.setEnabled(
-            self.connector._optimization_service.can_undo_applied
+            self.connector.optimization_service.can_undo_applied
         )
         if outcome.get("state") != "none":
             if outcome.get("initial_merit") is not None:
@@ -1701,7 +1554,7 @@ class OptimizationPanel(QWidget):
 
     @Slot()
     def _on_apply_clicked(self) -> None:
-        service = self.connector._optimization_service
+        service = self.connector.optimization_service
         if service.candidate_is_stale:
             self.resultBar.ask_confirm()
         else:
@@ -1715,7 +1568,7 @@ class OptimizationPanel(QWidget):
     @Slot(object)
     def _on_document_committed(self, _change: object) -> None:
         """Keep Undo honest once the applied result is no longer the newest edit."""
-        service = self.connector._optimization_service
+        service = self.connector.optimization_service
         self.resultBar.set_undo_available(service.can_undo_applied)
         self.reset_action.setEnabled(service.can_undo_applied)
 
