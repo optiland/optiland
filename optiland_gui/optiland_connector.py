@@ -108,12 +108,16 @@ class OptilandConnector(QObject):
         self.history = HistoryService(self.document, self.calculation_jobs)
 
         # Instantiate services — order does not matter; each receives *self*.
-        self._file_service = FileService(self)
+        self._file_service = FileService(
+            self.document, self.calculation_jobs, self._toast
+        )
         self.file_operations = self._file_service.operations
         self._surface_service = SurfaceService(self)
         self._system_service = SystemService(self.document)
         self._analysis_runner = AnalysisRunner(self)
-        self._optimization_service = OptimizationService(self)
+        self._optimization_service = OptimizationService(
+            self.document, self.calculation_jobs, self._toast
+        )
         self.gui_state.register(self._optimization_service)
         # The algorithm and its settings are preferences, not edits.
         self.document.kept_on_undo["optimization"] = (
@@ -265,15 +269,18 @@ class OptilandConnector(QObject):
 
     def _report_removed_setup(self, mapping: dict, removals: list[str]) -> None:
         """Tell the user which setup entries a surface edit removed."""
-        toast = getattr(self, "toast_manager", None)
-        if toast is None:
-            return
         deleted = ", ".join(f"S{old}" for old, new in mapping.items() if new is None)
         text = "; ".join(
             item if "removed" in item else f"{item} removed with {deleted}"
             for item in removals
         )
-        toast.notify(text, "info", sub_message="Ctrl+Z to undo")
+        self._toast(text, "info", sub_message="Ctrl+Z to undo")
+
+    def _toast(self, message: str, severity: str, **details: str | None) -> None:
+        """Show a toast once the main window has set ``toast_manager``."""
+        manager = getattr(self, "toast_manager", None)
+        if manager is not None:
+            manager.notify(message, severity, **details)
 
     def request_undo(self):
         """Prepare Undo asynchronously for an interactive GUI action."""

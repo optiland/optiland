@@ -24,6 +24,8 @@ from optiland.optic import Optic
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from optiland_gui.services.calculation_jobs import CalculationJobs
+    from optiland_gui.services.document import Document
     from optiland_gui.services.material_library import EmbedReport
 
 
@@ -108,18 +110,21 @@ class FileService:
     importing Zemax ``.zmx`` files, and tracking the current file path.
 
     Args:
-        connector: The :class:`~optiland_gui.optiland_connector.OptilandConnector`
-            instance that owns this service. Used to access the optic, the
-            undo/redo manager, and to emit signals.
+        document: The open document.
+        jobs: The queue that opens files in the background.
+        notify: Shows a toast: ``notify(message, severity, sub_message=None)``.
     """
 
-    def __init__(self, connector: object) -> None:
-        self._connector = connector
+    def __init__(
+        self, document: Document, jobs: CalculationJobs, notify: Callable[..., None]
+    ) -> None:
+        self._document = document
+        self._notify = notify
         self._current_filepath: str | None = None
         self.pending_embedded: list[dict] = []
         from optiland_gui.services.file_operations import FileOperations
 
-        self.operations = FileOperations(self, connector)
+        self.operations = FileOperations(self, document, jobs)
 
     # ------------------------------------------------------------------
     # Toast helper
@@ -127,9 +132,7 @@ class FileService:
 
     def _toast(self, message: str, severity: str, sub: str | None = None) -> None:
         """Forward *message* to the application's toast manager if available."""
-        tm = getattr(self._connector, "toast_manager", None)
-        if tm is not None:
-            tm.notify(message, severity, sub_message=sub)
+        self._notify(message, severity, sub_message=sub)
 
     # ------------------------------------------------------------------
     # Public API
@@ -143,15 +146,13 @@ class FileService:
         signals.
         """
         self.operations.cancel_pending()
-        self._connector._undo_redo_manager.clear_stacks()
-        self._connector._optic = Optic("New Untitled System")
-        self._connector._initialize_optic_structure(
-            self._connector._optic, is_specific_new_system=True
-        )
+        self._document.undo_stack.clear_stacks()
+        self._document.optic = Optic("New Untitled System")
+        self._document.initialize(self._document.optic, blank=True)
         self._current_filepath = None
         self.pending_embedded = []
-        self._connector.set_modified(False)
-        self._connector.notify_change("replacement")
+        self._document.set_modified(False)
+        self._document.notify_change("replacement")
         self._restore_gui(None)
 
     def load(self, filepath: str) -> None:
@@ -200,15 +201,15 @@ class FileService:
             filepath: Absolute path to write to.
         """
         try:
-            data = self._connector._capture_optic_state()
-            data["gui"] = self._connector.gui_state.capture()
+            data = self._document.capture()
+            data["gui"] = self._document.gui_state.capture()
             from optiland_gui.services.material_library import embed_in_gui
 
-            embed_in_gui(data["gui"], self._connector._optic)
+            embed_in_gui(data["gui"], self._document.optic)
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4, cls=SpecialFloatEncoder)
             self._current_filepath = filepath
-            self._connector.set_modified(False)
+            self._document.set_modified(False)
             self._toast(f"Saved \u2014 {os.path.basename(filepath)}", "success")
         except Exception as e:
             self._toast(f"Save failed: {e}", "error", sub=filepath)
@@ -259,7 +260,7 @@ class FileService:
             label: Format name used in the error toast.
         """
         try:
-            optic = self._connector._optic
+            optic = self._document.optic
             if optic is None:
                 self._toast("No optical system loaded to export.", "warning")
                 return
@@ -372,7 +373,7 @@ class FileService:
 
     def _restore_gui(self, data: dict | None) -> None:
         """Restore the GUI setup saved with a lens; problems only warn."""
-        for warning in self._connector.gui_state.restore(data):
+        for warning in self._document.gui_state.restore(data):
             self._toast(warning, "warning")
 
     def _publish_candidate(
@@ -387,12 +388,12 @@ class FileService:
     ):
         """Validate before changing document ownership, history or path state."""
         if not validated:
-            self._connector._initialize_optic_structure(candidate)
-        self._connector._optic = candidate
-        self._connector._undo_redo_manager.clear_stacks()
+            self._document.initialize(candidate)
+        self._document.optic = candidate
+        self._document.undo_stack.clear_stacks()
         self._current_filepath = filepath
-        self._connector.set_modified(modified)
-        self._connector.notify_change("replacement")
+        self._document.set_modified(modified)
+        self._document.notify_change("replacement")
         if embedded_report is None:
             embedded_report = self._register_embedded(gui)
         self._restore_gui(gui)

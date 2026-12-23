@@ -13,7 +13,7 @@ from optiland_gui.services.optimization_service import OptimizationService
 
 
 def current_value(optic, definition):
-    service = SimpleNamespace(_connector=SimpleNamespace(_optic=optic))
+    service = SimpleNamespace(_document=SimpleNamespace(optic=optic))
     return OptimizationService.get_variable_current_value(service, definition)
 
 
