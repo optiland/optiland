@@ -10,6 +10,7 @@ from matplotlib.figure import Figure
 
 import optiland.backend as be
 from optiland.analysis import MTFvsField
+from optiland.mtf import FFTMTF
 from optiland.samples.objectives import CookeTriplet
 
 
@@ -127,3 +128,17 @@ class TestMTFvsField:
         assert ax.get_ylabel() == "Modulus of the OTF"
 
         plt.close(fig)
+
+
+def test_azimuths_match_fft_mtf(set_test_backend):
+    """Tangential is the frequency along image y, as in the FFT MTF."""
+    lens = CookeTriplet()
+    data = MTFvsField(lens, [20.0], num_fields=2, wavelengths=[0.55]).data[0][0]
+    fft = FFTMTF(lens, fields=[(0, 1)], wavelength=0.55, num_rays=256, grid_size=1024)
+    tangential, sagittal = (
+        np.interp(20.0, be.to_numpy(freq[0]), be.to_numpy(mtf))
+        for freq, mtf in zip((fft.freq_tang, fft.freq_sag), fft.mtf[0], strict=True)
+    )
+    assert abs(tangential - sagittal) > 0.05
+    assert float(data["tangential"][-1]) == pytest.approx(tangential, abs=0.003)
+    assert float(data["sagittal"][-1]) == pytest.approx(sagittal, abs=0.003)
