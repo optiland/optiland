@@ -1,0 +1,144 @@
+"""First-order properties, third-order aberrations and their gradients."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+import optiland.backend as be
+
+from . import references as ref
+from .case import case
+from .systems import build, parabola
+
+AREA = "First order, aberrations and wavefront"
+ROUND_OFF = "float64 round-off"
+WELFORD = "Welford, *Aberrations of Optical Systems* (1986), Seidel sum formulas"
+
+
+def _scalar(value) -> float:
+    return float(np.ravel(be.to_numpy(value))[-1])
+
+
+@case(
+    area=AREA,
+    kind="exact",
+    quantity="Thick biconvex, meniscus and ball lenses: focal and back focal length",
+    source="Lensmaker's equation with thickness",
+    tolerance=1e-11,
+    why=ROUND_OFF,
+    unit="mm",
+)
+def thick_lens_focal_length():
+    actual, expected = [], []
+    for n, r1, r2, t in [
+        (1.5, 50.0, -80.0, 12.0),
+        (1.8, 30.0, 45.0, 6.0),
+        (1.5, 10.0, -10.0, 20.0),
+    ]:
+        optic = build(
+            [{"radius": r1, "thickness": t, "material": n}, {"radius": r2}], epd=1.0
+        )
+        actual.append([_scalar(optic.paraxial.f2()), _scalar(optic.paraxial.F2())])
+        expected.append(ref.lensmaker(n, r1, r2, t))
+    return actual, expected
+
+
+@case(
+    area=AREA,
+    kind="exact",
+    quantity="Autodiff derivative of the focal length with respect to a radius",
+    source="Derivative of the lensmaker's equation",
+    tolerance=1e-12,
+    why=ROUND_OFF,
+    unit="",
+    backends=("torch",),
+)
+def focal_length_gradient():
+    n, r1, r2, t = 1.5, 50.0, -80.0, 12.0
+    radius = be.array(r1).clone().detach().requires_grad_(True)
+    optic = build(
+        [{"radius": radius, "thickness": t, "material": n}, {"radius": r2}], epd=1.0
+    )
+    optic.paraxial.f2().sum().backward()
+    return _scalar(radius.grad), ref.lensmaker_df_dr1(n, r1, r2, t)
+
+
+@case(
+    area=AREA,
+    kind="exact",
+    quantity="Spherical mirror, stop on the mirror: Seidel sums S1 to S5",
+    source=WELFORD,
+    tolerance=1e-15,
+    why=ROUND_OFF,
+    unit="mm",
+)
+def spherical_mirror_seidels():
+    optic = build(
+        [{"radius": -200.0, "thickness": -100.0, "material": "mirror"}],
+        epd=40.0,
+        field=2.0,
+    )
+    welford = ref.spherical_mirror_seidels(-200.0, 20.0, math.tan(math.radians(2)))
+    # Optiland's Seidel sums have the opposite sign to Welford's S1 to S5.
+    # Coma also changes sign with the direction of the field.
+    s1, s2, s3, s4, s5 = welford
+    return be.to_numpy(optic.aberrations.seidels()), [-s1, s2, -s3, -s4, s5]
+
+
+@case(
+    area=AREA,
+    kind="exact",
+    quantity="Ritchey-Chrétien telescope: S1 = S2 = 0, and focal length",
+    source="Schroeder, *Astronomical Optics*, two-mirror telescopes",
+    tolerance=1e-11,
+    why=ROUND_OFF,
+    unit="mm",
+)
+def ritchey_chretien():
+    focal_length = 1000.0
+    g = ref.ritchey_chretien(focal_length, magnification=4.0, back_focus=60.0)
+    optic = build(
+        [
+            {
+                "radius": g["r1"],
+                "conic": g["k1"],
+                "thickness": -g["separation"],
+                "material": "mirror",
+            },
+            {
+                "radius": g["r2"],
+                "conic": g["k2"],
+                "thickness": g["image_distance"],
+                "material": "mirror",
+            },
+        ],
+        epd=100.0,
+        field=0.5,
+    )
+    s1, s2 = be.to_numpy(optic.aberrations.seidels())[:2]
+    return [s1, s2, abs(_scalar(optic.paraxial.f2()))], [0.0, 0.0, focal_length]
+
+
+@case(
+    area=AREA,
+    kind="exact",
+    quantity="Wavefront of a perfect F/2.5 wave measured 0.5 mm out of focus",
+    source="Distance from a sphere to a displaced sphere, along each ray",
+    tolerance=1e-8,
+    why="float64 round-off, in units of a 0.55 µm wave",
+    unit="waves",
+)
+def defocused_wavefront():
+    from optiland.wavefront import Wavefront
+
+    focal_length, defocus, epd = 100.0, 0.5, 40.0
+    optic = parabola(epd=epd, focal_length=focal_length, defocus=defocus)
+    wavefront = Wavefront(optic, num_rays=8, distribution="line_y")
+    actual = be.to_numpy(wavefront.get_data((0, 0), 0.55).opd)
+    heights = np.linspace(-1, 1, 8) * epd / 2
+    angles = 2 * np.arctan(heights / (2 * focal_length))
+    # Optiland counts the path from the reference sphere to the wavefront.
+    expected = -ref.defocus_opd(focal_length, defocus, angles) / 0.55e-3
+    return actual, expected

@@ -1,216 +1,100 @@
 .. _validation:
 
 .. meta::
-   :description: How Optiland's results compare with Zemax OpticStudio and CODE V on four reference optical systems.
+   :description: How Optiland is checked against closed-form optics, an independent high-precision ray trace, published ray traces, Zemax OpticStudio and CODE V.
 
 Validation
 ==========
 
-Optiland's own test suite shows that Optiland agrees with *itself* over time. It
-cannot show that the physics is right. The only way to show that is to trace the
-same system in independently developed, widely used tools and compare numbers.
-
-This page reports that comparison. Four reference systems were traced in
-**Zemax OpticStudio** and **CODE V** and compared with Optiland, quantity by
-quantity.
+Most software tests show that a program agrees with *itself* over time. They
+cannot show that the physics is right. This page lists only the checks whose
+expected answer comes from **outside** Optiland. They run in CI, on both the
+NumPy and PyTorch backends, so a change that breaks agreement fails the build.
 
 .. admonition:: Summary
    :class: tip
 
-   On all four systems, **first-order properties, third-order (Seidel)
-   aberrations and real-ray intercepts agree with both OpticStudio and CODE V**,
-   to the last printed digit in most cases and to better than 1 × 10\ :sup:`-6` mm
-   on real-ray intercepts. Image-quality metrics (spot size, wavefront error,
-   MTF) have been compared in more limited form and agree within the stated
-   tolerances, with a few open items listed :ref:`below <validation_open>`.
+   - **Ray tracing** agrees with exact solutions, and with a separate 50-digit
+     ray trace, to the limit of double precision. It agrees with OpticStudio to
+     the last digit OpticStudio printed.
+   - **First-order properties and Seidel sums** agree with closed forms to
+     double precision, and with CODE V to its last printed digit.
+   - **PSF and MTF** agree with diffraction theory to about 0.2 % of the peak at
+     128 samples across the pupil, and the error falls as sampling increases.
+     Single-wavelength MTF agrees with OpticStudio within 0.01 on two lenses.
+   - **Large parts of Optiland are not covered here**, and there are
+     :ref:`open items <validation_open>`. Read the
+     :ref:`scope <validation_scope>` before you rely on this page.
 
-.. note::
+What counts as evidence
+-----------------------
 
-   This is a comparison on four systems, not a certification. It does not cover
-   every surface type, material model or analysis in Optiland. The
-   :ref:`scope section <validation_scope>` says exactly what has and has not been
-   checked.
-
-----
-
-At a glance
------------
+The four kinds of reference are listed from strongest to weakest.
 
 .. list-table::
    :header-rows: 1
-   :widths: 24 22 22 32
+   :widths: 24 76
 
-   * - System
-     - OpticStudio
-     - CODE V
-     - What it exercises
-   * - **Singlet**, stop on rear surface
-     - Tier 1 agrees
-     - Tier 1 agrees
-     - Real-ray and first-order correctness on a strongly aberrated lens
-   * - **Cooke triplet**
-     - Tier 1 and Tier 2 agree
-     - Tier 1 agrees (see :ref:`glass note <validation_glass>`)
-     - Interior stop, three-element design, glass catalog handling
-   * - **Double Gauss**, F/5
-     - Tier 1 agrees
-     - Tier 1 agrees
-     - Aperture defined by image-space F/#, cemented doublets, pupil solving
-   * - **Hubble Space Telescope**
-     - Tier 1 agrees, Tier 2 mostly (one open item)
-     - Tier 1 agrees
-     - Mirrors, conics, negative thicknesses, central obscuration, curved image
+   * - Kind
+     - Why it can be trusted, and its limits
+   * - **Closed form**
+     - A mathematical result, such as the focus of a paraboloid or the Airy
+       pattern. Anyone can check it by hand. It exists only for simple systems.
+   * - **Independent calculation**
+     - A second ray tracer in 50-digit arithmetic, written for this purpose and
+       short enough to read. It handles real lenses. It was written by the same
+       project, so a shared misunderstanding is possible. The closed forms and
+       published values guard against that.
+   * - **Published value**
+     - Numbers printed in a handbook or data sheet, by people who had never seen
+       Optiland.
+   * - **Commercial tool**
+     - OpticStudio and CODE V results reported by users in
+       `issue #710 <https://github.com/optiland/optiland/issues/710>`_. The
+       maintainers have no licence and cannot repeat them. Each was run by one
+       person.
 
-*Tier 1* is first-order properties, Seidel sums and single real-ray intercepts.
-*Tier 2* is spot radii, wavefront error, distortion, field curvature, Zernike
-coefficients and MTF.
+Other open-source ray tracers are deliberately not used as references. Agreement
+between two unvalidated programs is weak evidence.
 
-----
+Every tolerance has a stated reason: double-precision round-off, the number of
+printed digits, or finite pupil sampling. Tolerances are never widened to make a
+check pass.
 
-What was compared
------------------
-
-.. grid:: 1 1 3 3
-   :gutter: 3
-
-   .. grid-item-card:: First order
-      :class-card: sd-shadow-sm
-
-      Effective focal length, entrance and exit pupil size and position,
-      image-space F/#, back focal point, principal plane, Lagrange invariant.
-
-   .. grid-item-card:: Third-order aberrations
-      :class-card: sd-shadow-sm
-
-      Seidel sums S1 to S5 plus longitudinal axial and lateral color.
-
-   .. grid-item-card:: Real rays
-      :class-card: sd-shadow-sm
-
-      Six individual rays per system (on axis, full field, 70 % field, several
-      pupil positions): image-plane position and direction cosines.
-
-Agreement criteria
-~~~~~~~~~~~~~~~~~~
-
-.. list-table::
-   :header-rows: 1
-   :widths: 40 60
-
-   * - Quantity
-     - Counted as agreement when
-   * - First-order properties
-     - Within 1 × 10\ :sup:`-4` relative
-   * - Real-ray intercepts
-     - Within 1 × 10\ :sup:`-6` mm
-   * - Seidel sums
-     - Within 1 %, ignoring the overall sign convention
-   * - Spot radii
-     - Within 1 %
-   * - RMS wavefront error
-     - Within 1 % or 0.01 waves, whichever is larger
-   * - MTF
-     - Within 0.01 absolute
-
-----
+.. _validation_results:
 
 Results
 -------
 
-Tool versions: OpticStudio 2023 R1.02, 2025 R2.02 and 2026 R1.00 (depending on
-the system) and CODE V 2025.03.
+*Largest error* is the largest absolute difference over all compared values and
+both backends.
 
-Real rays
-~~~~~~~~~
+.. include:: validation_tables.inc
 
-Real-ray intercepts are the most demanding test, because small errors in
-surface intersection, refraction or reflection show up directly.
+Non-sequential ray tracing has its own
+:doc:`validation report <gallery/nonsequential/validation_report>`.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 28 36 36
+Sign conventions
+~~~~~~~~~~~~~~~~
 
-   * - System
-     - OpticStudio
-     - CODE V
-   * - Singlet
-     - Agrees to every printed digit
-     - Agrees to every printed digit
-   * - Cooke triplet
-     - Agrees to every printed digit (< 1 × 10\ :sup:`-6` mm)
-     - Up to 2.3 × 10\ :sup:`-5` mm, **entirely from a glass substitution**;
-       agrees to 5 × 10\ :sup:`-7` mm with the exact glass data
-   * - Double Gauss
-     - Within 5 × 10\ :sup:`-10` mm
-     - Within 5 × 10\ :sup:`-7` mm
-   * - Hubble
-     - Within 5 × 10\ :sup:`-9` mm
-     - Within 1 × 10\ :sup:`-8` mm
+OpticStudio reports S1 to S5 and lateral color with the opposite sign to
+Optiland. CODE V's signs match Optiland's. In OpticStudio, use the plain *Seidel
+Aberration Coefficients* listing, not the *in Waves* listing, which has a
+different normalization.
 
-First-order properties
-~~~~~~~~~~~~~~~~~~~~~~
+Reported, but not checked automatically
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Effective focal length, as an example of the first-order comparison:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 22 26 26 26
-
-   * - System
-     - Optiland
-     - OpticStudio
-     - CODE V
-   * - Singlet
-     - 101.501826
-     - 101.501826
-     - 101.501826
-   * - Cooke triplet
-     - 49.999783
-     - 49.999783
-     - 49.999598 [#cooke]_
-   * - Double Gauss
-     - 100.003748
-     - 100.003748
-     - 100.003748
-   * - Hubble
-     - 57600.080998
-     - 57600.079948 [#hubble]_
-     - 57600.080998
-
-All other first-order quantities follow the same pattern; the full tables are in
-the discussion linked :ref:`below <validation_full>`.
-
-Seidel aberrations
-~~~~~~~~~~~~~~~~~~
-
-Magnitudes agree on every system with both tools. Two conventions to know:
-
-- **OpticStudio reports S1 to S5 and lateral color with the opposite sign** to
-  Optiland. This is an overall sign-convention difference, not a disagreement.
-  CODE V's signs match Optiland's.
-- Use the plain *Seidel Aberration Coefficients* listing in OpticStudio, **not**
-  the separate *in Waves* listing, which is a different normalization and
-  differs by roughly a factor of 200.
-
-Image quality (Tier 2)
-~~~~~~~~~~~~~~~~~~~~~~
-
-Compared with OpticStudio on the Cooke triplet and, in part, Hubble and the
-Double Gauss. Spot radii agree within 1 % (largest deviation 0.77 %), RMS
-wavefront error within 1 % (largest 0.13 %), and distortion and sagittal field
-curvature to the printed digits. Zernike coefficients (Fringe, 37 terms) agree
-to about 1 × 10\ :sup:`-5` waves on the Cooke triplet, and to 2.7 × 10\ :sup:`-5`
-waves at full field on the Double Gauss, where the residual is stable under
-pupil-sampling refinement. CODE V Tier 2 results are still to come.
-
-----
+Issue #710 also has OpticStudio results for the image quality of some of the four
+systems. Spot radii agree within 1.5 %, distortion and sagittal field curvature
+to about the last printed digit, and Fringe Zernike coefficients within
+3 × 10\ :sup:`-5` waves. These were compared once, by hand. Only the Hubble values
+are part of the test suite, in ``tests/test_cross_tool_validation.py``.
 
 .. _validation_open:
 
 Open items
 ----------
-
-These are known, tracked, and not hidden. None affects the Tier 1 results above.
 
 .. list-table::
    :header-rows: 1
@@ -218,44 +102,49 @@ These are known, tracked, and not hidden. None affects the Tier 1 results above.
 
    * - Item
      - Status
+   * - Gradient-index tracing is less accurate than the rest: about
+       1 × 10\ :sup:`-5` mm at the default step size
+     - Known cause. The last partial step onto the next surface is a straight
+       line, so the error is bounded by the square of ``step_size``, not by its
+       fourth power. Use a smaller ``step_size`` in ``GRINPropagation`` if this
+       matters to you
    * - Hubble tangential field-curvature shift differs by 0.6 % from OpticStudio
-       (sagittal agrees to 2 × 10\ :sup:`-8`)
-     - Unexplained. Checked against sampling and finite-difference step
-   * - Double Gauss polychromatic on-axis MTF: gap grows with spatial frequency
-       (about +0.01 at 20 cycles/mm to -0.05 at 50 cycles/mm)
-     - Unresolved. Does not shrink with finer sampling. Suspected pupil-extent
-       or apodization convention
-   * - Cooke triplet FFT MTF: one low-contrast point (H\ :sub:`y` = 1.0, 40 lp/mm,
-       tangential)
-     - A sampling effect: converges to OpticStudio as Optiland's pupil sampling
-       increases
-   * - Double Gauss Tier 2 wavefront and MTF not yet compared against any tool
-       (Zernike coefficients are compared with OpticStudio, see above)
-     - Awaiting contributions
-   * - CODE V Tier 2 not yet reported
-     - Awaiting contributions
-
-----
+     - Optiland gives -1.6751509 mm and OpticStudio -1.6650954 mm. The 50-digit
+       ray trace gives -1.6751509 mm. Why OpticStudio differs is unknown; a
+       second OpticStudio run would help
+   * - Double Gauss polychromatic on-axis MTF differs from OpticStudio by up to
+       0.05 at 50 cycles/mm
+     - Unresolved. Reported in August 2026, before several MTF fixes, and not
+       measured again since
+   * - Hubble RMS wavefront error differs by 0.26 % from OpticStudio after
+       extrapolation to infinite sampling
+     - Unresolved. Reported in August 2026 and not measured again since
+   * - RMS wavefront error converges slowly with the number of rings, and reads
+       several percent high at 32 rings
+     - Known cause. The outermost ring of the hexapolar grid has too much weight.
+       Increase the number of rings until the value is stable
 
 .. _validation_scope:
 
 Scope and limits
 ----------------
 
-**Covered:** sequential ray tracing of spherical, conic and mirror systems;
-paraxial properties; Seidel aberrations; real-ray intercepts; spot, wavefront,
-distortion, field curvature, Zernike and FFT MTF on the systems noted above.
+**Covered:** the quantities in the tables above, for the systems named there.
 
-**Not covered:** aspheric and freeform surfaces, gradient-index media,
-diffractive surfaces, tilted and decentered systems, polarization and
-coatings, non-sequential tracing, tolerancing and optimization. Absence from
-this page means *not yet compared*, not *known to differ*.
+**Not covered by an outside reference on this page:**
 
-**Single reporter per tool.** Each tool and version was run by one person. The
-numbers are most useful when someone else with the same tool reproduces them.
-Anyone with OpticStudio, CODE V or another tool is invited to contribute.
+- toroidal, biconic, polynomial, Chebyshev, Zernike, Forbes, NURBS and
+  grid-sag surfaces, and odd aspheres
+- off-axis PSFs, and polarized or vectorial diffraction
+- coatings applied during a ray trace, birefringence and scattering
+- radial gradient-index media, and gratings on curved surfaces
+- ray aiming, vignetting and apodization
+- tolerancing and optimization results
+- all catalog glasses except N-BK7
 
-.. _validation_glass:
+Some of these have tests elsewhere in the repository. Not being listed means *not
+compared with an outside reference here*, not *known to be wrong*. If your work
+depends on one of them, check it for your own system first.
 
 **Glass data.** Optiland resolves glasses from
 `refractiveindex.info <https://refractiveindex.info>`_. The Cooke triplet uses
@@ -264,35 +153,40 @@ shifts EFL by 4 parts per million, and every Cooke residual in CODE V follows
 from that. With a private glass carrying Optiland's exact indices, CODE V
 reproduces Optiland's EFL, back focal point, color and rays.
 
-----
-
 .. _validation_full:
 
 Reproduce it, or add your own
 -----------------------------
 
-- **Full tables, prescriptions and tool settings:**
-  `GitHub issue #710 <https://github.com/optiland/optiland/issues/710>`_.
-  It also has ready-to-open ``.zmx`` files, and the template for reporting your
-  own comparison.
-- **Optiland side:** the four systems ship with Optiland.
+.. code-block:: bash
 
-  .. code-block:: python
+   pytest tests/validation/
 
-     from optiland.samples.simple import SingletStopSurf2
-     from optiland.samples.objectives import CookeTriplet, DoubleGauss
-     from optiland.samples.telescopes import HubbleTelescope
+The references are in ``tests/validation/references.py``, which is not allowed to
+import Optiland. To add a check, write a function decorated with ``@case`` in one
+of the ``tests/validation/cases_*.py`` files, then regenerate the tables:
 
-- **Regression test:** the OpticStudio Hubble reference values are encoded in
-  ``tests/test_cross_tool_validation.py`` and run with the test suite, so a
-  change that breaks agreement is caught.
+.. code-block:: bash
 
-.. rubric:: Notes
+   python -m tests.validation.report
 
-.. [#cooke] CODE V has no Hikari SK16 and the closest catalog glass was used;
-   with Optiland's exact SK16 indices CODE V gives 49.999783.
-.. [#hubble] This value matches Optiland run on a ``.zmx`` written with
-   9-significant-digit curvatures (the writer before #712), and CODE V
-   reproduces it from that same 9-digit lens. It is expected to match
-   57600.080998 when re-measured on the current file; that re-measurement is
-   pending.
+If you have OpticStudio, CODE V or another commercial tool, the most useful
+contribution is to repeat a comparison in
+`issue #710 <https://github.com/optiland/optiland/issues/710>`_ or fill in a
+missing one. The issue has the prescriptions, tool settings, ``.zmx`` files,
+further spot, wavefront and Zernike comparisons, and a reporting template.
+
+What comes next
+~~~~~~~~~~~~~~~
+
+In order of how much confidence each step would add:
+
+1. Extend the 50-digit ray trace to aspheres, toroids and tilted or decentered
+   surfaces.
+2. Check off-axis PSFs and the wavefront of real lenses with a direct,
+   high-precision diffraction integral.
+3. Trace polarized rays through coated surfaces and compare with the Fresnel
+   equations and thin-film theory.
+4. Check radial gradient-index media, whose ray paths are known exactly.
+5. Add published designs that print their own ray traces and aberrations.
+6. Compare more catalog glasses with manufacturer data sheets.
