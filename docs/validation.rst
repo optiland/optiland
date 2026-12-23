@@ -16,9 +16,10 @@ NumPy and PyTorch backends, so a change that breaks agreement fails the build.
 
    - **Ray tracing** agrees with exact solutions, and with a separate 50-digit
      ray trace, to the limit of double precision. This includes aspheres,
-     toroids, biconics, XY polynomials and tilted surfaces, when their
-     :ref:`solver tolerance <validation_open>` is tightened. It agrees with
-     OpticStudio to the last digit OpticStudio printed.
+     toroids, biconics, XY polynomials and tilted surfaces, traced with
+     ``tol=1e-13``. With the default ``tol`` they agree within
+     1 × 10\ :sup:`-10` mm. Ray tracing agrees with OpticStudio to the last
+     digit OpticStudio printed.
    - **First-order properties and Seidel sums** agree with closed forms to
      double precision, and with CODE V to its last printed digit.
    - **PSF and MTF** agree with diffraction theory to about 0.2 % of the peak at
@@ -107,11 +108,6 @@ OpticStudio is closed. Measured again, the largest difference is 0.005.
 
    * - Item
      - Status
-   * - Aspheric and freeform surfaces added with ``surfaces.add`` are intersected
-       to 1 × 10\ :sup:`-6` mm by default, not to double precision
-     - Known cause: the default ``tol`` of these surface types. On the test
-       asphere above, optical paths are wrong by up to 6 × 10\ :sup:`-7` mm, about
-       0.001 waves. Pass ``tol=1e-10`` to ``surfaces.add`` if this matters to you
    * - Hubble tangential field-curvature shift differs by 0.6 % from OpticStudio
      - Optiland gives -1.6751509 mm and OpticStudio -1.6650954 mm. The 50-digit
        ray trace gives -1.6751509 mm. Why OpticStudio differs is unknown; a

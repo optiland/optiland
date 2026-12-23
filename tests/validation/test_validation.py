@@ -72,6 +72,29 @@ def test_newton_reference_agrees_with_the_quadratic():
             assert references.trace_ray(start, direction, [newton]) == expected
 
 
+@pytest.mark.parametrize(
+    "lens",
+    [
+        cases_rays.even_asphere_rays,
+        cases_rays.odd_asphere_rays,
+        cases_rays.toroid_rays,
+        cases_rays.biconic_rays,
+        cases_rays.xy_polynomial_rays,
+        cases_rays.tilted_asphere_rays,
+        cases_rays.tilted_biconic_rays,
+    ],
+)
+def test_default_surface_tolerance(set_test_backend, monkeypatch, lens):
+    """Without ``tol``, a surface is as accurate as its default of 1e-10 mm.
+
+    The solver stops when the sag residual is below ``tol``. For these lenses,
+    the error in position, direction and optical path is also below ``tol``.
+    """
+    monkeypatch.setattr(cases_rays, "SOLVER", {})
+    actual, expected = lens()
+    assert np.abs(np.subtract(actual, expected)).max() < 1e-10
+
+
 def test_nan_fails_a_case():
     broken = replace(CASES[0], evaluate=lambda: ([math.nan, 0.0], [0.0, 0.0]))
     assert not broken.error() <= broken.tolerance
