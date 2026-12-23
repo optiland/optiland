@@ -322,12 +322,11 @@ distance"``, the distance from the last surface to the image.
 
 .. caution::
 
-   ``QuickFocusSolve`` places the image at the mean of the axial positions
-   where each traced ray comes closest to the optical axis. This is close to,
-   but not exactly, the minimum RMS spot position, and it is measured from the
-   optical axis. It is meant for coaxial systems: when decenters or tilts move
-   the image off the axis, use an optimizer compensator, such as the
-   thickness of the last air gap.
+   ``QuickFocusSolve`` places the image where the RMS spot size of one field
+   and one wavelength about its centroid is smallest. It does not look at the
+   other fields: when field curvature, or the image tilt from decenters and
+   tilts, matters, use an optimizer compensator, such as the thickness of the
+   last air gap. If the output is collimated, the image stays where it is.
 
 Analyses
 --------

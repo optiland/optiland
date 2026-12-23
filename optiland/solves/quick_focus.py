@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland.solves.base import BaseSolve
+from optiland.utils import _ray_validity, machine_eps
+
+# A spread of the ray slopes below this many machine epsilons is rounding noise.
+_COLLIMATED_EPS = 100.0
 
 
 class QuickFocusSolve(BaseSolve):
@@ -36,9 +40,12 @@ class QuickFocusSolve(BaseSolve):
         distribution="hexapolar",
     ):
         """Compute the optimal location of the image plane where the RMS spot
-        size is minimized. This is based on solving the quadratic equation
-        that describes the RMS spot size as a function of the propagation
-        distance.
+        size is minimized. The mean square distance of the rays from their
+        centroid is a parabola in z, and the result is the z of its vertex.
+
+        Rays that an aperture blocks, or that miss the image, do not count.
+        The spot size of a collimated output does not depend on z. The image
+        plane then stays where it is.
 
         Args:
             Hx (float): The normalized x field.
@@ -74,13 +81,24 @@ class QuickFocusSolve(BaseSolve):
             distribution=distribution,
         )
 
-        A = rays.L**2 + rays.M**2
-        B = rays.L * rays.x + rays.M * rays.y
-        with be.errstate(divide="ignore", invalid="ignore"):
-            t_opt = be.where(A != 0, -B / A, be.nan)
-        z_focus = be.nanmean(rays.z + t_opt * rays.N)
+        # An aperture sets the intensity of a ray to zero but keeps its position.
+        # If it blocks every ray, the blocked rays still give a focus.
+        finite, usable = _ray_validity(rays)
+        valid = usable if usable.any() else finite
+        x, y, z, L, M, N = (getattr(rays, name)[valid] for name in "xyzLMN")
 
-        return z_focus
+        # Slopes, and heights on the plane through the image vertex, relative to
+        # the centroid of the rays.
+        z_image = self.optic.surfaces[-1].geometry.cs.z
+        u, v = L / N, M / N
+        x, y = x + (z_image - z) * u, y + (z_image - z) * v
+        x, y, u, v = (value - be.mean(value) for value in (x, y, u, v))
+
+        spread = be.mean(u**2 + v**2)
+        if spread <= (_COLLIMATED_EPS * machine_eps(spread)) ** 2:
+            return z_image
+
+        return z_image - be.mean(x * u + y * v) / spread
 
     def apply(self):
         """Applies the QuickFocusSolve to the optic.

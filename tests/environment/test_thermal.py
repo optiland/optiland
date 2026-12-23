@@ -367,7 +367,7 @@ def test_helper_has_no_side_effects_and_keeps_infinite_thickness(set_test_backen
     ("solve", "spacing"),
     [
         (("marginal_ray_height", 3, 0.0), 85.9211),
-        (("quick_focus",), 84.9433),
+        (("quick_focus",), 84.6329),
     ],
     ids=["marginal_ray_height", "quick_focus"],
 )

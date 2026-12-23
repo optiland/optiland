@@ -405,10 +405,9 @@ def as_built(
     Values are taken after compensation. An optimizer compensator works on the
     operands of ``tolerancing``, as it does without this function. If there are
     none, it works on the requirements, which is slow with ``mtf``.
-    ``"quick_focus"`` is much faster, but it takes the best focus of each ray
-    about the optical axis, for one field. With field curvature, or with
-    tolerances on tilt or decenter, it can miss the best compromise by far, and
-    the yield is then too low.
+    ``"quick_focus"`` is much faster, but it takes the best focus of one
+    field. With field curvature, or with tolerances on tilt or decenter, it can
+    miss the best compromise by far, and the yield is then too low.
 
     Args:
         spec: The requirements.
