@@ -885,15 +885,6 @@ class AnalysisPanel(QWidget):
             if resolved is not None:
                 info["annotation"] = resolved
 
-        if analysis_class.__name__ in [self.GEOMETRIC_MTF, self.FFT_MTF]:
-            if "grid_size" not in init_params:
-                init_params["grid_size"] = {"default": 128, "annotation": int}
-            if (
-                analysis_class.__name__ == self.FFT_MTF
-                and "max_freq" not in init_params
-            ):
-                init_params["max_freq"] = {"default": "cutoff", "annotation": str}
-
         view_params = {}
         if hasattr(analysis_class, "view") and callable(analysis_class.view):
             view_sig = inspect.signature(analysis_class.view)
