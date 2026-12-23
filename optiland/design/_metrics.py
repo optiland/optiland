@@ -30,8 +30,8 @@ from optiland._suggest import did_you_mean
 from optiland.analysis.distortion import Distortion
 from optiland.analysis.lateral_color import LateralColor
 from optiland.analysis.relative_illumination import RelativeIllumination
+from optiland.design._mtf import _array, mtf_at, resolved_fft_mtf
 from optiland.design._problem import _is_glass_gap
-from optiland.mtf import FFTMTF
 from optiland.optimization.operand.operand import operand_registry
 
 if TYPE_CHECKING:
@@ -42,10 +42,6 @@ if TYPE_CHECKING:
 # Rings of the pupil bundle that looks for failed rays. Its outer ring lies on
 # the pupil rim, where total internal reflection and missed surfaces start.
 _CHECK_RINGS = 12
-
-# How the MTF metric notices, and cures, a pupil sampled too coarsely.
-_MIN_CENTRAL_ENERGY = 0.5
-_MTF_REFINEMENTS = 2
 
 _FAILED = "rays fail to trace (total internal reflection or a missed surface)"
 _DARK = "no ray reaches the image"
@@ -203,10 +199,6 @@ def _number(value: Any) -> float:
     return float(np.asarray(be.to_numpy(value)).ravel()[0])
 
 
-def _array(values: Any) -> np.ndarray:
-    return np.asarray(be.to_numpy(values), dtype=float)
-
-
 def _wavelengths(optic: Optic, choice: str) -> list[float]:
     if choice == "all":
         return [float(w) for w in optic.wavelengths.get_wavelengths()]
@@ -331,52 +323,6 @@ def _rms_wavefront(
     return _per_field(optic, wavelength, value)
 
 
-def _spills(psf: np.ndarray) -> bool:
-    """Whether a point spread function is too wide for its window.
-
-    The pupil is then sampled too coarsely, the pattern wraps around, and the
-    MTF is wrong. Energy that is spread evenly puts 75 % outside the central
-    half of the window. The MTF is still right to 0.01 at 60 %.
-    """
-    quarter = len(psf) // 4
-    inner = psf[quarter:-quarter, quarter:-quarter]
-    return bool(inner.sum() < _MIN_CENTRAL_ENERGY * psf.sum())
-
-
-def _resolved_fft_mtf(optic: Optic, wavelength: float, num_rays: int) -> Any:
-    """The FFT MTF of all fields, sampled finely enough for a blurred lens.
-
-    Raises:
-        ValueError: If the blur is too large for the finest sampling tried.
-    """
-    source = FFTMTF(optic, wavelength=wavelength, num_rays=num_rays)
-    for refinement in range(_MTF_REFINEMENTS + 1):
-        if refinement:
-            source = FFTMTF(
-                optic,
-                wavelength=wavelength,
-                num_rays=2 * source.num_rays,
-                grid_size=2 * source.grid_size,
-            )
-        if not any(_spills(_array(psf)) for psf in source.psf):
-            return source
-    raise ValueError("the image is too blurred to calculate an MTF")
-
-
-def _mtf_at(source: Any, frequency: float, steps: Any, line: np.ndarray) -> float:
-    """The MTF at exactly this frequency, from a line spread function.
-
-    ``source.mtf`` holds it only at multiples of one frequency step. A contrast
-    curve has kinks where it touches zero, so interpolating it is not safe.
-    """
-    step = float(_array(steps)[1])
-    if frequency >= step * (source.num_rays - 1):
-        return 0.0  # Above the cutoff.
-    position = np.arange(len(line)) - len(line) // 2
-    phase = 2 * np.pi * frequency / step * position / len(line)
-    return float(min(1.0, abs(np.exp(-1j * phase) @ line) / line.sum()))
-
-
 def _azimuth_names(field: tuple[float, float]) -> tuple[str, str]:
     """What frequencies along image y and along image x are called at a field."""
     x, y = field
@@ -406,7 +352,7 @@ def _mtf(
             continue
         source = _cached(
             ("fftmtf", id(optic), wave, num_rays),
-            lambda wave=wave: _resolved_fft_mtf(optic, wave, num_rays),
+            lambda wave=wave: resolved_fft_mtf(optic, wave, num_rays),
         )
         for k, field in enumerate(fields):
             psf = _array(source.psf[k])
@@ -415,7 +361,7 @@ def _mtf(
                 (along_y, source.freq_tang[k], psf.sum(axis=1)),
                 (along_x, source.freq_sag[k], psf.sum(axis=0)),
             ):
-                value = _mtf_at(source, frequency, steps, line)
+                value = mtf_at(source, frequency, steps, line)
                 samples.append(Sample(value, field, wave, azimuth))
     return samples
 
