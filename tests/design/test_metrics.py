@@ -63,7 +63,6 @@ def test_registry_holds_the_version_one_metrics(set_test_backend):
     for metric in metric_registry:
         assert metric.name in metric_registry
         assert metric.description
-        assert metric.operands is None
 
 
 def test_registry_rejects_unknown_and_duplicate():

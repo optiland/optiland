@@ -84,6 +84,7 @@ METRIC_DICT = {
     "OPD_difference": RayOperand.OPD_difference,
     "rms_wavefront": ImageQualityOperand.rms_wavefront,
     "mtf": ImageQualityOperand.mtf,
+    "distortion": ImageQualityOperand.distortion,
     "boresight_x": ImageQualityOperand.boresight_x,
     "boresight_y": ImageQualityOperand.boresight_y,
     "center_thickness": LensOperand.center_thickness,

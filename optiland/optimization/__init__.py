@@ -16,6 +16,13 @@ from .constraint import Constraint, ConstraintManager
 from .block import BlockContext, BundleRequest, DefaultMeritBlock, ResidualBlock
 from .problem import OptimizationProblem
 from .api import minimize
+from .multistart import (
+    MultiStartOptions,
+    MultiStartResult,
+    MultiStartRun,
+    multi_start,
+    perturbed_starts,
+)
 from .state import OptimizationResult
 from .failure import ConfigurationError
 from .observers import (

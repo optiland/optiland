@@ -37,6 +37,11 @@ Build a system
      - :doc:`api/api_design` (``pip install "optiland[design]"``)
    * - check whether a lens meets its requirements?
      - ``LensSpec(...).evaluate(lens)``, see :doc:`design_spec_guide`
+   * - search for a lens that meets my requirements?
+     - :ref:`explore() <design_spec_explore>`,
+       :doc:`Tutorial 1g <examples/Tutorial_1g_From_Spec_to_Verified_Lens>`
+   * - estimate how many built lenses meet my requirements?
+     - :ref:`as_built() <design_spec_as_built>`
    * - build a simple singlet?
      - :doc:`gallery/basic_lenses/singlet`
    * - build a cemented doublet?
@@ -229,6 +234,8 @@ Optimize a system
        :doc:`gallery/optimization/basin_hopping`,
        :doc:`gallery/optimization/shgo`,
        :doc:`gallery/optimization/particle_swarm_optimization`
+   * - optimize many starting lenses and compare them?
+     - :doc:`gallery/optimization/multi_start`
    * - optimize aspheric coefficients?
      - :doc:`gallery/optimization/asphere`
    * - optimize a freeform surface?

@@ -8,10 +8,12 @@ from pathlib import Path
 import pytest
 
 import optiland.backend as be
-from optiland.design import REQUIRED, metric_registry
+from optiland.design import REQUIRED, LensSpec, metric_registry
+from optiland.samples.objectives import CookeTriplet
 
 DOCS = Path(__file__).parents[2] / "docs"
 GUIDE = DOCS / "design_spec_guide.rst"
+SEARCH = "Find a lens that meets the spec\n"
 RECIPES = DOCS / "developers_guide" / "extension_recipes.rst"
 
 
@@ -53,16 +55,26 @@ def test_guide_code_prints_the_report_shown(
     numpy_backend, tmp_path, monkeypatch, capsys
 ):
     monkeypatch.chdir(tmp_path)
-    text = GUIDE.read_text(encoding="utf-8")
+    text = GUIDE.read_text(encoding="utf-8").split(SEARCH)[0]
     exec(_python_blocks(text), {})
     shown = re.search(r"\.\. code-block:: text\n\n((?:   .*\n)+)", text).group(1)
     assert capsys.readouterr().out == re.sub(r"^   ", "", shown, flags=re.MULTILINE)
 
 
-def test_recipe_registers_a_metric(numpy_backend, monkeypatch):
-    from optiland.design import LensSpec
-    from optiland.samples.objectives import CookeTriplet
+def test_guide_code_searches_and_estimates_the_yield(numpy_backend, capsys):
+    """The code runs; with few iterations, since only the calls are checked."""
+    code = _python_blocks(GUIDE.read_text(encoding="utf-8").split(SEARCH)[1])
+    for full, short in (("maxiter=60", "maxiter=2"), ("maxiter=20", "maxiter=2")):
+        assert full in code
+        code = code.replace(full, short)
+    code = code.replace("num_trials=200", "num_trials=2")
+    space = {"LensSpec": LensSpec, "lens": CookeTriplet()}
+    exec(code, space)
+    assert len(space["found"]) == 1
+    assert "As-built yield" in capsys.readouterr().out
 
+
+def test_recipe_registers_a_metric(numpy_backend, monkeypatch):
     monkeypatch.setattr(metric_registry, "_metrics", dict(metric_registry._metrics))
     text = RECIPES.read_text(encoding="utf-8").split("Recipe 9:")[1]
     exec(_python_blocks(text), {})

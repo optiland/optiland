@@ -15,6 +15,11 @@ from typing import TYPE_CHECKING, Any
 
 from optiland.design._metrics import REQUIRED, metric_registry
 from optiland.design._report import evaluate_spec
+from optiland.design._spec_problem import (
+    spec_problem,
+    warn_without_operand,
+    without_operand,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -22,6 +27,7 @@ if TYPE_CHECKING:
     from optiland.design._metrics import Metric
     from optiland.design._report import SpecReport
     from optiland.optic import Optic
+    from optiland.optimization import OptimizationProblem
 
 _SCHEMA = 1
 
@@ -258,6 +264,56 @@ class LensSpec:
             One result per entry of :meth:`all_requirements`.
         """
         return evaluate_spec(self, optic)
+
+    def problem(self, optic: Optic) -> OptimizationProblem:
+        """Build an optimization problem that aims at this spec.
+
+        Variables are every curved radius and every gap; glasses stay fixed.
+        The operands are the focal length, the RMS spot at every field and
+        wavelength, the lengths and the glass thicknesses, plus one bounded
+        operand per value of each requirement. A bounded operand is zero
+        inside its bounds, which lie 5 % of the limit inside the limit (of half
+        the range, for two limits), and 0.1 % for ``max_ttl`` and ``min_bfd``.
+        Bounds are soft, so a solution aimed at the
+        limit itself would end just outside. The weight is one over the scale
+        of the relative margin of :class:`SpecReport`, so that a residual is a
+        relative shortfall.
+
+        The requirements on glass thickness replace the default minimum
+        thicknesses of 2 % (center) and 1 % (edge) of the focal length. A
+        maximum alone keeps the default minimum.
+
+        The operands stand in for the metrics:
+
+        - ``mtf`` uses the sampled MTF, which is not reliable for a vignetted
+          pupil.
+        - ``rms_spot_um`` counts the rays that an aperture clips, which the
+          metric leaves out.
+        - ``max_distortion_pct`` bounds the distortion at the fields of the
+          lens along y. An object at a finite distance has no such operand.
+
+        Judge the result with :meth:`evaluate`. The F-number and the field are
+        set by the aperture and the fields of the lens, so nothing optimizes
+        them.
+
+        Args:
+            optic: The lens to optimize. Solving the problem changes it. A
+                requirement on edge thickness refreshes its derived
+                semi-apertures.
+
+        Returns:
+            The problem, for :func:`optiland.optimization.minimize`. The bound
+            method can be given to :func:`optiland.optimization.multi_start`.
+
+        Raises:
+            ValueError: If a chief ray that a distortion operand needs fails
+                to trace.
+
+        Warns:
+            UserWarning: Once per requirement that has no operand.
+        """
+        warn_without_operand(without_operand(self, optic))
+        return spec_problem(self, optic)
 
     def to_dict(self) -> dict[str, Any]:
         """The spec as JSON-serializable data.

@@ -127,7 +127,7 @@ optiland.analysis.distortion_strategies.model.DistortionResult.x_real: field
 optiland.analysis.distortion_strategies.model.DistortionResult.y_ideal: field
 optiland.analysis.distortion_strategies.model.DistortionResult.y_real: field
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel: class(DistortionModel)
-optiland.analysis.distortion_strategies.model.RotationalDistortionModel.__init__: (self, reference_point=None, distortion_type='f-tan')
+optiland.analysis.distortion_strategies.model.RotationalDistortionModel.__init__: (self, reference_point=None, distortion_type='f-tan', near_axis=1e-10)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.evaluate: (self, optic, Hx, Hy, wavelength)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.fit: (self, optic, wavelength)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.percent: (self, result, *, signed=False)
@@ -855,6 +855,42 @@ optiland.coordinate_system.CoordinateSystem.y: property (self) | setter (self, v
 optiland.coordinate_system.CoordinateSystem.z: property (self) | setter (self, value)
 optiland.coordinate_system.transform: (x, y, z, surface, is_global=True)
 optiland.database.generate_csv_database.generate_database: (output_file)
+optiland.design.AsBuiltReport: class() dataclass(frozen=True, repr=False) [yield_fraction, yield_interval, per_requirement, not_tested, num_trials, precision]
+optiland.design.AsBuiltReport.__repr__: (self)
+optiland.design.AsBuiltReport.__str__: (self)
+optiland.design.AsBuiltReport.not_tested: field
+optiland.design.AsBuiltReport.num_trials: field
+optiland.design.AsBuiltReport.per_requirement: field
+optiland.design.AsBuiltReport.precision: field = 64
+optiland.design.AsBuiltReport.yield_fraction: field
+optiland.design.AsBuiltReport.yield_interval: field
+optiland.design.Candidate: class() dataclass(frozen=True) [rank, optic, report, source]
+optiland.design.Candidate.optic: field
+optiland.design.Candidate.rank: field
+optiland.design.Candidate.report: field
+optiland.design.Candidate.source: field
+optiland.design.Exploration: class(Sequence)
+optiland.design.Exploration.__getitem__: (self, index) | (self, index) | (self, index)
+optiland.design.Exploration.__init__: (self, spec, candidates, cancelled=False)
+optiland.design.Exploration.__len__: (self)
+optiland.design.Exploration.__repr__: (self)
+optiland.design.Exploration.best: property (self)
+optiland.design.Exploration.passed: property (self)
+optiland.design.Exploration.summary: (self)
+optiland.design.ExploreOptions: class() dataclass(frozen=True) [n, n_elements, catalogs, effort, seed, device, maxiter, kicks, workers]
+optiland.design.ExploreOptions.catalogs: field = None
+optiland.design.ExploreOptions.device: field = None
+optiland.design.ExploreOptions.effort: field = 'auto'
+optiland.design.ExploreOptions.kicks: field = 0
+optiland.design.ExploreOptions.maxiter: field = 400
+optiland.design.ExploreOptions.n: field = 8
+optiland.design.ExploreOptions.n_elements: field = None
+optiland.design.ExploreOptions.seed: field = None
+optiland.design.ExploreOptions.workers: field = 1
+optiland.design.ExploreProgress: class() dataclass(frozen=True) [stage, done, total]
+optiland.design.ExploreProgress.done: field
+optiland.design.ExploreProgress.stage: field
+optiland.design.ExploreProgress.total: field
 optiland.design.LensSpec: class() dataclass [efl, fno, hfov, max_ttl, min_bfd, efl_tol, fno_tol, requirements]
 optiland.design.LensSpec.__post_init__: (self)
 optiland.design.LensSpec.all_requirements: (self)
@@ -868,6 +904,7 @@ optiland.design.LensSpec.hfov: field
 optiland.design.LensSpec.load: classmethod (cls, path)
 optiland.design.LensSpec.max_ttl: field = None
 optiland.design.LensSpec.min_bfd: field = None
+optiland.design.LensSpec.problem: (self, optic)
 optiland.design.LensSpec.require: (self, metric, *, min=None, max=None, **options)
 optiland.design.LensSpec.requirements: field = field(default_factory=list)
 optiland.design.LensSpec.save: (self, path)
@@ -887,6 +924,14 @@ optiland.design.MetricRegistry.__init__: (self)
 optiland.design.MetricRegistry.__iter__: (self)
 optiland.design.MetricRegistry.get: (self, name)
 optiland.design.MetricRegistry.register: (self, metric)
+optiland.design.OperandSpec: class() dataclass(frozen=True) [operand_type, input_data, factor, reference, full_pupil]
+optiland.design.OperandSpec.bounds: (self, low, high)
+optiland.design.OperandSpec.factor: field = 1.0
+optiland.design.OperandSpec.full_pupil: field = False
+optiland.design.OperandSpec.input_data: field
+optiland.design.OperandSpec.metric_value: (self, value)
+optiland.design.OperandSpec.operand_type: field
+optiland.design.OperandSpec.reference: field = None
 optiland.design.Requirement: class() dataclass(frozen=True) [metric, min, max, options]
 optiland.design.Requirement.__post_init__: (self)
 optiland.design.Requirement.max: field = None
@@ -938,6 +983,8 @@ optiland.design.Status: class(Enum)  []
 optiland.design.Status.ERROR: field = 'error'
 optiland.design.Status.FAIL: field = 'fail'
 optiland.design.Status.PASS: field = 'pass'
+optiland.design.as_built: (spec, tolerancing, num_trials=200, *, seed=None, workers=1)
+optiland.design.explore: (spec, options=None, *, starts=None, callback=None, cancel_token=None)
 optiland.design.starting_points: (fno, hfov, efl, *, n=8, n_elements=None, max_ttl=None, min_bfd=None, catalogs=None, effort='auto', seed=None, device=None)
 optiland.diagnostics.Diagnostic: class() dataclass(frozen=True) [severity, code, message, fix, where, doc_url]
 optiland.diagnostics.DiagnosticReport: class()
@@ -2115,6 +2162,21 @@ optiland.optimization.IteratedLocalSearch: class()
 optiland.optimization.LeastSquares: class(OptimizerGeneric)
 optiland.optimization.MaxEvals: class(StoppingBase)
 optiland.optimization.MaxIter: class(StoppingBase)
+optiland.optimization.MultiStartOptions: class() dataclass(frozen=True) [method, maxiter, tol, workers, method_options]
+optiland.optimization.MultiStartOptions.maxiter: field = None
+optiland.optimization.MultiStartOptions.method: field = 'auto'
+optiland.optimization.MultiStartOptions.method_options: field = field(default_factory=dict)
+optiland.optimization.MultiStartOptions.tol: field = 0.001
+optiland.optimization.MultiStartOptions.workers: field = 1
+optiland.optimization.MultiStartResult: class(Sequence)
+optiland.optimization.MultiStartRun: class() dataclass(frozen=True) [index, optic, merit, initial_merit, success, stop_reason, n_evals]
+optiland.optimization.MultiStartRun.index: field
+optiland.optimization.MultiStartRun.initial_merit: field
+optiland.optimization.MultiStartRun.merit: field
+optiland.optimization.MultiStartRun.n_evals: field
+optiland.optimization.MultiStartRun.optic: field
+optiland.optimization.MultiStartRun.stop_reason: field
+optiland.optimization.MultiStartRun.success: field
 optiland.optimization.Observer: class(Protocol)
 optiland.optimization.Operand: class() dataclass [operand_type, target, min_val, max_val, weight, input_data]
 optiland.optimization.OptimizationProblem: class()
@@ -2346,6 +2408,15 @@ optiland.optimization.managed.scipy_least_squares.run_scipy_least_squares: (prob
 optiland.optimization.managed.scipy_local.run_scipy_local: (problem, method, monitor, *, maxiter, tol, on_failure)
 optiland.optimization.managed.torch_first_order.run_torch_first_order: (problem, method, monitor, *, maxiter, lr=0.01, gamma=0.99)
 optiland.optimization.minimize: (problem, method='auto', *, maxiter=None, tol=0.001, stop=None, observers=None, cancel_token=None, disp=False, **options)
+optiland.optimization.multi_start: (starts, build_problem, options=None, *, callback=None, cancel_token=None)
+optiland.optimization.multistart.MultiStartResult: class(Sequence)
+optiland.optimization.multistart.MultiStartResult.__init__: (self, outcomes)
+optiland.optimization.multistart.MultiStartResult.apply: (self, problem, rank=1)
+optiland.optimization.multistart.MultiStartResult.best: property (self)
+optiland.optimization.multistart.MultiStartResult.summary: (self)
+optiland.optimization.multistart.MultiStartResult.view: (self, figsize=(7, 4), *, show=True)
+optiland.optimization.multistart.multi_start: (starts, build_problem, options=None, *, callback=None, cancel_token=None)
+optiland.optimization.multistart.perturbed_starts: (optic, build_problem, n, *, spread=0.1, seed=None)
 optiland.optimization.native.dls: (evaluator, x0=None, *, bounds=None, max_nfev=None, ftol=1e-08, xtol=1e-08, gtol=1e-08, jacobian_update='exact', x_scale=1.0, callback=None, stop=None, observers=None, cancel_token=None)
 optiland.optimization.native.least_squares.dls: (evaluator, x0=None, *, bounds=None, max_nfev=None, ftol=1e-08, xtol=1e-08, gtol=1e-08, jacobian_update='exact', x_scale=1.0, callback=None, stop=None, observers=None, cancel_token=None)
 optiland.optimization.observers.CancelCriterion: class(StoppingBase)
@@ -2438,6 +2509,7 @@ optiland.optimization.operand.aberration.AberrationOperand.seidels: staticmethod
 optiland.optimization.operand.image_quality.ImageQualityOperand: class()
 optiland.optimization.operand.image_quality.ImageQualityOperand.boresight_x: staticmethod (optic, wavelength, Hx=0.0, Hy=0.0)
 optiland.optimization.operand.image_quality.ImageQualityOperand.boresight_y: staticmethod (optic, wavelength, Hx=0.0, Hy=0.0)
+optiland.optimization.operand.image_quality.ImageQualityOperand.distortion: staticmethod (optic, Hx, Hy, wavelength)
 optiland.optimization.operand.image_quality.ImageQualityOperand.mtf: staticmethod (optic, Hx, Hy, wavelength, frequency, azimuth='tangential', method='sampled', num_rays=64)
 optiland.optimization.operand.image_quality.ImageQualityOperand.rms_wavefront: staticmethod (optic, Hx, Hy, num_rays, wavelength, distribution='gaussian_quad', remove_tilt=False)
 optiland.optimization.operand.lens.LensOperand: class()
@@ -2558,6 +2630,7 @@ optiland.optimization.optimizer.torch.base.TorchBaseOptimizer: class(BaseOptimiz
 optiland.optimization.optimizer.torch.base.TorchBaseOptimizer.__init__: (self, problem)
 optiland.optimization.optimizer.torch.base.TorchBaseOptimizer.optimize: (self, n_steps=100, lr=0.01, gamma=0.99, disp=True, plot=False, callback=None)
 optiland.optimization.optimizer.torch.sgd.TorchSGDOptimizer: class(_TorchSchedulerOptimizer)
+optiland.optimization.perturbed_starts: (optic, build_problem, n, *, spread=0.1, seed=None)
 optiland.optimization.problem.OptimizationProblem: class()
 optiland.optimization.problem.OptimizationProblem.__init__: (self, batching=True)
 optiland.optimization.problem.OptimizationProblem.add_constraint: (self, operand_type=None, target=None, min_val=None, max_val=None, weight=1, input_data=None, tol=1e-08)

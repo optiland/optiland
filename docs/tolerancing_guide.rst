@@ -74,8 +74,8 @@ compensators:
 - With ``min_val`` or ``max_val``, any value inside the range is acceptable and
   the compensators only act outside it.
 
-Tolerance specifications are often stated with these four operands. They are computed by real ray
-tracing at one field point and wavelength:
+Tolerance specifications are often stated with these operands. They are computed
+by real ray tracing at one field point and wavelength:
 
 .. list-table::
    :header-rows: 1
@@ -89,11 +89,14 @@ tracing at one field point and wavelength:
    * - ``"mtf"``
      - MTF at one spatial frequency (cycles/mm), ``azimuth="tangential"`` or
        ``"sagittal"``.
+   * - ``"distortion"``
+     - Signed f-tan distortion of the chief ray in percent, relative to the image
+       scale of the lens in its present state.
    * - ``"boresight_x"``, ``"boresight_y"``
      - Image position of the chief ray of a field point, as an angle in
        milliradians: the pointing error of the system.
 
-All four are in :mod:`optiland.optimization.operand.image_quality`.
+All of them are in :mod:`optiland.optimization.operand.image_quality`.
 
 Tolerances and perturbations
 ----------------------------

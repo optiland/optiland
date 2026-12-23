@@ -41,6 +41,7 @@ cost of many more evaluations.
     optimization/shgo
     optimization/particle_swarm_optimization
     optimization/iterated_local_search
+    optimization/multi_start
     optimization/glass_expert_example
 
 PyTorch Optimization

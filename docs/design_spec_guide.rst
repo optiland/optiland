@@ -14,9 +14,12 @@ worst.
 
 A spec works with any lens that images an object at infinity, however it was
 made. The one exception is a system with an odd number of mirrors, whose focal
-length is negative in Optiland's sign convention. It is plain data, so it can be saved next to the lens and
-checked again after every change. The spec features are *experimental*: names
-may still change in a minor release.
+length is negative in Optiland's sign convention. It is plain data, so it can be
+saved next to the lens and checked again after every change. The spec features
+are *experimental*: names may still change in a minor release.
+
+:doc:`Tutorial 1g <examples/Tutorial_1g_From_Spec_to_Verified_Lens>` goes through
+the whole workflow with one lens.
 
 Write a spec
 ------------
@@ -85,8 +88,8 @@ There are three results:
 * ``FAIL``: the limit is violated.
 * ``ERROR``: the value could not be measured, for example because rays of a
   field fail to trace, or because the image is too blurred to calculate an MTF.
-  A lens with an ``ERROR`` does not pass. The line below
-  the table gives the reason.
+  A lens with an ``ERROR`` does not pass. The line below the table gives the
+  reason.
 
 Use the report in code
 ----------------------
@@ -119,6 +122,89 @@ Save a spec, and check it from the command line
 
 The exit code is 0 only if the lens passes, so a repository of lenses can be
 checked in continuous integration. See :doc:`command_line`.
+
+.. _design_spec_explore:
+
+Find a lens that meets the spec
+-------------------------------
+
+:func:`~optiland.design.explore` optimizes several starting lenses for the spec
+and ranks the results:
+
+.. code-block:: python
+
+   from optiland.design import ExploreOptions, explore
+
+   relaxed = LensSpec(efl=50, fno=5, hfov=20, max_ttl=65, min_bfd=40)
+   relaxed.require("rms_spot_um", max=18).require("mtf", min=0.25, frequency=30)
+
+   found = explore(relaxed, ExploreOptions(maxiter=60), starts=[lens])
+   found.passed              # True if the best lens meets the spec
+   found.summary()           # one row per candidate, best first
+   found.best.report         # what the best lens meets and misses
+   better = found.best.optic
+
+Without ``starts``, the starting lenses come from
+:func:`~optiland.design.starting_points`, which needs the optional protolens
+package (``pip install "optiland[design]"``).
+
+Each start is first optimized for a small spot, then for the requirements. The
+radii and gaps change; the glasses do not. The aperture and the fields of a lens
+in ``starts`` stay as they are, so they must already suit the spec.
+
+**Often nothing passes.** This search is young. It works well when a start is
+already close to the spec. From generated starts it seldom meets a demanding
+spec: in our trials with an MTF limit of 0.3 at 50 cycles/mm and a distortion
+limit of 1 %, none of the lenses it found from F/2.8 to F/8 passed. The result
+then has ``passed=False``, and the report of the best lens names what is
+missing. Use it as a starting point for your own work, not as a verdict that the
+spec is impossible.
+
+To run an optimization of your own on the same goals, use
+:meth:`LensSpec.problem() <optiland.design.LensSpec.problem>` with
+:func:`~optiland.optimization.minimize`, or pass the method as the problem
+builder of :func:`~optiland.optimization.multi_start`:
+
+.. code-block:: python
+
+   from optiland.optimization import minimize
+
+   minimize(relaxed.problem(lens), maxiter=20)
+   print(relaxed.evaluate(lens).passed)
+
+.. _design_spec_as_built:
+
+Estimate the yield
+------------------
+
+A spec judges the lens as designed. :func:`~optiland.design.as_built` applies
+tolerances to it and estimates how many built lenses would still pass:
+
+.. code-block:: python
+
+   from optiland.design import as_built
+   from optiland.tolerancing import Tolerancing
+
+   tolerancing = Tolerancing(better)
+   for surface in range(1, 7):
+       tolerancing.add_tolerance("fringes", 2, surface_number=surface)
+   built = as_built(relaxed, tolerancing, num_trials=200, seed=0)
+   print(built)
+
+The report gives the yield with its 95 % interval, the yield of each
+requirement, and the spread of each value. It also lists the requirements that
+it cannot test, such as the relative illumination. In a lens whose apertures clip
+rays, the RMS spot radius of the yield also counts the clipped rays, so it is
+larger than in the report on the lens.
+
+**Choose the compensator with care.** The focus of a real lens is usually set
+after assembly, and without a compensator the yield is too low. The
+``"quick_focus"`` compensator is fast, but it finds the best focus of one field
+only. If the best compromise over the field lies elsewhere, as in most lenses
+with field curvature, it moves even a perfect lens away from its best focus, and
+the yield is again too low. Test this first: a run with very small tolerances
+must give a yield of 100 %. If it does not, use an optimizer compensator on the
+last gap. See the :doc:`tolerancing_guide`.
 
 .. _design_spec_metrics:
 
@@ -223,4 +309,5 @@ so. For a verdict you can rely on, call ``be.set_precision("float64")`` and
 build the lens again.
 
 **What a spec does not cover.** The lens is judged as designed. A pass says
-nothing about manufacturing errors; use the :doc:`tolerancing_guide` for them.
+nothing about manufacturing errors; use :ref:`as_built() <design_spec_as_built>`
+for them.

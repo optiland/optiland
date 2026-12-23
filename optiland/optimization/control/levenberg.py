@@ -35,9 +35,12 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 
-_EPS = float(np.finfo(float).eps)
+# Not np.finfo: the docs build imports this module with NumPy mocked.
+_EPS = sys.float_info.epsilon
 
 #: Accepted values of ``scaling``.
 SCALINGS: tuple[str, ...] = ("more", "fixed")

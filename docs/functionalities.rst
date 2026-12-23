@@ -39,7 +39,9 @@ starting lenses from f-number, field and focal length, using the optional
 
 **Design requirements.** :class:`optiland.design.LensSpec` states what a lens
 must achieve and judges any lens against it, with a margin and the worst field
-for every requirement. See :doc:`design_spec_guide`.
+for every requirement. :func:`~optiland.design.explore` searches for a lens that
+meets it, and :func:`~optiland.design.as_built` estimates the yield with
+tolerances. See :doc:`design_spec_guide`.
 
 Analysis Tools
 --------------

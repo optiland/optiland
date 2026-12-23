@@ -9,6 +9,14 @@ need protolens. Importing this subpackage never imports protolens.
 
 from __future__ import annotations
 
+from optiland.design._as_built import AsBuiltReport, as_built
+from optiland.design._explore import (
+    Candidate,
+    Exploration,
+    ExploreOptions,
+    ExploreProgress,
+    explore,
+)
 from optiland.design._metrics import (
     REQUIRED,
     Metric,
@@ -16,6 +24,7 @@ from optiland.design._metrics import (
     Sample,
     metric_registry,
 )
+from optiland.design._operands import OperandSpec
 from optiland.design._report import RequirementResult, SpecReport, Status
 from optiland.design._results import StartingPoint, StartingPointError, StartingPoints
 from optiland.design._spec import LensSpec, Requirement
@@ -23,9 +32,15 @@ from optiland.design._starting_points import starting_points
 
 __all__ = [
     "REQUIRED",
+    "AsBuiltReport",
+    "Candidate",
+    "Exploration",
+    "ExploreOptions",
+    "ExploreProgress",
     "LensSpec",
     "Metric",
     "MetricRegistry",
+    "OperandSpec",
     "Requirement",
     "RequirementResult",
     "Sample",
@@ -34,6 +49,8 @@ __all__ = [
     "StartingPointError",
     "StartingPoints",
     "Status",
+    "as_built",
+    "explore",
     "metric_registry",
     "starting_points",
 ]

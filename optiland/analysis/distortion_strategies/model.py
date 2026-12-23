@@ -178,22 +178,25 @@ class RotationalDistortionModel(DistortionModel):
         distortion_type: Either ``"f-tan"`` or ``"f-theta"``. For fields given
             as heights the two differ only for paraxial image heights with the
             object at infinity.
+        near_axis: Normalized field of the near-axis reference ray. A larger
+            value keeps the plate scale accurate in 32-bit precision when the
+            image is off the axis.
 
     Raises:
         ValueError: If ``distortion_type`` is not ``"f-tan"`` or ``"f-theta"``.
     """
 
-    _NEAR_AXIS = 1e-10
-
     def __init__(
         self,
         reference_point: ReferencePointStrategy | None = None,
         distortion_type: str = "f-tan",
+        near_axis: float = 1e-10,
     ):
         if distortion_type not in ("f-tan", "f-theta"):
             raise ValueError('distortion_type must be "f-tan" or "f-theta"')
         self.reference_point = reference_point or ChiefRayReferencePoint()
         self.distortion_type = distortion_type
+        self.near_axis = near_axis
         self._origin: tuple[BEArray, BEArray] | None = None
         self._scale: BEArray | None = None
         self._x_parity: BEArray | None = None
@@ -207,8 +210,8 @@ class RotationalDistortionModel(DistortionModel):
         x_c, y_c = x_c[0], y_c[0]
 
         # Near-axis probes along +Hy and +Hx, traced in one call.
-        Hx_probe = be.array([0.0, self._NEAR_AXIS])
-        Hy_probe = be.array([self._NEAR_AXIS, 0.0])
+        Hx_probe = be.array([0.0, self.near_axis])
+        Hy_probe = be.array([self.near_axis, 0.0])
         x_ref, y_ref = self.reference_point.locate(
             optic, Hx_probe, Hy_probe, wavelength
         )

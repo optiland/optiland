@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-import optiland.backend as be
+from optiland.optimization._kicks import (
+    KickBox,
+    draw_kick,
+    kick_box,
+    problem_merit,
+    read_values,
+    variable_bounds,
+    write_values,
+)
 from optiland.optimization.api import minimize
 from optiland.optimization.failure import ConfigurationError
 from optiland.optimization.state import OptimizationResult
@@ -100,9 +108,7 @@ class IteratedLocalSearch:
 
         options = dict(options or {})
         kick_seeds = np.random.SeedSequence(seed).spawn(n_kicks)
-        lower, upper = self._bounds()
-        finite = np.isfinite(lower) & np.isfinite(upper)
-        scale = np.where(finite, upper - lower, 1.0) * kick_strength
+        scale, lower, upper = kick_box(self.problem, kick_strength)
 
         solve = partial(
             minimize,
@@ -199,41 +205,24 @@ class IteratedLocalSearch:
         max_redraws: int,
     ) -> bool:
         """Write a kicked copy of ``x``; False if no kick had finite residuals."""
-        for _ in range(max_redraws + 1):
-            kicked = np.clip(x + rng.uniform(-scale, scale), lower, upper)
-            self._write_x(kicked)
-            if np.isfinite(self._merit()):
-                return True
-        return False
+        box = KickBox(scale, lower, upper)
+        return draw_kick(self.problem, rng, x, box, max_redraws)
 
     def _bounds(self) -> tuple[np.ndarray, np.ndarray]:
         """Scaled lower and upper bounds of the variables (``±inf`` if unset)."""
-        variables = self.problem.variables
-        lower = np.full(len(variables), -np.inf)
-        upper = np.full(len(variables), np.inf)
-        for i, var in enumerate(variables):
-            lo, hi = var.bounds
-            if lo is not None:
-                lower[i] = float(be.to_numpy(lo))
-            if hi is not None:
-                upper[i] = float(be.to_numpy(hi))
-        return lower, upper
+        return variable_bounds(self.problem)
 
     def _read_x(self) -> np.ndarray:
         """Return the current scaled variable values."""
-        return np.array(
-            [float(be.to_numpy(var.value)) for var in self.problem.variables]
-        )
+        return read_values(self.problem)
 
     def _write_x(self, x: np.ndarray) -> None:
         """Write ``x`` into the variables and update the optics."""
-        for var, value in zip(self.problem.variables, x, strict=True):
-            var.update(float(value))
-        self.problem.update_optics()
+        write_values(self.problem, x)
 
     def _merit(self) -> float:
         """Return the current merit, ``sum(r ** 2)``."""
-        return float(be.to_numpy(self.problem.sum_squared()))
+        return problem_merit(self.problem)
 
 
 class _Run:
