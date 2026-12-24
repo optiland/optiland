@@ -34,7 +34,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
         optic (Optic): The optical system object.
         field (tuple): The field point (Hx, Hy) in normalised coordinates.
         wavelength (str | float | list[float]): ``'all'``, ``'primary'``, a
-            wavelength in micrometers or a list of them. Defaults to ``'all'``.
+            wavelength in micrometers or a list of them.
         num_rays (int, optional): Pupil sampling grid size. Defaults to 128.
         image_size (int, optional): Image grid size. Defaults to 128.
         strategy (str): Wavefront reference strategy. Defaults to

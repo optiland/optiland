@@ -109,7 +109,7 @@ def test_every_registry_family_prepares_owned_numeric_plots(
 def test_fft_factory_defaults_and_no_parameter_loss():
     params = normalized_parameters("FFT PSF", {"num_rays": 64})
     assert params["field"] == (0.0, 0.0)
-    assert params["wavelength"] == "all"
+    assert params["wavelength"] == "primary"
     assert params["num_rays"] == 64
     with pytest.raises(ValueError, match="Unsupported"):
         normalized_parameters("FFT PSF", {"mistyped": 1})

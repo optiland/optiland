@@ -380,6 +380,13 @@ def test_grid_is_checked_against_every_wavelength(no_grad):
     assert MMDFTPSF(lens, (0, 0), "all", **grid).image_size == int(64 * 0.4861 / 0.5876)
 
 
+def test_lateral_color_beyond_the_sampled_image_is_rejected(set_test_backend):
+    """Four rays repeat the image within the lateral color of this field."""
+    with pytest.raises(ValueError, match="Increase num_rays"):
+        FFTPSF(DoubleGauss(), (0, 0.7), [0.4, 0.5876], num_rays=4, grid_size=16)
+    FFTPSF(DoubleGauss(), (0, 0.7), [0.4, 0.5876], num_rays=32, grid_size=64)
+
+
 @pytest.mark.parametrize("options", [{}, {"oversample": 4.0}])
 def test_huygens_grid_covers_every_wavelength(no_grad, options):
     lens = DoubleGauss()
@@ -402,7 +409,7 @@ def test_huygens_grid_covers_every_wavelength(no_grad, options):
 @pytest.mark.parametrize("cls, options", ENGINES)
 def test_weights(no_grad, cls, options):
     lens = DoubleGauss()
-    default = cls(lens, (0, 0.7), **options)
+    default = cls(lens, (0, 0.7), "all", **options)
     # All weights of the lens are 1, as those of a list.
     listed = cls(lens, (0, 0.7), list(DG_WAVELENGTHS), **options)
     assert_allclose(listed.psf, default.psf)
@@ -412,7 +419,7 @@ def test_weights(no_grad, cls, options):
     assert_allclose(cls(lens, (0, 0.7), "all", **options).psf, default.psf)
 
     lens.wavelengths.wavelengths[0].weight = 0.0
-    reduced = cls(lens, (0, 0.7), **options)
+    reduced = cls(lens, (0, 0.7), "all", **options)
     pair = cls(lens, (0, 0.7), [0.5876, 0.6563], **options)
     assert_allclose(reduced.psf, pair.psf)
     assert np.max(np.abs(_np(reduced.psf) - _np(default.psf))) > 0.1
@@ -438,11 +445,13 @@ def test_planar_reference_is_rejected(set_test_backend):
 
 def test_huygens_normalization_can_be_reused(no_grad):
     lens, options = DoubleGauss(), {"num_rays": 24, "image_size": 16}
-    on_axis = HuygensPSF(lens, (0, 0), **options)
-    field = HuygensPSF(lens, (0, 0.7), **options)
+    on_axis = HuygensPSF(lens, (0, 0), "all", **options)
+    field = HuygensPSF(lens, (0, 0.7), "all", **options)
     # The mean ideal peak differs through the irradiance weights only.
     assert_allclose(on_axis.normalization, field.normalization, rtol=1e-2)
-    half = HuygensPSF(lens, (0, 0.7), normalization=2 * field.normalization, **options)
+    half = HuygensPSF(
+        lens, (0, 0.7), "all", normalization=2 * field.normalization, **options
+    )
     assert_allclose(2 * half.psf, field.psf)
 
 
@@ -451,7 +460,7 @@ def test_huygens_normalization_can_be_reused(no_grad):
 
 @pytest.mark.parametrize("cls, options", ENGINES)
 def test_base_class_results(set_test_backend, cls, options):
-    psf = cls(DoubleGauss(), (0, 0.7), **options)
+    psf = cls(DoubleGauss(), (0, 0.7), "all", **options)
     image = _np(psf.psf)
     dx, dy, unit = psf._get_pixel_pitch()
     assert unit == "µm"
