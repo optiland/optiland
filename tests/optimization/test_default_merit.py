@@ -77,6 +77,8 @@ def _dense_spot_merit(lens, reference):
 
 
 def _dense_wavefront_merit(lens, strategy, **kwargs):
+    # The mean square of the OPD samples, not OPD.rms(): with the chief ray as the
+    # reference, the residuals of the block keep the piston.
     total = 0.0
     for field, fw in zip(
         lens.fields.get_field_coords(), lens.fields.weights, strict=True
@@ -91,7 +93,9 @@ def _dense_wavefront_merit(lens, strategy, **kwargs):
                 strategy=strategy,
                 **kwargs,
             )
-            total += fw * wave.weight * float(be.to_numpy(opd.rms())) ** 2
+            data = opd.get_data(field, wave.value)
+            samples = be.to_numpy(data.opd)[be.to_numpy(data.intensity) > 0]
+            total += fw * wave.weight * np.mean(samples**2)
     return total
 
 

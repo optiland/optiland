@@ -143,7 +143,7 @@ class TestOPD:
         optic = CookeTriplet()
         opd = OPD(optic, (0, 1), 0.55)
         rms = opd.rms()
-        assert_allclose(rms, 0.9709788038168692)
+        assert_allclose(rms, 0.4197857843233916)
 
     def test_virtual_dummy_planes_preserve_wavefront(self, set_test_backend) -> None:
         """Index-matched virtual detours preserve the finite-object wavefront."""
@@ -257,7 +257,7 @@ class TestZernikeOPD:
         optic = CookeTriplet()
         zernike_opd = ZernikeOPD(optic, (0, 1), 0.55)
         rms = zernike_opd.rms()
-        assert_allclose(rms, 0.9709788038168692)
+        assert_allclose(rms, 0.4197857843233916)
 
     def test_zernike_opd_fit(self, set_test_backend):
         optic = CookeTriplet()
