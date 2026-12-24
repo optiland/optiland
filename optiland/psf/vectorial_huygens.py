@@ -27,13 +27,14 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
     incoherent sum of the squared-magnitude contributions from each component.
 
     The class inherits all geometry, coordinate, and visualisation logic from
-    ``ScalarHuygensPSF`` and only overrides ``_compute_psf`` and
-    ``_get_normalization``.
+    ``ScalarHuygensPSF`` and only overrides ``_huygens_intensity`` and
+    ``_ideal_peak``.
 
     Args:
         optic (Optic): The optical system object.
         field (tuple): The field point (Hx, Hy) in normalised coordinates.
-        wavelength (str | float): Wavelength in micrometers or ``'primary'``.
+        wavelength (str | float | list[float]): ``'all'``, ``'primary'``, a
+            wavelength in micrometers or a list of them.
         num_rays (int, optional): Pupil sampling grid size. Defaults to 128.
         image_size (int, optional): Image grid size. Defaults to 128.
         strategy (str): Wavefront reference strategy. Defaults to
@@ -47,24 +48,27 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
         **kwargs: Additional keyword arguments forwarded to ``BasePSF``.
     """
 
-    def _compute_psf(self):
-        """Compute the vectorial PSF using the Huygens-Fresnel principle.
+    def _huygens_intensity(self, wavelength_um, image):
+        """Vectorial squared Huygens-Fresnel sum of one wavelength.
 
         For each incoherent polarization state and each Cartesian component of
         the exit-pupil electric field, the Huygens-Fresnel diffraction integral
         is evaluated on the image grid.  The resulting per-component intensities
-        are summed incoherently to produce the final PSF.
+        are summed incoherently.
+
+        Args:
+            wavelength_um (float): The wavelength in micrometers.
+            image (tuple): The global coordinates of the image points in mm.
 
         Returns:
-            be.ndarray: 2D PSF array (shape: ``image_size`` × ``image_size``),
-            normalised so that a diffraction-limited system has a peak of 100.
+            be.ndarray: The unnormalised 2D intensity (shape: ``image_size`` ×
+            ``image_size``).
 
         Raises:
             ValueError: If ``E_exits`` is not populated in the wavefront data.
         """
         Hx, Hy = self.fields[0].coord
-        wavelength_um = self.wavelengths[0].value
-        wavelength_mm = self._medium_wavelength_mm()
+        wavelength_mm = self._medium_wavelength_mm(wavelength_um)
         data = self.get_data((Hx, Hy), wavelength_um)
 
         if data.E_exits is None:
@@ -79,8 +83,6 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
         Rp = data.radius
         is_valid = data.intensity > 0
 
-        image_x, image_y, image_z = self._get_image_coordinates()
-
         psf = None
         for E_exit in data.E_exits:
             for i in range(3):
@@ -88,9 +90,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
                 component_psf = self._summation_strategy.compute(
-                    image_x,
-                    image_y,
-                    image_z,
+                    *image,
                     pupil_x,
                     pupil_y,
                     pupil_z,
@@ -102,13 +102,10 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 )
                 psf = component_psf if psf is None else psf + component_psf
 
-        # Normalize the PSF
-        if self.normalization is None:
-            self.normalization = self._get_normalization()
-        return psf / self.normalization * 100.0
+        return psf
 
-    def _get_normalization(self):
-        """Compute the normalization factor for the vectorial Huygens PSF.
+    def _ideal_peak(self, wavelength_um):
+        """Compute the ideal vectorial peak of one wavelength.
 
         The normalization equals the ideal (zero-OPD) vectorial PSF value at
         the on-axis image centre, computed by running the Huygens-Fresnel
@@ -117,6 +114,9 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
         Cartesian components and all incoherent polarization states gives the
         diffraction-limited peak, which maps to a Strehl ratio of 1.0 (100%).
 
+        Args:
+            wavelength_um (float): The wavelength in micrometers.
+
         Returns:
             float | be.ndarray: The scalar normalization value.
 
@@ -124,16 +124,16 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
             ValueError: If ``E_exits`` is not populated for the reference field.
         """
         if self.fields[0].coord == (0, 0):
-            data = self.get_data((0, 0), self.wavelengths[0].value)
+            data = self.get_data((0, 0), wavelength_um)
         else:
             wf = Wavefront(
                 self.optic,
                 distribution="uniform",
                 num_rays=self.num_rays,
                 fields=[(0, 0)],
-                wavelengths=[self.wavelengths[0].value],
+                wavelengths=[wavelength_um],
             )
-            data = wf.get_data((0, 0), self.wavelengths[0].value)
+            data = wf.get_data((0, 0), wavelength_um)
 
         if data.E_exits is None:
             raise ValueError(
@@ -163,7 +163,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                     data.pupil_z,
                     amplitude,
                     pupil_opd_ideal,
-                    self._medium_wavelength_mm(),
+                    self._medium_wavelength_mm(wavelength_um),
                     data.radius,
                     data.reference_center,
                 )
