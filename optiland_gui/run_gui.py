@@ -93,7 +93,7 @@ def main() -> None:
     # imports and the window construction below report real stages to it.
     splash = StartupSplash()
     splash.report(STAGES[0], 0.02)
-    import optiland  # noqa: F401  (the slowest import; reported in two steps)
+    import optiland.optimization  # noqa: F401  (slow; reported in two steps)
 
     splash.report(STAGES[0], 0.15)
     from .main_window import MainWindow
