@@ -2626,6 +2626,55 @@ QLabel#LayoutPopoverEmpty {
     background-color: transparent;
 }
 
+/* Link editor of the lens table */
+QFrame#LinkPopover {
+    background-color: ${surface-popover};
+    border: 1px solid ${border-strong};
+}
+
+QFrame#LinkPopover QFrame#RequirementForm {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame#LinkPopover QLineEdit {
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-md};
+    color: ${text-primary};
+    min-height: 22px;
+    padding: 3px 7px;
+}
+
+QFrame#LinkPopover QLineEdit:focus {
+    border-color: ${focus-ring};
+}
+
+QFrame#LinkPopover QCheckBox {
+    background-color: transparent;
+    color: ${text-primary};
+}
+
+QLabel#LinkPreview {
+    background-color: ${surface-1};
+    border-radius: ${radius-md};
+    color: ${text-muted};
+    padding: 6px 8px;
+}
+
+QLabel#LinkPreview[status="ok"] {
+    color: ${text-primary};
+}
+
+QLabel#LinkPreview[status="error"] {
+    color: ${danger};
+}
+
+QLabel#LinkNote {
+    background-color: transparent;
+    color: ${text-secondary};
+}
+
 /* == W1.4 panels == */
 
 /* Command palette */

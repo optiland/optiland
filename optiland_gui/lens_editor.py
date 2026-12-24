@@ -66,6 +66,7 @@ from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
 from .editor_hover_presentation import EditorHoverPresentation
+from .lens_links import LensLinkCells
 from .services.surface_parameters import (
     free_descriptors,
     get_descriptor,
@@ -82,6 +83,7 @@ from .widgets.free_gauge import (
     parse_number,
     text_padding,
 )
+from .widgets.link_marker import elide_for_marker, paint_link_marker
 from .widgets.spinbox_hit_areas import protect_spinbox_editor
 
 if TYPE_CHECKING:
@@ -401,7 +403,7 @@ class SurfaceTypeWidget(QWidget):
                 lambda checked=False, t=surf_type: self.type_selected(t)
             )
 
-    def setHasVariables(self, types: list[str]) -> None:
+    def setHasVariables(self, types: list[str], links: str = "") -> None:
         """Record which non-standard parameters of this surface are free.
 
         Free values are shown by the range gauge on the value itself rather
@@ -410,11 +412,11 @@ class SurfaceTypeWidget(QWidget):
         Args:
             types: List of non-standard variable type strings registered for
                 this surface (e.g. ``["asphere_coeff", "index"]``).
+            links: What links to other parameters of this surface do.
         """
         self._free_types = list(types)
-        self.type_edit.setToolTip(
-            "Free for optimization: " + ", ".join(types) if types else ""
-        )
+        free = "Free for optimization: " + ", ".join(types) if types else ""
+        self.type_edit.setToolTip("\n".join(filter(None, (free, links))))
 
     def refresh_type_info(self):
         """Update the stop/type label while retaining the existing controls."""
@@ -488,6 +490,8 @@ class _AccentFocusDelegate(QStyledItemDelegate):
     def createEditor(
         self, parent: QWidget, option: QStyleOptionViewItem, index: QModelIndex
     ) -> QWidget | None:
+        if self.editor.links.intercept(index):
+            return None
         widget = super().createEditor(parent, option, index)
         if isinstance(widget, QAbstractSpinBox):
             protect_spinbox_editor(widget)
@@ -530,6 +534,8 @@ class _AccentFocusDelegate(QStyledItemDelegate):
             live = self._live_text(index)
             if live is not None:
                 option.text = live
+            if self.editor.links.at(index.row(), index.column()) is not None:
+                option.text = elide_for_marker(option, index.data(GAUGE_ROLE))
 
     def paint(
         self,
@@ -574,6 +580,9 @@ class _AccentFocusDelegate(QStyledItemDelegate):
                 option=option,
             )
 
+        link = self.editor.links.at(index.row(), index.column())
+        if link is not None:
+            paint_link_marker(painter, option, link, cell)
         self._paint_heat(painter, option, index)
 
         if option.state & QStyle.State_HasFocus:
@@ -616,14 +625,16 @@ class _AccentFocusDelegate(QStyledItemDelegate):
         option: QStyleOptionViewItem,
         index: QModelIndex,
     ) -> bool:
-        """Add the tolerances of a marked cell to its tooltip."""
+        """Add the link and the tolerances of a marked cell to its tooltip."""
         if event.type() == QEvent.Type.ToolTip and index.isValid():
-            heat = self.editor.row_heat(index.row())
-            if heat is not None and self.editor.cell_is_toleranced(
-                heat, index.column()
-            ):
-                own = index.data(Qt.ItemDataRole.ToolTipRole)
-                text = f"{own}\n\n{heat.tooltip()}" if own else heat.tooltip()
+            row, column = index.row(), index.column()
+            parts = [self.editor.links.tooltip(row, column)]
+            heat = self.editor.row_heat(row)
+            if heat is not None and self.editor.cell_is_toleranced(heat, column):
+                parts.append(heat.tooltip())
+            if any(parts):
+                parts.insert(0, index.data(Qt.ItemDataRole.ToolTipRole))
+                text = "\n\n".join(part for part in parts if part)
                 QToolTip.showText(event.globalPos(), text, view)
                 return True
         return super().helpEvent(event, view, option, index)
@@ -671,6 +682,7 @@ class LensEditor(QWidget):
         self.free_tracker = LiveValueTracker.for_connector(connector)
         self.free_tracker.changed.connect(self._on_live_values_changed)
         self._init_ui()
+        self.links = LensLinkCells(self)
         self.hover_presentation = EditorHoverPresentation(self)
         self.setup_table()
         self.load_data()
@@ -1121,7 +1133,7 @@ class LensEditor(QWidget):
             for vd in self.connector.get_optimization_variables()
             if vd.get("surface_number") == row and vd.get("type") not in _standard_types
         ]
-        widget.setHasVariables(extra_var_types)
+        widget.setHasVariables(extra_var_types, self.links.tooltip(row, col_idx))
 
     def _install_data_cell(self, row, col_idx, header, display_row):
         """Install the text item (and range gauge) of one data cell."""
@@ -1177,6 +1189,7 @@ class LensEditor(QWidget):
     def load_data(self):
         self._load_timer.stop()
         self._free_map = None
+        self.links.refresh()
         self._pending_table_state = self._capture_table_state()
         if not self._table_loading:
             self._table_was_enabled = self.tableWidget.isEnabled()
@@ -1306,6 +1319,7 @@ class LensEditor(QWidget):
         if error:
             self.tableWidget.setRowCount(0)
         self.tableWidget.blockSignals(False)
+        self.links.update_source()  # the current cell was restored without a signal
         self.tableWidget.setEnabled(self._table_was_enabled)
         for action, was_enabled in zip(
             self._surface_actions(), self._buttons_were_enabled, strict=True
@@ -1590,7 +1604,9 @@ class LensEditor(QWidget):
                 lambda _=False, si=surface_index: self.inspectorRequested.emit(si)
             )
             ui_col = self.tableWidget.columnAt(pos.x())
-            self._add_free_action(menu, surface_index, ui_col)
+            linked = self.links.add_actions(menu, surface_index, ui_col)
+            if not linked:
+                self._add_free_action(menu, surface_index, ui_col)
             suggested_type = self._suggested_variable_type(ui_col)
             add_var_action = menu.addAction(
                 "Add as Optimization Variable...  Ctrl+Shift+V"
@@ -1600,7 +1616,7 @@ class LensEditor(QWidget):
                     self.connector.requestAddOptimizationVariable.emit(si, st)
                 )
             )
-            if is_obj_or_img:
+            if is_obj_or_img or linked:
                 add_var_action.setEnabled(False)
 
         menu.exec(self.tableWidget.viewport().mapToGlobal(pos))

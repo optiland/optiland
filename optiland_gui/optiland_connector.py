@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from optiland.optic import Optic
+    from optiland_gui.services.link_service import LinkService
 
 __all__ = [
     "OptilandConnector",
@@ -99,6 +100,9 @@ class OptilandConnector(QObject):
         self.document.modifiedStateChanged.connect(self.modifiedStateChanged)
         self.document.surfacesRemapped.connect(self.surfacesRemapped)
         self.document.setupRemoved.connect(self._report_removed_setup)
+        self.document.linksFailed.connect(
+            lambda reason: self._toast("Edit undone", "error", sub_message=reason)
+        )
         self.calculation_jobs = CalculationJobs(self.document_state, self)
 
         self.tolerancing_lane = TolerancingLane(self.document_state, self)
@@ -124,6 +128,7 @@ class OptilandConnector(QObject):
         for signal in (
             self._optimization_service.definitionsRestored,
             self._optimization_service.variablesRemoved,
+            self._optimization_service.variablesAdded,
         ):
             signal.connect(self.optimizationVariablesChanged)
 
@@ -524,6 +529,11 @@ class OptilandConnector(QObject):
         return self._optimization_service
 
     @property
+    def link_service(self) -> LinkService:
+        """The :class:`LinkService` that edits pickups and solves."""
+        return self._surface_service.links
+
+    @property
     def analysis_runner(self) -> AnalysisRunner:
         """The :class:`AnalysisRunner` that runs and caches analyses."""
         return self._analysis_runner
@@ -603,6 +613,8 @@ class OptilandConnector(QObject):
         Args:
             var_dict: Variable descriptor dict (surface_number, type, etc.).
         """
+        if self.link_service.refuse_variable(var_dict):
+            return
         with self.gui_state_edit("Add variable"):
             self._optimization_service.add_variable(var_dict)
         self.optimizationVariablesChanged.emit()
@@ -623,6 +635,8 @@ class OptilandConnector(QObject):
 
     def set_optimization_variable(self, index: int, var_dict: dict) -> None:
         """Replace an optimization variable at *index*."""
+        if self.link_service.refuse_variable(var_dict):
+            return
         with self.gui_state_edit("Edit variable"):
             self._optimization_service.set_variable(index, var_dict)
         self.optimizationVariablesChanged.emit()

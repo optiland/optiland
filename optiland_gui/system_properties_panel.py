@@ -10,6 +10,7 @@ with a live one-line summary per page switches between the editors.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 from typing import TYPE_CHECKING
@@ -71,6 +72,7 @@ from .property_summaries import (
     wavelengths_summary,
 )
 from .services.history_service import same_state
+from .services.surface_links import LinkError
 from .theme.engine import current_theme
 from .widgets.field_map import FieldMap
 from .widgets.spectrum_strip import SpectrumStrip, wavelength_swatch
@@ -547,7 +549,9 @@ class PropertyEditorBase(QWidget):
                 if not same_state(document.capture(), old):
                     document.restore(old)
                 raise
-            document.commit(old)
+            # The document has restored the lens and told the user.
+            with contextlib.suppress(LinkError):
+                document.commit(old)
 
     @staticmethod
     def _set_invalid(widget: QWidget, reason: str | None, tip: str = "") -> None:

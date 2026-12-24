@@ -120,3 +120,16 @@ class QuickFocusSolve(BaseSolve):
         )
 
         self.optic.surfaces[-1].geometry.cs.z = z_focus
+
+    @classmethod
+    def from_dict(cls, optic, data):
+        """Create the solve from a dictionary representation.
+
+        Args:
+            optic (Optic): The optic object.
+            data (dict): The dictionary representation. The solve has no parameters.
+
+        Returns:
+            QuickFocusSolve: The solve.
+        """
+        return cls(optic)

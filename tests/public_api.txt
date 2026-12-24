@@ -3727,6 +3727,7 @@ optiland.solves.factory.SolveFactory.create_solve: staticmethod (optic, solve_ty
 optiland.solves.quick_focus.QuickFocusSolve: class(BaseSolve)
 optiland.solves.quick_focus.QuickFocusSolve.__init__: (self, optic, *args)
 optiland.solves.quick_focus.QuickFocusSolve.apply: (self)
+optiland.solves.quick_focus.QuickFocusSolve.from_dict: classmethod (cls, optic, data)
 optiland.solves.quick_focus.QuickFocusSolve.optimal_focus_distance: (self, Hx=0, Hy=0, wavelength=0.55, num_rays=5, distribution='hexapolar')
 optiland.solves.solve_manager.SolveManager: class()
 optiland.solves.solve_manager.SolveManager.__init__: (self, optic)

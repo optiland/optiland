@@ -238,6 +238,13 @@ class TestChiefRayAngleCurvatureSolve:
 
 
 class TestQuickfocusSolve:
+    def test_quick_focus_solve_survives_serialization(self, set_test_backend):
+        optic = CookeTriplet()
+        optic.solves.add("quick_focus")
+        restored = Optic.from_dict(optic.to_dict())
+        assert isinstance(restored.solves.solves[0], QuickFocusSolve)
+        assert restored.solves.solves[0].optic is restored
+
     def test_quick_focus_solve_constructor(self, set_test_backend):
         optic = CookeTriplet()
         optic.surfaces[-1].geometry.cs.z = optic.surfaces[-1].geometry.cs.z - be.array(

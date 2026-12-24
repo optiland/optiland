@@ -220,6 +220,25 @@ Opening a system or switching to **Design** displays the main editing workspace:
     toggles change the optimization variables, not the lens itself, so they are
     not part of the undo history.
 
+*   **Linked values**: A radius, thickness or conic can follow the lens instead of
+    holding a typed number. Right-click the cell in the lens editor and choose:
+
+    *   **Follow another surface…** takes the value of another surface, with a
+        scale and an offset. **Opposite sign** makes a symmetric pair of radii.
+    *   **Solve for** computes a radius from the angle of the marginal or chief
+        ray behind the surface, or a thickness from the height of that ray at the
+        next surface. A marginal ray height of 0 behind the last lens surface
+        keeps the image in focus.
+
+    The popover shows the resulting value, or why the link does not work, before
+    anything changes. A linked cell has a small teal mark (chain links for a
+    followed value, a target for a solve), and its source row is tinted while you
+    point at it or select it. Double-click the cell to edit the link; **Remove
+    link** keeps the present value. A value is either linked or free for
+    optimization, and the menu offers to replace one by the other. Links follow
+    their surfaces when you add or remove rows, and they are saved with the lens.
+    Ray solves and thickness links need a lens with a straight optical axis.
+
 *   **Optimization Panel**: Define variables, operands and the optimizer, then
     click **Run**. The Operands tab shows the merit value, the largest
     contributors and each operand's share of the merit; **Sort by %** orders
