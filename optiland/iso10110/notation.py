@@ -664,6 +664,10 @@ class ElementSpec:
     Title-block fields
     ------------------
     - *part_number*, *revision*, *drawn_by*, *approved_by*, *notes*.
+    - *general_tolerances*: the general-tolerance note printed in the title
+      block.  ``None`` keeps the built-in ISO 10110-11 note, ``""`` draws no
+      note, and any other text replaces the note as given (any number of
+      lines).
     """
 
     # ── Bulk glass codes ─────────────────────────────────────────────────
@@ -691,6 +695,12 @@ class ElementSpec:
 
     # ── Matched-pair assembly (ISO 10110-1 §5.11.3) ──────────────────────
     matched_pair: bool = False  # True → "M" marker on CT dimension
+
+    # ── General-tolerance note (title block) ─────────────────────────────
+    # None keeps the built-in ISO 10110-11 note, "" draws none, any other
+    # text replaces it.  Declared last so existing positional arguments keep
+    # their meaning.
+    general_tolerances: str | None = None
 
     # ------------------------------------------------------------------
     # Validation
