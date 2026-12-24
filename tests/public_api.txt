@@ -1628,7 +1628,7 @@ optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.to_di
 optiland.iso10110.DrawingSpec: class()
 optiland.iso10110.DrawingStyle: class() strict_dataclass [axis_label_scale, surface_label_scale, symbol_annotation_scale, dimension_scale, component_dimension_scale, table_header_scale, table_body_scale, lambda_symbol_scale, reference_note_scale, efl_annotation_scale, title_label_scale, title_value_scale, title_notes_scale, title_general_tol_scale, border_margin]
 optiland.iso10110.ElementDrawing: class()
-optiland.iso10110.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair]
+optiland.iso10110.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair, general_tolerances]
 optiland.iso10110.ISO10110Report: class()
 optiland.iso10110.LensElement: class() dataclass [surfaces, surface_indices]
 optiland.iso10110.SurfaceSpec: class() strict_dataclass [sag_tolerance, irregularity, rotationally_symmetric, test_wavelength, form_unit, centration, centration_decentration, imperfections, coating_imperfections, scratches, edge_chips, coating, r_tolerance, ca_diameter, ca_tolerance, laser_damage, wavefront_deformation, assembly_imperfections, roughness, chamfer, chamfer_angle, sharp_edge, pyramid_error, grating_type]
@@ -1656,7 +1656,7 @@ optiland.iso10110.elements.LensElement.surfaces: field
 optiland.iso10110.elements.identify_elements: (optic)
 optiland.iso10110.elements.is_air: (material)
 optiland.iso10110.identify_elements: (optic)
-optiland.iso10110.notation.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair]
+optiland.iso10110.notation.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair, general_tolerances]
 optiland.iso10110.notation.ElementSpec.approved_by: field = ''
 optiland.iso10110.notation.ElementSpec.birefringence: field = None
 optiland.iso10110.notation.ElementSpec.bubbles: field = None
@@ -1668,6 +1668,7 @@ optiland.iso10110.notation.ElementSpec.fmt_birefringence: (self)
 optiland.iso10110.notation.ElementSpec.fmt_bubbles: (self)
 optiland.iso10110.notation.ElementSpec.fmt_homogeneity: (self)
 optiland.iso10110.notation.ElementSpec.from_dict: classmethod (cls, d)
+optiland.iso10110.notation.ElementSpec.general_tolerances: field = None
 optiland.iso10110.notation.ElementSpec.homogeneity_grade: field = None
 optiland.iso10110.notation.ElementSpec.matched_pair: field = False
 optiland.iso10110.notation.ElementSpec.nh_class: field = None
