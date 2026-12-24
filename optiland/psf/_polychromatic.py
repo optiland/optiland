@@ -81,10 +81,16 @@ class PSFSpectrum:
     """
 
     def __init__(self, wavefront: Wavefront, radii: Sequence[float] | None = None):
-        self._wavefront = wavefront
+        # The PSF owns this object, so keeping a reference to it would be a cycle:
+        # its arrays would stay in memory until the garbage collector runs.
         self._optic = wavefront.optic
         self._field = wavefront.fields[0].coord
-        self._values = [point.value for point in wavefront.wavelengths]
+        self._points = wavefront.wavelengths
+        self._values = [point.value for point in self._points]
+        self._centers = [
+            wavefront.get_data(self._field, value).reference_center
+            for value in self._values
+        ]
         self._radii = [1.0] * len(self._values) if radii is None else radii
         self.reference_index = 0
         if len(self._values) > 1:
@@ -138,8 +144,9 @@ class PSFSpectrum:
         if len(self._values) == 1:
             return [1.0]
         weights = []
-        points = self._wavefront.wavelengths
-        for point, a, radius in zip(points, self.matrices, self._radii, strict=True):
+        for point, a, radius in zip(
+            self._points, self.matrices, self._radii, strict=True
+        ):
             determinant = be.abs(a[0, 0] * a[1, 1] - a[0, 1] * a[1, 0])
             weights.append(point.weight * determinant * (radius / point.value) ** 2)
         total = sum(weights)
@@ -156,11 +163,16 @@ class PSFSpectrum:
         """
         if len(self._values) == 1:
             return [(0.0, 0.0)]
-        points = [self._image_point(value) for value in self._values]
+        points = [
+            self._image_point(value, center)
+            for value, center in zip(self._values, self._centers, strict=True)
+        ]
         x0, y0 = points[self.reference_index]
         return [(x - x0, y - y0) for x, y in points]
 
-    def _image_point(self, wavelength: float) -> tuple[BEArray, BEArray]:
+    def _image_point(
+        self, wavelength: float, center: tuple[float, float, float] | None
+    ) -> tuple[BEArray, BEArray]:
         """Return where the reference sphere of a wavelength is centred.
 
         A best-fit sphere is centred at the focus of its wavelength, in front of or
@@ -174,6 +186,8 @@ class PSFSpectrum:
 
         Args:
             wavelength (float): The wavelength in micrometers.
+            center (tuple[float, float, float] | None): The sphere centre in global
+                coordinates, None for a plane.
 
         Returns:
             tuple[BEArray, BEArray]: The local x and y coordinates in mm.
@@ -182,7 +196,6 @@ class PSFSpectrum:
             ValueError: If the reference is a plane.
         """
         optic, field = self._optic, self._field
-        center = self._wavefront.get_data(field, wavelength).reference_center
         if center is None:
             raise ValueError(
                 "A polychromatic PSF needs spherical wavefront references."

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import gc
+import weakref
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -501,3 +504,19 @@ def test_torch_gradient_matches_finite_difference(cls, options, request):
     difference = (value(start + step) - value(start - step)) / (2 * step)
     # Observed: 1e-6 for the DFTs, 5e-5 for Huygens (round-off of the difference).
     assert_allclose(gradient, difference, rtol=5e-4)
+
+
+@pytest.mark.parametrize("psf_class,options", ENGINES)
+@pytest.mark.parametrize("wavelength", ["primary", "all"])
+def test_a_dropped_psf_is_freed_at_once(
+    set_test_backend, psf_class, options, wavelength
+):
+    """No reference cycle: with torch, one would keep whole gradient graphs."""
+    psf = psf_class(DoubleGauss(), (0, 0), wavelength, **options)
+    reference = weakref.ref(psf)
+    gc.disable()
+    try:
+        del psf
+        assert reference() is None
+    finally:
+        gc.enable()
