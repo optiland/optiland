@@ -245,7 +245,7 @@ class TestSampledMTFPupilShift:
 
         reference = sampled_mtf(singlet(None), (0.0, 1.0), 3.0)
         clipping = singlet(RadialAperture(r_max=5.0, r_min=0.0))
-        with pytest.warns(UserWarning, match="^MTF tangential frequency axis"):
+        with pytest.warns(UserWarning, match="^PSF/MTF tangential frequency axis"):
             values = sampled_mtf(clipping, (0.0, 1.0), 3.0)
         assert_allclose(values, reference, atol=5e-3)
 

@@ -1,4 +1,4 @@
-"""FFT MTF frequency axis with clipped or non-finite edge rays (issue #1339)."""
+"""FFT MTF and PSF calibration with clipped or non-finite edge rays (issue #1339)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ import optiland.backend as be
 from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
-from optiland.psf._fft_sampling import pupil_frequency_steps
+from optiland.psf import FFTPSF, MMDFTPSF
+from optiland.psf._fft_sampling import pupil_direction_matrix, pupil_frequency_steps
 from optiland.samples.objectives import CookeTriplet
 from tests.utils import assert_allclose
 
@@ -84,14 +85,19 @@ def _poison(
     return optic
 
 
-def _mtf_and_warnings(optic):
-    """FFTMTF at the 10 degree field and its frequency-axis warning messages."""
+def _messages_of(function):
+    """Result of a function and its frequency-axis warning messages."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        mtf = FFTMTF(optic, fields=[(0.0, 1.0)])
+        result = function()
     caught = [w for w in caught if "frequency axis" in str(w.message)]
     assert all(w.category is UserWarning for w in caught)
-    return mtf, [str(w.message) for w in caught]
+    return result, [str(w.message) for w in caught]
+
+
+def _mtf_and_warnings(optic):
+    """FFTMTF at the 10 degree field and its frequency-axis warning messages."""
+    return _messages_of(lambda: FFTMTF(optic, fields=[(0.0, 1.0)]))
 
 
 def _assert_fractions(messages, **expected):
@@ -301,12 +307,51 @@ def test_position_only_nan_edge_ray_is_left_out(set_test_backend):
     assert_allclose(steps_pos[0], steps_all[0], rtol=1e-12, atol=0)
 
 
-def test_psf_calibration_does_not_retrace(set_test_backend):
-    """Only the MTF retraces: the default, which the PSFs use, is unchanged."""
-    optic = _singlet(5.0)  # the +Y edge ray is clipped but finite
-    d = _directions(optic)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        steps = pupil_frequency_steps(optic, (0.0, 1.0), WAVELENGTH, 64)
-    assert_allclose(steps[0], _step(d[1] - d[2], 64), rtol=1e-9, atol=0)
-    assert_allclose(steps[1], _step(d[3] - d[4], 64), rtol=1e-9, atol=0)
+@pytest.mark.parametrize("psf_class", [FFTPSF, MMDFTPSF])
+@pytest.mark.parametrize(
+    "lens,fractions",
+    [
+        (lambda: _singlet(5.0), {"tangential": 0.9}),
+        (lambda: _singlet(4.5), {"tangential": 0.8, "sagittal": 0.9}),
+        (lambda: _poison(_singlet(), [1]), {"tangential": 0.95}),
+    ],
+    ids=["one-clipped", "all-clipped", "one-nan"],
+)
+def test_psf_has_the_calibration_of_the_mtf(
+    set_test_backend, psf_class, lens, fractions
+):
+    """The PSF pitch follows the MTF steps, with one warning for each axis."""
+    n, size = 64, 128
+    mtf, _ = _messages_of(
+        lambda: FFTMTF(lens(), fields=[(0.0, 1.0)], num_rays=n, grid_size=size)
+    )
+    tangential, sagittal = (float(step) for step in mtf._frequency_steps[0])
+
+    def build_and_measure():
+        grid = "grid_size" if psf_class is FFTPSF else "image_size"
+        psf = psf_class(lens(), (0.0, 1.0), WAVELENGTH, num_rays=n, **{grid: size})
+        return psf, [psf._get_psf_units(psf.psf) for _ in range(2)][1]
+
+    (psf, extent), messages = _messages_of(build_and_measure)
+    _assert_fractions(messages, **fractions)
+    assert np.isfinite(be.to_numpy(psf.psf)).all()
+    if psf_class is FFTPSF:
+        expected = (1e3 / sagittal, 1e3 / tangential)
+    else:  # square pixels, set by the larger step
+        expected = (1e3 / max(tangential, sagittal),) * 2
+    assert_allclose(extent, expected, rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("r_max", [5.0, 4.5])
+def test_direction_matrix_has_the_frequency_steps(set_test_backend, r_max):
+    """On a flat image, its columns are the steps, also for replaced pairs."""
+    optic = _singlet(r_max)
+    (tangential, sagittal), _ = _messages_of(
+        lambda: pupil_frequency_steps(optic, (0.0, 1.0), WAVELENGTH, 3)
+    )
+    matrix, messages = _messages_of(
+        lambda: pupil_direction_matrix(optic, (0.0, 1.0), WAVELENGTH)
+    )
+    assert messages == []  # the steps already give the warnings
+    norms = np.linalg.norm(be.to_numpy(matrix), axis=0) / (WAVELENGTH * 1e-3)
+    assert_allclose(norms, [float(sagittal), float(tangential)], rtol=1e-9, atol=0)
