@@ -1272,6 +1272,144 @@ class TestTitleBlock:
 
 
 # ---------------------------------------------------------------------------
+# ElementSpec.general_tolerances — caller-supplied general-tolerance note
+# ---------------------------------------------------------------------------
+
+class TestGeneralToleranceNote:
+    """The title-block general-tolerance note: default, omitted, custom."""
+
+    @staticmethod
+    def _mpl_texts(spec):
+        """Render *spec* with Matplotlib and return every text on the sheet."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        from optiland.iso10110 import ISO10110Report
+
+        report = ISO10110Report(spec)
+        report.generate()
+        fig = report.drawings[0]._mpl_figure()
+        texts = [t.get_text() for ax in fig.axes for t in ax.texts]
+        plt.close(fig)
+        return texts
+
+    @staticmethod
+    def _dxf_texts(spec, tmp_path):
+        """Render *spec* to DXF and return its TEXT entities."""
+        pytest.importorskip("ezdxf")
+        import ezdxf
+
+        from optiland.iso10110 import ISO10110Report
+
+        ISO10110Report(spec).save_dxf(tmp_path)
+        doc = ezdxf.readfile(str(list(tmp_path.glob("*.dxf"))[0]))
+        return list(doc.modelspace().query("TEXT"))
+
+    def test_default_note_unchanged(self, tmp_path):
+        """With the field unset, today's built-in two-line note is drawn."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        notes = [
+            t for t in self._mpl_texts(spec) if t.startswith("GENERAL TOL")
+        ]
+        assert len(notes) == 1
+        header, values = notes[0].split("\n")
+        assert header == "GENERAL TOL. PER ISO 10110-11"
+        assert values.startswith("Ø±") and "CT±" in values
+
+        lines = [
+            e.dxf.text
+            for e in self._dxf_texts(spec, tmp_path)
+            if e.dxf.text.startswith("GENERAL TOL") or e.dxf.text.startswith("Ø±")
+        ]
+        assert lines == [header, values]
+
+    def test_empty_string_omits_note(self, tmp_path):
+        """An empty string draws no general-tolerance note at all."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, general_tolerances="")
+        assert not [t for t in self._mpl_texts(spec) if t.startswith("GENERAL TOL")]
+        dxf_texts = [e.dxf.text for e in self._dxf_texts(spec, tmp_path)]
+        assert not [t for t in dxf_texts if t.startswith("GENERAL TOL")]
+
+    def test_custom_single_line_note(self, tmp_path):
+        """Custom text replaces the note verbatim on both output paths."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, general_tolerances="GENERAL TOL. PER ISO 2768-mK")
+        texts = self._mpl_texts(spec)
+        assert texts.count("GENERAL TOL. PER ISO 2768-mK") == 1
+        assert not [t for t in texts if t.startswith("GENERAL TOL. PER ISO 10110")]
+
+        entities = self._dxf_texts(spec, tmp_path)
+        assert [e.dxf.text for e in entities].count(
+            "GENERAL TOL. PER ISO 2768-mK"
+        ) == 1
+
+    def test_custom_multi_line_note(self, tmp_path):
+        """A three-line note is one text block in Matplotlib, three in DXF."""
+        from optiland.iso10110 import DrawingSpec
+
+        note = "GENERAL TOL. PER ISO 2768-mK\nTOL. TABLE 2\nsee dwg 7"
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, general_tolerances=note)
+        assert note in self._mpl_texts(spec)
+
+        entities = [
+            e
+            for e in self._dxf_texts(spec, tmp_path)
+            if e.dxf.text in note.split("\n")
+        ]
+        assert [e.dxf.text for e in entities] == note.split("\n")
+        ys = [e.dxf.insert[1] for e in entities]
+        assert ys[0] - ys[1] == pytest.approx(2.4, abs=0.01)
+        assert ys[1] - ys[2] == pytest.approx(2.4, abs=0.01)
+
+    def test_set_title_accepts_general_tolerances(self):
+        """set_title() takes the field and keeps the quality specs."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, nh_class="NH40")
+        spec.set_title(0, general_tolerances="")
+        es = spec.get_element_spec(0)
+        assert es.general_tolerances == ""
+        assert es.nh_class == "NH40"
+
+    def test_yaml_roundtrip(self):
+        """The field survives save_yaml/load_yaml, empty string included."""
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_singlet()
+        spec = DrawingSpec(lens)
+        spec.set_element(0, general_tolerances="")
+        spec.set_title(1, general_tolerances="GENERAL TOL. PER ISO 2768-mK")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            yaml_path = Path(tmp) / "general_tol.yaml"
+            spec.save_yaml(yaml_path)
+            spec2 = DrawingSpec.load_yaml(yaml_path, lens)
+
+        assert spec2.get_element_spec(0).general_tolerances == ""
+        assert (
+            spec2.get_element_spec(1).general_tolerances
+            == "GENERAL TOL. PER ISO 2768-mK"
+        )
+
+    def test_non_string_raises(self):
+        """A non-string value fails validation at construction."""
+        from optiland.iso10110 import ElementSpec
+
+        with pytest.raises(ValueError, match="general_tolerances"):
+            ElementSpec(general_tolerances=3)
+
+
+# ---------------------------------------------------------------------------
 # YAML spec file from docs/examples — load and render
 # ---------------------------------------------------------------------------
 
