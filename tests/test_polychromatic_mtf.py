@@ -355,6 +355,36 @@ def test_geometric_mtf_matches_a_direct_ray_sum(no_grad, scale):
     assert_allclose(mtf.cutoff_freq, 1 / (0.48e-3 * fno))
 
 
+class _LongPassPlate(AbsorbingGlass):
+    """A plate that lets no light through below ``edge`` (in micrometers)."""
+
+    def __init__(self, edge):
+        super().__init__(1.5)
+        self.edge = edge
+
+    def _calculate_k(self, wavelength, **kwargs):
+        return be.where(be.as_array_1d(wavelength) < self.edge, 1.0, 0.0)
+
+
+@pytest.mark.parametrize("scale", [True, False])
+def test_geometric_mtf_of_wavelengths_without_light(no_grad, scale):
+    """A blocked wavelength does not count, and without any light the MTF is 0."""
+    options = {"num_rays": 24, "num_points": 32, "max_freq": 100, "scale": scale}
+
+    def curves(edge, wavelength):
+        lens = _ideal_lens(absorbing=False)
+        lens.surfaces[1].material_post = _LongPassPlate(edge)
+        mtf = GeometricMTF(lens, [(0, 0)], wavelength, **options)
+        return [_np(curve) for curve in mtf.mtf[0]]
+
+    for curve, expected in zip(
+        curves(0.5, [0.45, 0.65]), curves(0.5, 0.65), strict=True
+    ):
+        assert_allclose(curve, expected, atol=1e-6)
+    for curve in curves(1.0, [0.45, 0.65]):
+        assert_allclose(curve, np.zeros(32), atol=0)
+
+
 # --- agreement of the engines and with OpticStudio --------------------------
 
 
