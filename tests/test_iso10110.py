@@ -1271,6 +1271,143 @@ class TestTitleBlock:
         assert "632.8" in combined
 
 
+def _fast_biconvex():
+    """Biconvex singlet whose surface sag exceeds the aperture-bracket length."""
+    from optiland.optic import Optic
+
+    lens = Optic()
+    lens.add_surface(index=0, thickness=float("inf"))
+    lens.add_surface(index=1, thickness=3.0, radius=10.0, material="N-BK7",
+                     is_stop=True)
+    lens.add_surface(index=2, thickness=40.0, radius=-10.0)
+    lens.add_surface(index=3)
+    lens.set_aperture(aperture_type="EPD", value=4.0)
+    lens.set_field_type(field_type="angle")
+    lens.add_field(y=0)
+    lens.add_wavelength(value=0.5876)
+    lens.update_paraxial()
+    return lens
+
+
+# ---------------------------------------------------------------------------
+# Label placement — cement and Øe labels must clear the lens outline
+# ---------------------------------------------------------------------------
+
+class TestLabelPlacement:
+    """Cement surface labels and Øe labels are drawn outside the lens."""
+
+    @staticmethod
+    def _mpl_renderer(spec):
+        from optiland.iso10110._mpl_renderer import _MatplotlibRenderer
+        from optiland.iso10110.drawing import _paper_wh
+
+        pw, ph = _paper_wh("A4", "portrait")
+        renderer = _MatplotlibRenderer(
+            spec.elements[0], spec, 0, 1, pw, ph, 0.0, None
+        )
+        return renderer, renderer.render()
+
+    @staticmethod
+    def _dxf_renderer(spec):
+        ezdxf = pytest.importorskip("ezdxf")
+        from optiland.iso10110._dxf_renderer import _DxfRenderer
+
+        doc = ezdxf.new("R2010", units=4)
+        renderer = _DxfRenderer(
+            spec.elements[0], spec, 0, 1, 210.0, 297.0, 0.0, None
+        )
+        renderer.render(doc)
+        return renderer, doc
+
+    def test_cement_label_below_lower_edge(self):
+        """The cement label hangs below the lower lens edge, not on the axis."""
+        import matplotlib.pyplot as plt
+
+        from optiland.iso10110 import DrawingSpec
+        from optiland.iso10110._geometry import _surf_z
+
+        spec = DrawingSpec(_make_cemented_doublet())
+        renderer, fig = self._mpl_renderer(spec)
+        geo = renderer._geo
+        rim_x, rim_y = geo.rim_at(1, -1.0, geo.sa_max)
+        axis_y = geo.pt(_surf_z(spec.elements[0].surfaces[1]), 0)[1]
+
+        labels = [t for ax in fig.axes for t in ax.texts if t.get_text() == "S2"]
+        plt.close(fig)
+        assert len(labels) == 1
+        x, y = (float(v) for v in labels[0].get_position())
+        assert x == pytest.approx(float(rim_x), abs=0.01)
+        assert y == pytest.approx(float(rim_y) - 1.0, abs=0.01)
+        assert y < float(axis_y), "cement label is still drawn inside the lens"
+
+    def test_cement_label_below_lower_edge_dxf(self):
+        """The DXF cement label is placed below the lower lens edge too."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_cemented_doublet())
+        renderer, doc = self._dxf_renderer(spec)
+        geo = renderer._geo
+        rim_x, rim_y = geo.rim_at(1, -1.0, geo.sa_max)
+
+        labels = [e for e in doc.modelspace().query("TEXT") if e.dxf.text == "S2"]
+        assert len(labels) == 1
+        x, y = labels[0].dxf.insert[0], labels[0].dxf.insert[1]
+        assert x == pytest.approx(float(rim_x), abs=0.01)
+        assert y == pytest.approx(float(rim_y) - 1.0, abs=0.01)
+
+    def test_oe_labels_start_beyond_the_vertex(self):
+        """Øe labels start outside the vertex on a strongly convex surface."""
+        import matplotlib.pyplot as plt
+
+        from optiland.iso10110 import DrawingSpec
+        from optiland.iso10110._geometry import _surf_z
+
+        spec = DrawingSpec(_fast_biconvex())
+        renderer, fig = self._mpl_renderer(spec)
+        geo = renderer._geo
+        surfs = spec.elements[0].surfaces
+        front_vertex = float(geo.pt(_surf_z(surfs[0]), 0)[0])
+        rear_vertex = float(geo.pt(_surf_z(surfs[-1]), 0)[0])
+
+        labels = [
+            (t.get_text(), float(t.get_position()[0]), t.get_ha())
+            for ax in fig.axes
+            for t in ax.texts
+            if t.get_text().startswith("Øₑ") and t.get_position()[1] > 150
+        ]
+        plt.close(fig)
+        front = [x for _, x, ha in labels if ha == "right"]
+        rear = [x for _, x, ha in labels if ha == "left"]
+        assert len(front) == 1 and len(rear) == 1
+        # front label ends left of the front vertex, rear label starts right
+        assert front[0] <= front_vertex - 1.0 + 1e-6
+        assert rear[0] >= rear_vertex + 1.0 - 1e-6
+
+    def test_oe_labels_start_beyond_the_vertex_dxf(self):
+        """The DXF Øe labels clear the vertex on both outer surfaces."""
+        from optiland.iso10110 import DrawingSpec
+        from optiland.iso10110._geometry import _surf_z
+
+        spec = DrawingSpec(_fast_biconvex())
+        renderer, doc = self._dxf_renderer(spec)
+        geo = renderer._geo
+        surfs = spec.elements[0].surfaces
+        front_vertex = float(geo.pt(_surf_z(surfs[0]), 0)[0])
+        rear_vertex = float(geo.pt(_surf_z(surfs[-1]), 0)[0])
+
+        labels = [
+            e
+            for e in doc.modelspace().query("TEXT")
+            if e.dxf.text.startswith("Øₑ") and e.dxf.insert[1] > 150
+        ]
+        # halign 2 = right (front surface), 0 = left (rear surface)
+        front = [e.dxf.insert[0] for e in labels if e.dxf.halign == 2]
+        rear = [e.dxf.insert[0] for e in labels if e.dxf.halign == 0]
+        assert len(front) == 1 and len(rear) == 1
+        assert front[0] <= front_vertex - 1.0 + 1e-6
+        assert rear[0] >= rear_vertex + 1.0 - 1e-6
+
+
 # ---------------------------------------------------------------------------
 # ElementSpec.general_tolerances — caller-supplied general-tolerance note
 # ---------------------------------------------------------------------------
