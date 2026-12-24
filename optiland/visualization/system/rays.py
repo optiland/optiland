@@ -10,10 +10,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-import vtk
 
 import optiland.backend as be
 from optiland.utils import resolve_fields, resolve_wavelengths
+from optiland.visualization import _vtk as vtk
 from optiland.visualization.coloring.rays import RayBundleRef, TracedRays
 from optiland.visualization.system.ray_bundle import RayBundle
 from optiland.visualization.system.ray_path import (

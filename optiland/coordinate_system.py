@@ -18,7 +18,6 @@ from scipy.spatial.transform import Rotation as R
 
 import optiland.backend as be
 from optiland._host_values import host
-from optiland.rays import RealRays
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -396,3 +395,8 @@ def transform(x, y, z, surface, is_global=True):
         surface.geometry.globalize(points)
 
     return points.x, points.y, points.z
+
+
+# Last, because the import of the rays reaches the geometries, which import
+# CoordinateSystem from this module.
+from optiland.rays import RealRays  # noqa: E402
