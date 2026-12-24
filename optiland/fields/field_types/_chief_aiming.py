@@ -17,12 +17,8 @@ from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland import _epoch
+from optiland.backend._torch import loaded_torch
 from optiland.utils import machine_eps
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
 
 if TYPE_CHECKING:
     from optiland._types import BEArray
@@ -116,6 +112,7 @@ def aim_chief_rays(
             initial_guess=guess,
         )
 
+    torch = loaded_torch()
     token = _aiming_trial_chief.set(True)
     try:
         if be.get_backend() != "torch" or not torch.is_grad_enabled():
