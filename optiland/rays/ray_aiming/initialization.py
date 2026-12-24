@@ -310,7 +310,9 @@ class RealReferenceStrategy(StopSizeStrategy):
                 obj_z = to_float(self.optic.object_surface.geometry.cs.z)
                 dz = EPL - obj_z
                 mag = float(be.sqrt(be.array(ex**2 + ey**2 + dz**2)))
-                x0, y0, z0 = be.array([0.0]), be.array([0.0]), be.array([obj_z])
+                # The launch z keeps the object distance in the graph.
+                z0 = be.reshape(self.optic.object_surface.geometry.cs.z, (1,))
+                x0, y0 = be.array([0.0]), be.array([0.0])
                 L0 = be.array([ex / mag])
                 M0 = be.array([ey / mag])
                 N0 = be.array([dz / mag])

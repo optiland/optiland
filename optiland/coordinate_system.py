@@ -289,7 +289,9 @@ class CoordinateSystem:
         Returns:
             A tuple containing the effective translation and rotation matrix
         """
-        translation = be.array([self.x.item(), self.y.item(), self.z.item()])
+        translation = be.stack(
+            [be.reshape(be.array(c), ()) for c in (self.x, self.y, self.z)]
+        )
         if self.reference_cs is None:
             # No reference coordinate system, return the local transform
             return translation, self.get_rotation_matrix()
