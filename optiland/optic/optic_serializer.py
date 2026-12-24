@@ -26,6 +26,37 @@ from optiland.wavelength import WavelengthGroup
 if TYPE_CHECKING:
     from optiland.optic.optic import Optic
 
+_FORMAT_VERSION = 1.0
+
+
+def _check_format_version(version: object) -> None:
+    """Raise an error if this Optiland can not read lens data of a version.
+
+    A higher minor version is accepted, because only a change of the major
+    version may break older readers.
+
+    Args:
+        version: The ``"version"`` entry of the lens data.
+
+    Raises:
+        ValueError: If the version is not a number, or if its major version is
+            higher than the supported one.
+
+    """
+    # bool is a subclass of int, and NaN compares false with every number.
+    is_number = isinstance(version, int | float) and not isinstance(version, bool)
+    if not is_number or version != version:
+        raise ValueError(
+            f"The format version of the lens data must be a number, such as "
+            f"{_FORMAT_VERSION}, but it is {version!r}."
+        )
+    if version >= int(_FORMAT_VERSION) + 1:
+        raise ValueError(
+            f"The lens data has format version {version}, but this version of "
+            f"Optiland supports format version {_FORMAT_VERSION}. Upgrade Optiland "
+            "to load it."
+        )
+
 
 class OpticSerializer:
     """Handles serialization and deserialization of Optic instances."""
@@ -50,7 +81,7 @@ class OpticSerializer:
                 stacklevel=3,
             )
         data = {
-            "version": 1.0,
+            "version": _FORMAT_VERSION,
             "name": optic.name,
             "aperture": optic.aperture.to_dict() if optic.aperture else None,
             "fields": optic.fields.to_dict(),
@@ -85,8 +116,15 @@ class OpticSerializer:
         Returns:
             The optical system.
 
+        Raises:
+            ValueError: If the data has a newer major format version than this
+                version of Optiland supports, or a version that is not a number.
+
         """
         from optiland.optic.optic import Optic
+
+        # Files without the entry predate it and use the first format.
+        _check_format_version(data.get("version", 1.0))
 
         optic = Optic()
         optic.name = data.get("name")

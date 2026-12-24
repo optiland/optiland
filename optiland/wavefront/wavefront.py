@@ -48,7 +48,9 @@ class Wavefront:
             Defaults to "chief_ray".
         remove_tilt (bool): If True, removes tilt and piston from the OPD data.
             Defaults to False.
-        **kwargs: Additional keyword arguments passed to the strategy.
+        **kwargs: Additional keyword arguments passed to the strategy:
+            `robust_trim_std` for "centroid" and "best_fit". Any other name is
+            ignored with a `UserWarning`.
 
     Attributes:
         data (dict): A dictionary containing the computed `WavefrontData` for
