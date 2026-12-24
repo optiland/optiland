@@ -70,7 +70,7 @@ class ScalarFFTPSF(BasePSF):
         wavelength (str | float | list[float]): 'all' (the wavelengths and
             weights of the optic), 'primary', a value in micrometers, or a list
             of values with equal weights. Several wavelengths give the
-            polychromatic PSF, see `BasePSF`. Defaults to 'all'.
+            polychromatic PSF, see `BasePSF`.
         num_rays (int, optional): The number of rays used to sample the pupil
             plane along one dimension. The pupil will be a grid of
             `num_rays` x `num_rays`. Defaults to 128.
@@ -102,7 +102,7 @@ class ScalarFFTPSF(BasePSF):
         self,
         optic,
         field,
-        wavelength: str | float | list[float] = "all",
+        wavelength: str | float | list[float],
         num_rays=128,
         grid_size=None,
         strategy="chief_ray",
@@ -120,8 +120,7 @@ class ScalarFFTPSF(BasePSF):
             field (tuple): Field point (e.g. ``(Hx, Hy)``) at which to compute
                 the PSF.
             wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
-                a wavelength in micrometers or a list of them. Defaults to
-                ``'all'``.
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128. Must be at least 32 when ``grid_size`` is
                 omitted.
@@ -406,7 +405,7 @@ class FFTPSF:
         optic (Optic): The optical system object.
         field (tuple): The field point.
         wavelength (str | float | list[float]): 'all', 'primary', a wavelength
-            in micrometers or a list of them. Defaults to 'all'.
+            in micrometers or a list of them.
         num_rays (int, optional): The number of rays to trace. Defaults to 128.
         grid_size (int, optional): The FFT grid size. Defaults to None.
         strategy (str): The wavefront calculation strategy. Defaults to "chief_ray".
@@ -418,7 +417,7 @@ class FFTPSF:
         cls,
         optic,
         field,
-        wavelength: str | float | list[float] = "all",
+        wavelength: str | float | list[float],
         num_rays=128,
         grid_size=None,
         strategy="chief_ray",
@@ -431,8 +430,7 @@ class FFTPSF:
             optic (Optic): The optical system.
             field (tuple): Field point at which to compute the PSF.
             wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
-                a wavelength in micrometers or a list of them. Defaults to
-                ``'all'``.
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128.
             grid_size (int, optional): FFT grid size. Defaults to None.

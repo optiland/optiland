@@ -34,7 +34,7 @@ class MMDFTPSF(BasePSF):
         wavelength (str | float | list[float]): 'all' (the wavelengths and
             weights of the optic), 'primary', a value in micrometers, or a list
             of values with equal weights. Several wavelengths give the
-            polychromatic PSF, see `BasePSF`. Defaults to 'all'.
+            polychromatic PSF, see `BasePSF`.
         num_rays (int, optional): The number of rays used to sample the pupil
             plane along one dimension. The pupil will be a grid of
             `num_rays` x `num_rays`. Defaults to 128.
@@ -69,7 +69,7 @@ class MMDFTPSF(BasePSF):
         self,
         optic,
         field,
-        wavelength: str | float | list[float] = "all",
+        wavelength: str | float | list[float],
         num_rays=128,
         image_size=None,
         pixel_pitch=None,
@@ -88,8 +88,7 @@ class MMDFTPSF(BasePSF):
             field (tuple): Field point (e.g. ``(Hx, Hy)``) at which to compute
                 the PSF.
             wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
-                a wavelength in micrometers or a list of them. Defaults to
-                ``'all'``.
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128. Must be at least 32 when both image parameters
                 are omitted.

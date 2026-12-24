@@ -79,7 +79,7 @@ class ScalarHuygensPSF(BasePSF):
         wavelength (str | float | list[float]): 'all' (the wavelengths and
             weights of the optic), 'primary', a value in micrometers, or a list
             of values with equal weights. Several wavelengths give the
-            polychromatic PSF, see `BasePSF`. Defaults to 'all'.
+            polychromatic PSF, see `BasePSF`.
         num_rays (int, optional): The number of rays used to sample the pupil
             plane along one dimension. The pupil will be a grid of
             `num_rays` x `num_rays`. Defaults to 128.
@@ -114,7 +114,7 @@ class ScalarHuygensPSF(BasePSF):
         self,
         optic,
         field,
-        wavelength: str | float | list[float] = "all",
+        wavelength: str | float | list[float],
         num_rays=128,
         image_size=128,
         strategy="chief_ray",
@@ -134,8 +134,7 @@ class ScalarHuygensPSF(BasePSF):
             field (tuple): Field point (e.g. ``(Hx, Hy)``) at which to compute
                 the PSF.
             wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
-                a wavelength in micrometers or a list of them. Defaults to
-                ``'all'``.
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128.
             image_size (int, optional): Side length of the square image grid
@@ -512,7 +511,7 @@ class HuygensPSF:
         optic (Optic): The optical system object.
         field (tuple): The field point.
         wavelength (str | float | list[float]): 'all', 'primary', a wavelength
-            in micrometers or a list of them. Defaults to 'all'.
+            in micrometers or a list of them.
         num_rays (int, optional): The number of rays to trace. Defaults to 128.
         image_size (int, optional): The size of the image grid. Defaults to 128.
         strategy (str): The wavefront calculation strategy. Defaults to
@@ -528,7 +527,7 @@ class HuygensPSF:
         cls,
         optic,
         field,
-        wavelength: str | float | list[float] = "all",
+        wavelength: str | float | list[float],
         num_rays=128,
         image_size=128,
         strategy="chief_ray",
@@ -544,8 +543,7 @@ class HuygensPSF:
             optic (Optic): The optical system.
             field (tuple): Field point at which to compute the PSF.
             wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
-                a wavelength in micrometers or a list of them. Defaults to
-                ``'all'``.
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128.
             image_size (int, optional): Image grid side length in pixels.
