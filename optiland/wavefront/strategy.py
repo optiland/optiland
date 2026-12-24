@@ -20,6 +20,7 @@ from ..fields.field_types import (
     ParaxialImageHeightField,
     RealImageHeightField,
 )
+from ._strategy_options import warn_unknown_options
 from .reference_geometry import (
     PlanarReference,
     ReferenceGeometry,
@@ -807,6 +808,8 @@ def create_strategy(
         optic (Optic): The optical system.
         distribution (Distribution): The pupil sampling distribution.
         reference_type (str): "sphere" or "plane".
+        **kwargs: Options of the strategy: `robust_trim_std` for "centroid" and
+            "best_fit". Any other name is ignored with a `UserWarning`.
 
     Returns:
         ReferenceStrategy: An instance of the requested strategy.
@@ -817,6 +820,8 @@ def create_strategy(
     strategy_class = STRATEGIES.get(strategy_name)
 
     if strategy_class:
+        if kwargs:
+            warn_unknown_options(strategy_name, strategy_class, kwargs)
         return strategy_class(
             optic, distribution, reference_type=reference_type, **kwargs
         )
