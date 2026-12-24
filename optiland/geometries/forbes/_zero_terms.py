@@ -50,6 +50,8 @@ import functools
 import numpy as np
 
 from optiland.geometries._derivatives import (
+    KEEP,
+    REVERSE,
     can_carry_derivative,
     derivative_requested,
     reverse_mode_only,
@@ -61,10 +63,6 @@ try:
     import torch
 except (ImportError, ModuleNotFoundError):
     torch = None
-
-# The paths of ``ZeroTerms.mode``.
-REVERSE = "reverse"
-KEEP = "keep"
 
 
 class _Family:

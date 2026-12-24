@@ -33,16 +33,11 @@ from typing import Any, NamedTuple
 
 import optiland.backend as be
 from optiland import _trace_probe
+from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries._derivatives import requires_grad_in, reverse_mode_only
 from optiland.geometries.standard import StandardGeometry
 from optiland.utils import machine_eps
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
-
 
 # Conservative multiplier applied to the machine epsilon when building the
 # scale-aware floor for the Newton denominator ``dF/dt``. Large enough to stay
@@ -950,7 +945,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             state.nz_singular,
             state.near_singular,
         )
-        counts = torch.stack([mask.sum() for mask in masks]).tolist()
+        counts = loaded_torch().stack([mask.sum() for mask in masks]).tolist()
         n_nonfinite, n_nonconverged, n_nz, n_tangent = counts
         n_rejected = n_nonfinite + n_nonconverged + n_nz + n_tangent
         if n_rejected == 0:
@@ -1088,6 +1083,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             be.ndarray: An array of propagation distances 't' from each ray's
             current position to its intersection point with the geometry.
         """
+        torch = loaded_torch()
         use_torch_diff = (
             torch is not None
             and be.get_backend() == "torch"
