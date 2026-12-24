@@ -65,18 +65,24 @@ class VectorialFFTPSF(ScalarFFTPSF):
 
         return pupils
 
-    def _get_normalization(self):
-        """Calculates the normalization factor for the PSF.
+    def _ideal_peak(self, pupils):
+        """Peak of the unaberrated PSF of one wavelength.
 
-        The normalization factor scales the PSF such that a diffraction-limited
+        It scales the PSF such that a diffraction-limited
         system with the same aperture and amplitude distribution has a peak of 100.
 
         For each pupil component P_i, the ideal (unaberrated) FFT peak is
         sum(|P_i|). Summing the squares of these ideal peaks across all pupils
         gives the diffraction-limited PSF peak, which is used as the
         normalization factor.
+
+        Args:
+            pupils (list[be.ndarray]): The pupil components of the wavelength.
+
+        Returns:
+            float: The peak.
         """
         norm = 0.0
-        for pupil in self.pupils:
+        for pupil in pupils:
             norm = norm + be.sum(be.abs(pupil)) ** 2
         return norm

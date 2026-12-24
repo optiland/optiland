@@ -111,6 +111,71 @@ def pupil_direction_matrix(
     )
 
 
+def image_field(
+    pupil: BEArray, A: BEArray, wavelength: float, x: BEArray, y: BEArray
+) -> BEArray:
+    """Evaluate the scalar image field on a rectangular grid by matrix DFTs.
+
+    In the Fraunhofer approximation the image field at offset
+    ``r = (x, y)`` from the chief ray is
+    ``G(r) = sum_p g(p) exp(i k r . (A p))``, where ``g`` is the pupil
+    field at normalized pupil coordinates ``p = (Px, Py)``,
+    ``k = 2 pi / wavelength`` and ``A`` maps ``p`` to the image-space
+    direction cosines times the index (see `pupil_direction_matrix`).
+
+    When ``A`` is diagonal (fields on the x or y axis of a rotationally
+    symmetric system), the sum separates into the matrix triple-product
+    ``G = L g R``. Otherwise the off-diagonal terms couple the axes, and
+    the field is evaluated one image row at a time, which costs about
+    ``len(y)`` times more. The separable form is used whenever the
+    phase from the off-diagonal terms stays below 1e-6 rad over the grid.
+
+    Args:
+        pupil (BEArray): The complex pupil field on a square grid that spans
+            -1 to 1; rows are pupil Y and columns pupil X.
+        A (BEArray): The 2x2 matrix from `pupil_direction_matrix`.
+        wavelength (float): The wavelength in micrometers.
+        x (BEArray): The x offsets of the image columns from the chief ray,
+            in mm.
+        y (BEArray): The y offsets of the image rows, in mm.
+
+    Returns:
+        BEArray: The complex image field, shape ``(len(y), len(x))``.
+    """
+    k = 2 * be.pi / (wavelength * 1e-3)  # 1/mm
+    pupil_coordinates = be.linspace(-1, 1, pupil.shape[0])
+
+    # right[px, x] = exp(i k A_xx Px x),  left[y, py] = exp(i k A_yy Py y)
+    right_kernel = be.to_complex(
+        be.exp(1j * k * A[0, 0] * be.outer(pupil_coordinates, x))
+    )
+
+    r_max = max(float(be.to_numpy(be.max(be.abs(r)))) for r in (x, y))
+    off_diagonal_phase = (
+        k * r_max * float(be.to_numpy(be.abs(A[0, 1]) + be.abs(A[1, 0])))
+    )
+    if off_diagonal_phase < 1e-6:
+        left_kernel = be.to_complex(
+            be.exp(1j * k * A[1, 1] * be.outer(y, pupil_coordinates))
+        )
+        return be.matmul(left_kernel, be.matmul(pupil, right_kernel))
+
+    # Coupled axes: for each image row y,
+    # G[y, x] = sum_py exp(i k (A_xy x + A_yy y) Py)
+    #           * sum_px g[py, px] exp(i k A_yx y Px) exp(i k A_xx Px x)
+    rows = []
+    for row_y in y:
+        row_modulation = be.to_complex(
+            be.exp(1j * k * A[1, 0] * row_y * pupil_coordinates)
+        )
+        partial = be.matmul(pupil * row_modulation[None, :], right_kernel)
+        column_phase = be.to_complex(
+            be.exp(1j * k * be.outer(pupil_coordinates, A[0, 1] * x + A[1, 1] * row_y))
+        )
+        rows.append(be.sum(column_phase * partial, axis=0)[None, :])
+    return be.concatenate(rows, axis=0)
+
+
 def _projected_marginal_differences(
     optic: Optic,
     field: tuple[float, float],

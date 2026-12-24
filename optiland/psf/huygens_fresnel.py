@@ -19,8 +19,11 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import math
+
 import optiland.backend as be
 from optiland.coordinate_system import transform
+from optiland.psf._polychromatic import PSFSpectrum
 from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
@@ -73,8 +76,10 @@ class ScalarHuygensPSF(BasePSF):
             paraxial data and surface information.
         field (tuple): The field point (e.g., (Hx, Hy) in normalized field
             coordinates) at which to compute the PSF.
-        wavelength (str | float): The wavelength of light in micrometers. Can be
-            'primary' or a float value.
+        wavelength (str | float | list[float]): 'all' (the wavelengths and
+            weights of the optic), 'primary', a value in micrometers, or a list
+            of values with equal weights. Several wavelengths give the
+            polychromatic PSF, see `BasePSF`. Defaults to 'all'.
         num_rays (int, optional): The number of rays used to sample the pupil
             plane along one dimension. The pupil will be a grid of
             `num_rays` x `num_rays`. Defaults to 128.
@@ -95,14 +100,21 @@ class ScalarHuygensPSF(BasePSF):
 
     The image grid is centred on the chief-ray intercept: sample
     ``image_size // 2`` (along each axis) is on the chief ray and samples are
-    spaced by exactly ``pixel_pitch``, the convention of the FFT-based PSF.
+    spaced by exactly ``pixel_pitch``, the convention of the FFT-based PSF. With
+    several wavelengths it is the chief ray of the reference wavelength, and the
+    automatic extent covers all of them.
+
+    Attributes:
+        normalization (float): The squared Huygens sum that maps to 100. With
+            several wavelengths, both this value and the sum it divides are means
+            over the wavelengths with the same irradiance weights.
     """
 
     def __init__(
         self,
         optic,
         field,
-        wavelength: str | float,
+        wavelength: str | float | list[float] = "all",
         num_rays=128,
         image_size=128,
         strategy="chief_ray",
@@ -121,8 +133,9 @@ class ScalarHuygensPSF(BasePSF):
             optic (Optic): The optical system.
             field (tuple): Field point (e.g. ``(Hx, Hy)``) at which to compute
                 the PSF.
-            wavelength (str | float): Wavelength in micrometers, or
-                ``'primary'``.
+            wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
+                a wavelength in micrometers or a list of them. Defaults to
+                ``'all'``.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128.
             image_size (int, optional): Side length of the square image grid
@@ -135,8 +148,9 @@ class ScalarHuygensPSF(BasePSF):
                 cutoff; mainly used for MTF. Defaults to None.
             pixel_pitch (float, optional): Image-plane pixel pitch in mm. When
                 set, overrides automatic extent calculation. Defaults to None.
-            normalization (float, optional): Optional scale applied to the PSF
-                intensity. Defaults to None.
+            normalization (float, optional): The squared Huygens sum that maps
+                to 100, such as ``normalization`` of another PSF with the same
+                wavelengths. Defaults to None, the on-axis ideal peak.
             **kwargs: Extra keyword arguments forwarded to the strategy.
         """
         super().__init__(
@@ -158,6 +172,8 @@ class ScalarHuygensPSF(BasePSF):
         self.normalization = normalization
 
         self._summation_strategy = self._create_summation_strategy()
+        radii = [self.get_data(self.fields[0], wp).radius for wp in self.wavelengths]
+        self._spectrum = PSFSpectrum(self, radii)
         self.psf = self._compute_psf()
 
     def _create_summation_strategy(self):
@@ -176,7 +192,7 @@ class ScalarHuygensPSF(BasePSF):
             raise ValueError(f"Unsupported backend for HuygensPSF: {backend}")
 
     def _determine_image_center(self):
-        """Trace a ray bundle for the field and return its image intercepts.
+        """Trace a ray bundle per wavelength and return its image intercepts.
 
         The intercepts, in the local frame of the image surface, measure the
         geometric spot used to size the automatic image extent. The grid
@@ -188,28 +204,22 @@ class ScalarHuygensPSF(BasePSF):
             transmitted rays, or ``([0.0], [0.0])`` if no ray is transmitted.
         """
         Hx, Hy = self.fields[0].coord
-        rays = self.optic.trace(
-            Hx=Hx,
-            Hy=Hy,
-            wavelength=self.wavelengths[0].value,
-            distribution="hexapolar",
-            num_rays=6,
-        )
-
-        # Use only rays with positive intensity (i > 0) to calculate the center
-        valid_rays = rays.i > 0
-        if not be.any(valid_rays):
+        spots = []
+        for wp in self.wavelengths:
+            rays = self.optic.trace(
+                Hx, Hy, wavelength=wp.value, distribution="hexapolar", num_rays=6
+            )
+            # Use only rays with positive intensity (i > 0) to calculate the center
+            valid = rays.i > 0
+            if be.any(valid):
+                x, y, z = rays.x[valid], rays.y[valid], rays.z[valid]
+                surface = self.optic.image_surface
+                spots.append(transform(x, y, z, surface, is_global=True))
+        if not spots:
             # Handle case where no rays make it to the image plane
             return be.array([0.0]), be.array([0.0])
 
-        rx, ry, _ = transform(
-            rays.x[valid_rays],
-            rays.y[valid_rays],
-            rays.z[valid_rays],
-            self.optic.image_surface,
-            is_global=True,
-        )
-
+        rx, ry, _ = (be.concatenate(c) for c in zip(*spots, strict=True))
         return rx, ry
 
     def _chief_ray_intercept(self, rx, ry) -> tuple:
@@ -229,7 +239,7 @@ class ScalarHuygensPSF(BasePSF):
         """
         Hx, Hy = self.fields[0].coord
         rays = self.optic.trace_generic(
-            Hx=Hx, Hy=Hy, Px=0.0, Py=0.0, wavelength=self.wavelengths[0].value
+            Hx=Hx, Hy=Hy, Px=0.0, Py=0.0, wavelength=self._spectrum.reference
         )
         x, y, z = (be.atleast_1d(c) for c in (rays.x, rays.y, rays.z))
         valid = (
@@ -295,11 +305,14 @@ class ScalarHuygensPSF(BasePSF):
 
         This method determines the image plane extent by enforcing sampling
         criteria relative to the optical cutoff frequency. The cutoff frequency
-        is defined by the system's effective F-number and the primary wavelength.
+        is defined by the system's effective F-number and the wavelength. With
+        several wavelengths, the highest cutoff applies.
         The oversampling factor scales the cutoff to achieve finer-than-Nyquist
         sampling, ensuring that the PSF is adequately resolved on the image grid.
         """
-        f_cutoff = 1.0 / (self._get_working_FNO() * self.wavelengths[0].value * 1e-3)
+        f_cutoff = 1.0 / min(
+            self._get_working_FNO(wp.value) * wp.value * 1e-3 for wp in self.wavelengths
+        )
         f_nyquist = self.oversample * f_cutoff
         self.pixel_pitch = 1.0 / (2 * f_nyquist)
         return 0.5 * self.image_size * self.pixel_pitch
@@ -312,15 +325,18 @@ class ScalarHuygensPSF(BasePSF):
         extent is defined as the maximum of the geometric extent and the ideal
         extent, ensuring that the PSF covers the area where the light is expected
         to be distributed. The geometric extent is the largest distance of the
-        spot rays from the grid centre ``(cx, cy)`` (the chief-ray intercept).
+        spot rays from the grid centre ``(cx, cy)`` (the chief-ray intercept). The
+        ideal extent of each wavelength is measured around its own image point.
         """
         num_Airy_disks = 5.0  # how many Airy disk radii to include in half-extent
         extent_geometric = be.max(be.hypot(rx - self.cx, ry - self.cy))
-        extent_ideal = (
+        extent_ideal = max(
             num_Airy_disks
-            * self._get_working_FNO()  # effective F-number
+            * self._get_working_FNO(wp.value)  # effective F-number
             * 1.22
-            * (self.wavelengths[0].value * 1e-3)  # um --> mm
+            * (wp.value * 1e-3)  # um --> mm
+            + math.hypot(*(float(be.to_numpy(shift)) for shift in offset))
+            for wp, offset in zip(self.wavelengths, self._spectrum.offsets, strict=True)
         )
         return max(extent_geometric, extent_ideal)
 
@@ -359,18 +375,22 @@ class ScalarHuygensPSF(BasePSF):
 
         return image_x, image_y, image_z
 
-    def _medium_wavelength_mm(self):
-        """Primary wavelength inside the image-space medium, in mm.
+    def _medium_wavelength_mm(self, wavelength_um):
+        """Wavelength inside the image-space medium, in mm.
 
         The Huygens-Fresnel kernel propagates from the exit pupil to the image
         through the image-space medium, so its wavenumber is 2*pi*n / lambda_0.
         """
-        wavelength_um = self.wavelengths[0].value
         n = be.abs(self.optic.image_surface.material_post.n(wavelength_um))
         return wavelength_um * 1e-3 / be.atleast_1d(n)[0]
 
     def _get_normalization(self):
-        """Calculates the normalization factor for the PSF.
+        """Weighted mean over the wavelengths of the ideal on-axis peak."""
+        peaks = [self._ideal_peak(wp.value) for wp in self.wavelengths]
+        return self._spectrum.total(peaks)
+
+    def _ideal_peak(self, wavelength_um):
+        """Calculates the ideal peak of one wavelength for the normalization.
 
         This factor ensures that an ideal, diffraction-limited system (no
         aberrations, uniform unit amplitude transmission across the pupil)
@@ -382,20 +402,23 @@ class ScalarHuygensPSF(BasePSF):
         phase within the aperture defined by the actual system's first pupil,
         and zero outside.
 
+        Args:
+            wavelength_um (float): The wavelength in micrometers.
+
         Returns:
             float: The normalization factor.
         """
         if self.fields[0].coord == (0, 0):
-            data = self.get_data((0, 0), self.wavelengths[0].value)
+            data = self.get_data((0, 0), wavelength_um)
         else:
             wf = Wavefront(
                 self.optic,
                 distribution="uniform",
                 num_rays=self.num_rays,
                 fields=[(0, 0)],
-                wavelengths=[self.wavelengths[0].value],
+                wavelengths=[wavelength_um],
             )
-            data = wf.get_data((0, 0), self.wavelengths[0].value)
+            data = wf.get_data((0, 0), wavelength_um)
 
         pupil_opd_ideal = be.zeros_like(data.opd)  # ideal case has no OPD
         image_x, image_y, image_z = image_vertex_grid(self.optic)
@@ -409,7 +432,7 @@ class ScalarHuygensPSF(BasePSF):
             data.pupil_z,
             be.ones_like(data.intensity),
             pupil_opd_ideal,
-            self._medium_wavelength_mm(),
+            self._medium_wavelength_mm(wavelength_um),
             data.radius,
             data.reference_center,
         )
@@ -418,43 +441,39 @@ class ScalarHuygensPSF(BasePSF):
 
     def _compute_psf(self):
         """Compute the PSF using the Huygens-Fresnel principle."""
-        # Retrieve pupil data from Wavefront instance
-        Hx, Hy = self.fields[0].coord
-        wavelength_um = self.wavelengths[0].value
-        wavelength_mm = self._medium_wavelength_mm()
-        data = self.get_data((Hx, Hy), wavelength_um)
-
-        # Extract pupil data
-        pupil_x, pupil_y, pupil_z = data.pupil_x, data.pupil_y, data.pupil_z
-        pupil_amp = be.sqrt(data.intensity)
-        # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
-        pupil_opd = data.opd * wavelength_mm
-        Rp = data.radius  # Radius of curvature of exit pupil
-
-        # Get image coordinates
-        image_x, image_y, image_z = self._get_image_coordinates()
-
-        # Compute the PSF using Huygens-Fresnel summation
-        psf = self._summation_strategy.compute(
-            image_x,
-            image_y,
-            image_z,
-            pupil_x,
-            pupil_y,
-            pupil_z,
-            pupil_amp,
-            pupil_opd,
-            wavelength_mm,
-            Rp,
-            data.reference_center,
-        )
+        image = self._get_image_coordinates()
+        sums = [self._huygens_intensity(wp.value, image) for wp in self.wavelengths]
+        psf = self._spectrum.total(sums)
 
         # Normalize the PSF
         if self.normalization is None:
             self.normalization = self._get_normalization()
-        psf = psf / self.normalization * 100.0
+        return psf / self.normalization * 100.0
 
-        return psf
+    def _huygens_intensity(self, wavelength_um, image):
+        """Squared Huygens-Fresnel sum of one wavelength.
+
+        Args:
+            wavelength_um (float): The wavelength in micrometers.
+            image (tuple): The global coordinates of the image points in mm.
+
+        Returns:
+            be.ndarray: The unnormalized 2D intensity.
+        """
+        data = self.get_data(self.fields[0], wavelength_um)
+        wavelength_mm = self._medium_wavelength_mm(wavelength_um)
+        return self._summation_strategy.compute(
+            *image,
+            data.pupil_x,
+            data.pupil_y,
+            data.pupil_z,
+            be.sqrt(data.intensity),
+            # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
+            data.opd * wavelength_mm,
+            wavelength_mm,
+            data.radius,
+            data.reference_center,
+        )
 
     def _get_psf_units(self, image):
         """Calculates the physical extent (units) of the PSF image for plotting.
@@ -492,7 +511,8 @@ class HuygensPSF:
     Args:
         optic (Optic): The optical system object.
         field (tuple): The field point.
-        wavelength (str | float): The wavelength of light in micrometers.
+        wavelength (str | float | list[float]): 'all', 'primary', a wavelength
+            in micrometers or a list of them. Defaults to 'all'.
         num_rays (int, optional): The number of rays to trace. Defaults to 128.
         image_size (int, optional): The size of the image grid. Defaults to 128.
         strategy (str): The wavefront calculation strategy. Defaults to
@@ -508,7 +528,7 @@ class HuygensPSF:
         cls,
         optic,
         field,
-        wavelength: str | float,
+        wavelength: str | float | list[float] = "all",
         num_rays=128,
         image_size=128,
         strategy="chief_ray",
@@ -523,7 +543,9 @@ class HuygensPSF:
         Args:
             optic (Optic): The optical system.
             field (tuple): Field point at which to compute the PSF.
-            wavelength (str | float): Wavelength in micrometers.
+            wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
+                a wavelength in micrometers or a list of them. Defaults to
+                ``'all'``.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128.
             image_size (int, optional): Image grid side length in pixels.
@@ -535,7 +557,7 @@ class HuygensPSF:
             oversample (float, optional): Oversampling ratio for MTF use.
                 Defaults to None.
             pixel_pitch (float, optional): Pixel pitch in mm. Defaults to None.
-            normalization (float, optional): Optional PSF intensity scale.
+            normalization (float, optional): See ``ScalarHuygensPSF``.
                 Defaults to None.
             **kwargs: Extra keyword arguments forwarded to the concrete PSF.
 
