@@ -179,7 +179,7 @@ class OperandPreviews(QObject):
                 )
             snapshot = OpticSnapshot.capture(optic)
             self._backend = snapshot.backend
-            metadata = self.connector._optimization_service.OPERAND_METADATA
+            metadata = self.connector.optimization_service.OPERAND_METADATA
             self._request = self.jobs.submit(
                 self.target,
                 "optiland_gui.services.operand_preview_worker:prepare_operand_values",
