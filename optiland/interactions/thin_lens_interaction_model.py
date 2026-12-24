@@ -11,13 +11,70 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland._epoch import epoch_memo
 from optiland.interactions.base import BaseInteractionModel
+from optiland.materials.base import _uniform_scalar
+from optiland.paraxial_path import (
+    _power_follows_travel_direction,
+    build_paraxial_path,
+)
+from optiland.rays.paraxial_rays import ParaxialRays
 
 if TYPE_CHECKING:
     # pragma: no cover
+    from optiland._types import BEArray
     from optiland.coatings import BaseCoating
+    from optiland.rays import RealRays
     from optiland.scatter import BaseBSDF
     from optiland.surfaces import Surface
+
+
+def _wave_path(
+    ax: BEArray, ay: BEArray, vergence: BEArray, x: BEArray, y: BEArray
+) -> BEArray:
+    """Path of a perfect wave across the lens plane, from its value at the vertex.
+
+    The rays of the wave have the slopes ``(ax + vergence * x, ay + vergence * y)``.
+    The form is finite and exact for a plane wave (``vergence = 0``).
+
+    Args:
+        ax: Slope in x of the wave at the lens vertex.
+        ay: Slope in y of the wave at the lens vertex.
+        vergence: Change of the slope per unit of height.
+        x: The x coordinates on the lens.
+        y: The y coordinates on the lens.
+
+    Returns:
+        The geometric path, to be multiplied by the refractive index.
+    """
+    at_point = be.sqrt((ax + vergence * x) ** 2 + (ay + vergence * y) ** 2 + 1)
+    at_vertex = be.sqrt(ax**2 + ay**2 + 1)
+    return (vergence * (x**2 + y**2) + 2 * (ax * x + ay * y)) / (at_point + at_vertex)
+
+
+def _light_path_to(surface: Surface) -> list[Surface]:
+    """The surfaces the light meets, from the object to ``surface`` inclusive.
+
+    The steps of a sequence are views that link to the step before them. A
+    sequence can omit the object, but its rays still start there.
+
+    Args:
+        surface: The last surface of the path.
+
+    Returns:
+        The surfaces, in the order of travel.
+    """
+    path = [surface]
+    while (step := getattr(path[0], "previous_view", None)) is not None:
+        path.insert(0, step)
+
+    first = getattr(path[0], "base_surface", path[0])
+    chain = [first]
+    while chain[0].previous_surface is not None:
+        chain.insert(0, chain[0].previous_surface)
+    if first is path[0]:
+        return chain[:-1] + path
+    return [chain[0]] + (path[1:] if chain[0] is first else path)
 
 
 class ThinLensInteractionModel(BaseInteractionModel):
@@ -54,9 +111,10 @@ class ThinLensInteractionModel(BaseInteractionModel):
     def interact_real_rays(self, rays):
         """Interacts the rays with the surface by either reflecting or refracting
 
-        Note that phase is added assuming a thin lens as a phase
-        transformation. A cosine correction is applied for rays propagating
-        off-axis. This correction is equivalent to the ray z direction cosine.
+        The path that a refracting lens adds turns the arriving spherical or
+        plane wave into the perfect wave that leaves the lens, for every field,
+        object distance and medium. A reflecting lens adds the path that is
+        exact for collimated light on axis in air.
 
         Args:
             rays: The rays.
@@ -65,14 +123,16 @@ class ThinLensInteractionModel(BaseInteractionModel):
             RealRays: The refracted rays.
 
         """
-        # A zero-power lens adds no phase; inf - inf would destroy the OPD.
-        if not be.isinf(self.f):
-            h2 = rays.x**2 + rays.y**2
-            rays.opd = rays.opd + self.f - be.copysign(be.sqrt(h2 + self.f**2), self.f)
-
         n1, n2 = self._real_indices(rays)
         if self.is_reflective:
             n2 = n1
+            # A zero-power lens adds no phase; inf - inf would destroy the OPD.
+            if not be.isinf(self.f):
+                h2 = rays.x**2 + rays.y**2
+                path = self.f - be.copysign(be.sqrt(h2 + self.f**2), self.f)
+                rays.opd = rays.opd + path
+        else:
+            rays.opd = rays.opd + self._refracted_path(rays, n1, n2)
         # Capture this surface's incident direction, not a previous bend's.
         rays.normalize()
         rays.L0, rays.M0, rays.N0 = (
@@ -111,6 +171,93 @@ class ThinLensInteractionModel(BaseInteractionModel):
         # Transport the field once, from the incident to the outgoing direction.
         # Scatter must also act on the outgoing ray rather than be overwritten.
         return self._apply_coating_and_bsdf(rays, nx=0, ny=0, nz=1)
+
+    def _refracted_path(self, rays: RealRays, n1: BEArray, n2: BEArray) -> BEArray:
+        """Optical path that the refracting lens adds to each ray.
+
+        A ray does not carry the vergence of its wave, so the vergence comes
+        from a paraxial trace. The slope of the wave at the vertex then follows
+        from the slope of the ray itself, so each ray is independent of the
+        others. For a perfect wave, all rays give the same slope.
+
+        Args:
+            rays: The incident rays, in the local frame of the lens.
+            n1: Refractive index before the lens.
+            n2: Refractive index after the lens.
+
+        Returns:
+            The optical path, zero at the lens vertex.
+        """
+        x, y = rays.x, rays.y
+        # One element is enough for one wavelength, and gives the same bits.
+        wavelength = _uniform_scalar(rays.w)
+        vergence = self._incident_vergence(rays.w if wavelength is None else wavelength)
+        # Slopes per unit of travel, so a beam along local -z needs no other case.
+        ax = rays.L / be.abs(rays.N) - vergence * x
+        ay = rays.M / be.abs(rays.N) - vergence * y
+
+        # The lens bends optical slopes: n2 * s2 = n1 * s1 - (x, y) / f.
+        ratio = n1 / n2
+        vergence_out = (n1 * vergence - 1 / self.f) / n2
+        return n2 * _wave_path(
+            ratio * ax, ratio * ay, vergence_out, x, y
+        ) - n1 * _wave_path(ax, ay, vergence, x, y)
+
+    @epoch_memo()
+    def _incident_vergence(self, wavelength: float | BEArray) -> BEArray:
+        """Vergence at the lens of the wave from the axial object point.
+
+        This is the slope per unit of height of a paraxial ray, traced through
+        the surfaces before the lens. It is positive for a diverging wave and
+        zero for collimated light. Without an object at a finite distance, the
+        light is collimated before the first surface.
+
+        Args:
+            wavelength: One wavelength, or one for each ray, in micrometers.
+
+        Returns:
+            The vergence, for one wavelength or for each ray.
+        """
+        surfaces = _light_path_to(self.parent_surface)
+        path = build_paraxial_path(surfaces)
+        positions = be.ravel(path.axial_positions)
+
+        # Two rays per wavelength: a grating deflects both, and their difference
+        # leaves only the vergence.
+        w = be.as_array_1d(wavelength)
+        one, zero = be.ones_like(w), be.zeros_like(w)
+        ray, reference = be.concatenate([one, zero]), be.concatenate([zero, zero])
+        # None if the first surface is not an object: it then acts on the light.
+        infinite_object = getattr(surfaces[0], "is_infinite", None)
+        finite_object = infinite_object is False
+        height, slope = (reference, ray) if finite_object else (ray, reference)
+        rays = ParaxialRays(height, slope, reference, be.concatenate([w, w]))
+
+        start = 1 if infinite_object else 0
+        for k, surface in enumerate(surfaces):
+            if k > start:
+                model = surface.material_pre.propagation_model
+                distance = positions[k] - positions[k - 1]
+                rays.y, rays.u = model.paraxial_transfer(rays.y, rays.u, distance)
+            if start <= k < len(surfaces) - 1:
+                # Each surface refracts in its own frame, whose z axis can point
+                # against the unfolded axis.
+                sign = (
+                    path.parity_before[k]
+                    if _power_follows_travel_direction(surface)
+                    else path.orientation_sign[k]
+                )
+                rays.u = sign * rays.u
+                rays = surface.interaction_model.interact_paraxial_rays(rays)
+                rays.u = sign * rays.u
+
+        count = len(w)
+        height = rays.y[:count] - rays.y[count:]
+        slope = rays.u[:count] - rays.u[count:]
+        # At an image of the object the vergence is infinite. The path tends to
+        # zero there, which a very large vergence gives too.
+        height = be.where(height == 0, 1e-12, height)
+        return path.parity_before[-1] * slope / height
 
     def interact_paraxial_rays(self, rays):
         """Traces paraxial rays through the surface.
