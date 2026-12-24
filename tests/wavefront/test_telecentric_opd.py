@@ -52,8 +52,9 @@ def test_telecentric_relay_is_continuous(set_test_backend):
         assert be.all(be.isfinite(data.opd))
         assert be.all(data.intensity > 0)
         assert_allclose(data.opd[0], 0, atol=1e-10)
-        results.append(wavefront.rms())
-    # Independent acceptance value from the issue's finite-pupil limit.
+        results.append(be.sqrt(be.mean(data.opd**2)))
+    # Independent acceptance value from the issue's finite-pupil limit: the root
+    # mean square about the chief ray, with equal weights and piston included.
     assert_allclose(results[2], 0.28985, atol=5e-6, rtol=0)
     assert_allclose(be.stack(results), be.ones(5) * results[2], atol=3e-6, rtol=0)
 

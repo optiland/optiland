@@ -38,7 +38,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
         image_size (int, optional): Image grid size. Defaults to 128.
         strategy (str): Wavefront reference strategy. Defaults to
             ``"chief_ray"``.
-        remove_tilt (bool): Remove tilt/piston from OPD. Defaults to
+        remove_tilt (bool): Remove tilt from OPD. Defaults to
             ``False``.
         oversample (float, optional): Oversampling ratio for MTF use.
             Defaults to ``None``.

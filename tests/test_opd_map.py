@@ -77,12 +77,14 @@ def _assert_same_map(actual: OPDData, expected: OPDData) -> None:
 def test_positive_intensities_do_not_rescale_opd(set_test_backend, opd, intensity):
     analysis, data = _make_analysis(opd, np.ones(4))
     baseline = analysis.generate_opd_map(num_points=9)
-    baseline_rms = be.to_numpy(analysis.rms()).copy()
     data.intensity = be.array(intensity)
 
     _assert_same_map(analysis.generate_opd_map(num_points=9), baseline)
+    # The intensity is the weight of a sample in the RMS. Only its ratios count.
+    mean = np.average(opd, weights=intensity)
+    variance = np.average((np.asarray(opd) - mean) ** 2, weights=intensity)
     np.testing.assert_allclose(
-        be.to_numpy(analysis.rms()), baseline_rms, rtol=0, atol=1e-12
+        be.to_numpy(analysis.rms()), np.sqrt(variance), rtol=0, atol=1e-12
     )
 
 

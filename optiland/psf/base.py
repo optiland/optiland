@@ -62,8 +62,8 @@ class BasePSF(Wavefront):
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
-        remove_tilt (bool): If True, removes tilt and piston from the OPD data.
-            Defaults to True.
+        remove_tilt (bool): If True, removes tilt from the OPD data. The
+            piston stays. Defaults to True.
         **kwargs: Additional keyword arguments passed to the strategy.
 
     Attributes:
@@ -103,8 +103,8 @@ class BasePSF(Wavefront):
             strategy (str): Wavefront reference strategy: ``"chief_ray"``,
                 ``"centroid_sphere"``, or ``"best_fit_sphere"``. Defaults to
                 ``"chief_ray"``.
-            remove_tilt (bool): If True, remove tilt and piston from OPD data.
-                Defaults to True.
+            remove_tilt (bool): If True, remove tilt from the OPD. The
+                piston stays. Defaults to True.
             **kwargs: Extra keyword arguments forwarded to the strategy.
         """
         resolved_wavelength = resolve_wavelength(optic, wavelength)

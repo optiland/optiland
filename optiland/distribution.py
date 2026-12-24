@@ -196,8 +196,15 @@ class HexagonalDistribution(BaseDistribution):
     Attributes:
         x: Array of x-coordinates of the generated points.
         y: Array of y-coordinates of the generated points.
+        weights: Array of quadrature weights over the unit disk, normalized to
+            1.0. A mean with equal weights counts the outer ring about twice,
+            because half of the area that it stands for is outside the pupil.
 
     """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.weights: BEArray = be.empty(0)
 
     def generate_points(self, num_rings: int = 6) -> None:
         """Generate points in a hexagonal distribution.
@@ -210,6 +217,8 @@ class HexagonalDistribution(BaseDistribution):
         # The center point, then the points of each ring.
         x_rings: list[BEArray] = [be.zeros([1])]
         y_rings: list[BEArray] = [be.zeros([1])]
+        center_weight, *ring_weights = self._ring_weights(num_rings)
+        weights: list[BEArray] = [be.full((1,), center_weight)]
         r = be.linspace(0, 1, num_rings + 1)
 
         for i in range(num_rings):
@@ -217,12 +226,33 @@ class HexagonalDistribution(BaseDistribution):
             theta = be.linspace(0, 2 * be.pi, num_theta + 1)[:-1]
             x_rings.append(r[i + 1] * be.cos(theta))
             y_rings.append(r[i + 1] * be.sin(theta))
+            weights.append(be.full((num_theta,), ring_weights[i] / num_theta))
 
         # Join the rings once. Joining them one by one copies all earlier
         # points again for each ring, so the number of copies grows with
         # num_rings**3 instead of num_rings**2.
         self.x = be.concatenate(x_rings)
         self.y = be.concatenate(y_rings)
+        self.weights = be.concatenate(weights)
+
+    @staticmethod
+    def _ring_weights(num_rings: int) -> list[float]:
+        """Return the weight of the center point and of each ring; the sum is 1.
+
+        The integral over the disk is the integral of the ring means times
+        ``r dr``. The trapezoid rule computes it, with the third-order Gregory
+        correction at the pupil edge, where the integrand does not vanish.
+        """
+        if num_rings < 3:
+            # Too few rings for the correction. Each ring gets the area that is
+            # closest to it.
+            edges = [(i + 0.5) / num_rings for i in range(num_rings)] + [1.0]
+            areas = [edge**2 for edge in edges]
+            return [areas[0]] + [b - a for a, b in zip(areas, areas[1:], strict=False)]
+        factors = [1.0] * (num_rings - 3) + [23 / 24, 7 / 6, 3 / 8]
+        rings = [factor * i for i, factor in enumerate(factors, start=1)]
+        total = sum(rings)
+        return [0.0] + [ring / total for ring in rings]
 
 
 class CrossDistribution(BaseDistribution):

@@ -133,6 +133,10 @@ First order, aberrations and wavefront
      - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``, Gauss quadrature over the annulus
      - 1 × 10\ :sup:`-3` waves: pixelated pupil edges, 256 samples across
      - 4.3 × 10\ :sup:`-4` waves
+   * - Cooke triplet on axis and at 20°: RMS wavefront error, with a mean of about 0.5 and 0.8 waves
+     - **Independent calculation.** 50-digit decimal ray trace in ``tests/validation/references.py``, Gauss quadrature over the pupil
+     - 2 × 10\ :sup:`-4` waves: pupil sampling, 32 hexapolar rings
+     - 1 × 10\ :sup:`-4` waves
 
 Diffraction
 ~~~~~~~~~~~

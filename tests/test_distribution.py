@@ -94,6 +94,48 @@ def test_hexapolar(set_test_backend, num_rings):
     _assert_same_bits(d.y, y)
 
 
+def test_hexapolar_weights_are_a_partition_of_the_disk(set_test_backend):
+    d = distribution.create_distribution("hexapolar")
+    for num_rings in range(65):
+        d.generate_points(num_rings=num_rings)
+        weights = be.to_numpy(d.weights)
+        assert weights.shape == be.to_numpy(d.x).shape
+        assert (weights >= 0).all()
+        assert_allclose(weights.sum(), 1.0, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("num_rings", "center", "rings"),
+    [
+        # Annulus areas.
+        (1, 1 / 4, [3 / 4]),
+        (2, 1 / 16, [1 / 2, 7 / 16]),
+        # Gregory factors times the ring radius, before normalization.
+        (3, 0.0, [23 / 24, 7 / 6 * 2, 3 / 8 * 3]),
+        (5, 0.0, [1, 2, 23 / 24 * 3, 7 / 6 * 4, 3 / 8 * 5]),
+    ],
+)
+def test_hexapolar_ring_weights(set_test_backend, num_rings, center, rings):
+    """Each point has the weight of the ring that its radius belongs to."""
+    d = distribution.create_distribution("hexapolar")
+    d.generate_points(num_rings=num_rings)
+    radius = be.to_numpy(be.sqrt(d.x**2 + d.y**2))
+    ring = (radius * num_rings).round().astype(int)
+    total = center + sum(rings)
+    share = [center] + [w / (6 * i) for i, w in enumerate(rings, start=1)]
+    assert_allclose(d.weights, [share[i] / total for i in ring], rtol=1e-12, atol=0)
+
+
+def test_hexapolar_weights_integrate_over_the_disk(set_test_backend):
+    """The mean of rho^2, rho^4 and rho^6 over the disk is 1/2, 1/3 and 1/4."""
+    d = distribution.create_distribution("hexapolar")
+    d.generate_points(num_rings=15)
+    r2 = d.x**2 + d.y**2
+    for power in (1, 2, 3):
+        mean = be.sum(d.weights * r2**power)
+        assert_allclose(mean, 1 / (power + 1), rtol=2e-3, atol=0)
+
+
 @pytest.mark.parametrize("num_points", [15, 56, 161, 621])
 def test_cross(set_test_backend, num_points):
     d = distribution.create_distribution("cross")

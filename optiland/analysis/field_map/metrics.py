@@ -92,7 +92,7 @@ class RmsSpotMetric(FieldMapMetric):
 
 
 class RmsWavefrontMetric(FieldMapMetric):
-    """RMS OPD in waves using the chief-ray reference and valid pupil samples.
+    """RMS OPD about its mean, in waves, on the chief-ray reference sphere.
 
     Args:
         num_rings: Number of hexapolar pupil rings to trace.
