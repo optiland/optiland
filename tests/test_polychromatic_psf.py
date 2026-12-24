@@ -166,7 +166,7 @@ def test_ideal_system_matches_weighted_airy_patterns(no_grad, cls):
         options = {"image_size": 33, "pixel_pitch": 2.0}
     else:
         options = {"grid_size": 128}
-    psf = cls(optic, (0, 0), num_rays=64, **options)
+    psf = cls(optic, (0, 0), "all", num_rays=64, **options)
     assert_allclose(psf.strehl_ratio(), 1.0, rtol=1e-9)
 
     dx, dy, _ = psf._get_pixel_pitch()
