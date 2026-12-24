@@ -77,8 +77,8 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
         if self.is_reflective:
             # reflect (derived from paraxial equations when n'=-n)
             n = self.material_pre.n(rays.w)
-            rays.u = -rays.u - 2 * n * rays.y / self.geometry.radius
-            rays.u = rays.u + m * rays.w / d
+            rays.u = -rays.u - 2 * rays.y / self.geometry.radius
+            rays.u = rays.u + m * rays.w / (d * n)
         else:
             # surface power
             n1 = self.material_pre.n(rays.w)
