@@ -11,6 +11,8 @@ Kramer Harrison, 2023
 
 from __future__ import annotations
 
+from functools import cached_property
+
 import numpy as np
 
 import optiland.backend as be
@@ -247,12 +249,10 @@ class ScalarFFTPSF(BasePSF):
         """
         # The grid keeps the ratio of the x and y extents of the FFT at the
         # reference wavelength.
-        step_y, step_x = pupil_frequency_steps(
-            self.optic,
-            self.fields[0].coord,
-            self._spectrum.reference,
-            self.num_rays,
-        )
+        matrix = self._spectrum.matrices[self._spectrum.reference_index]
+        # The steps are proportional to the column norms, see
+        # `pupil_direction_matrix`. Only their ratio matters here.
+        step_x, step_y = be.sqrt(be.sum(matrix**2, axis=0))
         aspect = (1 / step_x, 1 / step_y)
         scale = self._spectrum.alias_free_scale(self.num_rays, aspect)
         self._grid_pitch = [scale * extent / self.grid_size for extent in aspect]
@@ -337,6 +337,19 @@ class ScalarFFTPSF(BasePSF):
         """
         return be.sum(be.abs(pupils[0]) > 0) ** 2
 
+    @cached_property
+    def _frequency_steps(self):
+        """Image-plane frequency of one pupil sample along pupil Y and X.
+
+        Cached, so that its warnings appear once for each PSF.
+        """
+        return pupil_frequency_steps(
+            self.optic,
+            self.fields[0].coord,
+            self.wavelengths[0].value,
+            self.num_rays,
+        )
+
     def _get_psf_units(self, image):
         """Calculates the physical extent (units) of the PSF image for plotting.
 
@@ -371,12 +384,7 @@ class ScalarFFTPSF(BasePSF):
         if len(self.wavelengths) > 1:
             dx, dy = (pitch * 1e3 for pitch in self._grid_pitch)  # mm --> um
         else:
-            step_y, step_x = pupil_frequency_steps(
-                self.optic,
-                self.fields[0].coord,
-                self.wavelengths[0].value,
-                self.num_rays,
-            )
+            step_y, step_x = self._frequency_steps
             # Frequency steps are in cycles/mm; pitches are in micrometers.
             dx = 1e3 / (self.grid_size * step_x)
             dy = 1e3 / (self.grid_size * step_y)

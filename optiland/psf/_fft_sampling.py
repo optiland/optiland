@@ -28,7 +28,6 @@ def pupil_frequency_steps(
     field: tuple[float, float],
     wavelength: float,
     num_rays: int,
-    retrace_edge_pairs: bool = False,
 ) -> tuple[BEArray, BEArray]:
     """Image-plane spatial frequency of one pupil sample, per pupil axis.
 
@@ -46,6 +45,9 @@ def pupil_frequency_steps(
     image, and assumes an approximately affine pupil-to-direction-cosine
     mapping, as the pupil FFT itself does.
 
+    An edge-ray pair that is clipped or fails to trace is replaced, see
+    `_usable_edge_differences`.
+
     The FFT MTF frequency axes are these steps directly. The FFT PSF pixel
     pitch along an axis is ``1 / (grid_size * step)`` along that axis.
 
@@ -54,17 +56,19 @@ def pupil_frequency_steps(
         field (tuple[float, float]): Normalized field coordinates (Hx, Hy).
         wavelength (float): The wavelength in micrometers.
         num_rays (int): The number of pupil samples across the diameter.
-        retrace_edge_pairs (bool): Whether to replace an edge-ray pair that is
-            clipped or failed to trace, see `_usable_edge_differences`. Used by
-            the FFT MTF. Defaults to False.
 
     Returns:
         tuple[BEArray, BEArray]: The tangential (pupil Y) and sagittal
         (pupil X) frequency steps, in cycles/mm.
+
+    Raises:
+        ValueError: If the chief ray is not finite, or if an axis has no usable
+            edge pair.
+
+    Warns:
+        UserWarning: If an axis does not use an unclipped full-pupil pair.
     """
-    projected, n_image = _projected_marginal_differences(
-        optic, field, wavelength, retrace_edge_pairs
-    )
+    projected, n_image = _projected_marginal_differences(optic, field, wavelength)
     bandwidths = be.sqrt(be.sum(projected**2, axis=-1))
     steps = n_image * bandwidths / ((num_rays - 1) * wavelength * 1e-3)
     return steps[0], steps[1]
@@ -74,6 +78,7 @@ def pupil_direction_matrix(
     optic: Optic,
     field: tuple[float, float],
     wavelength: float,
+    warn: bool = False,
 ) -> BEArray:
     """Linear map from normalized pupil coordinates to image-space directions.
 
@@ -98,12 +103,25 @@ def pupil_direction_matrix(
         optic (Optic): The optical system.
         field (tuple[float, float]): Normalized field coordinates (Hx, Hy).
         wavelength (float): The wavelength in micrometers.
+        warn (bool): Whether to warn if an axis does not use an unclipped
+            full-pupil pair. Defaults to False, for callers that also need
+            `pupil_frequency_steps`, which gives the warnings.
 
     Returns:
         BEArray: The 2x2 matrix ``A``; rows are the image x and y directions,
         columns are pupil X and pupil Y.
+
+    Raises:
+        ValueError: If the chief ray is not finite, or if an axis has no usable
+            edge pair.
+
+    Warns:
+        UserWarning: If ``warn`` is True and an axis does not use an unclipped
+            full-pupil pair.
     """
-    projected, n_image = _projected_marginal_differences(optic, field, wavelength)
+    projected, n_image = _projected_marginal_differences(
+        optic, field, wavelength, warn=warn
+    )
     half_y = projected[0] / 2  # pupil Y column
     half_x = projected[1] / 2  # pupil X column
     return n_image * be.stack(
@@ -180,7 +198,7 @@ def _projected_marginal_differences(
     optic: Optic,
     field: tuple[float, float],
     wavelength: float,
-    retrace_edge_pairs: bool = False,
+    warn: bool = True,
 ) -> tuple[BEArray, BEArray]:
     """Marginal-ray direction differences on the image tangent plane.
 
@@ -188,7 +206,8 @@ def _projected_marginal_differences(
         optic (Optic): The optical system.
         field (tuple[float, float]): Normalized field coordinates (Hx, Hy).
         wavelength (float): The wavelength in micrometers.
-        retrace_edge_pairs (bool): See `pupil_frequency_steps`.
+        warn (bool): Whether to warn if an axis does not use an unclipped
+            full-pupil pair. Defaults to True.
 
     Returns:
         tuple[BEArray, BEArray]: The differences ``d(+1) - d(-1)`` of the
@@ -209,14 +228,7 @@ def _projected_marginal_differences(
     geometry.cs.localize(rays)
     normal = be.stack(geometry.surface_normal(rays), axis=-1)[0]
     normal = normal / be.sqrt(be.sum(normal**2))
-    directions = be.stack([rays.L, rays.M, rays.N], axis=-1)
-    differences = be.stack(
-        [directions[1] - directions[2], directions[3] - directions[4]]
-    )
-    if retrace_edge_pairs:
-        differences = _usable_edge_differences(
-            optic, field, wavelength, rays, differences
-        )
+    differences = _usable_edge_differences(optic, field, wavelength, rays, warn)
     perpendicular = be.sum(differences * normal, axis=-1)
     projected = differences - perpendicular[:, None] * normal
     n_image = be.abs(optic.image_surface.material_post.n(wavelength))
@@ -228,9 +240,9 @@ def _usable_edge_differences(
     field: tuple[float, float],
     wavelength: float,
     rays: RealRays,
-    differences: BEArray,
+    warn: bool,
 ) -> BEArray:
-    """Replace the difference of each edge-ray pair that is not fully usable.
+    """Direction difference of each edge-ray pair, from usable rays.
 
     A pair with a clipped or non-finite ray is replaced by a retraced pair, see
     `_retrace_edge_pair`. If that fails, the clipped full-pupil pair is kept if
@@ -241,11 +253,11 @@ def _usable_edge_differences(
         field (tuple[float, float]): Normalized field coordinates (Hx, Hy).
         wavelength (float): The wavelength in micrometers.
         rays (RealRays): The chief, +Y, -Y, +X and -X rays.
-        differences (BEArray): Their differences, for pupil Y (row 0) and
-            pupil X (row 1).
+        warn (bool): Whether to give the warnings.
 
     Returns:
-        BEArray: The differences with the unusable rows replaced.
+        BEArray: The differences ``d(+1) - d(-1)`` of the direction-cosine
+        vectors, for pupil Y (row 0) and pupil X (row 1).
 
     Raises:
         ValueError: If the chief ray is not finite, or if an axis has no usable
@@ -255,33 +267,38 @@ def _usable_edge_differences(
         UserWarning: If an axis does not use an unclipped full-pupil pair.
     """
     finite, usable = _ray_validity(rays)
-    error = "MTF frequency steps could not be calculated due to raytrace errors."
+    error = "PSF/MTF frequency steps could not be calculated due to raytrace errors."
     if not finite[0]:
         raise ValueError(error)
+    directions = be.stack([rays.L, rays.M, rays.N], axis=-1)
     rows = []
     for row, axis in enumerate(("tangential", "sagittal")):
         pair = slice(1 + 2 * row, 3 + 2 * row)
-        difference = differences[row]
+        difference = directions[1 + 2 * row] - directions[2 + 2 * row]
         if not usable[pair].all():
-            retraced = _retrace_edge_pair(optic, field, wavelength, axis)
+            retraced = _retrace_edge_pair(optic, field, wavelength, axis, warn)
             if retraced is not None:
                 difference = retraced
-            elif finite[pair].all():
+            elif not finite[pair].all():
+                raise ValueError(error)
+            elif warn:
                 warnings.warn(
-                    f"MTF {axis} frequency axis at field {tuple(field)}: no "
+                    f"PSF/MTF {axis} frequency axis at field {tuple(field)}: no "
                     "reduced pupil fraction gives an unclipped pair, so the axis "
                     "comes from the clipped full-pupil edge rays.",
                     UserWarning,
                     stacklevel=2,
                 )
-            else:
-                raise ValueError(error)
         rows.append(difference)
     return be.stack(rows)
 
 
 def _retrace_edge_pair(
-    optic: Optic, field: tuple[float, float], wavelength: float, axis: str
+    optic: Optic,
+    field: tuple[float, float],
+    wavelength: float,
+    axis: str,
+    warn: bool,
 ) -> BEArray | None:
     """Retrace a +/- edge-ray pair inside the pupil and scale it to the edge.
 
@@ -294,6 +311,7 @@ def _retrace_edge_pair(
         field (tuple[float, float]): Normalized field coordinates (Hx, Hy).
         wavelength (float): The wavelength in micrometers.
         axis (str): "tangential" (pupil Y) or "sagittal" (pupil X).
+        warn (bool): Whether to warn that a reduced pupil is used.
 
     Returns:
         BEArray | None: The direction difference divided by the pupil fraction,
@@ -310,13 +328,14 @@ def _retrace_edge_pair(
         if not _ray_validity(rays)[1].all():
             continue
         optic.image_surface.geometry.cs.localize(rays)
-        warnings.warn(
-            f"MTF {axis} frequency axis at field {tuple(field)}: an edge "
-            "ray is clipped or failed to trace, so the axis comes from rays at "
-            f"pupil fraction {fraction}.",
-            UserWarning,
-            stacklevel=3,
-        )
+        if warn:
+            warnings.warn(
+                f"PSF/MTF {axis} frequency axis at field {tuple(field)}: an edge "
+                "ray is clipped or failed to trace, so the axis comes from rays at "
+                f"pupil fraction {fraction}.",
+                UserWarning,
+                stacklevel=3,
+            )
         directions = be.stack([rays.L, rays.M, rays.N], axis=-1)
         return (directions[0] - directions[1]) / fraction
     return None

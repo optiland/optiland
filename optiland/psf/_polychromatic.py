@@ -104,19 +104,19 @@ class PSFSpectrum:
         """list[BEArray]: The `pupil_direction_matrix` of each wavelength.
 
         Raises:
-            ValueError: If there are several wavelengths and the chief ray or a
-                marginal ray of one of them does not trace.
+            ValueError: If the chief ray of a wavelength is not finite, or if a
+                pupil axis has no usable edge pair.
+
+        Warns:
+            UserWarning: If there are several wavelengths and a pupil axis of one
+                of them does not use an unclipped full-pupil pair. The PSF of one
+                wavelength warns through its frequency steps.
         """
-        matrices = []
-        for value in self._values:
-            matrix = pupil_direction_matrix(self._optic, self._field, value)
-            if len(self._values) > 1 and not be.all(be.isfinite(matrix)):
-                raise ValueError(
-                    f"The chief ray or a marginal ray at {value} µm does not "
-                    "trace, so its share of the polychromatic PSF is unknown."
-                )
-            matrices.append(matrix)
-        return matrices
+        warn = len(self._values) > 1
+        return [
+            pupil_direction_matrix(self._optic, self._field, value, warn=warn)
+            for value in self._values
+        ]
 
     @cached_property
     def weights(self) -> list[float | BEArray]:

@@ -299,7 +299,6 @@ class ScalarFFTMTF(BaseMTF):
             field,
             self.resolved_wavelength,
             self.num_rays,
-            retrace_edge_pairs=True,
         )
 
     def _get_mtf_units_tang(self, k):

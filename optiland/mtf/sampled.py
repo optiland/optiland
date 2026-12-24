@@ -152,7 +152,6 @@ class SampledMTF:
             field,
             self.wavelength,
             num_rays=2,
-            retrace_edge_pairs=True,
         )
 
         self.zernike_fit = ZernikeFit(

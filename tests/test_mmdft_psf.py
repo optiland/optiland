@@ -417,8 +417,8 @@ def test_skew_field_is_rotated_meridional_psf(set_test_backend, monkeypatch):
     # Control: without the off-diagonal coupling the symmetry is broken.
     full_matrix = spectrum_module.pupil_direction_matrix
 
-    def diagonal_only(*args):
-        A = full_matrix(*args)
+    def diagonal_only(*args, **kwargs):
+        A = full_matrix(*args, **kwargs)
         return A * be.array([[1.0, 0.0], [0.0, 1.0]])
 
     monkeypatch.setattr(spectrum_module, "pupil_direction_matrix", diagonal_only)

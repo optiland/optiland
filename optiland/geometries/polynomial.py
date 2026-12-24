@@ -39,17 +39,14 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 
 import optiland.backend as be
+from optiland.backend._torch import loaded_torch
+from optiland.backend.utils import is_torch_tensor
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.geometries.standard import _is_radius_infinite
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
 
 # With a 2-D tensor of coefficients, one Horner pass in y can give the values
 # of all rows at once: each operation then acts on (rows x points) values.
@@ -147,7 +144,7 @@ def _prepare(coefficients: Any) -> _Coefficients:
             return _NO_TERMS
         if coefficients.ndim == 2 and coefficients.dtype.kind in "biuf":
             return _number_rows(coefficients.tolist())
-    elif torch is not None and isinstance(coefficients, torch.Tensor):
+    elif is_torch_tensor(coefficients):
         if coefficients.numel() == 0:
             return _NO_TERMS
         if coefficients.dim() == 2:
@@ -185,11 +182,7 @@ def _all_rows_at_once(matrix: Any, y: Any) -> bool:
     ``y`` must be a tensor with the dtype and the device of ``matrix``, so
     that the result has the dtype of the pass for each row.
     """
-    if (
-        not isinstance(y, torch.Tensor)
-        or y.dtype != matrix.dtype
-        or y.device != matrix.device
-    ):
+    if not is_torch_tensor(y) or y.dtype != matrix.dtype or y.device != matrix.device:
         return False
     limit = _ALL_ROWS_LIMIT_CPU if y.device.type == "cpu" else _ALL_ROWS_LIMIT_GPU
     return matrix.shape[0] * y.numel() <= limit
@@ -240,7 +233,9 @@ def _derivative_values(coefficients: _Coefficients, y: Any) -> list[Any]:
         rows = [[j * row[j] for j in range(1, len(row))] for row in coefficients.rows]
         matrix_rows = None
     else:
-        powers = torch.arange(1, num_columns, dtype=matrix.dtype, device=matrix.device)
+        powers = loaded_torch().arange(
+            1, num_columns, dtype=matrix.dtype, device=matrix.device
+        )
         rows, matrix_rows = None, matrix[:, 1:] * powers
     derivative = _Coefficients(
         matrix_rows, rows, coefficients.sparse, num_rows, num_columns - 1
@@ -406,7 +401,7 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
             return _PolynomialTerms(
                 r2, root, _Coefficients(None, [[c00]], True, 1, 1), [c00]
             )
-        if torch is not None and isinstance(array, torch.Tensor) and array.numel() == 1:
+        if is_torch_tensor(array) and array.numel() == 1:
             # Only C00, as a tensor: the sag adds it, also when it is zero, so
             # that C00 keeps its derivative. The slopes do not use it.
             if first_row:
@@ -437,7 +432,7 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
         array = self.coefficients
         if type(array) is np.ndarray and array.size <= 1 and array.dtype.kind in "biuf":
             return array.size == 1 and array.item() != 0
-        if torch is not None and isinstance(array, torch.Tensor):
+        if is_torch_tensor(array):
             return array.numel() > 0
         return True
 

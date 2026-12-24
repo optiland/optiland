@@ -48,6 +48,7 @@ from typing import Any
 
 import optiland.backend as be
 from optiland._epoch import epoch_memo
+from optiland.backend._torch import loaded_torch
 from optiland.paraxial_path import resolve_optic_seed
 from optiland.utils import (
     RCOND_EPS_MULTIPLIER,
@@ -65,12 +66,6 @@ from ._chief_aiming import (
 )
 from .base import BaseFieldDefinition
 from .paraxial_image_height import ParaxialImageHeightField
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
-
 
 # Maximum number of step halvings in the per-field backtracking line search,
 # matching the budget used by ``IterativeRayAimer``.
@@ -513,6 +508,7 @@ class RealImageHeightField(BaseFieldDefinition):
         """
         zero_x = be.zeros_like(qx_probe)
         zero_y = be.zeros_like(qy_probe)
+        torch = loaded_torch()
 
         J11, J12 = torch.autograd.grad(
             rx,
@@ -553,7 +549,7 @@ class RealImageHeightField(BaseFieldDefinition):
         if not bool(be.any(ad_cond.singular)):
             return J11, J12, J21, J22
 
-        with torch.no_grad():
+        with loaded_torch().no_grad():
             fd = self._final_central_fd_jacobian(optic, qx, qy, target_x, target_y)
 
         # The fallback must satisfy the same conditioning contract as the AD
@@ -633,6 +629,7 @@ class RealImageHeightField(BaseFieldDefinition):
         target_x, target_y = self._targets(optic, Hx, Hy)
         qx0, qy0 = self._initial_field_parameters(optic, target_x, target_y)
 
+        torch = loaded_torch()
         use_implicit = (
             torch is not None
             and be.get_backend() == "torch"

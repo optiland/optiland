@@ -1493,3 +1493,20 @@ def test_finite_object_distance_gradient(set_test_backend, aiming, field_type):
 
     _central_difference_check(build, mean_y, aiming, 300.0, 0.05)
     _central_difference_check(build, _rms_opd, aiming, 300.0, 0.05)
+
+
+@pytest.mark.parametrize("aiming", ["paraxial", "iterative", "robust"])
+@pytest.mark.parametrize("field_type", ["angle", "object_height"])
+def test_finite_object_opd_gradient_first_surface_decenter_zero(
+    set_test_backend, aiming, field_type
+):
+    """At a decenter of exactly zero the vertex chord from the object to the
+    first surface must not pass its derivative to the exit pupil, and the
+    paraxial launch must follow the decenter."""
+    if be.get_backend() != "torch":
+        pytest.skip("Autograd check only applies to the torch backend.")
+
+    def build(p):
+        return _finite_object_lens(decenter=p, field_type=field_type)
+
+    _central_difference_check(build, _rms_opd, aiming, 0.0, 1e-3)

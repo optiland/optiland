@@ -11,6 +11,8 @@ Scott Paine, 2025
 
 from __future__ import annotations
 
+from functools import cached_property
+
 import optiland.backend as be
 from optiland.psf._fft_sampling import pupil_frequency_steps
 from optiland.psf.base import BasePSF
@@ -271,10 +273,12 @@ class MMDFTPSF(BasePSF):
         # Make sure to use max! The PSF may not be centered in the image plane
         return be.max(self.psf) / 100
 
+    @cached_property
     def _frequency_steps(self) -> tuple[float, float]:
         """Image-plane frequency of one pupil sample along pupil Y and X.
 
-        See `optiland.psf._fft_sampling.pupil_frequency_steps`.
+        See `optiland.psf._fft_sampling.pupil_frequency_steps`. Cached, so that
+        its warnings appear once for each PSF.
 
         Returns:
             tuple[float, float]: The steps along pupil Y and pupil X, in
@@ -297,7 +301,7 @@ class MMDFTPSF(BasePSF):
             their lateral color. In cycles/mm.
         """
         if len(self.wavelengths) == 1:
-            return max(self._frequency_steps())
+            return max(self._frequency_steps)
         scale = self._spectrum.alias_free_scale(self.num_rays, (1.0, 1.0))
         return 1 / float(be.to_numpy(scale))
 
