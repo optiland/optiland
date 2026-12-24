@@ -2,7 +2,7 @@
 # contract). Keep the two files in sync. pandoc and micromamba are system
 # tools and must be installed separately when using this file.
 sphinx==8.2.3
-docutils==0.21.2
+docutils==0.23.1
 pydata-sphinx-theme==0.21.0
 sphinx-design==0.7.0
 sphinx-copybutton==0.5.2
