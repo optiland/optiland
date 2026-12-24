@@ -3441,6 +3441,7 @@ optiland.rays.ray_aiming.parameterization.SolveReport.num_converged: field
 optiland.rays.ray_aiming.parameterization.SolveReport.num_rays: field
 optiland.rays.ray_aiming.parameterization.SolveReport.seed_residual: field
 optiland.rays.ray_aiming.paraxial.ParaxialRayAimer: class(BaseRayAimer)
+optiland.rays.ray_aiming.paraxial.ParaxialRayAimer.__init__: (self, optic, **kwargs)
 optiland.rays.ray_aiming.paraxial.ParaxialRayAimer.aim_rays: (self, fields, wavelengths, pupil_coords)
 optiland.rays.ray_aiming.pupil_map.PupilMap: class()
 optiland.rays.ray_aiming.pupil_map.PupilMap.__init__: (self, base, A, param, chief_offset=None)
