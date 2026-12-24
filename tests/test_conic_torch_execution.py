@@ -278,9 +278,13 @@ def _flat_conic_ray(radius, conic, direction, start=5.0, height=0.18):
         (-1e11, 0.0, (0.0, 0.0)),
     ],
 )
-def test_radius_and_conic_derivatives_of_nearly_flat_surface(radius, conic, direction):
+# One-dimensional rays take the compiled CPU path, 2-D rays the native one.
+@pytest.mark.parametrize("shape", [(1,), (1, 1)], ids=["fused", "native"])
+def test_radius_and_conic_derivatives_of_nearly_flat_surface(
+    radius, conic, direction, shape
+):
     values, d_radius, d_conic = _flat_conic_ray(radius, conic, direction)
-    rays = tuple(torch.tensor([v], dtype=torch.float64) for v in values)
+    rays = tuple(torch.full(shape, v, dtype=torch.float64) for v in values)
     r = torch.tensor(radius, dtype=torch.float64, requires_grad=True)
     k = torch.tensor(conic, dtype=torch.float64, requires_grad=True)
     distance = be.conic_intersection(*rays, r, k)
@@ -317,3 +321,36 @@ def test_double_backward_with_a_missed_ray_stays_finite():
         first = torch.autograd.grad(distance[:1].sum(), inputs, create_graph=True)
         second = torch.autograd.grad(first[6] + first[7], inputs)
     assert all(torch.isfinite(g).all() for g in (*first, *second))
+
+
+@pytest.mark.parametrize(
+    ("radius", "conic"), [(10.0, 0.0), (-10.0, -3.0), (100.0, 2.0), (-1000.0, -1.0)]
+)
+def test_float32_radius_and_conic_derivatives(radius, conic):
+    # float32 tensors take the native path. Its derivatives must be as good as
+    # float32 allows, also where the hit is much closer than the ray origin.
+    values, d_radius, d_conic = _flat_conic_ray(radius, conic, (0.1, 0.05))
+    rays = tuple(torch.tensor([v], dtype=torch.float32) for v in values)
+    r = torch.tensor(radius, dtype=torch.float32, requires_grad=True)
+    k = torch.tensor(conic, dtype=torch.float32, requires_grad=True)
+    distance = be.conic_intersection(*rays, r, k)
+    got = torch.autograd.grad(distance.sum(), (r, k))
+    assert got[0].item() == pytest.approx(d_radius, rel=1e-5, abs=0)
+    assert got[1].item() == pytest.approx(d_conic, rel=1e-5, abs=0)
+
+
+def test_native_path_transforms_match_plain_autograd():
+    from optiland.backend.torch_backend.conic import can_fuse_cpu
+
+    inputs = tuple(value.unsqueeze(-1) for value in _inputs(4)[:6]) + _inputs()[6:]
+    assert not can_fuse_cpu(inputs[:6], *inputs[6:])
+    leaves = tuple(value.clone().requires_grad_() for value in inputs)
+    assert torch.autograd.gradgradcheck(_solve, leaves)
+    radii = torch.tensor([1.9, -2.0, 2.1], dtype=torch.float64)
+
+    def loss(radius, native=False):
+        return _solve(*inputs[:6], radius, inputs[7], native=native).square().sum()
+
+    actual = torch.vmap(torch.func.grad(loss))(radii)
+    expected = torch.vmap(torch.func.grad(lambda r: loss(r, native=True)))(radii)
+    torch.testing.assert_close(actual, expected, rtol=2e-13, atol=2e-13)
