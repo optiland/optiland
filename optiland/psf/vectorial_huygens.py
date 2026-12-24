@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland.psf.huygens_fresnel import ScalarHuygensPSF, image_vertex_grid
+from optiland.psf.huygens_fresnel_strategies import _require_sphere
 from optiland.wavefront import Wavefront
 
 
@@ -133,7 +134,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 fields=[(0, 0)],
                 wavelengths=[wavelength_um],
             )
-            data = wf.get_data((0, 0), wavelength_um)
+            data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 
         if data.E_exits is None:
             raise ValueError(
