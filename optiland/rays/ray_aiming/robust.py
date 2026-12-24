@@ -28,8 +28,8 @@ from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop, FieldGroup
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.initialization import (
+    _get_stop_targets,
     get_stop_radius_strategy,
-    get_stop_targets,
 )
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.rays.ray_aiming.parameterization import (
@@ -519,7 +519,7 @@ class RobustRayAimer(BaseRayAimer):
                 field in it, is published first.
         """
         Px, Py = call.Px[group.rays], call.Py[group.rays]
-        tx, ty = get_stop_targets(
+        tx, ty = _get_stop_targets(
             self.optic, Px, Py, stop.radius, self.aim_at_aperture_center
         )
         x, y, z, L, M, N, converged, _, polish = self._iterative._solve_core(

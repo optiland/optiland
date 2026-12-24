@@ -391,7 +391,7 @@ class RealReferenceStrategy(StopSizeStrategy):
         return float(para.EPD()) / 2.0 / y_stop
 
 
-def get_stop_targets(
+def _get_stop_targets(
     optic: Optic, Px: Any, Py: Any, r_stop: Any, aim_at_aperture_center: bool
 ) -> tuple[Any, Any]:
     """Return the stop points that the normalized pupil points aim at.

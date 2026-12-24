@@ -170,13 +170,13 @@ class IterativeRayAimer(BaseRayAimer):
         # Determine target coordinates
         # Use initialization strategy to find the effective stop radius.
         from optiland.rays.ray_aiming.initialization import (
+            _get_stop_targets,
             get_stop_radius_strategy,
-            get_stop_targets,
         )
 
         strategy = get_stop_radius_strategy(self.optic, "iterative")
         r_stop = strategy.calculate_stop_radius()
-        tx, ty = get_stop_targets(
+        tx, ty = _get_stop_targets(
             self.optic, Px, Py, r_stop, self.aim_at_aperture_center
         )
         # Ensure proper broadcasting for indexing later
