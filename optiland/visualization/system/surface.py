@@ -7,13 +7,14 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import importlib
+
 import numpy as np
-import vtk
-from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
 import optiland.backend as be
 from optiland.physical_apertures import RadialAperture
 from optiland.rays import RealRays
+from optiland.visualization import _vtk as vtk
 from optiland.visualization.system.face_color import FaceColored
 from optiland.visualization.system.utils import revolve_contour, transform, transform_3d
 
@@ -284,10 +285,13 @@ class Surface3D(Surface2D):
 
         # Preserve the original row-major vertex order and vtkPoints float32
         # precision, but avoid one Python/VTK call per coordinate and quad.
+        numpy_support = importlib.import_module("vtk.util.numpy_support")
         points = vtk.vtkPoints()
         num_rows, num_cols = x.shape
         coordinates = np.column_stack((x.ravel(), y.ravel(), z.ravel()))
-        points.SetData(numpy_to_vtk(coordinates.astype(np.float32), deep=True))
+        points.SetData(
+            numpy_support.numpy_to_vtk(coordinates.astype(np.float32), deep=True)
+        )
         point_ids = np.arange(num_rows * num_cols, dtype=np.int64).reshape(x.shape)
         mask = np.asarray(be.to_numpy(mask), dtype=bool)
         inside = mask[:-1, :-1] & mask[1:, :-1] & mask[1:, 1:] & mask[:-1, 1:]
@@ -302,8 +306,8 @@ class Surface3D(Surface2D):
         offsets = np.arange(0, len(quads) + 1, 4, dtype=np.int64)
         cells = vtk.vtkCellArray()
         cells.SetData(
-            numpy_to_vtkIdTypeArray(offsets, deep=True),
-            numpy_to_vtkIdTypeArray(quads, deep=True),
+            numpy_support.numpy_to_vtkIdTypeArray(offsets, deep=True),
+            numpy_support.numpy_to_vtkIdTypeArray(quads, deep=True),
         )
 
         polydata = vtk.vtkPolyData()

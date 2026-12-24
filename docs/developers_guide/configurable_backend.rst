@@ -80,7 +80,15 @@ The results are the same, bit for bit, as with one thread. The limits:
 PyTorch Backend
 ---------------
 
-The PyTorch backend routes operations through `torch.*` and adds configurable device, precision, and gradient settings:
+The PyTorch backend routes operations through `torch.*` and adds configurable device, precision, and gradient settings.
+
+The backend loads on first use: the first ``be.set_backend("torch")`` or
+``be.list_available_backends()`` imports PyTorch, which takes a few seconds. If
+that import fails, the backend counts as missing. ``be.ndarray`` is
+``numpy.ndarray`` until PyTorch is loaded, and then the pair of
+``numpy.ndarray`` and ``torch.Tensor``.
+
+Its settings are:
 
 - **Device management**  
   Select CPU or CUDA:
