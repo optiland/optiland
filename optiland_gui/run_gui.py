@@ -93,7 +93,11 @@ def main() -> None:
     # imports and the window construction below report real stages to it.
     splash = StartupSplash()
     splash.report(STAGES[0], 0.02)
-    import optiland.optimization  # noqa: F401  (slow; reported in two steps)
+    import optiland.optimization  # slow; reported in two steps
+
+    # Loads PyTorch behind the splash. Otherwise the first switch to it in the
+    # preferences would block the window for seconds.
+    optiland.backend.list_available_backends()
 
     splash.report(STAGES[0], 0.15)
     from .main_window import MainWindow

@@ -20,11 +20,7 @@ import numpy as np
 from numba import njit, prange
 
 import optiland.backend as be
-
-try:
-    import torch
-except (ImportError, OSError):
-    torch = None
+from optiland.backend._torch import loaded_torch
 
 
 class HuygensFresnelSummation(ABC):
@@ -195,7 +191,7 @@ class TorchSummation(HuygensFresnelSummation):
         Raises:
             ImportError: If the PyTorch backend is not available.
         """
-        if torch is None:
+        if loaded_torch() is None:
             raise ImportError("PyTorch backend is not available.")
         self.batch_size = batch_size
         self.device = be.get_device()
@@ -217,6 +213,7 @@ class TorchSummation(HuygensFresnelSummation):
         """
         Compute the PSF using the PyTorch Huygens-Fresnel summation.
         """
+        torch = loaded_torch()
         # Convert inputs to torch tensors and move to the correct device
         image_x = be.to_tensor(image_x, device=self.device)
         image_y = be.to_tensor(image_y, device=self.device)

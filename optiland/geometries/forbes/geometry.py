@@ -28,31 +28,22 @@ from __future__ import annotations
 import operator
 import warnings
 from dataclasses import asdict, dataclass
+from importlib import import_module
 from typing import Any
 
 import optiland.backend as be
 from optiland._host_values import host
+from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
-from optiland.geometries._derivatives import derivative_requested, is_transformed
+from optiland.geometries._derivatives import (
+    KEEP,
+    REVERSE,
+    derivative_requested,
+    is_transformed,
+)
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.geometries.standard import _is_radius_infinite
 
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
-
-from . import _whole_sum
-from ._zero_terms import (
-    KEEP,
-    REVERSE,
-    q2d_cartesian_weights,
-    q2d_polar_weights,
-    q2d_sum_weights,
-    q2d_vertex_weights,
-    sum_weights,
-    zero_terms,
-)
 from .qpoly import (
     _family_basis,
     _q2d_cartesian_eval,
@@ -69,6 +60,30 @@ from .qpoly import (
 _EPSILON = 1e-12
 # The state of a coefficient tensor that shows a change in place (#1175).
 _STATE = operator.attrgetter("_version", "requires_grad")
+
+
+def _torch_module(name):
+    """Return a module of this package that needs torch, loaded on first use.
+
+    A module-level import would load torch also for NumPy users.
+
+    Args:
+        name (str): ``"_zero_terms"`` or ``"_whole_sum"``.
+
+    Returns:
+        ModuleType: The module.
+    """
+    return import_module(f"{__package__}.{name}")
+
+
+def _zero_terms_of(families, like):
+    """Return ``_zero_terms.zero_terms``, or None if torch is not loaded.
+
+    Without torch, no coefficient is a tensor that can carry a derivative.
+    """
+    if loaded_torch() is None:
+        return None
+    return _torch_module("_zero_terms").zero_terms(families, like)
 
 
 def _watchable(value):
@@ -187,7 +202,7 @@ def _zero_departure(saved, gradient):
         N, D_new = _conic_roots(r2, c2, k, denominator=D is None)
         D = D_new if D is None else D
         factor, factor_slope = N / D, c2 / (N * D**3)
-    gradient = torch.where(usq > 1, 0.0, gradient)
+    gradient = loaded_torch().where(usq > 1, 0.0, gradient)
     return usq, usq * (1 - usq), factor, factor_slope, gradient
 
 
@@ -471,6 +486,7 @@ class ForbesGeometryBase(NewtonRaphsonGeometry):
         only now, also starts a new preparation (see ``_watch_coeffs``).
         """
         if self._coeffs_dirty or (self._watched and self._coeffs_changed()):
+            torch = loaded_torch()
             if torch is not None and be.get_backend() == "torch":
                 with torch.enable_grad():
                     self._prepare_coeffs()
@@ -727,7 +743,7 @@ class ForbesQNormalSlopeGeometry(ForbesGeometryBase):
         self._all_coeffs_zero = len(self._prepared_radial_coeffs) == 0
         # An absent coefficient (None) has no derivative to carry.
         sources = [self.radial_terms.get(n) for n in range(len(self.coeffs_n))]
-        self._zero_terms = zero_terms(
+        self._zero_terms = _zero_terms_of(
             [("m0", 0, sources, len(self._prepared_radial_coeffs))], self.coeffs_c
         )
         self._full_radial_coeffs = (
@@ -741,9 +757,10 @@ class ForbesQNormalSlopeGeometry(ForbesGeometryBase):
         kept = self._prepared_radial_coeffs
         self._radial_basis = _constants(_family_basis(kept, 0)) if kept else []
         self._radial_jobs = None
-        if kept and torch is not None and be.get_backend() == "torch":
+        if kept and be.get_backend() == "torch":
+            radial_job = _torch_module("_whole_sum").RadialJob
             self._radial_jobs = tuple(
-                _whole_sum.RadialJob(
+                radial_job(
                     kept, self._radial_basis, len(self.coeffs_n), slope, _radial_sums
                 )
                 for slope in (False, True)
@@ -794,9 +811,9 @@ class ForbesQNormalSlopeGeometry(ForbesGeometryBase):
         if (
             mode != KEEP
             and self._radial_jobs is not None
-            and _whole_sum.records_reverse(self.coeffs_c, usq)
+            and _torch_module("_whole_sum").records_reverse(self.coeffs_c, usq)
         ):
-            sums = _whole_sum.RadialSum.apply(
+            sums = _torch_module("_whole_sum").RadialSum.apply(
                 self._radial_jobs[slope], self.coeffs_c, usq
             )
             if not isinstance(sums, tuple):
@@ -807,7 +824,8 @@ class ForbesQNormalSlopeGeometry(ForbesGeometryBase):
                 basis = None
             sums = _radial_sums(coefficients, basis, usq, slope)
         if mode == REVERSE:
-            sums = self._zero_terms.attach(sum_weights, (usq,), *sums)
+            weights = _torch_module("_zero_terms").sum_weights
+            sums = self._zero_terms.attach(weights, (usq,), *sums)
         return sums
 
     def _radial_terms(self, x, y, slope):
@@ -1240,7 +1258,7 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
                         zip(groups, prepared, strict=True), start=1
                     )
                 )
-            self._zero_terms = zero_terms(families, self.coeffs_c)
+            self._zero_terms = _zero_terms_of(families, self.coeffs_c)
 
     def _q2d_coeffs(self, mode):
         """Return the (cm0, ams, bms) coefficients for an evaluation in ``mode``.
@@ -1295,9 +1313,8 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
         )
         values = values if slopes else (values,)
         if mode == REVERSE:
-            values = self._zero_terms.attach(
-                q2d_cartesian_weights, (X, Y, usq), *values
-            )
+            weights = _torch_module("_zero_terms").q2d_cartesian_weights
+            values = self._zero_terms.attach(weights, (X, Y, usq), *values)
         return values
 
     def _q2d_terms(self, x, y, slopes):
@@ -1405,8 +1422,9 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
             *self._q2d_coeffs(mode), u, theta, _no_trim=True
         )
         if mode == REVERSE:
+            weights = _torch_module("_zero_terms").q2d_sum_weights
             poly_sum_m0, poly_sum_m_gt0 = self._zero_terms.attach(
-                q2d_sum_weights, (u, y, safe_x), poly_sum_m0, poly_sum_m_gt0
+                weights, (u, y, safe_x), poly_sum_m0, poly_sum_m_gt0
             )
         conic_correction_factor, _ = self._conic_correction_factor(r2)
         usq = u**2
@@ -1494,7 +1512,8 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
             value if hasattr(value, "detach") else zero
             for value in (df_dx_vertex, df_dy_vertex)
         ]
-        return terms.attach(q2d_vertex_weights, (self.norm_radius, zero), *slopes)
+        weights = _torch_module("_zero_terms").q2d_vertex_weights
+        return terms.attach(weights, (self.norm_radius, zero), *slopes)
 
     def _surface_normal_analytical_cartesian(self, x_in, y_in):
         """Direct-Cartesian surface-derivative path for ``ForbesQ2dGeometry``.
@@ -1558,7 +1577,8 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
             cm0_coeffs, ams_coeffs, bms_coeffs, u, theta, _no_trim=True
         )
         if mode == REVERSE:
-            vals = self._zero_terms.attach(q2d_polar_weights, (u, y_in, x_in), *vals)
+            weights = _torch_module("_zero_terms").q2d_polar_weights
+            vals = self._zero_terms.attach(weights, (u, y_in, x_in), *vals)
         poly_sum_m0, d_poly_m0_du, poly_sum_m_gt0, dr_poly_m_gt0_du, dt_poly_m_gt0 = (
             vals
         )

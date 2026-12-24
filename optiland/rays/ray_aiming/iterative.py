@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import optiland.backend as be
+from optiland.backend._torch import loaded_torch
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays import RealRays
 from optiland.rays.ray_aiming._solve_state import (
@@ -29,11 +30,6 @@ from optiland.rays.ray_aiming.parameterization import (
 from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
 from optiland.rays.ray_aiming.registry import register_aimer
 from optiland.utils import machine_eps, solve_2x2
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
@@ -252,6 +248,7 @@ class IterativeRayAimer(BaseRayAimer):
         if param is None:
             param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
         target = StopTarget(wavelengths, stop_idx, is_inf, tx, ty, param)
+        torch = loaded_torch()
         if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
             return self._solve_loop(seed, target, extra_steps)
         with torch.no_grad():
@@ -462,7 +459,7 @@ class IterativeRayAimer(BaseRayAimer):
             wavelengths = wavelengths[idx]
         bound = target.param.bind(*(v[idx] for v in seed))
 
-        with torch.no_grad():
+        with loaded_torch().no_grad():
             xi, eta = bound.project(*(v[idx] for v in launch))
             scale = self._fd_step_scale(is_inf, target.tx, target.ty)
             J = self._finite_difference_jacobian(

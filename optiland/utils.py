@@ -13,11 +13,8 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import optiland.backend as be
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
+from optiland.backend._torch import loaded_torch
+from optiland.backend.utils import is_torch_tensor
 
 
 def machine_eps(value) -> float:
@@ -38,8 +35,8 @@ def machine_eps(value) -> float:
     dtype = getattr(value, "dtype", None)
     if dtype is None:
         return float(be.finfo(float).eps)
-    if torch is not None and isinstance(dtype, torch.dtype):
-        return float(torch.finfo(dtype).eps)
+    if is_torch_tensor(value):
+        return float(loaded_torch().finfo(dtype).eps)
     return float(be.finfo(dtype).eps)
 
 
