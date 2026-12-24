@@ -198,6 +198,12 @@ class ParaxialRayAimer(BaseRayAimer):
                 x1 = Px * EPD / 2
                 y1 = Py * EPD / 2
                 z1 = be.full_like(Px, epl_global)
+                if not self.optic.object_surface.is_infinite:
+                    # The first vertex is on the z axis here (within the path
+                    # tolerance); adding it keeps its decenter in the graph.
+                    vx, vy, _ = self.optic.surfaces[1].geometry.cs.position_in_gcs
+                    x1 = x1 + vx
+                    y1 = y1 + vy
             else:
                 # The beam path is folded off the z axis, so the pupil disc
                 # cannot live in a z-perpendicular plane. Rays aim at the
