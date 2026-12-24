@@ -595,9 +595,6 @@ class _BaseRenderer:
         std_w = ttl_x1 - notes_split
         sym_zone = notes_split + std_w * 0.60
         std_text_cx = (notes_split + sym_zone) / 2
-        # ISO 10110-11 §4.1: defaults are based on the largest dimension of
-        # the element — for a lens that is its physical outer diameter.
-        defs = _iso10110_11_defaults(phys_d)
         self._prim_text(
             (std_text_cx, r2_y1 - 1.5),
             "DIM. IN mm",
@@ -605,15 +602,25 @@ class _BaseRenderer:
             va="top",
             role="title_label_muted",
         )
-        self._prim_text(
-            (std_text_cx, cy_r2),
-            f"GENERAL TOL. PER ISO 10110-11\n"
-            f"Ø±{defs['diameter']:.2f}  CT±{defs['thickness']:.2f}  "
-            f"{defs['form_error']}  {defs['centration']}  {defs['imperfections']}",
-            ha="center",
-            va="center",
-            role="title_general_tol",
-        )
+        general_tol = espec.general_tolerances
+        if general_tol is None:
+            # ISO 10110-11 §4.1: defaults are based on the largest dimension of
+            # the element — for a lens that is its physical outer diameter.
+            defs = _iso10110_11_defaults(phys_d)
+            general_tol = (
+                f"GENERAL TOL. PER ISO 10110-11\n"
+                f"Ø±{defs['diameter']:.2f}  CT±{defs['thickness']:.2f}  "
+                f"{defs['form_error']}  {defs['centration']}  "
+                f"{defs['imperfections']}"
+            )
+        if general_tol:
+            self._prim_text(
+                (std_text_cx, cy_r2),
+                general_tol,
+                ha="center",
+                va="center",
+                role="title_general_tol",
+            )
 
         # First-angle projection symbol
         sym_cy = cy_r2
