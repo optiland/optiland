@@ -58,6 +58,12 @@ from optiland.utils import (
     solve_2x2,
 )
 
+from ._chief_aiming import (
+    aim_chief_rays,
+    chief_ray_tolerance,
+    is_aiming_trial_chief,
+    uses_ray_aiming,
+)
 from .base import BaseFieldDefinition
 from .paraxial_image_height import ParaxialImageHeightField
 
@@ -125,14 +131,18 @@ class RealImageHeightField(BaseFieldDefinition):
         local to the image surface.
 
     Note:
-        The chief ray is constructed by aiming at the *paraxial* entrance-pupil
-        center. This is **not** exact stop-center aiming: in systems with
-        strong pupil aberration or a tilted/decentered stop, the traced ray
-        does not necessarily cross the physical stop at its center. Exact
-        aiming through the local stop center for arbitrary tilted/decentered
-        systems (which requires a nested field-plus-ray-aiming solve and
-        accounts for pupil aberration) is deliberately out of scope here; see
-        the ray-aiming machinery for that problem.
+        The field solve uses the chief ray of the ray aiming mode set with
+        ``optic.ray_tracer.set_aiming``, at the primary wavelength, so the
+        chief ray that is traced lands at the requested height:
+
+        - ``"paraxial"`` (the default) aims at the *paraxial* entrance-pupil
+          center. In systems with strong pupil aberration or a
+          tilted/decentered stop, this ray does not necessarily cross the
+          physical stop at its center.
+        - Any other mode, such as ``"iterative"`` or ``"robust"``, aims each
+          trial chief ray with that mode, which for these two is through the
+          center of the stop. The height is then met to the larger of the
+          solver's own tolerance and the ray aiming tolerance.
     """
 
     def __init__(self, max_iter: int = 20) -> None:
@@ -362,7 +372,9 @@ class RealImageHeightField(BaseFieldDefinition):
             _FieldSolveResult: Solved parameters, final residuals, per-field
             convergence mask, iteration count and the final Broyden Jacobian.
         """
+        # An aimed chief ray is only as exact as the ray aiming tolerance.
         tol = self._residual_tolerance(target_x, target_y, qx)
+        tol = max(tol, chief_ray_tolerance(optic))
 
         rx, ry = self._image_residual(optic, qx, qy, target_x, target_y)
         J11, J12, J21, J22 = self._initial_fd_jacobian(
@@ -407,9 +419,13 @@ class RealImageHeightField(BaseFieldDefinition):
 
                 trial_x = qx - alpha * dq_x
                 trial_y = qy - alpha * dq_y
-                try_rx, try_ry = self._image_residual(
-                    optic, trial_x, trial_y, target_x, target_y
-                )
+                try:
+                    try_rx, try_ry = self._image_residual(
+                        optic, trial_x, trial_y, target_x, target_y
+                    )
+                except ValueError:
+                    # The aimer found no chief ray: the step was too long.
+                    try_rx = try_ry = be.full_like(qx, be.nan)
                 new_err_sq = try_rx**2 + try_ry**2
 
                 improved = be.logical_and(
@@ -606,6 +622,9 @@ class RealImageHeightField(BaseFieldDefinition):
                 the implicit derivative is undefined.
             ValueError: If the paraxial seed or the field Jacobian is singular.
         """
+        if is_aiming_trial_chief():
+            return Hx, Hy
+
         self._reject_folded_use(optic)
         target_x, target_y = self._targets(optic, Hx, Hy)
         qx0, qy0 = self._initial_field_parameters(optic, target_x, target_y)
@@ -697,6 +716,11 @@ class RealImageHeightField(BaseFieldDefinition):
         L = (x1 - x0) / mag
         M = (y1 - y0) / mag
         N = (z1 - z0) / mag
+
+        if uses_ray_aiming(optic):
+            x0, y0, z0, L, M, N = aim_chief_rays(
+                optic, val_x, val_y, (x0, y0, z0, L, M, N)
+            )
 
         intensity = be.ones_like(x0)
         wavelength = be.full_like(x0, optic.primary_wavelength)
