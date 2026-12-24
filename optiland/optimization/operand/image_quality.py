@@ -12,7 +12,6 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import warnings
-from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 import optiland.backend as be
@@ -21,6 +20,7 @@ from optiland.distribution import GaussianQuadrature
 from optiland.paraxial_path import ParaxialDomainWarning
 from optiland.utils import resolve_wavelength
 from optiland.wavefront import Wavefront
+from optiland.wavefront._rms import weighted_rms
 
 if TYPE_CHECKING:
     from optiland._types import DistributionType
@@ -70,15 +70,13 @@ class ImageQualityOperand:
         The OPD is computed with :class:`optiland.wavefront.Wavefront` using
         its default chief-ray reference sphere, in waves at ``wavelength``.
         The RMS is taken about the weighted mean OPD, i.e. piston is always
-        removed (the "RMS referenced to the mean" convention). Note that
-        :class:`optiland.analysis.RmsWavefrontErrorVsField` instead reports
-        ``sqrt(mean(opd**2))`` about the chief-ray reference, which includes
-        piston, so the two agree only when the mean OPD is zero.
+        removed (the "RMS referenced to the mean" convention).
 
         Each pupil sample is weighted by its ray intensity, so vignetted or
         invalid rays (zero intensity) do not contribute, and additionally by
-        the quadrature weight when the distribution provides one (as for the
-        default ``'gaussian_quad'``). Otherwise samples are weighted equally.
+        the quadrature weight when the distribution provides one
+        (``'gaussian_quad'`` and ``'hexapolar'``). Otherwise samples are
+        weighted equally.
 
         Args:
             optic: The optic object.
@@ -104,19 +102,7 @@ class ImageQualityOperand:
 
         wf = Wavefront(optic, [(Hx, Hy)], [wavelength], num_rays, distribution)
         data = wf.get_data((Hx, Hy), wavelength)
-
-        weights = data.intensity
-        quad_weights = getattr(wf.distribution, "weights", None)
-        if quad_weights is not None and len(quad_weights) == len(weights):
-            weights = weights * quad_weights
-        weights = weights / be.sum(weights)
-
-        if remove_tilt:
-            weighted = replace(data, intensity=weights)
-            residual = Wavefront.fit_and_remove_tilt(weighted, remove_piston=True)
-        else:
-            residual = data.opd - be.sum(weights * data.opd)
-        return be.sqrt(be.sum(weights * residual**2))
+        return weighted_rms(data, wf.distribution, remove_tilt)
 
     @staticmethod
     def mtf(

@@ -15,6 +15,7 @@ from scipy.interpolate import griddata
 import optiland.backend as be
 from optiland.utils import resolve_wavelength
 
+from ._rms import weighted_rms
 from .wavefront import Wavefront
 
 if TYPE_CHECKING:
@@ -54,8 +55,8 @@ class OPD(Wavefront):
             Defaults to "chief_ray".
         afocal (bool): If True, uses a planar reference geometry for afocal systems.
             If False, uses a spherical reference geometry. Defaults to False.
-        remove_tilt (bool): If True, removes tilt and piston from the OPD data.
-            Defaults to False.
+        remove_tilt (bool): If True, removes tilt from the OPD data. The
+            piston stays. Defaults to False.
         **kwargs: Additional keyword arguments passed to the strategy.
 
     Attributes:
@@ -158,18 +159,23 @@ class OPD(Wavefront):
     def rms(self) -> be.ndarray:
         """Calculates the root mean square (RMS) of the OPD wavefront.
 
+        The RMS is taken about the weighted mean OPD, so piston does not count.
+        The weight of a ray is its intensity times the quadrature weight of the
+        distribution, if it has one ('hexapolar' and 'gaussian_quad' do).
+
         Returns:
-            float: The RMS value.
+            float: The RMS value in waves.
+
+        Raises:
+            ValueError: If no ray has a non-zero intensity.
 
         """
         data = self.get_data(self.fields[0], self.wavelengths[0])
-        mask = data.intensity > 0
-        if not be.any(mask):
+        if not be.any(data.intensity > 0):
             raise ValueError(
                 "No valid rays with non-zero intensity for RMS calculation."
             )
-        opd = data.opd[mask]
-        return be.sqrt(be.mean(opd**2))
+        return weighted_rms(data, self.distribution)
 
     def _plot_2d(self, ax: Axes, data: dict[str, NDArray]) -> None:
         """Plots the 2D visualization of the OPD wavefront.

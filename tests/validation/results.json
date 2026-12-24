@@ -9,6 +9,7 @@
     "codev_double_gauss_first_and_third_order": 4.7e-07,
     "codev_hubble_first_and_third_order": 4.6e-07,
     "codev_singlet_first_and_third_order": 4.8e-07,
+    "cooke_rms_wavefront": 0.0001,
     "cooke_skew_rays": 7.1e-14,
     "defocused_strehl": 0.002,
     "defocused_wavefront": 5.2e-11,

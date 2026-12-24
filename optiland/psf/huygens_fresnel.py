@@ -83,8 +83,8 @@ class ScalarHuygensPSF(BasePSF):
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
-        remove_tilt (bool): If True, removes tilt and piston from the OPD data.
-            Defaults to False.
+        remove_tilt (bool): If True, removes tilt from the OPD data. The
+            piston stays. Defaults to False.
         oversample (float, optional): The oversampling ratio with respect to the
             optical cutoff. Impacts the extent of the image and is generally
             only used for MTF calculation. Defaults to None.
@@ -129,8 +129,8 @@ class ScalarHuygensPSF(BasePSF):
                 in pixels. Defaults to 128.
             strategy (str): Wavefront reference strategy. Defaults to
                 ``"chief_ray"``.
-            remove_tilt (bool): If True, remove tilt and piston from OPD.
-                Defaults to False.
+            remove_tilt (bool): If True, remove tilt from the OPD. The
+                piston stays. Defaults to False.
             oversample (float, optional): Oversampling relative to the optical
                 cutoff; mainly used for MTF. Defaults to None.
             pixel_pitch (float, optional): Image-plane pixel pitch in mm. When

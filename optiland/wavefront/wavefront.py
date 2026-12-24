@@ -46,8 +46,8 @@ class Wavefront:
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
-        remove_tilt (bool): If True, removes tilt and piston from the OPD data.
-            Defaults to False.
+        remove_tilt (bool): If True, removes tilt from the OPD data. The
+            piston stays. Defaults to False.
         **kwargs: Additional keyword arguments passed to the strategy.
 
     Attributes:
@@ -113,7 +113,9 @@ class Wavefront:
         data: WavefrontData, remove_piston: bool = False, ridge: float = 1e-12
     ) -> be.ndarray:
         """
-        Removes piston and tilt from OPD data using weighted least squares.
+        Removes tilt, and optionally piston, from OPD data.
+
+        Piston and tilt are fitted together, with weighted least squares.
 
         Args:
             data (WavefrontData): The wavefront data containing pupil coordinates
@@ -124,7 +126,7 @@ class Wavefront:
                 Defaults to 1e-12.
 
         Returns:
-            opd_detrended (be.ndarray): OPD with piston and tilt removed, shape (N,).
+            opd_detrended (be.ndarray): OPD without the removed terms, shape (N,).
         """
         x = data.pupil_x
         y = data.pupil_y

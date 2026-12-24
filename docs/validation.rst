@@ -102,6 +102,10 @@ Open items
 The August 2026 report of a Double Gauss polychromatic MTF up to 0.05 away from
 OpticStudio is closed. Measured again, the largest difference is 0.005.
 
+The slow convergence of the RMS wavefront error with the number of rings is
+closed too. The outermost ring of the hexapolar grid had too much weight. The
+rings now have quadrature weights, and piston no longer counts.
+
 .. list-table::
    :header-rows: 1
    :widths: 40 60
@@ -118,10 +122,6 @@ OpticStudio is closed. Measured again, the largest difference is 0.005.
        sampling increases. Without the obscuration it would be 0.29362 waves.
        Why OpticStudio differs is unknown. Its sampling was not reported; a second
        run at higher sampling would help
-   * - RMS wavefront error converges slowly with the number of rings, and reads
-       several percent high at 32 rings
-     - Known cause. The outermost ring of the hexapolar grid has too much weight.
-       Increase the number of rings until the value is stable
 
 .. _validation_scope:
 

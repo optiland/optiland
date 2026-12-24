@@ -7,12 +7,13 @@ import math
 import numpy as np
 
 import optiland.backend as be
+from optiland.samples.objectives import CookeTriplet
 from optiland.samples.telescopes import HubbleTelescope
 from optiland.wavefront import OPD, Wavefront
 
 from . import references as ref
 from .case import case
-from .cases_rays import DECIMAL, HUBBLE, as_conics
+from .cases_rays import COOKE, DECIMAL, HUBBLE, as_conics
 from .systems import build, parabola
 
 AREA = "First order, aberrations and wavefront"
@@ -203,3 +204,40 @@ def hubble_rms_wavefront():
     mean = (error @ weights).mean() / 2
     variance = ((error - mean) ** 2 @ weights).mean() / 2
     return [_scalar(opd.rms())], [math.sqrt(variance)]
+
+
+@case(
+    area=AREA,
+    kind="independent",
+    quantity="Cooke triplet on axis and at 20°: RMS wavefront error, with a mean of "
+    "about 0.5 and 0.8 waves",
+    source=DECIMAL + ", Gauss quadrature over the pupil",
+    tolerance=2e-4,
+    why="pupil sampling, 32 hexapolar rings",
+    unit="waves",
+)
+def cooke_rms_wavefront():
+    optic = CookeTriplet()
+    surfaces = as_conics(optic, COOKE, 0.55)
+    # The paraxial pupils only define the aimed rays and the reference sphere.
+    entrance = _scalar(optic.paraxial.EPL())
+    exit_pupil = _scalar(optic.paraxial.exit_pupil_point_gcs()[2])
+    # Gauss-Legendre nodes in r^2 and equal steps in angle, as for Hubble.
+    # 8 x 16 and 12 x 24 nodes agree to 1e-11 waves.
+    nodes, weights = np.polynomial.legendre.leggauss(8)
+    r = np.sqrt((nodes + 1) / 2) * _scalar(optic.paraxial.EPD()) / 2
+    angle = (np.arange(16) + 0.5) * np.pi / 8
+    x, y = np.outer(np.cos(angle), r).ravel(), np.outer(np.sin(angle), r).ravel()
+    actual, expected = [], []
+    for hy, slope in ((0, 0.0), (1, math.tan(math.radians(20)))):
+        actual.append(_scalar(OPD(optic, (0, hy), 0.55, num_rays=32).rms()))
+        # Start in front of the lens, on lines through the entrance pupil.
+        shift = (-10.0 - entrance) * slope
+        points = [(0.0, shift, -10.0)]
+        points += [(a, b + shift, -10.0) for a, b in zip(x, y, strict=True)]
+        error = ref.wavefront(points, (0.0, slope, 1.0), surfaces, exit_pupil)
+        error = error[1:].reshape(16, 8) / 0.55e-3
+        mean = (error @ weights).mean() / 2
+        variance = ((error - mean) ** 2 @ weights).mean() / 2
+        expected.append(math.sqrt(variance))
+    return actual, expected
