@@ -380,6 +380,13 @@ def test_grid_is_checked_against_every_wavelength(no_grad):
     assert MMDFTPSF(lens, (0, 0), "all", **grid).image_size == int(64 * 0.4861 / 0.5876)
 
 
+def test_lateral_color_beyond_the_sampled_image_is_rejected(set_test_backend):
+    """Four rays repeat the image within the lateral color of this field."""
+    with pytest.raises(ValueError, match="Increase num_rays"):
+        FFTPSF(DoubleGauss(), (0, 0.7), [0.4, 0.5876], num_rays=4, grid_size=16)
+    FFTPSF(DoubleGauss(), (0, 0.7), [0.4, 0.5876], num_rays=32, grid_size=64)
+
+
 @pytest.mark.parametrize("options", [{}, {"oversample": 4.0}])
 def test_huygens_grid_covers_every_wavelength(no_grad, options):
     lens = DoubleGauss()

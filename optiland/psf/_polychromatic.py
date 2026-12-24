@@ -141,8 +141,6 @@ class PSFSpectrum:
         A Huygens sum also contains ``exp(ikR) / R``, which divides the field by
         the radius of the reference sphere. ``radii`` restores it.
         """
-        if len(self._values) == 1:
-            return [1.0]
         weights = []
         for point, a, radius in zip(
             self._points, self.matrices, self._radii, strict=True
