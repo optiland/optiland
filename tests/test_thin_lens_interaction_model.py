@@ -13,6 +13,7 @@ from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays import ParaxialRays, RealRays
 from optiland.surfaces import Surface
+from optiland.wavefront import Wavefront
 
 from .utils import assert_allclose
 
@@ -422,3 +423,222 @@ class TestThinLensInteractionModel:
         data = surface.interaction_model.to_dict()
         data["material_pre"] = None
         assert surface.interaction_model.from_dict(data, None)
+
+
+WAVELENGTH = 0.85
+
+
+def ideal_lens_system(
+    object_distance=be.inf,
+    image_distance=12.5,
+    n_image=1.0,
+    focal_length=12.5,
+    stop_distance=0.0,
+    field=("angle", 5.0),
+):
+    """An ideal lens behind the stop, with a field on axis and one off axis."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=object_distance)
+    lens.surfaces.add(index=1, thickness=stop_distance, is_stop=True)
+    lens.surfaces.add(
+        index=2,
+        surface_type="paraxial",
+        f=focal_length,
+        thickness=image_distance,
+        material=IdealMaterial(n_image),
+    )
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=4.0)
+    lens.fields.set_type(field_type=field[0])
+    lens.fields.add(y=0)
+    lens.fields.add(y=field[1])
+    lens.wavelengths.add(value=WAVELENGTH, is_primary=True)
+    return lens
+
+
+def rms_wavefront(lens, field):
+    """RMS wavefront error in waves."""
+    wavefront = Wavefront(lens, num_rays=8, distribution="hexapolar")
+    opd = be.to_numpy(wavefront.get_data(field, WAVELENGTH).opd)
+    return float(opd.std())
+
+
+def singlet_and_ideal_lens():
+    """An aberrated, dispersive singlet that leaves a converging beam."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=60.0)
+    lens.surfaces.add(index=1, radius=30.0, thickness=4.0, material="N-SF11")
+    lens.surfaces.add(index=2, radius=-40.0, thickness=5.0, is_stop=True)
+    lens.surfaces.add(index=3, surface_type="paraxial", f=20.0, thickness=10.0)
+    lens.surfaces.add(index=4)
+    lens.set_aperture(aperture_type="EPD", value=6.0)
+    lens.fields.set_type(field_type="object_height")
+    lens.fields.add(y=0)
+    lens.fields.add(y=3)
+    lens.wavelengths.add(value=WAVELENGTH, is_primary=True)
+    return lens
+
+
+class TestRefractedPath:
+    """An ideal lens images every object point without wavefront error."""
+
+    @pytest.mark.parametrize("field", [(0, 0), (0, 1)], ids=["axis", "off_axis"])
+    @pytest.mark.parametrize("stop_distance", [0.0, 12.5, 30.0])
+    def test_collimated_light(self, stop_distance, field, set_test_backend):
+        lens = ideal_lens_system(stop_distance=stop_distance)
+        assert rms_wavefront(lens, field) < 1e-5
+
+    @pytest.mark.parametrize("field", [(0, 0), (0, 1)], ids=["axis", "off_axis"])
+    def test_finite_object(self, field, set_test_backend):
+        lens = ideal_lens_system(25.0, 25.0, field=("object_height", 2.0))
+        assert rms_wavefront(lens, field) < 1e-5
+
+    @pytest.mark.parametrize("field", [(0, 0), (0, 1)], ids=["axis", "off_axis"])
+    def test_image_in_a_medium(self, field, set_test_backend):
+        lens = ideal_lens_system(image_distance=12.5 * 1.33, n_image=1.33)
+        assert rms_wavefront(lens, field) < 1e-5
+
+    @pytest.mark.parametrize("focal_length", [12.5, -12.5])
+    def test_collimated_light_on_axis_in_air_is_unchanged(
+        self, focal_length, set_test_backend
+    ):
+        """On axis in air the path is f - sqrt(r^2 + f^2), with the sign of f."""
+        lens = ideal_lens_system(focal_length=focal_length)
+        height = be.linspace(-2.0, 2.0, 9)
+        zero = be.zeros_like(height)
+        one = be.ones_like(height)
+        rays = RealRays(
+            height, 0.5 * height, zero, zero, zero, one, one, WAVELENGTH * one
+        )
+        lens.surfaces[2].interaction_model.interact_real_rays(rays)
+
+        r2 = height**2 + (0.5 * height) ** 2
+        root = be.copysign(be.sqrt(r2 + focal_length**2), be.array(focal_length))
+        assert_allclose(rays.opd, focal_length - root, rtol=0, atol=1e-13)
+
+    @pytest.mark.parametrize("field", [(0, 0), (0, 1)], ids=["axis", "off_axis"])
+    @pytest.mark.parametrize("rx", [math.pi / 2, -math.pi / 2])
+    def test_finite_object_after_a_fold(self, rx, field, set_test_backend):
+        """The vergence keeps its sign after a mirror, for both lens mounts."""
+        lens = Optic()
+        lens.surfaces.add(index=0, x=0.0, y=0.0, z=-20.0)
+        lens.surfaces.add(
+            index=1, x=0.0, y=0.0, z=0.0, rx=math.pi / 4, material="mirror"
+        )
+        lens.surfaces.add(
+            index=2,
+            surface_type="paraxial",
+            f=12.5,
+            is_stop=True,
+            x=0.0,
+            y=5.0,
+            z=0.0,
+            rx=rx,
+        )
+        lens.surfaces.add(index=3, x=0.0, y=30.0, z=0.0, rx=rx)
+        lens.set_aperture(aperture_type="EPD", value=4.0)
+        lens.fields.set_type(field_type="object_height")
+        lens.fields.add(y=0)
+        lens.fields.add(y=1)
+        lens.wavelengths.add(value=WAVELENGTH, is_primary=True)
+
+        model = lens.surfaces[2].interaction_model
+        assert_allclose(model._incident_vergence(WAVELENGTH), 1 / 25.0)
+        assert rms_wavefront(lens, field) < 1e-5
+
+    def test_vergence_matches_the_paraxial_trace(self, set_test_backend):
+        lens = singlet_and_ideal_lens()
+        y, u = lens.paraxial.trace_generic(0.0, 0.01, -60.0, WAVELENGTH)
+        vergence = lens.surfaces[3].interaction_model._incident_vergence(WAVELENGTH)
+        assert_allclose(vergence, u[2] / y[3])
+
+    def test_each_ray_is_independent(self, set_test_backend):
+        """Tracing a ray alone or in a bundle of two colors gives one path."""
+        lens = singlet_and_ideal_lens()
+        height = be.array([0.1, 0.4, 0.8, -0.6])
+        wavelengths = be.array([0.5, 0.85, 0.5, 0.85])
+        zero, one = be.zeros_like(height), be.ones_like(height)
+        slope = be.sin(height / 60.0), be.cos(height / 60.0)
+
+        def trace(pick):
+            rays = RealRays(
+                zero[pick],
+                zero[pick],
+                zero[pick] - 60.0,
+                zero[pick],
+                slope[0][pick],
+                slope[1][pick],
+                one[pick],
+                wavelengths[pick],
+            )
+            return be.to_numpy(lens.surfaces.trace(rays).opd)
+
+        together = trace(slice(None))
+        alone = [trace(slice(k, k + 1))[0] for k in range(4)]
+        assert_allclose(together, alone, rtol=0, atol=1e-12)
+
+    def test_lens_at_an_intermediate_image(self, set_test_backend):
+        """The vergence is infinite at a field lens, and the path stays finite."""
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1, surface_type="paraxial", f=20.0, thickness=20.0, is_stop=True
+        )
+        lens.surfaces.add(index=2, surface_type="paraxial", f=10.0, thickness=20.0)
+        lens.surfaces.add(index=3, surface_type="paraxial", f=10.0, thickness=20.0)
+        lens.surfaces.add(index=4)
+        lens.set_aperture(aperture_type="EPD", value=4.0)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.fields.add(y=3)
+        lens.wavelengths.add(value=WAVELENGTH, is_primary=True)
+        assert rms_wavefront(lens, (0, 0)) < 1e-5
+        assert rms_wavefront(lens, (0, 1)) < 1e-5
+
+    @pytest.mark.parametrize("steps", [[0, 1, 2, 3], [1, 2, 3]])
+    def test_sequence_with_a_finite_object(self, steps, set_test_backend):
+        """A sequence sees the object of its base optic, also if it omits it."""
+        lens = ideal_lens_system(25.0, 25.0, field=("object_height", 2.0))
+        sequence = lens.add_sequence("imaging", steps)
+        model = sequence.surfaces[-2].interaction_model
+        assert_allclose(model._incident_vergence(WAVELENGTH), 1 / 25.0)
+
+        rays = lens.trace(0.0, 1.0, WAVELENGTH, 6, "hexapolar")
+        sequenced = sequence.trace(0.0, 1.0, WAVELENGTH, 6, "hexapolar")
+        assert_allclose(sequenced.opd, rays.opd, rtol=0, atol=1e-12)
+
+    def test_second_pass_of_a_sequence(self, set_test_backend):
+        """The second pass sees the lens, then the mirror, before it."""
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1, surface_type="paraxial", f=25.0, thickness=10.0, is_stop=True
+        )
+        lens.surfaces.add(index=2)
+        lens.set_aperture(aperture_type="EPD", value=4.0)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=WAVELENGTH, is_primary=True)
+        sequence = lens.add_sequence("double_pass", [0, 1, (2, "reflect"), 1])
+
+        model = sequence.surfaces[-1].interaction_model
+        # The focus is 25 mm from the lens, and the light has travelled 20 mm.
+        assert_allclose(model._incident_vergence(WAVELENGTH), -1 / 5.0)
+
+    def test_surfaces_without_an_object(self, set_test_backend):
+        """The first surface of a bare chain acts on collimated light."""
+        air = IdealMaterial(1.0)
+        first = Surface(
+            None,
+            air,
+            Plane(CoordinateSystem()),
+            interaction_model=ThinLensInteractionModel(None, 20.0, False),
+        )
+        second = Surface(
+            first,
+            air,
+            Plane(CoordinateSystem(z=5.0)),
+            interaction_model=ThinLensInteractionModel(None, 30.0, False),
+        )
+        vergence = second.interaction_model._incident_vergence(WAVELENGTH)
+        assert_allclose(vergence, -1 / 15.0)
