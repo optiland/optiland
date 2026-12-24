@@ -168,7 +168,7 @@ def client(qapp):
         calculation_jobs=jobs,
         get_optic=lambda: optic,
         get_optimization_operands=lambda: [],
-        _optimization_service=SimpleNamespace(OPERAND_METADATA={}),
+        optimization_service=SimpleNamespace(OPERAND_METADATA={}),
     )
     previews = MaterialPreviews(connector)
     yield state, jobs, previews

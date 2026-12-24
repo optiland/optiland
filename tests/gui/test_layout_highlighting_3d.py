@@ -272,14 +272,14 @@ def test_native_retained_scene_camera_and_zero_calculation_on_interaction(
         camera.Elevation(15)
         camera.Zoom(1.6)
         camera_state = camera.GetPosition(), camera.GetFocalPoint(), camera.GetViewUp()
-        specs = list(viewer._scene_actor_specs)
+        specs = list(viewer.scene.actor_specs)
         meshes = [actor.GetMapper().GetInput() for actor, _ in specs]
         guard = MagicMock(side_effect=AssertionError("Interaction captured optics"))
         monkeypatch.setattr(OpticSnapshot, "capture", guard)
         state.set_selected_indices([1])
         state.set_hover(3)
         QTest.qWait(50)
-        assert viewer._scene_actor_specs == specs
+        assert viewer.scene.actor_specs == specs
         assert all(
             actor.GetMapper().GetInput() is mesh
             for (actor, _), mesh in zip(specs, meshes, strict=True)

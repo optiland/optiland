@@ -862,7 +862,7 @@ class DashPanel(QWidget):
         operands = self._operands()
         try:
             snapshot = OpticSnapshot.capture(optic)
-            metadata = self.connector._optimization_service.OPERAND_METADATA
+            metadata = self.connector.optimization_service.OPERAND_METADATA
             self.jobs.set_target_visible(TARGET, True)
             self._request = self.jobs.submit(
                 TARGET,

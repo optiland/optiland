@@ -273,6 +273,10 @@ SIZING: Final[dict[str, dict[str, str]]] = {
 MOTION_MS: Final[dict[str, int]] = {"dur-fast": 120, "dur-base": 180, "dur-slow": 260}
 MOTION_EASE: Final[str] = "OutCubic"
 
+#: Low and high end of the tolerance sensitivity ramp, the same in both modes.
+#: Amber to red; deliberately not the selection blue.
+HEAT_RAMP: Final[tuple[str, str]] = ("#F5A623", "#E5484D")
+
 #: Matplotlib rcParam line styles / alphas per mode (not colours).
 PLOT_GRID_ALPHA: Final[dict[str, float]] = {"dark": 0.6, "light": 0.8}
 PLOT_CMAP: Final[dict[str, str]] = {"dark": "inferno", "light": "viridis"}

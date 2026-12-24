@@ -59,6 +59,7 @@ from .layout_presenter import (
     reset_preview_state,
     style_chief_rays,
 )
+from .layout_scene import LayoutScene2D, LayoutScene3D
 from .services.job_records import OpticSnapshot
 from .services.preferences import Pref, preferences, register_pref
 from .utils.plot_theme import style_figure
@@ -477,8 +478,7 @@ class MatplotlibViewer(QWidget):
         self.highlight_controller = None
         self._highlight_bindings = None
 
-        self._is_plotting = False
-        self._view_changed_by_user = False
+        self.scene = LayoutScene2D()
         self._init_fit_view_pill()
 
         self.toolbar = CustomMatplotlibToolbar(self.canvas, self.toolbar_container)
@@ -522,7 +522,6 @@ class MatplotlibViewer(QWidget):
         self.color_by_combo.currentIndexChanged.connect(self.plot_optic)
         self.settings_form_layout.addRow("Color by:", self.color_by_combo)
 
-        self._chief_ray_artists = []
         self.chief_ray_checkbox = QCheckBox("Highlight chief ray")
         self.chief_ray_checkbox.setObjectName("highlight_chief_ray")
         self.chief_ray_checkbox.setChecked(bool(prefs.get(PREF_HIGHLIGHT_CHIEF.key)))
@@ -559,7 +558,6 @@ class MatplotlibViewer(QWidget):
         self.canvas.mpl_connect("motion_notify_event", self.on_mouse_move_on_plot)
         self.connect_limit_callbacks()
 
-        self._preserve_next = False
         self.preserve_zoom = False
         self._init_live_preview()
         self.layout_job = LayoutJobView(
@@ -571,11 +569,11 @@ class MatplotlibViewer(QWidget):
     @property
     def _user_initiated_view_change(self) -> bool:
         """Whether the user zoomed or panned away from the fitted view."""
-        return self._view_changed_by_user
+        return self.scene.user_changed_view
 
     @_user_initiated_view_change.setter
     def _user_initiated_view_change(self, value: bool) -> None:
-        self._view_changed_by_user = bool(value)
+        self.scene.user_changed_view = bool(value)
         self._sync_fit_pill()
 
     def _init_fit_view_pill(self) -> None:
@@ -603,7 +601,7 @@ class MatplotlibViewer(QWidget):
         pill = getattr(self, "fit_view_pill", None)
         if pill is None:
             return
-        if self._view_changed_by_user:
+        if self.scene.user_changed_view:
             self._place_fit_pill()
             pill.show()
             pill.raise_()
@@ -624,13 +622,13 @@ class MatplotlibViewer(QWidget):
 
     def on_ax_limit_changed(self, ax):
         """Callback for when axis limits change, to detect user interaction."""
-        if not self._is_plotting:
+        if not self.scene.drawing:
             self._user_initiated_view_change = True
 
     def reset_view(self):
         """Fit retained geometry without launching another optical calculation."""
         self._user_initiated_view_change = False
-        self._preserve_next = False
+        self.scene.preserve_next = False
         if self.layout_job.data is not None:
             self._present_layout(
                 self.layout_job.data, self.layout_job.context, reset=True
@@ -762,15 +760,13 @@ class MatplotlibViewer(QWidget):
         self._preview_ghost = None
         self._preview_context = None
         self._preview_edit_token = None
-        self._preview_bounds = None
-        self._preview_state = None
         self.preview_badge = QLabel("", self.canvas)
         self.preview_badge.setObjectName("LivePreviewBadge")
         self.preview_badge.setProperty("state", "live")
         self.preview_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.preview_badge.hide()
         self.canvas.mpl_connect("resize_event", lambda _e: self._place_badge())
-        service = getattr(self.connector, "_optimization_service", None)
+        service = getattr(self.connector, "optimization_service", None)
         if service is not None:
             service.progressChanged.connect(self._on_optimization_progress)
             # The preview must show the very ray set the layout shows.
@@ -817,7 +813,7 @@ class MatplotlibViewer(QWidget):
             self.end_inspection()
         if not self._preview_active:
             optic = self.connector.get_optic()
-            request = getattr(self.connector._optimization_service, "_request", None)
+            request = getattr(self.connector.optimization_service, "_request", None)
             started_at = (request.context or {}).get("edit_token") if request else None
             if optic is None or (
                 started_at is not None
@@ -826,7 +822,6 @@ class MatplotlibViewer(QWidget):
                 return  # No document, or it was edited since the run started.
             self._preview_active = True
             self._preview_ghost = scene
-            self._preview_bounds = None
             self._preview_edit_token = self.connector.document_state.edit_token
             self._preview_context = {
                 "document_id": self.connector.document_state.token.document_id,
@@ -866,7 +861,6 @@ class MatplotlibViewer(QWidget):
         self._preview_active = False
         self._preview_paused = False
         self._preview_scene = self._preview_ghost = None
-        self._preview_bounds = None
         reset_preview_state(self)
         self.preview_badge.hide()
         self.layout_job.redraw()
@@ -949,7 +943,6 @@ class MatplotlibViewer(QWidget):
         design = self.layout_job.data
         self._preview_ghost = result.data if design is None else design
         self._preview_scene = result.data
-        self._preview_bounds = None
         self._preview_active = True
         self._preview_paused = False
         reset_preview_state(self)
@@ -959,7 +952,7 @@ class MatplotlibViewer(QWidget):
     def plot_optic(self, preserve_zoom=False):
         """Request the latest visible layout; calculation belongs to its worker."""
         self.toolbar.finish_navigation()
-        self._preserve_next = bool(preserve_zoom)
+        self.scene.preserve_next = bool(preserve_zoom)
         self.layout_job.request()
 
 
@@ -988,7 +981,7 @@ class VTKViewer(QWidget):
 
         self.connector = connector
         self.current_theme = "dark"
-        self._has_scene = False
+        self.scene = LayoutScene3D()
         self.interaction_state = None
         self.highlight_controller = None
         self._highlight_context = None
@@ -1051,7 +1044,7 @@ class VTKViewer(QWidget):
         self.interaction_state = state
         self.highlight_controller = LayoutHighlightController3D(self, state)
         if self._highlight_context is not None:
-            self.install_3d_highlights(self._scene_actor_specs, self._highlight_context)
+            self.install_3d_highlights(self.scene.actor_specs, self._highlight_context)
 
     def clear_3d_highlights(self):
         if self.highlight_controller is not None:
@@ -1072,7 +1065,12 @@ class VTKViewer(QWidget):
 
     @Slot()
     def _initialize_interactor(self):
-        if self.isVisible() and not self._initialized:
+        if self.isVisible():
+            self.ensure_interactor()
+
+    def ensure_interactor(self) -> None:
+        """Initialize the VTK interactor unless that has happened already."""
+        if not self._initialized:
             self.iren.Initialize()
             self._initialized = True
 

@@ -47,10 +47,10 @@ def scene(qapp, monkeypatch):
 
 
 def set_automatic_limits(viewer):
-    viewer._is_plotting = True
+    viewer.scene.drawing = True
     viewer.ax.set_xlim(20, 30)
     viewer.ax.set_ylim(-4, 4)
-    viewer._is_plotting = False
+    viewer.scene.drawing = False
     viewer._user_initiated_view_change = False
 
 

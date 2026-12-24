@@ -15,10 +15,12 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter
 
 from optiland_gui.services.tolerance_tables import TYPE_LABELS, target_label
-from optiland_gui.widgets.tolerance_table import HEAT_HIGH, HEAT_LOW
+from optiland_gui.theme.tokens import HEAT_RAMP
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
+
+HEAT_LOW, HEAT_HIGH = (QColor(value) for value in HEAT_RAMP)
 
 #: Tolerance types shown in a Lens Editor column; the others use the comment one.
 _COLUMN_OF_TYPE = {
