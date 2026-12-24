@@ -159,6 +159,25 @@ class _ConicCPU(torch.autograd.Function):
         )
 
 
+class _ConicNative(_ConicCPU):
+    """Use native Torch forward values and the same implicit derivative.
+
+    Autograd through the root formula loses digits when the hit is much closer
+    to the surface than the ray origin, e.g. dt/dR and dt/dk of a nearly flat
+    surface. Forward is pure Torch, so Torch can generate the vmap rule.
+    """
+
+    generate_vmap_rule = True
+    vmap = torch.autograd.Function.vmap
+
+    @staticmethod
+    def forward(contains: Callable | None, *inputs: Tensor) -> tuple[Tensor, Tensor]:
+        roots = _conic_candidates(
+            *inputs, torch.where, torch.sqrt, torch.copysign, _epsilon
+        )
+        return _select_distance(roots, inputs[:6], contains, torch.where), roots.regular
+
+
 def _epsilon(value: Tensor) -> float:
     """Use the native arithmetic result's floating dtype."""
     return torch.finfo(value.dtype).eps
@@ -182,12 +201,15 @@ class ConicMixin:
         """Select a finite-conic intersection without changing dtype or device.
 
         See ``AbstractBackend.conic_intersection`` for the numerical contract.
-        CPU float64 tensors may use shared compiled loops with implicit
-        derivatives; other inputs retain native Torch operations and autograd.
+        CPU float64 tensors may use shared compiled loops. Other tensors use
+        native Torch operations. Both take the implicit derivative. Inputs
+        that are not all tensors keep plain autograd through the formula.
         """
         values = (x, y, z, L, M, N)
         if can_fuse_cpu(values, radius, conic):
             return _ConicCPU.apply(contains, *values, radius, conic)[0]
+        if all(isinstance(value, Tensor) for value in (*values, radius, conic)):
+            return _ConicNative.apply(contains, *values, radius, conic)[0]
         # Native where pairs scalar constants with existing tensors. No host
         # scalar tensor construction or device copy is needed for each guard.
         roots = _conic_candidates(
