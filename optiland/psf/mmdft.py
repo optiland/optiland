@@ -11,6 +11,8 @@ Scott Paine, 2025
 
 from __future__ import annotations
 
+from functools import cached_property
+
 import optiland.backend as be
 from optiland.psf._fft_sampling import (
     pupil_direction_matrix,
@@ -139,7 +141,7 @@ class MMDFTPSF(BasePSF):
         # The working F/# is no longer needed here, but computing it rejects
         # systems whose marginal rays fail to trace, as before.
         self._get_working_FNO()
-        max_step = max(self._frequency_steps())
+        max_step = max(self._frequency_steps)
         if pixel_pitch is None:
             if image_size is None:
                 # Use grid_size above to set Q and therefore pixel pitch
@@ -259,10 +261,12 @@ class MMDFTPSF(BasePSF):
         # Make sure to use max! The PSF may not be centered in the image plane
         return be.max(self.psf) / 100
 
+    @cached_property
     def _frequency_steps(self) -> tuple[float, float]:
         """Image-plane frequency of one pupil sample along pupil Y and X.
 
-        See `optiland.psf._fft_sampling.pupil_frequency_steps`.
+        See `optiland.psf._fft_sampling.pupil_frequency_steps`. Cached, so that
+        its warnings appear once for each PSF.
 
         Returns:
             tuple[float, float]: The steps along pupil Y and pupil X, in
@@ -312,7 +316,7 @@ class MMDFTPSF(BasePSF):
         # 1 / step along each axis; the grid must stay within one period.
         # A relative slack of 1e-9 absorbs round-off when the default pitch
         # makes the pad size exactly `image_size`.
-        pad_size = 1e3 / (self.pixel_pitch * max(self._frequency_steps())) * (1 + 1e-9)
+        pad_size = 1e3 / (self.pixel_pitch * max(self._frequency_steps)) * (1 + 1e-9)
         if self.image_size > pad_size:
             max_size = int(pad_size)  # truncate
             raise ValueError(

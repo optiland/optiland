@@ -11,6 +11,8 @@ Kramer Harrison, 2023
 
 from __future__ import annotations
 
+from functools import cached_property
+
 import numpy as np
 
 import optiland.backend as be
@@ -282,6 +284,19 @@ class ScalarFFTPSF(BasePSF):
         """
         return be.sum(be.abs(self.pupils[0]) > 0) ** 2
 
+    @cached_property
+    def _frequency_steps(self):
+        """Image-plane frequency of one pupil sample along pupil Y and X.
+
+        Cached, so that its warnings appear once for each PSF.
+        """
+        return pupil_frequency_steps(
+            self.optic,
+            self.fields[0].coord,
+            self.wavelengths[0].value,
+            self.num_rays,
+        )
+
     def _get_psf_units(self, image):
         """Calculates the physical extent (units) of the PSF image for plotting.
 
@@ -312,12 +327,7 @@ class ScalarFFTPSF(BasePSF):
             These are returned as NumPy arrays as `BasePSF.view` expects them
             for Matplotlib's `extent` argument.
         """
-        step_y, step_x = pupil_frequency_steps(
-            self.optic,
-            self.fields[0].coord,
-            self.wavelengths[0].value,
-            self.num_rays,
-        )
+        step_y, step_x = self._frequency_steps
         # Frequency steps are in cycles/mm; pitches are in micrometers.
         dx = 1e3 / (self.grid_size * step_x)
         dy = 1e3 / (self.grid_size * step_y)
