@@ -107,8 +107,8 @@ class QuickFocusCompensator:
 
     The image surface is moved along z to the position that minimizes the RMS
     spot size of one field and wavelength (``QuickFocusSolve``). This is a
-    closed-form solve, much cheaper than an optimizer compensator. Only
-    coaxial systems are supported.
+    closed-form solve, much cheaper than an optimizer compensator.
+    Folded systems are not supported.
 
     Args:
         optic: The optic whose image surface is moved.
