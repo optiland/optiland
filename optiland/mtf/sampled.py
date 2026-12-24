@@ -32,6 +32,8 @@ class _SampledPupil:
         zernike_terms (int): The number of Zernike terms of the fit.
 
     Attributes:
+        x (be.ndarray): The normalized x-coordinates of the pupil samples.
+        y (be.ndarray): The normalized y-coordinates.
         opd (be.ndarray): The OPD in waves.
         intensity (be.ndarray): The intensity of each pupil sample.
         zernike_fit (ZernikeFit): The fit to the OPD.
@@ -44,8 +46,8 @@ class _SampledPupil:
         data = wavefront.get_data(field, wavelength)
         self.opd = data.opd
         self.intensity = data.intensity
-        self._x = wavefront.distribution.x
-        self._y = wavefront.distribution.y
+        self.x = wavefront.distribution.x
+        self.y = wavefront.distribution.y
 
         # The on-axis XPD and XPL do not describe the foreshortened pupil seen
         # off axis, so the shift is calibrated with rays at this field. With
@@ -56,7 +58,7 @@ class _SampledPupil:
         )
 
         self.zernike_fit = ZernikeFit(
-            self._x, self._y, self.opd, zernike_type, zernike_terms
+            self.x, self.y, self.opd, zernike_type, zernike_terms
         )
         self.amplitude = be.sqrt(self.intensity) * be.exp(1j * 2 * be.pi * self.opd)
         self.power = be.sum(self.intensity)
@@ -80,8 +82,8 @@ class _SampledPupil:
         delta_x_norm = 2 * fx / self._bandwidth_x
         delta_y_norm = 2 * fy / self._bandwidth_y
 
-        eval_x_shifted_norm = self._x - delta_x_norm
-        eval_y_shifted_norm = self._y - delta_y_norm
+        eval_x_shifted_norm = self.x - delta_x_norm
+        eval_y_shifted_norm = self.y - delta_y_norm
 
         r_shifted_norm = be.sqrt(eval_x_shifted_norm**2 + eval_y_shifted_norm**2)
         phi_shifted_norm = be.arctan2(eval_y_shifted_norm, eval_x_shifted_norm)
@@ -212,8 +214,8 @@ class SampledMTF:
         self.field = field
         self._spectrum = resolve_spectrum(optic, wavelength)
         values = [point.value for point in self._spectrum]
-        reference = reference_index(optic, values)
-        self.wavelength = values[reference]
+        self._reference_index = reference_index(optic, values)
+        self.wavelength = values[self._reference_index]
         self.num_rays = num_rays
         self.distribution = distribution
         self.zernike_terms = zernike_terms
@@ -233,7 +235,7 @@ class SampledMTF:
 
         self.x_norm = wf.distribution.x
         self.y_norm = wf.distribution.y
-        pupil = self._pupils[reference]
+        pupil = self._pupils[self._reference_index]
         self.opd_waves = pupil.opd
         self.intensity = pupil.intensity
         self.zernike_fit = pupil.zernike_fit
@@ -290,6 +292,13 @@ class SampledMTF:
                   the weighted sum over the wavelengths.
         """
         xpd_is_zero = self.xpd == 0.0
+
+        # The public attributes describe the reference wavelength. A caller may
+        # have replaced them since construction.
+        pupil = self._pupils[self._reference_index]
+        pupil.x, pupil.y = self.x_norm, self.y_norm
+        pupil.intensity, pupil.zernike_fit = self.intensity, self.zernike_fit
+        pupil.amplitude, pupil.power = self.P1, self.otf_at_zero
 
         powers = [
             point.weight * pupil.power

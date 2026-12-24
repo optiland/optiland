@@ -478,6 +478,17 @@ def test_invalid_spectra(no_grad, cls):
         cls(lens, field, "all")
 
 
+def test_sampled_mtf_uses_replaced_attributes(no_grad):
+    """The public attributes stay the inputs of `calculate_mtf`."""
+    mtf = SampledMTF(DoubleGauss(), (0, 0.7), "primary", num_rays=32)
+    other = SampledMTF(DoubleGauss(), (0, 0.7), 0.4861, num_rays=32)
+    before = _np(mtf.calculate_mtf([(0, 30.0)])[0])
+    mtf.P1, mtf.zernike_fit = other.P1, other.zernike_fit
+    assert abs(_np(mtf.calculate_mtf([(0, 30.0)])[0]) - before) > 1e-3
+    mtf.otf_at_zero = 0
+    assert _np(mtf.calculate_mtf([(0, 30.0)])[0]) == 0.0
+
+
 def test_defaults_stay_monochromatic(no_grad):
     for cls, options in (param.values for param in ENGINES):
         default = cls(DoubleGauss(), [(0, 0)], **options)
