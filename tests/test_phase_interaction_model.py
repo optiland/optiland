@@ -216,7 +216,7 @@ def test_unit_conversion_mm_microns(mock_surface):
 
 
 @pytest.mark.parametrize(
-    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, 0.04)]
+    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, -0.04)]
 )
 def test_interact_paraxial_rays_uses_asphere_r2_power(
     mock_surface, is_reflective, expected_u
@@ -234,3 +234,102 @@ def test_interact_paraxial_rays_uses_asphere_r2_power(
     interacted_rays = model.interact_paraxial_rays(rays)
 
     assert_allclose(interacted_rays.u, be.array([expected_u]), atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "radius, y, u, expected_u",
+    [
+        (be.inf, 0.0, 0.1, -0.1),
+        (-100.0, 1.0, 0.0, 0.02),
+        (50.0, 1.0, 0.1, -0.14),
+    ],
+)
+def test_interact_paraxial_rays_reflective_zero_phase_matches_mirror(
+    set_test_backend, radius, y, u, expected_u
+):
+    """A zero-phase reflective surface matches a plain mirror's paraxial slope."""
+    from optiland.optic import Optic
+
+    plain = Optic()
+    plain.surfaces.add(index=0, z=-10.0)
+    plain.surfaces.add(index=1, z=0.0, radius=radius, material="mirror", is_stop=True)
+    plain.surfaces.add(index=2, z=-50.0)
+
+    phase_optic = Optic()
+    phase_optic.surfaces.add(index=0, z=-10.0)
+    phase_optic.surfaces.add(
+        index=1,
+        z=0.0,
+        radius=radius,
+        material="mirror",
+        is_stop=True,
+        interaction_type="phase",
+        phase_profile=RadialPhaseProfile(coefficients=[0.0]),
+    )
+    phase_optic.surfaces.add(index=2, z=-50.0)
+
+    p_plain = ParaxialRays(be.array([y]), be.array([u]), be.array([0.0]), 0.5)
+    p_phase = ParaxialRays(be.array([y]), be.array([u]), be.array([0.0]), 0.5)
+    plain.surfaces[1].interaction_model.interact_paraxial_rays(p_plain)
+    phase_optic.surfaces[1].interaction_model.interact_paraxial_rays(p_phase)
+
+    assert_allclose(p_phase.u, p_plain.u, atol=1e-12)
+    assert_allclose(p_phase.u, be.array([expected_u]), atol=1e-12)
+
+
+def test_reflective_grating_paraxial_rays_immersed_medium(set_test_backend):
+    """Reflective grating paraxial slope accounts for incident medium index n != 1."""
+    from optiland.optic import Optic
+
+    n = 1.5
+    w = 0.6
+    d = 5.0
+
+    # Order 0 curved reflective grating in medium n=1.5 must match a plain curved mirror
+    mirror = Optic()
+    mirror.surfaces.add(index=0, z=-10.0, material=IdealMaterial(n=n))
+    mirror.surfaces.add(index=1, z=0.0, radius=-100.0, material="mirror", is_stop=True)
+    mirror.surfaces.add(index=2, z=-50.0)
+
+    grating0 = Optic()
+    grating0.surfaces.add(index=0, z=-10.0, material=IdealMaterial(n=n))
+    grating0.surfaces.add(
+        index=1,
+        z=0.0,
+        radius=-100.0,
+        material="mirror",
+        is_stop=True,
+        surface_type="grating",
+        grating_order=0,
+        grating_period=d,
+        groove_orientation_angle=0.0,
+    )
+    grating0.surfaces.add(index=2, z=-50.0)
+
+    p_mirror = ParaxialRays(be.array([2.0]), be.array([0.0]), be.array([0.0]), w)
+    p_grating0 = ParaxialRays(be.array([2.0]), be.array([0.0]), be.array([0.0]), w)
+    mirror.surfaces[1].interaction_model.interact_paraxial_rays(p_mirror)
+    grating0.surfaces[1].interaction_model.interact_paraxial_rays(p_grating0)
+    assert_allclose(p_grating0.u, p_mirror.u, atol=1e-12)
+    assert_allclose(p_grating0.u, be.array([0.04]), atol=1e-12)
+
+    # Order 1 flat reflective grating in medium n=1.5 scales diffraction term by 1/n
+    grating1 = Optic()
+    grating1.surfaces.add(index=0, z=-10.0, material=IdealMaterial(n=n))
+    grating1.surfaces.add(
+        index=1,
+        z=0.0,
+        radius=be.inf,
+        material="mirror",
+        is_stop=True,
+        surface_type="grating",
+        grating_order=1,
+        grating_period=d,
+        groove_orientation_angle=0.0,
+    )
+    grating1.surfaces.add(index=2, z=-50.0)
+
+    p_grating1 = ParaxialRays(be.array([0.0]), be.array([0.05]), be.array([0.0]), w)
+    grating1.surfaces[1].interaction_model.interact_paraxial_rays(p_grating1)
+    expected_u1 = -0.05 + (1 * w) / (d * n)
+    assert_allclose(p_grating1.u, be.array([expected_u1]), atol=1e-12)

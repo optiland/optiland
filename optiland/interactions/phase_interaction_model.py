@@ -169,7 +169,7 @@ class PhaseInteractionModel(BaseInteractionModel):
         if self.is_reflective:
             n = n1
             power = -2 * n / R  # Will be zero for Plane
-            u_geom = rays.u - y * power / n
+            u_geom = -rays.u + y * power / n
             rays.u = u_geom + grad_deflection / n
         else:
             # The sign of grad_deflection is flipped to match the convention
