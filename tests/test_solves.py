@@ -383,6 +383,23 @@ class TestQuickfocusSolve:
         solve.apply()
         assert float(optic.surfaces[-1].geometry.cs.z) == before
 
+    def test_from_dict(self, set_test_backend):
+        solve = BaseSolve.from_dict(CookeTriplet(), {"type": "QuickFocusSolve"})
+        assert isinstance(solve, QuickFocusSolve)
+
+    def test_optic_round_trip(self, set_test_backend):
+        optic = CookeTriplet()
+        optic.solves.add("quick_focus")
+        z_image = be.copy(optic.surfaces[-1].geometry.cs.z)
+
+        loaded = Optic.from_dict(optic.to_dict())
+
+        assert len(loaded.solves) == 1
+        assert isinstance(loaded.solves.solves[0], QuickFocusSolve)
+        assert loaded.solves.solves[0].optic is loaded
+        loaded.updater.update()
+        assert_allclose(loaded.surfaces[-1].geometry.cs.z, z_image)
+
 
 class TestSolveFactory:
     def test_create_solve(self, set_test_backend):
