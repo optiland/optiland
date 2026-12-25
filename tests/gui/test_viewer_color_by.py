@@ -13,12 +13,14 @@ from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.services.layout_rays import trace_layout_rays, wavelength_to_srgb
 from optiland_gui.services.layout_tasks import prepare_2d
 from optiland_gui.services.preferences import preferences, registered_prefs
-from optiland_gui.viewer_panel import (
+from optiland_gui.viewer_panel import MatplotlibViewer
+from optiland_gui.viewer_prefs import (
+    PREF_DISTRIBUTION,
     PREF_HIGHLIGHT_CHIEF,
     PREF_NUM_RAYS,
     PREF_QUALITY_3D,
     PREF_RAY_COLOR_MODE,
-    MatplotlibViewer,
+    PREF_SHOW_CHIEF,
 )
 
 
@@ -85,6 +87,8 @@ def test_viewer_prefs_registered_and_synced(qapp) -> None:
     for pref in (
         PREF_RAY_COLOR_MODE,
         PREF_NUM_RAYS,
+        PREF_DISTRIBUTION,
+        PREF_SHOW_CHIEF,
         PREF_HIGHLIGHT_CHIEF,
         PREF_QUALITY_3D,
     ):
@@ -116,3 +120,26 @@ def test_viewer_prefs_registered_and_synced(qapp) -> None:
         prefs.set(PREF_RAY_COLOR_MODE.key, orig_mode)
         prefs.set(PREF_NUM_RAYS.key, orig_num)
         prefs.set(PREF_HIGHLIGHT_CHIEF.key, orig_chief)
+
+
+def test_ray_settings_reach_an_open_viewer(qapp) -> None:
+    prefs = preferences()
+    connector = OptilandConnector()
+    viewer = MatplotlibViewer(connector)
+    plots = []
+    viewer.plot_optic = lambda: plots.append(viewer._layout_parameters())
+    try:
+        prefs.set(PREF_DISTRIBUTION.key, "hexapolar")
+        prefs.set(PREF_NUM_RAYS.key, 19)
+        assert plots[-1]["distribution"] == "hexapolar" and plots[-1]["num_rays"] == 19
+        count = len(plots)
+        prefs.set(PREF_SHOW_CHIEF.key, True)
+        assert viewer.show_chief_checkbox.isChecked() and len(plots) == count
+        second = MatplotlibViewer(connector)
+        assert second._layout_parameters()["num_rays"] == 19
+        assert second.show_chief_checkbox.isChecked()
+        second.deleteLater()
+    finally:
+        viewer.deleteLater()
+        for pref in (PREF_DISTRIBUTION, PREF_NUM_RAYS, PREF_SHOW_CHIEF):
+            prefs.reset(pref.key)

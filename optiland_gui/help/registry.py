@@ -260,6 +260,26 @@ _ENTRIES: dict[str, HelpEntry] = {
         "Uses the focal length, F-number and field of the open lens as the first "
         "requirements. Add image quality limits next.",
     ),
+    # ---- Live Tune -----------------------------------------------------------
+    "tune.panel": _e(
+        "Live Tune",
+        "Drag a parameter and see the layout, the spots and the key values "
+        "follow. Releasing the slider changes the lens as one undo step.",
+    ),
+    "tune.slider": _e(
+        "Slider",
+        "The mark is the starting value. Hold Shift to move ten times finer, "
+        "double-click the handle to return to the start.",
+    ),
+    "tune.hold_focus": _e(
+        "Hold focus",
+        "Moves the image surface so that it keeps its distance from the "
+        "paraxial focus.",
+    ),
+    "tune.hold_efl": _e(
+        "Hold focal length",
+        "Changes one more radius so that the focal length stays the same.",
+    ),
     # ---- Rail ---------------------------------------------------------------
     "rail.home": _e(
         "Home", "Recent files, the sample gallery and getting started links."

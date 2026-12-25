@@ -220,6 +220,28 @@ Opening a system or switching to **Design** displays the main editing workspace:
     toggles change the optimization variables, not the lens itself, so they are
     not part of the undo history.
 
+*   **Live Tune** (a tab next to System Properties in **Design**): drag up to
+    six parameters and watch the lens respond. Choose **Add parameter** and pick
+    a radius, thickness, conic or coefficient, or **Use free variables** to take
+    those that are free for optimization.
+
+    *   While you drag, the **2D View** shows the moving lens over a dashed
+        outline of the starting lens. The panel shows the focal length,
+        F-number, total track and largest RMS spot with their change, and the
+        spots over those of the starting lens. Merit and requirements follow
+        when the slider rests.
+    *   The lens changes when you release the slider, as one undo step.
+        ``Escape`` gives up the movement.
+    *   Hold ``Shift`` to move ten times finer, use the arrow keys for small
+        steps, or type a value.
+    *   **Hold focus** moves the image surface with the paraxial focus.
+        **Hold focal length** changes the radius of a surface you choose. The
+        panel names every value that a hold changes.
+    *   **Back to start** returns to the starting lens in one step.
+        **Set as start** compares with the lens as it is now.
+
+    Values that a pickup or solve controls are not offered.
+
 *   **Optimization Panel**: Define variables, operands and the optimizer, then
     click **Run**. The Operands tab shows the merit value, the largest
     contributors and each operand's share of the merit; **Sort by %** orders
@@ -387,15 +409,19 @@ displayed limits. Click **Apply** to use count or distribution changes. Each
 field receives its own bundle, and blocked rays can stop before reaching the
 image.
 
-**Highlight chief ray** is enabled by default. It draws each chief in blue with
-a slightly thicker stroke above the other 2D rays, distinct from surface
-selection and hover in both themes. Unchecking it restores ordinary ray styling;
-it does not remove the chief or change the count. This checkbox takes effect
-immediately, without recalculating the layout or moving the view. Highlighting
-does not extend a blocked ray.
+**Show chief ray** is off by default, so 3 rays per field appear as the two edge
+rays. Check it to draw the chief as well. A bundle of **1** ray is always drawn.
+**Highlight chief ray** then draws each chief in the text color with a slightly
+thicker stroke above the other 2D rays, distinct from surface selection and hover
+in both themes. Unchecking it restores ordinary ray styling. Both checkboxes take
+effect immediately, without recalculating the layout, changing the count or moving
+the view. Highlighting does not extend a blocked ray.
+
+**Settings > Viewer** holds the starting values of the ray count, distribution,
+color mode and both chief ray options. A change there updates the layout at once.
 
 In **3D Layout**, the chief uses ordinary ray styling and normal depth/occlusion.
-The 2D highlight checkbox does not place it in front of 3D geometry. These GUI
+The 2D chief ray checkboxes do not hide it or place it in front of 3D geometry. These GUI
 count conventions do not change scientific analyses or the public Python
 pupil-distribution APIs.
 

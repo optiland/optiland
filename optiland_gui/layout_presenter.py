@@ -10,6 +10,9 @@ from optiland.visualization.themes import get_active_theme
 from optiland_gui import gui_plot_utils
 from optiland_gui.theme.tokens import MODES, resolve_tokens
 
+#: Marks the chief of a bundle of one ray. Without it the layout has no rays.
+_LONE_RAY = "lone-ray"
+
 
 def present_2d(viewer, data, context, restyle=False, *, reset=False):
     """Reconstruct the 2D canvas and retain surface identities for highlighting."""
@@ -73,7 +76,7 @@ def _reset_2d_canvas(viewer):
 def _add_2d_primitives(viewer, data, context, theme):
     """Draw polygons and lines, returning the body and surface artist maps."""
     body_artists, surface_artists = {}, {}
-    viewer._chief_ray_artists = []
+    chiefs = viewer._chief_ray_artists = []
     identities = context["surface_identities"]
     for item in data["primitives"]:
         owned = tuple(identities[i] for i in item["surfaces"])
@@ -85,9 +88,10 @@ def _add_2d_primitives(viewer, data, context, theme):
         if role == "surface" and len(owned) == 1:
             surface_artists[line] = owned[0]
         elif role == "ray" and item["chief"]:
-            viewer._chief_ray_artists.append(
-                (line, color, item["linewidth"], line.get_zorder())
-            )
+            chiefs.append((line, color, item["linewidth"], line.get_zorder()))
+    if all(item["chief"] for item in data["primitives"] if item["role"] == "ray"):
+        for line, *_ in chiefs:
+            line.set_gid(_LONE_RAY)
     return body_artists, surface_artists
 
 
@@ -471,12 +475,14 @@ def _preview_needs_rebuild(viewer, state, data):
 
 def style_chief_rays(viewer):
     """Change retained 2D ray appearance without recalculation or axis changes."""
+    show = viewer.show_chief_checkbox.isChecked()
     highlight = viewer.chief_ray_checkbox.isChecked()
     # Keep the chief distinct from the theme's selection/hover accents and
     # green rays, including under red-green color-vision deficiencies.
     mode = viewer.current_theme if viewer.current_theme in MODES else "dark"
     blue = resolve_tokens(mode)["text-primary"]
     for line, color, width, order in viewer._chief_ray_artists:
+        line.set_visible(show or line.get_gid() == _LONE_RAY)
         line.set_color(blue if highlight else color)
         line.set_linewidth(1.8 if highlight else width)
         line.set_zorder(5 if highlight else order)

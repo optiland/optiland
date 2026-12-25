@@ -3018,14 +3018,84 @@ QFrame#RequirementForm QLineEdit[invalid="true"]:focus {
     border: 1px solid ${danger};
 }
 
-QComboBox#RequirementChoice::drop-down {
+QComboBox#RequirementChoice::drop-down,
+QComboBox#TuneChoice::drop-down {
     border: none;
     background-color: transparent;
     width: 20px;
 }
 
-QComboBox#RequirementChoice::down-arrow {
+QComboBox#RequirementChoice::down-arrow,
+QComboBox#TuneChoice::down-arrow {
     image: none;
     border: none;
     background-color: transparent;
+}
+
+/* ===== Live Tune panel ===== */
+QWidget#TunePanel {
+    background-color: ${surface-0};
+}
+
+QWidget#TunePlain,
+QWidget#TunePanel QLabel {
+    background: transparent;
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+QFrame#TuneEmpty {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+}
+
+QLabel#TuneTitle {
+    font-size: ${font-size-lg};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#TuneText {
+    font-size: ${font-size-md};
+    color: ${text-secondary};
+}
+
+QFrame#TuneRow {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame#TuneRow:hover {
+    background-color: ${fill-ghost};
+    border-radius: ${radius-sm};
+}
+
+QLabel#TuneSurface,
+QLabel#TuneUnit,
+QLabel#TuneCaption {
+    font-size: ${font-size-sm};
+    color: ${text-muted};
+}
+
+QLabel#TuneLabel {
+    font-size: ${font-size-md};
+    color: ${text-primary};
+}
+
+QLabel#TuneMetric {
+    font-size: ${font-size-lg};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#TuneNote {
+    font-size: ${font-size-sm};
+    color: ${text-secondary};
+    padding: 0px 8px;
+}
+
+QLabel#TuneNote[state="error"] {
+    color: ${danger-text};
 }

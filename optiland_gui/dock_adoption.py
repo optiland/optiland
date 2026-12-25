@@ -1,15 +1,39 @@
-"""Tab groups of docks: old saved layouts, and tab bars that Qt leaves hidden."""
+"""Docks: scrollable content, old saved layouts, and tab bars that Qt hides."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QTabBar
+from PySide6.QtWidgets import QFrame, QScrollArea, QTabBar
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QByteArray
-    from PySide6.QtWidgets import QDockWidget, QMainWindow
+    from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
+
+
+#: Object name of the scroll area that wraps tall or wide dock content, so a
+#: dock can shrink below its panel's minimum size on small screens.
+DOCK_SCROLL_NAME = "DockScrollArea"
+
+
+def scroll_wrapped(widget: QWidget) -> QScrollArea:
+    """Return a frameless scroll area that resizes ``widget`` to fill it.
+
+    Args:
+        widget: The panel to embed.
+
+    Returns:
+        The scroll area, named :data:`DOCK_SCROLL_NAME`.
+    """
+    scroll = QScrollArea()
+    scroll.setObjectName(DOCK_SCROLL_NAME)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(widget)
+    # setWidget turns the fill on; the panel keeps the dock background.
+    widget.setAutoFillBackground(False)
+    return scroll
 
 
 def tab_if_unknown(

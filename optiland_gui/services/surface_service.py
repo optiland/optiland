@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.geometries.biconic import BiconicGeometry
@@ -17,45 +17,22 @@ from optiland.materials import IdealMaterial
 from optiland.materials import Material as OptilandMaterial
 from optiland.physical_apertures import RadialAperture
 from optiland.physical_apertures.radial import configure_aperture
-from optiland.surfaces.factories.geometry_configs import (
-    descriptor_for_geometry,
-    descriptor_for_type,
-)
+from optiland.surfaces.factories.geometry_configs import descriptor_for_geometry
 from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
 from optiland_gui.services.materials_model import GlassKind, GlassRef
 from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
+from optiland_gui.services.shape_columns import shape_column, write_shape_role
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from optiland.surfaces.factories.geometry_descriptors import ScalarParameter
     from optiland_gui.services.document import Document
     from optiland_gui.services.optimization_service import OptimizationService
 
 logger = logging.getLogger(__name__)
-
-#: Attributes that are written through the optic's updater, by updater method.
-_UPDATER_METHODS = {"radius": "set_radius", "k": "set_conic"}
-
-
-def _shape_column(surface: Any, role: str) -> tuple[Any, ScalarParameter | None]:
-    """Find what the radius or conic column of the lens table shows.
-
-    Args:
-        surface: The surface of one table row.
-        role: ``"radius"`` or ``"conic"``.
-
-    Returns:
-        The object that stores the value, and the parameter. The parameter is
-        ``None`` if the surface type has no such value.
-    """
-    described = descriptor_for_type(surface.surface_type or "")
-    owner = surface.interaction_model if described.by_interaction else surface.geometry
-    vertex = described.vertex or descriptor_for_type("standard").vertex
-    return owner, next((p for p in vertex if p.role == role), None)
 
 
 class SurfaceService:
@@ -116,7 +93,7 @@ class SurfaceService:
 
         surface = self._document.optic.surfaces.surfaces[row]
         for column, role in ((self.COL_RADIUS, "radius"), (self.COL_CONIC, "conic")):
-            _, parameter = _shape_column(surface, role)
+            _, parameter = shape_column(surface, role)
             label = "N/A" if parameter is None else parameter.label
             headers[column] = " ".join(w[:1].upper() + w[1:] for w in label.split())
         return headers
@@ -252,7 +229,7 @@ class SurfaceService:
         Returns:
             A formatted radius string, or ``"inf"``.
         """
-        owner, parameter = _shape_column(surface, "radius")
+        owner, parameter = shape_column(surface, "radius")
         val = float("inf")
         if parameter is not None:
             val = float(be.to_numpy(getattr(owner, parameter.attribute, val)))
@@ -267,7 +244,7 @@ class SurfaceService:
         Returns:
             A formatted conic string, or ``"N/A"`` if the type has no conic.
         """
-        owner, parameter = _shape_column(surface, "conic")
+        owner, parameter = shape_column(surface, "conic")
         if parameter is None:
             return "N/A"
         val = getattr(owner, parameter.attribute, 0.0)
@@ -506,18 +483,8 @@ class SurfaceService:
 
     def _set_shape_column(self, surface: object, role: str, value: float) -> None:
         """Write the radius or conic column; do nothing if the type has none."""
-        owner, parameter = _shape_column(surface, role)
-        if parameter is None:
-            return
-        attribute = parameter.attribute
-        if parameter.write is not None:
-            parameter.write(owner, value)
-        elif attribute not in _UPDATER_METHODS:
-            setattr(owner, attribute, be.array(value))
-        elif role == "radius" or hasattr(owner, attribute):  # a plane has no conic
-            optic = self._document.optic
-            row = optic.surfaces.surfaces.index(surface)
-            getattr(optic.updater, _UPDATER_METHODS[attribute])(value, row)
+        optic = self._document.optic
+        write_shape_role(optic, optic.surfaces.surfaces.index(surface), role, value)
 
     # ------------------------------------------------------------------
     # Public write API

@@ -60,9 +60,18 @@ from .layout_presenter import (
     style_chief_rays,
 )
 from .services.job_records import OpticSnapshot
-from .services.preferences import Pref, preferences, register_pref
+from .services.preferences import preferences
+from .tune_preview import TunePreviewMixin
 from .utils.plot_theme import style_figure
 from .utils.variants import set_variant
+from .viewer_prefs import (
+    PREF_DISTRIBUTION,
+    PREF_HIGHLIGHT_CHIEF,
+    PREF_NUM_RAYS,
+    PREF_QUALITY_3D,
+    PREF_RAY_COLOR_MODE,
+    PREF_SHOW_CHIEF,
+)
 from .widgets.layout_job_view import LayoutJobView
 from .widgets.ray_count import RayCountSpinBox
 
@@ -70,57 +79,6 @@ if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
 
 logger = logging.getLogger(__name__)
-
-PREF_RAY_COLOR_MODE = Pref(
-    "viewer/ray_color_mode",
-    str,
-    "field",
-    "Ray color mode",
-    "",
-    "Viewer",
-    choices=(("field", "Field"), ("wavelength", "Wavelength")),
-)
-PREF_NUM_RAYS = Pref(
-    "viewer/num_rays",
-    int,
-    3,
-    "Number of rays",
-    "",
-    "Viewer",
-    minimum=1,
-    maximum=101,
-)
-PREF_HIGHLIGHT_CHIEF = Pref(
-    "viewer/highlight_chief_ray",
-    bool,
-    True,
-    "Highlight chief ray",
-    "",
-    "Viewer",
-)
-PREF_QUALITY_3D = Pref(
-    "viewer/quality_3d",
-    str,
-    "medium",
-    "3D quality",
-    "",
-    "Viewer",
-    choices=(("low", "Low"), ("medium", "Medium"), ("high", "High")),
-)
-
-
-def _register_viewer_prefs() -> None:
-    """Register Viewer preferences into the global registry."""
-    for pref in (
-        PREF_RAY_COLOR_MODE,
-        PREF_NUM_RAYS,
-        PREF_HIGHLIGHT_CHIEF,
-        PREF_QUALITY_3D,
-    ):
-        register_pref(pref)
-
-
-_register_viewer_prefs()
 
 
 def _create_render_window() -> Any:
@@ -415,7 +373,7 @@ class ViewerPanel(QWidget):
             self.sagViewer.update_theme(theme_name)
 
 
-class MatplotlibViewer(QWidget):
+class MatplotlibViewer(TunePreviewMixin, QWidget):
     """
     A widget for displaying a 2D plot of the optical system using Matplotlib.
 
@@ -502,7 +460,6 @@ class MatplotlibViewer(QWidget):
 
         prefs = preferences()
         self.num_rays_spinbox = RayCountSpinBox()
-        self.num_rays_spinbox.setValue(int(prefs.get(PREF_NUM_RAYS.key)))
         self.settings_form_layout.addRow("Num Rays:", self.num_rays_spinbox)
 
         self.dist_combo = QComboBox()
@@ -511,6 +468,9 @@ class MatplotlibViewer(QWidget):
         self.dist_combo.currentTextChanged.connect(
             self.num_rays_spinbox.set_distribution
         )
+        self.dist_combo.setCurrentText(prefs.get(PREF_DISTRIBUTION.key))
+        self.num_rays_spinbox.setValue(int(prefs.get(PREF_NUM_RAYS.key)))
+        self.num_rays_spinbox.normalize()
 
         self.color_by_combo = QComboBox()
         self.color_by_combo.setObjectName("ray_color_mode")
@@ -523,7 +483,18 @@ class MatplotlibViewer(QWidget):
         self.settings_form_layout.addRow("Color by:", self.color_by_combo)
 
         self._chief_ray_artists = []
+        self.show_chief_checkbox = QCheckBox("Show chief ray")
+        self.show_chief_checkbox.setObjectName("show_chief_ray")
+        self.show_chief_checkbox.setChecked(bool(prefs.get(PREF_SHOW_CHIEF.key)))
+        self.show_chief_checkbox.setToolTip(
+            "Draw each field's pupil-center ray. It is part of Num Rays, so one "
+            "ray fewer is drawn without it. A single ray is always drawn."
+        )
+        self.settings_form_layout.addRow(self.show_chief_checkbox)
         self.chief_ray_checkbox = QCheckBox("Highlight chief ray")
+        self.chief_ray_checkbox.setEnabled(self.show_chief_checkbox.isChecked())
+        self.show_chief_checkbox.toggled.connect(self.chief_ray_checkbox.setEnabled)
+        self.show_chief_checkbox.toggled.connect(lambda: style_chief_rays(self))
         self.chief_ray_checkbox.setObjectName("highlight_chief_ray")
         self.chief_ray_checkbox.setChecked(bool(prefs.get(PREF_HIGHLIGHT_CHIEF.key)))
         self.chief_ray_checkbox.setToolTip(
@@ -731,12 +702,18 @@ class MatplotlibViewer(QWidget):
             if val != self.num_rays_spinbox.value():
                 self.num_rays_spinbox.setValue(val)
                 self.plot_optic()
+        elif key == PREF_DISTRIBUTION.key:
+            if prefs.get(key) != self.dist_combo.currentText():
+                self.dist_combo.setCurrentText(prefs.get(key))
+                self.plot_optic()
+        elif key == PREF_SHOW_CHIEF.key:
+            self.show_chief_checkbox.setChecked(bool(prefs.get(key)))
         elif key == PREF_HIGHLIGHT_CHIEF.key:
-            checked = bool(prefs.get(key))
-            if checked != self.chief_ray_checkbox.isChecked():
-                self.chief_ray_checkbox.setChecked(checked)
+            self.chief_ray_checkbox.setChecked(bool(prefs.get(key)))
 
     def _present_layout(self, data, context, restyle=False, *, reset=False):
+        if self._tuning == "released" and not restyle and not reset:
+            self.end_preview()  # the tuned lens is now the open one, traced here
         if self._preview_active and not self._preview_paused:
             # An optimization preview owns the canvas; document-driven refreshes
             # are kept by the job view and shown when the preview ends.
@@ -755,6 +732,7 @@ class MatplotlibViewer(QWidget):
         """Follow the optimization service's candidate frames, read-only."""
         self._preview_active = False
         self._preview_paused = False
+        self._tuning = ""  # "live" while a slider moves, then "released"
         self._inspect_banner = None
         self._inspect_token = None
         self._inspect_job = None
@@ -824,20 +802,18 @@ class MatplotlibViewer(QWidget):
                 and started_at != self.connector.document_state.edit_token
             ):
                 return  # No document, or it was edited since the run started.
-            self._preview_active = True
-            self._preview_ghost = scene
-            self._preview_bounds = None
-            self._preview_edit_token = self.connector.document_state.edit_token
-            self._preview_context = {
-                "document_id": self.connector.document_state.token.document_id,
-                "surface_identities": tuple(optic.surfaces),
-            }
-            self._set_badge("Live optimization preview · document unchanged", "live")
+            self._start_preview(scene, "Live optimization preview · document unchanged")
         self._preview_scene = scene
         self._draw_preview(scene)
 
     def _draw_preview(self, scene):
-        present_2d_preview(self, scene, self._preview_context, self._preview_ghost)
+        present_2d_preview(
+            self,
+            scene,
+            self._preview_context,
+            self._preview_ghost,
+            animate=not self._tuning,
+        )
         style_chief_rays(self)
 
     def _on_document_committed(self, _change):
@@ -852,6 +828,7 @@ class MatplotlibViewer(QWidget):
             return
         if (
             self._preview_active
+            and not self._tuning
             and not self._preview_paused
             and self.connector.document_state.edit_token != self._preview_edit_token
         ):
@@ -865,6 +842,7 @@ class MatplotlibViewer(QWidget):
             return
         self._preview_active = False
         self._preview_paused = False
+        self._tuning = ""
         self._preview_scene = self._preview_ghost = None
         self._preview_bounds = None
         reset_preview_state(self)
