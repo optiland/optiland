@@ -123,8 +123,10 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
         c = ox * ox + oy * oy - rz * rz
 
         disc = b * b - 4.0 * a * c
-        disc_safe = be.maximum(disc, 0.0)
-        sqrt_disc = be.sqrt(disc_safe)
+        # Guard each input in place: masking only the result still backpropagates NaN
+        disc_pos = disc > 0.0
+        safe_disc = be.where(disc_pos, disc, be.ones_like(disc))
+        sqrt_disc = be.where(disc_pos, be.sqrt(safe_disc), be.zeros_like(disc))
 
         if eps is None:
             eps = 1e-9
@@ -132,9 +134,12 @@ class CylindricalFrustumGeometry(AnalyticGeometry):
 
         # Linear fallback when |a| is very small (ray nearly parallel to axis)
         a_small = be.abs(a) < 1e-14
-        t_lin = be.where(be.abs(b) > 1e-14, -c / (b + 1e-30), inf_val)
+        b_ok = be.abs(b) > 1e-14
+        safe_b = be.where(b_ok, b, be.ones_like(b))
+        t_lin = be.where(b_ok, -c / safe_b, inf_val)
 
-        inv2a = be.where(a_small, 0.0, 1.0 / (2.0 * a + 1e-30))
+        safe_a = be.where(a_small, be.ones_like(a), a)
+        inv2a = be.where(a_small, 0.0, 1.0 / (2.0 * safe_a))
         t1 = (-b - sqrt_disc) * inv2a
         t2 = (-b + sqrt_disc) * inv2a
 
