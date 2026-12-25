@@ -22,6 +22,7 @@ from optiland.fileio.common import (
     validate_material_propagation,
     warn_pickups_solves,
 )
+from optiland.fileio.zemax._tilts import reorder_tilts
 from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.surfaces import (
     CoordinateBreakSurfaceHandler,
@@ -216,6 +217,9 @@ class OpticToZemaxConverter:
                     rx_deg=-cs_angles[0],
                     ry_deg=-cs_angles[1],
                     rz_deg=-cs_angles[2],
+                    # Tilt, then decenter: in this order the negated values
+                    # undo the break in front of the surface.
+                    order=1,
                 )
                 output_idx += 1
 
@@ -238,7 +242,10 @@ class OpticToZemaxConverter:
         return optiland_type
 
     def _coordinate_break_angles(self, cs: Any) -> tuple[float, float, float] | None:
-        """Return (rx, ry, rz) in degrees if *cs* has a non-trivial transform."""
+        """Return a coordinate break's tilts in degrees, for order flag 0.
+
+        None if *cs* has neither a tilt nor a decenter.
+        """
         has_tilt = any(
             abs(float(getattr(cs, attr, 0.0))) > 1e-12 for attr in ("rx", "ry", "rz")
         )
@@ -247,11 +254,8 @@ class OpticToZemaxConverter:
         )
         if not (has_tilt or has_decenter):
             return None
-        return (
-            math.degrees(float(cs.rx)),
-            math.degrees(float(cs.ry)),
-            math.degrees(float(cs.rz)),
-        )
+        tilts_deg = tuple(math.degrees(float(a)) for a in (cs.rx, cs.ry, cs.rz))
+        return reorder_tilts(tilts_deg, "xyz", "XYZ")
 
     def _encode_surface_body(
         self,
