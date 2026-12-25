@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
+from .services.surface_links import controlling_link
 from .services.surface_parameters import (
     SECTION_APERTURE,
     SECTION_MATERIAL,
@@ -57,10 +58,11 @@ from .widgets.free_gauge import (
     GaugeCell,
     LiveValueTracker,
     paint_gauge,
-    paint_value_text,
     parse_number,
     text_padding,
 )
+from .widgets.link_marker import paint_marked_value
+from .widgets.link_popover import open_link_editor
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
@@ -81,6 +83,7 @@ def type_display_name(surface_type: str) -> str:
 
 _COL_LABEL, _COL_VALUE, _COL_MIN, _COL_MAX, _COL_FREE = range(5)
 _ROW_HEIGHT = 26
+_LINK_ROLE = GAUGE_ROLE + 1
 
 
 def format_value(value: float | None) -> str:
@@ -124,8 +127,8 @@ class _ValueDelegate(QStyledItemDelegate):
     def paint(
         self, painter: Any, option: QStyleOptionViewItem, index: QModelIndex
     ) -> None:
-        cell = index.data(GAUGE_ROLE)
-        if not isinstance(cell, GaugeCell):
+        cell, link = index.data(GAUGE_ROLE), index.data(_LINK_ROLE)
+        if cell is None and link is None:
             super().paint(painter, option, index)
             return
         probe = QStyleOptionViewItem(option)
@@ -137,7 +140,9 @@ class _ValueDelegate(QStyledItemDelegate):
         finally:
             self._blank_text = False
         if text:
-            paint_value_text(painter, option, cell, text)
+            paint_marked_value(painter, option, cell, link, text)
+        if cell is None:
+            return
         tracker = self._table.tracker
         ident = (cell.surface, cell.key)
         value = tracker.live.get(ident, parse_number(index.data(Qt.DisplayRole)))
@@ -201,6 +206,7 @@ class ParameterTable(QTableWidget):
         self.setColumnWidth(_COL_MAX, 62)
         self.setColumnWidth(_COL_FREE, 38)
         self.itemChanged.connect(self._on_item_changed)
+        self.cellDoubleClicked.connect(self._open_link)
         tracker.changed.connect(self.viewport().update)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
@@ -267,6 +273,24 @@ class ParameterTable(QTableWidget):
         self._fill_value_cell(row, descriptor, optic, state)
         self._fill_bound_cells(row, state)
         self._fill_free_cell(row, descriptor, state)
+        link = controlling_link(optic, descriptor.surface_index, descriptor.key)
+        if link is not None:
+            value, toggle = self.item(row, _COL_VALUE), self.cellWidget(row, _COL_FREE)
+            value.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            value.setData(_LINK_ROLE, link)
+            value.setToolTip(f"{link.description}\nDouble-click to edit the link")
+            toggle.setEnabled(state is not None)
+            toggle.setToolTip("Linked, so the optimizer cannot vary it")
+
+    def _open_link(self, row: int, column: int) -> None:
+        """Open the link editor of a linked value."""
+        item = self.item(row, _COL_VALUE)
+        link = item.data(_LINK_ROLE) if column == _COL_VALUE else None
+        if link is not None:
+            area = self.visualItemRect(item)
+            area.moveTo(self.viewport().mapToGlobal(area.topLeft()))
+            cell = link.row, link.parameter
+            open_link_editor(self.connector.link_service, cell, self, area)
 
     def _fill_label_cell(self, row: int, descriptor: ParameterDescriptor) -> None:
         """Install the read-only label cell of one parameter row."""
@@ -477,6 +501,7 @@ class SurfaceInspector(QWidget):
                 (s.min_val, s.max_val) if s else None
                 for s in (free_state(variables, d) for d in descriptors)
             ),
+            tuple(controlling_link(optic, self.row, d.key) for d in descriptors),
         )
         if signature != self._signature:
             self._rebuild(descriptors, optic, variables)

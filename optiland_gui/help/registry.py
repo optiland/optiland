@@ -91,6 +91,12 @@ _ENTRIES: dict[str, HelpEntry] = {
         "unless an aperture is set.",
         "mm",
     ),
+    "lde.link": _e(
+        "Linked value",
+        "Follows another surface, or is solved so that a marginal or chief ray has "
+        "the height or angle you set. Right-click a radius, thickness or conic to "
+        "add, edit or remove a link.",
+    ),
     "lde.focal_length": _e(
         "Focal length",
         "Focal length of the paraxial lens. "

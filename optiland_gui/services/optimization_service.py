@@ -106,6 +106,8 @@ class OptimizationService(QObject):
     #: :meth:`remove_variables` dropped entries. The single-entry methods do not
     #: emit; their caller does.
     variablesRemoved = Signal()
+    #: The same for :meth:`add_variables`.
+    variablesAdded = Signal()
 
     #: Section of the GUI state saved with the lens.
     name = "optimization"
@@ -264,6 +266,17 @@ class OptimizationService(QObject):
             self.remove_variable(index)
         if indices:
             self.variablesRemoved.emit()
+
+    def add_variables(self, definitions: list[dict]) -> None:
+        """Add variables as part of another edit's undo step.
+
+        Args:
+            definitions: See :meth:`add_variable`.
+        """
+        for definition in definitions:
+            self.add_variable(definition)
+        if definitions:
+            self.variablesAdded.emit()
 
     def get_variables(self) -> list[dict]:
         """Return a shallow copy of the variable list."""
