@@ -30,8 +30,8 @@ class TestJonesFresnel:
         # Test transmission calculation
         jones_matrix = jones_fresnel.calculate_matrix(rays, reflect=False, aoi=aoi)
         assert jones_matrix.shape == (1, 3, 3)
-        assert jones_matrix[0, 0, 0] == 0.8
-        assert jones_matrix[0, 1, 1] == 0.8
+        assert_allclose(jones_matrix[0, 0, 0], np.sqrt(0.96))
+        assert_allclose(jones_matrix[0, 1, 1], np.sqrt(0.96))
         assert jones_matrix[0, 2, 2] == 1.0
 
     def test_non_normal_incidence(self, set_test_backend):
@@ -61,10 +61,12 @@ class TestJonesFresnel:
         # Test transmission calculation
         jones_matrix = jones_fresnel.calculate_matrix(rays, reflect=False, aoi=aoi)
         assert jones_matrix.shape == (1, 3, 3)
-        assert_allclose(be.real(jones_matrix[0, 0, 0]), 0.7932430349035302)
-        assert_allclose(be.imag(jones_matrix[0, 0, 0]), -0.0324398037867097)
-        assert_allclose(be.real(jones_matrix[0, 1, 1]), 0.7950555930559332)
-        assert_allclose(be.imag(jones_matrix[0, 1, 1]), -0.032034675920251936)
+        # Full-field coefficients scaled by the square root of the s/p
+        # normal Poynting flux ratio, preserving their respective phases.
+        assert_allclose(be.real(jones_matrix[0, 0, 0]), 0.9770377296476958)
+        assert_allclose(be.imag(jones_matrix[0, 0, 0]), -0.039956117920201)
+        assert_allclose(be.real(jones_matrix[0, 1, 1]), 0.9793472681863705)
+        assert_allclose(be.imag(jones_matrix[0, 1, 1]), -0.03946022469843477)
         assert_allclose(be.real(jones_matrix[0, 2, 2]), 1.0)
 
 
