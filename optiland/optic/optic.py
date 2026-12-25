@@ -128,7 +128,7 @@ class Optic:
         """Initialize the attributes of the optical system."""
         self.aperture: BaseSystemAperture | None = None
 
-        self.surfaces: SurfaceGroup = SurfaceGroup()
+        self.surfaces = SurfaceGroup()
         self.fields: FieldGroup = FieldGroup()
         self.wavelengths: WavelengthGroup = WavelengthGroup()
 
@@ -143,6 +143,17 @@ class Optic:
         self.solves: SolveManager = SolveManager(self)
         self.updater: OpticUpdater = OpticUpdater(self)
         self.sequences: dict[str, SequencedOptic] = {}
+
+    @property
+    def surfaces(self) -> SurfaceGroup:
+        """The surfaces of the optical system."""
+        return self._surfaces
+
+    @surfaces.setter
+    def surfaces(self, group: SurfaceGroup) -> None:
+        """Set the surfaces. Pickups and solves follow their later edits."""
+        self._surfaces = group
+        group.optic = self
 
     @property
     def obj_space_telecentric(self) -> bool:
@@ -198,6 +209,7 @@ class Optic:
         result = self.__class__.__new__(self.__class__)
         memo[id(self)] = result
         result.__dict__.update(deepcopy(self.__dict__, memo))
+        result.surfaces.optic = result  # the copy of a group has none
         return result
 
     def __add__(self, other: Optic) -> Optic:

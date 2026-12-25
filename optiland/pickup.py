@@ -13,6 +13,8 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import warnings
+
 import optiland.backend as be
 from optiland.utils import get_attr_by_path, set_attr_by_path
 
@@ -94,13 +96,34 @@ class PickupManager:
     def remap_surface_indices(self, remap_func):
         """Remaps the source and target surface indices of all pickups.
 
+        A pickup from another optic keeps both indices, because it is not known
+        here whether that optic gets the same edit.
+
         Args:
             remap_func (callable): A function that takes an old surface index
-                                   and returns a new surface index.
+                                   and returns a new surface index, or None if
+                                   the surface was removed. A pickup from or to
+                                   a removed surface is dropped with a warning.
         """
+        kept, messages = [], []
         for pickup in self.pickups:
-            pickup.source_surface_idx = remap_func(pickup.source_surface_idx)
-            pickup.target_surface_idx = remap_func(pickup.target_surface_idx)
+            if pickup.source_optic is not self.optic:
+                kept.append(pickup)
+                continue
+            old = pickup.source_surface_idx, pickup.target_surface_idx
+            source, target = (remap_func(idx) for idx in old)
+            if source is None or target is None:
+                messages.append(
+                    f"Dropped the {pickup.attr_type!r} pickup from surface "
+                    f"{old[0]} to surface {old[1]}, because surface "
+                    f"{old[0] if source is None else old[1]} was removed."
+                )
+                continue
+            pickup.source_surface_idx, pickup.target_surface_idx = source, target
+            kept.append(pickup)
+        self.pickups[:] = kept
+        for message in messages:
+            warnings.warn(message, stacklevel=4)
 
     def to_dict(self):
         """Returns a dictionary representation of the pickup manager.
