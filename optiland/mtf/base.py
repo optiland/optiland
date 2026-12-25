@@ -15,29 +15,41 @@ from typing import TYPE_CHECKING
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
-from optiland.utils import get_working_FNO, resolve_fields, resolve_wavelength
+from optiland.psf._polychromatic import reference_index, resolve_spectrum
+from optiland.utils import get_working_FNO, resolve_fields
+
+from ._polychromatic import polychromatic_diffraction_limit
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
+    from optiland._types import BEArray
+
 
 class BaseMTF(abc.ABC):
     """Base class for MTF computations based on a PSF calculation.
 
+    The MTF of several wavelengths is that of the polychromatic PSF, whose weights
+    and lateral color are described in `optiland.psf.base.BasePSF`. It is not the
+    mean of the monochromatic MTFs.
+
     Attributes:
         optic: The optical system.
         fields: Original field point specification (e.g., "all" or list).
-        wavelength: Original wavelength specification (e.g., "primary" or value).
+        wavelength: Original wavelength specification (e.g., "primary", "all",
+            a value or a list).
         resolved_fields: List of actual field coordinates (Hx, Hy) to be used.
-        resolved_wavelength: Actual wavelength value (in µm) to be used.
+        resolved_wavelength: Actual wavelength value (in µm) to be used. With
+            several wavelengths, the reference: the primary wavelength if it is
+            included, otherwise the first one.
     """
 
     def __init__(
         self,
         optic,
         fields: str | list,
-        wavelength: str | float,
+        wavelength: str | float | list[float],
         strategy="chief_ray",
         remove_tilt=False,
         **kwargs,
@@ -49,8 +61,9 @@ class BaseMTF(abc.ABC):
             fields: The field points for MTF calculation. Can be "all" to
                 use all fields from the optic, or a list of field coordinates.
             wavelength: The wavelength for MTF calculation. Can be "primary"
-                to use the optic's primary wavelength, or a specific
-                wavelength value (typically in µm).
+                to use the optic's primary wavelength, a value in µm, "all" to
+                use the wavelengths and weights of the optic, or a list of
+                values with equal weights.
             strategy (str): The calculation strategy to use. Supported options are
                 "chief_ray", "centroid_sphere", and "best_fit_sphere".
                 Defaults to "chief_ray".
@@ -66,9 +79,11 @@ class BaseMTF(abc.ABC):
         self.strategy_kwargs = kwargs
 
         resolved = resolve_fields(optic, fields)
-        # extract plain (x, y) coords; BaseMTF uses single wavelength (no weighting)
-        self.resolved_fields = [fp.coord for fp in resolved]
-        self.resolved_wavelength = resolve_wavelength(optic, wavelength)
+        self.resolved_fields = [fp.coord for fp in resolved]  # plain (x, y) coords
+        self._spectrum = resolve_spectrum(optic, wavelength)
+        values = [point.value for point in self._spectrum]
+        self._reference_index = reference_index(optic, values)
+        self.resolved_wavelength = values[self._reference_index]
 
         self._calculate_psf()
         self.mtf = self._generate_mtf_data()
@@ -119,7 +134,8 @@ class BaseMTF(abc.ABC):
             add_reference (bool, optional): Whether to overlay the theoretical
                 diffraction-limited MTF curve for a clear circular aperture.
                 The reference is computed using the *on-axis* working F/# and
-                the resolved wavelength. Defaults to False.
+                the resolved wavelength. With several wavelengths it is the mean
+                of their curves, weighted by power. Defaults to False.
         Returns:
             tuple: A tuple containing the figure and axes objects.
         """
@@ -137,21 +153,14 @@ class BaseMTF(abc.ABC):
 
         if add_reference:
             # The reference curve shows the theoretical diffraction-limited OTF for
-            # a clear circular aperture evaluated at the *on-axis* working F/# and
-            # the resolved wavelength. For off-axis fields the working F/# may
-            # differ; the on-axis reference provides a consistent, field-independent
-            # benchmark.
-            #
-            # Formula (incoherent OTF for a circular aperture):
-            #   MTF(u) = (2/π)(arccos(u) − u √(1 − u²))  for u ∈ [0, 1]
-            # where u = f / f_c  and  f_c = 1 / (λ · F/#_on-axis).
-            on_axis_fno = self._get_fno()
-            cutoff_freq = 1 / (self.resolved_wavelength * 1e-3 * on_axis_fno)
-            ref_freq = be.linspace(0, cutoff_freq, 256)
-
-            ratio = be.clip(ref_freq / cutoff_freq, 0.0, 1.0)
-            phi = be.arccos(ratio)
-            diff_limited_mtf = (2 / be.pi) * (phi - be.cos(phi) * be.sin(phi))
+            # a clear circular aperture evaluated at the *on-axis* working F/#. For
+            # off-axis fields the working F/# may differ; the on-axis reference
+            # provides a consistent, field-independent benchmark.
+            cutoffs = self._get_cutoffs()
+            ref_freq = be.linspace(0, max(cutoffs), 256)
+            diff_limited_mtf = polychromatic_diffraction_limit(
+                self.optic, self._spectrum, ref_freq, cutoffs
+            )
 
             ax.plot(
                 be.to_numpy(ref_freq),
@@ -171,9 +180,26 @@ class BaseMTF(abc.ABC):
             current_fig.canvas.draw_idle()
         return current_fig, ax
 
-    def _get_fno(self):
+    def _wavelength_values(self) -> list[float]:
+        """Returns the wavelengths in µm that contribute to the MTF."""
+        if len(self._spectrum) == 1:
+            return [self.resolved_wavelength]
+        return [point.value for point in self._spectrum]
+
+    def _get_cutoffs(self) -> list[float | BEArray]:
+        """Returns the on-axis cutoff ``1 / (wavelength * F/#)`` per wavelength."""
+        return [
+            1 / (value * 1e-3 * self._get_fno(value))
+            for value in self._wavelength_values()
+        ]
+
+    def _get_fno(self, wavelength: float | None = None):
         """Calculates the working F-number of the optical system for the
         single defined field point and given wavelength.
+
+        Args:
+            wavelength (float, optional): The wavelength in µm. Defaults to None,
+                which is `resolved_wavelength`.
 
         Returns:
             float: The working F-number.
@@ -181,5 +207,5 @@ class BaseMTF(abc.ABC):
         return get_working_FNO(
             optic=self.optic,
             field=(0, 0),  # always calculate on-axis F/#
-            wavelength=self.resolved_wavelength,
+            wavelength=self.resolved_wavelength if wavelength is None else wavelength,
         )

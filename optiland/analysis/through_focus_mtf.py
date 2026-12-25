@@ -50,9 +50,10 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
         fields (list[tuple[float, float]] | str, optional): Fields for
             analysis. If "all", uses all fields from `optic.fields`.
             Defaults to "all".
-        wavelength (float | str, optional): The wavelength (in µm) for
-            analysis. If "primary", uses the primary wavelength from
-            `optic.primary_wavelength`. Defaults to "primary".
+        wavelength (float | str | list[float], optional): The wavelength (in µm)
+            for analysis. If "primary", uses the primary wavelength from
+            `optic.primary_wavelength`. "all" or a list gives the polychromatic
+            MTF, see `SampledMTF`. Defaults to "primary".
         num_rays (int, optional): The number of rays across the pupil in 1D
             for the SampledMTF calculation. Defaults to 64.
     """
@@ -67,7 +68,7 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
         delta_focus: float = 0.1,
         num_steps: int = 5,
         fields: list[tuple[float, float]] | str = "all",
-        wavelength: float | str = "primary",
+        wavelength: float | str | list[float] = "primary",
         num_rays: int = 128,
     ):
         self.spatial_frequency = spatial_frequency
@@ -83,7 +84,9 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
             delta_focus=delta_focus,
             num_steps=num_steps,
             fields=fields,
-            wavelengths=[self.wavelength],
+            wavelengths=self.wavelength
+            if isinstance(self.wavelength, str | list)
+            else [self.wavelength],
         )
 
     def _perform_analysis_at_focus(self):
@@ -259,9 +262,10 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
                     label=f"Hx: {Hx:.1f}, Hy: {Hy:.1f}, Sagittal",
                 )
 
+        wavelengths = ", ".join(f"{point.value:.3f}" for point in self.wavelengths)
         ax.set_title(
             f"Through-Focus MTF at {self.spatial_frequency} "
-            f"cycles/mm, λ={self.wavelength:.3f} µm"
+            f"cycles/mm, λ={wavelengths} µm"
         )
 
         ax.set_xlabel("Defocus (mm)")
