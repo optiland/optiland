@@ -46,6 +46,8 @@ class Wavefront:
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
+        afocal (bool): If True, uses a plane as the reference instead of a
+            sphere. Defaults to False.
         remove_tilt (bool): If True, removes tilt from the OPD data. The
             piston stays. Defaults to False.
         **kwargs: Additional keyword arguments passed to the strategy:
@@ -61,6 +63,10 @@ class Wavefront:
         `distribution`. For example, if `distribution` is `hexapolar`, `num_rays`
         specifies the number of rings, whereas when `distribution` is `uniform`, it
         specifies the total number of rays per axis.
+
+        The "chief_ray" reference sphere passes through the exit pupil. If the exit
+        pupil is so close to the image that a ray misses the sphere, that field is
+        measured against a plane, as with `afocal=True`, and a `UserWarning` says so.
     """
 
     def __init__(

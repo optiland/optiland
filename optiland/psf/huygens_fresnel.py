@@ -28,6 +28,7 @@ from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
+    _require_sphere,
 )
 from optiland.wavefront import Wavefront
 
@@ -171,7 +172,10 @@ class ScalarHuygensPSF(BasePSF):
         self.normalization = normalization
 
         self._summation_strategy = self._create_summation_strategy()
-        radii = [self.get_data(self.fields[0], wp).radius for wp in self.wavelengths]
+        radii = [
+            _require_sphere(self.get_data(self.fields[0], wp)).radius
+            for wp in self.wavelengths
+        ]
         self._spectrum = PSFSpectrum(self, radii)
         self.psf = self._compute_psf()
 
@@ -417,7 +421,7 @@ class ScalarHuygensPSF(BasePSF):
                 fields=[(0, 0)],
                 wavelengths=[wavelength_um],
             )
-            data = wf.get_data((0, 0), wavelength_um)
+            data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 
         pupil_opd_ideal = be.zeros_like(data.opd)  # ideal case has no OPD
         image_x, image_y, image_z = image_vertex_grid(self.optic)
