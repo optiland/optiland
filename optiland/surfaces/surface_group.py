@@ -29,6 +29,7 @@ from optiland.paraxial_path import (
     transverse_basis,
 )
 from optiland.surfaces._detached_copy import seed_detached_copies
+from optiland.surfaces._renumbering import insertion_map, removal_map, renumber_links
 from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
 from optiland.surfaces._trace_plan import FinalPropagation
 from optiland.surfaces.factories.surface_factory import SurfaceFactory
@@ -48,6 +49,7 @@ _MAX_RAYS_WITHOUT_EPOCH = 128
 
 if TYPE_CHECKING:
     from optiland._types import SurfaceType
+    from optiland.optic import Optic
     from optiland.rays import BaseRays
 
 
@@ -56,9 +58,12 @@ class SurfaceGroup:
 
     Attributes:
         surfaces (list): List of surfaces in the group.
+        optic (Optic | None): The optic whose pickups and solves follow the edits.
         _last_thickness (float): The thickness of the last surface added.
 
     """
+
+    optic: Optic | None = None
 
     def __init__(self, surfaces: list[Surface] | None = None):
         """Initializes a new instance of the SurfaceGroup class.
@@ -89,12 +94,13 @@ class SurfaceGroup:
         Returns:
             SurfaceGroup: An independent copy of the group.
         """
+        state = {k: v for k, v in self.__dict__.items() if k != "optic"}
         if be.get_backend() == "torch":
-            seed_detached_copies(self.__dict__, memo)
+            seed_detached_copies(state, memo)
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
-        for k, v in self.__dict__.items():
+        for k, v in state.items():
             object.__setattr__(result, k, copy.deepcopy(v, memo))
         result._rewire_observers()
         return result
@@ -703,7 +709,7 @@ class SurfaceGroup:
             comment (str, optional): A comment for the surface. Defaults to ''.
             index (int, optional): The index at which to insert the new
                 surface. If not provided, the surface will be appended to the
-                end of the list.
+                end of the list. Pickups and solves follow an insertion.
             is_stop (bool, optional): Indicates if the surface is the aperture.
             material (str, optional): The material of the surface.
                 Default is 'air'.
@@ -779,6 +785,7 @@ class SurfaceGroup:
 
             self._surfaces.insert(index, new_surface)
             self._update_surface_links()
+            renumber_links(self, insertion_map(index, len(self._surfaces) - 1))
 
             # Update coordinate systems if surface was inserted
             if will_rebuild:
@@ -804,6 +811,8 @@ class SurfaceGroup:
         Cannot remove the object surface (index 0).
         If relative coordinate positioning is active (use_absolute_cs=False),
         this may trigger an update of subsequent surface positions.
+
+        Pickups and solves that refer to the surface are dropped with a warning.
 
         Args:
             index (int): The index of the surface to remove.
@@ -841,6 +850,7 @@ class SurfaceGroup:
             self._update_coordinate_systems(start_index=index)
 
         self._update_surface_links()
+        renumber_links(self, removal_map(index, num_surfaces_before_removal))
 
     def reset(self):
         """Resets all the surfaces in the collection.
