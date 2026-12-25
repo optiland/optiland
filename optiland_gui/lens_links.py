@@ -161,7 +161,8 @@ class LensLinkCells(QObject):
         self.popover = open_link_editor(
             self.editor.connector.link_service,
             (row, parameter),
-            self.table,
+            # Not the table: it tracks the pointer on every child widget.
+            self.editor,
             QRect(origin, area.size()),
             kind,
         )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect
-from PySide6.QtWidgets import QMenu, QTableWidget
+from PySide6.QtWidgets import QMenu, QTableWidget, QWidget
 
 from optiland.samples.objectives import CookeTriplet
 from optiland_gui.lens_editor import LensEditor
@@ -111,6 +111,8 @@ def test_linked_cell_opens_the_link_editor_instead_of_a_text_editor(editor, conn
     form = editor.links.popover.content
     assert isinstance(form, FollowForm)
     assert form.build() == FollowSpec(4, "radius", 3, -1.0, 0.0)
+    # The hover tracker of the table must not watch the popover.
+    assert editor.links.popover not in table.findChildren(QWidget)
 
 
 def test_tooltip_says_what_the_link_does(editor, connector):

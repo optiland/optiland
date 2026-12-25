@@ -414,7 +414,7 @@ def open_link_editor(
     Args:
         service: Applies the link.
         cell: Surface and parameter.
-        parent: The widget that shows the cell.
+        parent: The widget that owns the popover.
         where: The cell in global coordinates.
         kind: The solve to create; None follows another surface. An existing link
             decides for itself.
