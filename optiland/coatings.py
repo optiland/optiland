@@ -583,7 +583,8 @@ class JonesThinFilm(BaseJones):
     """Jones matrix generator for a thin-film stack.
 
     Builds diagonal Jones matrices in the s/p basis using thin-film r/t
-    amplitude coefficients. Reflect or transmit selection mirrors JonesFresnel.
+    phases and power-normalized amplitudes. Reflect or transmit selection
+    mirrors JonesFresnel.
 
     Args:
         stack: ThinFilmStack configured with incident/substrate and layers.
@@ -606,8 +607,8 @@ class JonesThinFilm(BaseJones):
         th = be.atleast_1d(aoi if aoi is not None else be.zeros_like(rays.w))
 
         # Compute s/p amplitudes per-ray; expect broadcasting over (N,)
-        r_s, t_s, _, _ = self._coeffs_amp(wl_um, th, pol="s", reflect=reflect)
-        r_p, t_p, _, _ = self._coeffs_amp(wl_um, th, pol="p", reflect=reflect)
+        r_s, t_s, _, T_s = self._coeffs_amp(wl_um, th, pol="s", reflect=reflect)
+        r_p, t_p, _, T_p = self._coeffs_amp(wl_um, th, pol="p", reflect=reflect)
 
         # filled in place, as in JonesFresnel: be.stack casts to the real
         # precision on the torch backend and would drop the imaginary parts
@@ -618,14 +619,24 @@ class JonesThinFilm(BaseJones):
             jones[:, 1, 1] = -r_p
             jones[:, 2, 2] = -1
         else:
-            # the stack's t is the ratio of the tangential fields; the p field
-            # is tilted by theta from the surface, so the full field ratio is
-            # t_p * cos(theta_i) / cos(theta_t)
+            # The stack gives physical transmittance T and complex tangential
+            # field ratios. Ray intensity is the squared Jones-vector norm,
+            # so keep each coefficient's phase but use sqrt(T) as its magnitude.
+            def power_amplitude(amplitude, power):
+                magnitude = be.abs(amplitude)
+                phase = amplitude / be.where(magnitude == 0, 1, magnitude)
+                zero = power == 0
+                # Keep the derivative of the inactive sqrt finite at T=0.
+                return phase * be.where(zero, 0, be.sqrt(be.where(zero, 1, power)))
+
             n0 = _incident_index(self.stack.incident_material, wl_um)
             ns = _complex_index(self.stack.substrate_material, wl_um)
             cos_t = be.sqrt(1 - (n0 * be.sin(th) / ns) ** 2)
-            jones[:, 0, 0] = t_s
-            jones[:, 1, 1] = t_p * be.cos(th) / cos_t
+            # The p full-field ratio is t_p * cos(theta_i) / cos(theta_t).
+            # Multiplying by conj(cos_t) gives its phase without dividing by
+            # a potentially small cosine.
+            jones[:, 0, 0] = power_amplitude(t_s, T_s)
+            jones[:, 1, 1] = power_amplitude(t_p * be.conj(cos_t), T_p)
             jones[:, 2, 2] = 1
 
         return jones
