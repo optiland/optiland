@@ -933,6 +933,31 @@ class TestOperandManager:
         for op in manager:
             assert isinstance(op, operand.Operand)
 
+    def test_nested_iteration(self, set_test_backend):
+        manager = operand.OperandManager()
+        manager.add("f2", 1)
+        manager.add("f1", 2)
+        pairs = [(a, b) for a in manager for b in manager]
+        first, second = manager
+        assert pairs == [
+            (first, first),
+            (first, second),
+            (second, first),
+            (second, second),
+        ]
+
+    def test_next_on_the_manager(self, set_test_backend):
+        """``next(manager)`` walks the operands after ``iter(manager)``."""
+        manager = operand.OperandManager()
+        manager.add("f2", 1)
+        manager.add("f1", 2)
+        for _ in range(2):
+            iter(manager)
+            assert next(manager) is manager[0]
+            assert next(manager) is manager[1]
+            with pytest.raises(StopIteration):
+                next(manager)
+
     def test_getitem(self, set_test_backend):
         manager = operand.OperandManager()
         manager.add("f1", 1)

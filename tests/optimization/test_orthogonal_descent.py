@@ -3,9 +3,15 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import numpy as np
+import pytest
 
+import optiland.backend as be
+from optiland.optic import Optic
 from optiland.optimization import OrthogonalDescent
 from optiland.optimization.problem import OptimizationProblem
+from optiland.samples.objectives import CookeTriplet
+from optiland.samples.simple import AsphericSinglet
+from tests.utils import assert_allclose
 
 
 class MockVariable:
@@ -102,3 +108,87 @@ class SideEffect:
 
     def __call__(self, *args, **kwargs):
         return self.func(*args, **kwargs)
+
+
+def _add_operand(problem, optic, operand_type, target):
+    problem.add_operand(operand_type, target, input_data={"optic": optic})
+
+
+def test_every_variable_is_optimized_in_each_cycle(set_test_backend, monkeypatch):
+    """Updating the optics inside the loop must not end the loop early."""
+    optic = CookeTriplet()
+    problem = OptimizationProblem()
+    _add_operand(problem, optic, "f2", 52.0)
+    _add_operand(problem, optic, "f1", -48.0)
+    for number in (1, 2, 3):
+        radius = float(be.to_numpy(optic.surfaces[number].geometry.radius))
+        low, high = sorted((0.8 * radius, 1.2 * radius))
+        problem.add_variable(
+            optic, "radius", surface_number=number, min_val=low, max_val=high
+        )
+
+    optimizer = OrthogonalDescent(problem)
+    visited = []
+    line_search = optimizer._optimize_variable
+
+    def record(variable):
+        visited.append(variable.variable.surface_number)
+        line_search(variable)
+
+    monkeypatch.setattr(optimizer, "_optimize_variable", record)
+    start = problem.rss().item()
+    # A negative tolerance never counts as converged, so both cycles run.
+    optimizer.optimize(max_iter=2, tol=-1.0)
+
+    assert visited == [1, 2, 3, 1, 2, 3]
+    assert problem.rss().item() < start
+
+
+def test_plain_float_asphere_coefficient(set_test_backend):
+    """The coefficients of a restored lens are plain floats, not arrays."""
+    optic = Optic.from_dict(AsphericSinglet().to_dict())
+    problem = OptimizationProblem()
+    problem.add_operand(
+        "OPD_difference",
+        0.0,
+        input_data={
+            "optic": optic,
+            "Hx": 0,
+            "Hy": 0,
+            "num_rays": 3,
+            "wavelength": 0.587,
+            "distribution": "gaussian_quad",
+        },
+    )
+    start = float(optic.surfaces[1].geometry.coefficients[0]) + 1e-5
+    optic.surfaces[1].geometry.coefficients[0] = start
+    problem.add_variable(
+        optic,
+        "asphere_coeff",
+        surface_number=1,
+        coeff_number=0,
+        min_val=start - 1e-4,
+        max_val=start + 1e-4,
+    )
+    variable = problem.variables[0]
+    assert isinstance(variable.value, float)
+
+    before = problem.rss().item()
+    OrthogonalDescent(problem).optimize(max_iter=1)
+
+    assert problem.rss().item() < before
+
+
+@pytest.mark.parametrize("shape", [(), (1,)])
+def test_array_value_is_read_as_a_scalar(set_test_backend, shape):
+    """Backend arrays with one element still work as the start of the search."""
+    variable = MagicMock()
+    variable.value = be.reshape(be.array([0.5]), shape)
+    variable.bounds = (None, None)
+    problem = MagicMock(spec=OptimizationProblem)
+    # A flat merit function never improves, so the start value is restored.
+    problem.rss.side_effect = lambda: MagicMock(item=lambda: 1.0)
+
+    OrthogonalDescent(problem)._optimize_variable(variable)
+
+    assert_allclose(variable.update.call_args.args[0], 0.5)
