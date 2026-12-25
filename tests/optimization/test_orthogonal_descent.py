@@ -110,19 +110,24 @@ class SideEffect:
         return self.func(*args, **kwargs)
 
 
-def _add_operand(problem, optic, operand_type, target):
-    problem.add_operand(operand_type, target, input_data={"optic": optic})
-
-
 def test_every_variable_is_optimized_in_each_cycle(set_test_backend, monkeypatch):
     """Updating the optics inside the loop must not end the loop early."""
     optic = CookeTriplet()
     problem = OptimizationProblem()
-    _add_operand(problem, optic, "f2", 52.0)
-    _add_operand(problem, optic, "f1", -48.0)
+    problem.add_operand("f2", 52.0, input_data={"optic": optic})
+    marginal_ray = {
+        "optic": optic,
+        "surface_number": -1,
+        "Hx": 0,
+        "Hy": 0,
+        "Px": 0,
+        "Py": 1,
+        "wavelength": 0.55,
+    }
+    problem.add_operand("real_y_intercept", 0.0, weight=10, input_data=marginal_ray)
     for number in (1, 2, 3):
         radius = float(be.to_numpy(optic.surfaces[number].geometry.radius))
-        low, high = sorted((0.8 * radius, 1.2 * radius))
+        low, high = sorted((0.5 * radius, 2.0 * radius))
         problem.add_variable(
             optic, "radius", surface_number=number, min_val=low, max_val=high
         )
@@ -136,12 +141,16 @@ def test_every_variable_is_optimized_in_each_cycle(set_test_backend, monkeypatch
         line_search(variable)
 
     monkeypatch.setattr(optimizer, "_optimize_variable", record)
-    start = problem.rss().item()
+    start = [float(be.to_numpy(v.value)) for v in problem.variables]
+    before = problem.rss().item()
     # A negative tolerance never counts as converged, so both cycles run.
     optimizer.optimize(max_iter=2, tol=-1.0)
 
     assert visited == [1, 2, 3, 1, 2, 3]
-    assert problem.rss().item() < start
+    end = [float(be.to_numpy(v.value)) for v in problem.variables]
+    # Every radius moved by more than 10 um (the scaled unit is 100 mm).
+    assert all(abs(a - b) > 1e-4 for a, b in zip(start, end, strict=True))
+    assert problem.rss().item() < 0.9 * before
 
 
 def test_plain_float_asphere_coefficient(set_test_backend):
