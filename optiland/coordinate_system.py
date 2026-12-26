@@ -265,19 +265,18 @@ class CoordinateSystem:
         Returns:
             The rotation matrix of the coordinate system.
         """
-        rx, ry, rz = self.rx, self.ry, self.rz
+        rx, ry, rz = (be.reshape(a, ()) for a in (self.rx, self.ry, self.rz))
+        cx, sx, cy, sy, cz, sz = (f(a) for a in (rx, ry, rz) for f in (be.cos, be.sin))
+        zero, one = be.zeros_like(rx), be.ones_like(rx)
 
-        Rx = be.array(
-            [[1, 0, 0], [0, be.cos(rx), -be.sin(rx)], [0, be.sin(rx), be.cos(rx)]]
-        )
+        def matrix(*entries):
+            # Stacking keeps the angles in the autograd graph; a nested list
+            # would be converted entry by entry with float().
+            return be.reshape(be.stack(entries), (3, 3))
 
-        Ry = be.array(
-            [[be.cos(ry), 0, be.sin(ry)], [0, 1, 0], [-be.sin(ry), 0, be.cos(ry)]]
-        )
-
-        Rz = be.array(
-            [[be.cos(rz), -be.sin(rz), 0], [be.sin(rz), be.cos(rz), 0], [0, 0, 1]]
-        )
+        Rx = matrix(one, zero, zero, zero, cx, -sx, zero, sx, cx)
+        Ry = matrix(cy, zero, sy, zero, one, zero, -sy, zero, cy)
+        Rz = matrix(cz, -sz, zero, sz, cz, zero, zero, zero, one)
 
         R = Rz @ Ry @ Rx
 
