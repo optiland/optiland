@@ -18,16 +18,19 @@ from PySide6.QtCore import QObject, Signal
 
 from optiland.optic import Optic
 from optiland_gui.services.calculation_jobs import DocumentState
+from optiland_gui.services.document_changes import OPTICAL_CATEGORIES
 from optiland_gui.services.gui_state import GuiStateRegistry
 from optiland_gui.services.history_service import (
     same_state,
     split_history_state,
     wrap_history_state,
 )
+from optiland_gui.services.link_solver import can_settle, settle
 from optiland_gui.services.model_initialization import (
     create_default_structure,
     initialize_loaded_optic,
 )
+from optiland_gui.services.surface_links import LinkError
 from optiland_gui.undo_redo_manager import UndoRedoManager
 
 if TYPE_CHECKING:
@@ -67,6 +70,8 @@ class Document(QObject):
     surfacesRemapped = Signal(object)
     #: The same mapping, and descriptions of the setup entries it removed.
     setupRemoved = Signal(object, list)
+    #: Why an edit was taken back: the pickups and solves cannot follow it.
+    linksFailed = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -255,11 +260,36 @@ class Document(QObject):
             surface_indices: See :meth:`notify_change`.
             columns: See :meth:`notify_change`.
             remap: See :meth:`remap_surfaces`.
+
+        Raises:
+            LinkError: If the pickups and solves of the lens cannot follow the
+                edit. The lens is then back in the state ``before``.
         """
+        self._update_links(before, category)
         self.undo_stack.add_state(before)
         self.set_modified(True)
         self.remap_surfaces(remap)
         self.notify_change(category, surface_indices=surface_indices, columns=columns)
+
+    def _update_links(self, before: dict, category: str) -> None:
+        """Bring linked values up to date with an edit, or take the edit back.
+
+        Many edits (an aperture or a field, for example) do not run the updater,
+        and one update is not enough for links that depend on each other.
+        """
+        if category not in OPTICAL_CATEGORIES:
+            return
+        try:
+            settle(self.optic)
+        except LinkError as error:
+            if category == "replacement" or not can_settle(before):
+                # A lens can arrive with links that do not work. It has to stay
+                # editable, or nobody could repair it.
+                logger.warning("Links that do not work: %s", error)
+                return
+            self.restore(before)
+            self.linksFailed.emit(str(error))
+            raise
 
     def undo(self) -> None:
         """Revert to the previous design state."""

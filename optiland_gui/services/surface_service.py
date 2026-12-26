@@ -25,6 +25,7 @@ from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
+from optiland_gui.services.link_service import LinkService
 from optiland_gui.services.materials_model import GlassKind, GlassRef
 from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
 
@@ -78,6 +79,7 @@ class SurfaceService:
     COL_MATERIAL = 4
     COL_CONIC = 5
     COL_SEMI_DIAMETER = 6
+    _LINK_COLUMNS = {2: "radius", 3: "thickness", 5: "conic"}
 
     def __init__(
         self,
@@ -88,6 +90,8 @@ class SurfaceService:
         self._document = document
         self._optimization = optimization
         self._notify = notify
+        #: Pickups and solves of the lens table.
+        self.links = LinkService(document, optimization, notify)
 
     # ------------------------------------------------------------------
     # Column header helpers
@@ -285,8 +289,8 @@ class SurfaceService:
         optic = self._document.optic
         row = optic.surfaces.surfaces.index(surface)
         if row < self.get_surface_count() - 1:
-            t = optic.surfaces.get_thickness(row)
-            return f"{float(t[0]):.4f}" if t is not None and len(t) > 0 else "N/A"
+            positions = optic.surfaces.positions
+            return self._spacing_text(positions, row, self.get_surface_count())
         return "N/A"
 
     # ------------------------------------------------------------------
@@ -354,7 +358,9 @@ class SurfaceService:
         """Format the vertex spacing after *row*, or ``N/A`` for the last row."""
         if row >= count - 1:
             return "N/A"
-        return f"{float(positions[row + 1][0] - positions[row][0]):.4f}"
+        # Adding 0.0 turns the "-0" of a solved gap of zero into "0".
+        gap = round(float(positions[row + 1][0] - positions[row][0]), 4) + 0.0
+        return f"{gap:.4f}"
 
     # ------------------------------------------------------------------
     # Write helpers (private)
@@ -536,6 +542,8 @@ class SurfaceService:
         """
         if not (0 <= row < self.get_surface_count()):
             return
+        if self.links.refuse_edit(row, self._LINK_COLUMNS.get(col_idx)):
+            return
         self._ensure_types()
         if col_idx == self.COL_COMMENT and not (
             self._document.optic.pickups or self._document.optic.solves
@@ -667,8 +675,10 @@ class SurfaceService:
             if hasattr(new_geo, "fit_surface") and getattr(new_geo, "P", 1) is None:
                 new_geo.fit_surface()
 
+            dropped = self.links.drop_unusable(row)
             optic.updater.update()
             self._document.commit(old_state, "structure", surface_indices=(row,))
+            self.links.report_dropped(dropped)
             return True
         except Exception as exc:
             logger.debug("Surface type rejected.", exc_info=True)
@@ -691,21 +701,21 @@ class SurfaceService:
         if insert_idx <= 0:
             insert_idx = 1
 
-        self._document.optic.surfaces.add(
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=0.0,
-            material="Air",
-            comment="New Surface",
-            index=insert_idx,
-        )
+        mapping = {old: old + 1 for old in range(insert_idx, num_rows)}
+        with self.links.following(mapping) as dropped:
+            self._document.optic.surfaces.add(
+                surface_type="standard",
+                radius=float("inf"),
+                thickness=0.0,
+                material="Air",
+                comment="New Surface",
+                index=insert_idx,
+            )
         self._document.optic.updater.update()
         self._document.commit(
-            old_state,
-            "structure",
-            surface_indices=(insert_idx,),
-            remap={old: old + 1 for old in range(insert_idx, num_rows)},
+            old_state, "structure", surface_indices=(insert_idx,), remap=mapping
         )
+        self.links.report_dropped(dropped)
 
     def remove_surface(self, lde_row_index: int) -> None:
         """Remove a surface by its LDE row index.
@@ -726,11 +736,13 @@ class SurfaceService:
         }
         mapping[lde_row_index] = None
         try:
-            self._document.optic.surfaces.remove(lde_row_index)
+            with self.links.following(mapping) as dropped:
+                self._document.optic.surfaces.remove(lde_row_index)
             self._document.optic.updater.update()
             self._document.commit(
                 old_state, "structure", surface_indices=(lde_row_index,), remap=mapping
             )
+            self.links.report_dropped(dropped)
         except Exception:
             logger.debug("Could not remove surface %d.", lde_row_index, exc_info=True)
             self._document.restore(old_state)

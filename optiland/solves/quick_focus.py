@@ -31,6 +31,20 @@ class QuickFocusSolve(BaseSolve):
         if self.num_surfaces <= 2:
             raise ValueError("Can not optimize for an empty optical system")
 
+    @classmethod
+    def from_dict(cls, optic, data):
+        """Creates a QuickFocusSolve from a dictionary representation.
+
+        Args:
+            optic (Optic): The optic object.
+            data (dict): The dictionary representation of the solve.
+
+        Returns:
+            QuickFocusSolve: The solve.
+
+        """
+        return cls(optic)
+
     def optimal_focus_distance(
         self,
         Hx=0,
