@@ -238,13 +238,6 @@ class TestChiefRayAngleCurvatureSolve:
 
 
 class TestQuickfocusSolve:
-    def test_quick_focus_solve_survives_serialization(self, set_test_backend):
-        optic = CookeTriplet()
-        optic.solves.add("quick_focus")
-        restored = Optic.from_dict(optic.to_dict())
-        assert isinstance(restored.solves.solves[0], QuickFocusSolve)
-        assert restored.solves.solves[0].optic is restored
-
     def test_quick_focus_solve_constructor(self, set_test_backend):
         optic = CookeTriplet()
         optic.surfaces[-1].geometry.cs.z = optic.surfaces[-1].geometry.cs.z - be.array(
@@ -389,6 +382,23 @@ class TestQuickfocusSolve:
         assert float(solve.optimal_focus_distance(Hy=1.0)) == before
         solve.apply()
         assert float(optic.surfaces[-1].geometry.cs.z) == before
+
+    def test_from_dict(self, set_test_backend):
+        solve = BaseSolve.from_dict(CookeTriplet(), {"type": "QuickFocusSolve"})
+        assert isinstance(solve, QuickFocusSolve)
+
+    def test_optic_round_trip(self, set_test_backend):
+        optic = CookeTriplet()
+        optic.solves.add("quick_focus")
+        z_image = be.copy(optic.surfaces[-1].geometry.cs.z)
+
+        loaded = Optic.from_dict(optic.to_dict())
+
+        assert len(loaded.solves) == 1
+        assert isinstance(loaded.solves.solves[0], QuickFocusSolve)
+        assert loaded.solves.solves[0].optic is loaded
+        loaded.updater.update()
+        assert_allclose(loaded.surfaces[-1].geometry.cs.z, z_image)
 
 
 class TestSolveFactory:

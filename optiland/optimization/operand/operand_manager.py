@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from optiland.optimization.operand import Operand
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class OperandManager:
@@ -53,10 +58,14 @@ class OperandManager:
         """Clear all operands from the merit function"""
         self.operands = []
 
-    def __iter__(self):
-        """Return the iterator object itself"""
+    def __iter__(self) -> Iterator[Operand]:
+        """Return an independent iterator over the operands.
+
+        Each call gives a new iterator, so loops over the same manager can be
+        nested. The call also rewinds the cursor of ``next(manager)``.
+        """
         self._index = 0
-        return self
+        return iter(self.operands)
 
     def __next__(self):
         """Return the next variable in the list"""

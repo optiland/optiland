@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 def resolve_spectrum(
     optic: Optic, wavelength: str | float | list[float]
 ) -> list[WavelengthPoint]:
-    """Resolve the ``wavelength`` argument of a PSF.
+    """Resolve the ``wavelength`` argument of a PSF or an MTF.
 
     Args:
         optic (Optic): The optical system.
@@ -56,10 +56,28 @@ def resolve_spectrum(
         return [WavelengthPoint(resolve_wavelength(optic, wavelength), 1.0)]
     points = active_wavelengths(points)
     if not points:
-        raise ValueError(
-            "The PSF needs at least one wavelength with a weight above zero."
-        )
+        raise ValueError("At least one wavelength needs a weight above zero.")
     return points
+
+
+def reference_index(optic: Optic, values: Sequence[float]) -> int:
+    """Return which wavelength has its image point at the origin.
+
+    Args:
+        optic (Optic): The optical system.
+        values (Sequence[float]): The wavelengths in micrometers.
+
+    Returns:
+        int: The index of the primary wavelength of the optic if it is included,
+        otherwise 0.
+    """
+    if len(values) > 1:
+        primary = optic.primary_wavelength
+        # The slack covers a primary wavelength converted from another unit.
+        is_primary = [abs(v - primary) <= 1e-9 * primary for v in values]
+        if any(is_primary):
+            return is_primary.index(True)
+    return 0
 
 
 class PSFSpectrum:
@@ -76,8 +94,7 @@ class PSFSpectrum:
 
     Attributes:
         reference_index (int): The index of the wavelength whose image point is
-            the origin: the primary wavelength of the optic if it is included,
-            otherwise the first one.
+            the origin, see `reference_index`.
     """
 
     def __init__(self, wavefront: Wavefront, radii: Sequence[float] | None = None):
@@ -92,13 +109,7 @@ class PSFSpectrum:
             for value in self._values
         ]
         self._radii = [1.0] * len(self._values) if radii is None else radii
-        self.reference_index = 0
-        if len(self._values) > 1:
-            primary = self._optic.primary_wavelength
-            # The slack covers a primary wavelength converted from another unit.
-            is_primary = [abs(v - primary) <= 1e-9 * primary for v in self._values]
-            if any(is_primary):
-                self.reference_index = is_primary.index(True)
+        self.reference_index = reference_index(self._optic, self._values)
 
     @property
     def reference(self) -> float:

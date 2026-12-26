@@ -9,6 +9,7 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
@@ -16,6 +17,7 @@ from optiland.psf._fft_sampling import pupil_frequency_steps
 from optiland.psf.fft import ScalarFFTPSF, calculate_grid_size
 from optiland.utils import get_working_FNO
 
+from ._polychromatic import combine_otfs, lateral_shifts
 from .base import BaseMTF
 
 if TYPE_CHECKING:
@@ -44,6 +46,34 @@ def _clear_disc_chord(n: int) -> float:
     return _longest_chord(x**2 + y**2 <= 1)
 
 
+def _otf_at_lags(psf: BEArray, axis: int, lags: BEArray, num_rays: int) -> BEArray:
+    """Returns the complex OTF of a monochromatic FFT PSF at any pupil lag.
+
+    The Fourier transform of the line spread function is evaluated directly, so a
+    whole lag gives the FFT value. Between them this is the trigonometric
+    interpolation of the pupil autocorrelation. Its error stays close to the one
+    that the pupil sampling causes at whole lags, which that of a linear or cubic
+    interpolation exceeds for strongly aberrated pupils.
+
+    Args:
+        psf (BEArray): The PSF, with its image point at sample ``size // 2``.
+        axis (int): 0 for tangential frequencies (rows), 1 for sagittal ones.
+        lags (BEArray): The lags in pupil samples, not negative.
+        num_rays (int): The number of pupil samples across the diameter.
+
+    Returns:
+        BEArray: The OTF about the image point, 1 at zero lag.
+    """
+    size = psf.shape[0]
+    line = be.sum(psf, axis=1 - axis)
+    samples = be.arange(size) - size // 2
+    kernel = be.to_complex(be.exp(-2j * be.pi / size * be.outer(lags, samples)))
+    otf = be.matmul(kernel, be.to_complex(line)) / be.sum(line)
+    # Beyond, the sampled pupil and its copy do not overlap. The transform would
+    # repeat, because the PSF is sampled.
+    return otf * (lags < num_rays)
+
+
 class ScalarFFTMTF(BaseMTF):
     """Scalar Fast Fourier Transform Modulation Transfer Function class.
 
@@ -57,8 +87,10 @@ class ScalarFFTMTF(BaseMTF):
         optic (Optic): The optic for which to calculate the MTF.
         fields (str or list, optional): The field coordinates for which to
             calculate the MTF. Defaults to 'all'.
-        wavelength (str or float, optional): The wavelength of light to use
-            for the MTF calculation. Defaults to 'primary'.
+        wavelength (str, float or list, optional): 'primary', a value in µm,
+            'all' (the wavelengths and weights of the optic) or a list of values
+            with equal weights. Several wavelengths give the polychromatic MTF.
+            Defaults to 'primary'.
         num_rays (int, optional): The number of rays to use for the PSF
             calculation, which is then used for MTF. Defaults to 128.
         grid_size (int or None, optional): The size of the grid used for the PSF/MTF
@@ -67,7 +99,8 @@ class ScalarFFTMTF(BaseMTF):
         max_freq (str or float, optional): The maximum frequency for the MTF
             calculation. 'cutoff' uses the on-axis diffraction cutoff of the
             full pupil, scaled by the widest part of the pupil that transmits
-            light for any field. Defaults to 'cutoff'.
+            light for any field. With several wavelengths, the highest cutoff
+            applies. Defaults to 'cutoff'.
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
@@ -79,20 +112,27 @@ class ScalarFFTMTF(BaseMTF):
         num_rays (int): The number of rays used for the MTF calculation.
         grid_size (int): The size of the grid used for the MTF calculation.
         max_freq (float): The maximum frequency for the MTF calculation.
-        FNO (float): The F-number of the optic.
-        psf (list): List of PSF data for each field.
+        FNO (list): The working F-number for each field, at
+            `resolved_wavelength`.
+        psf (list): List of PSF data for each field. With several wavelengths,
+            the monochromatic PSF at `resolved_wavelength`. See
+            `optiland.psf.FFTPSF` for the polychromatic one.
         mtf (list): List of MTF data ([tangential, sagittal]) for each field.
         freq_tang (list): Tangential frequency axes in cycles/mm, measured
-            along the local image-surface tangent plane at the chief ray.
+            along the local image-surface tangent plane at the chief ray. With
+            several wavelengths, all share the axis of the largest frequency
+            step, which reaches the highest cutoff.
         freq_sag (list): Sagittal frequency axes in cycles/mm on the same plane.
         freq (list): Backward-compatible alias for ``freq_tang``.
     """
+
+    _psf_class = ScalarFFTPSF
 
     def __init__(
         self,
         optic,
         fields: str | list = "all",
-        wavelength: str | float = "primary",
+        wavelength: str | float | list[float] = "primary",
         num_rays=128,
         grid_size=None,
         max_freq="cutoff",
@@ -114,16 +154,12 @@ class ScalarFFTMTF(BaseMTF):
         ]
 
         if max_freq == "cutoff":
-            on_axis_fno = self._get_fno()
-            cutoff = 1 / (self.resolved_wavelength * 1e-3 * on_axis_fno)
+            cutoff = max(self._get_cutoffs())
             self.max_freq = cutoff * self._get_transmitting_fraction()
         else:
             self.max_freq = max_freq
 
         n_fields = len(self.resolved_fields)
-        self._frequency_steps = [
-            self._get_mtf_frequency_steps(field) for field in self.resolved_fields
-        ]
         self.freq_tang = [
             be.arange(self.grid_size // 2) * self._get_mtf_units_tang(k)
             for k in range(n_fields)
@@ -136,38 +172,44 @@ class ScalarFFTMTF(BaseMTF):
         self.freq = self.freq_tang
 
     def _calculate_psf(self):
-        """Calculates and stores the Point Spread Function (PSF).
+        """Calculates the monochromatic PSFs and their frequency steps.
 
-        This method uses the resolved field points and wavelength from BaseMTF,
-        and explicitly uses the scalar FFT PSF implementation.
+        A polychromatic `FFTPSF` is not used, because its image covers one full
+        period of the shortest wavelength only and cuts off the others.
         """
-        self._store_psfs(
-            [
-                ScalarFFTPSF(
-                    self.optic,
-                    field,
-                    self.resolved_wavelength,
-                    self.num_rays,
-                    self.grid_size,
-                    self.strategy,
-                    self.remove_tilt,
-                    **self.strategy_kwargs,
-                )
-                for field in self.resolved_fields
-            ]
-        )
-
-    def _store_psfs(self, psf_objects):
-        """Keeps each PSF and the pupil samples that transmit light.
-
-        Args:
-            psf_objects (list): One FFT PSF object per resolved field.
-        """
-        self.psf = [psf.psf for psf in psf_objects]
+        values = self._wavelength_values()
+        # One list per field, with one entry per wavelength.
+        self._psfs = [
+            [self._create_psf(field, value) for value in values]
+            for field in self.resolved_fields
+        ]
+        self.psf = [psfs[self._reference_index].psf for psfs in self._psfs]
         self._pupil_masks = [
             be.sum(be.stack([be.abs(pupil) for pupil in psf.pupils]), axis=0) > 0
-            for psf in psf_objects
+            for psfs in self._psfs
+            for psf in psfs
         ]
+        self._native_steps = [
+            [self._get_mtf_frequency_steps(field, value) for value in values]
+            for field in self.resolved_fields
+        ]
+        self._frequency_steps = [
+            tuple(max(step[axis] for step in steps) for axis in range(2))
+            for steps in self._native_steps
+        ]
+
+    def _create_psf(self, field: tuple[float, float], wavelength: float):
+        """Returns the FFT PSF of one field and wavelength."""
+        return self._psf_class(
+            self.optic,
+            field,
+            wavelength,
+            self.num_rays,
+            self.grid_size,
+            self.strategy,
+            self.remove_tilt,
+            **self.strategy_kwargs,
+        )
 
     def _get_transmitting_fraction(self):
         """Returns the widest transmitting part of the pupil as a fraction.
@@ -232,6 +274,10 @@ class ScalarFFTMTF(BaseMTF):
                 ``[tangential_mtf, sagittal_mtf]`` where each is a 1-D array of
                 length ``grid_size // 2`` with values in ``[0, 1]``.
         """
+        if len(self._spectrum) > 1:
+            return [
+                self._polychromatic_mtf(k) for k in range(len(self.resolved_fields))
+            ]
         mtf_data = [be.abs(be.fft.fftshift(be.fft.fft2(psf))) for psf in self.psf]
         mtf = []
         center = self.grid_size // 2
@@ -258,8 +304,37 @@ class ScalarFFTMTF(BaseMTF):
             mtf.append([norm_tangential, norm_sagittal])
         return mtf
 
+    def _polychromatic_mtf(self, k: int) -> list[BEArray]:
+        """Returns the tangential and sagittal MTF of field k over the spectrum.
+
+        Each OTF is taken about its own image point, where it is smooth, at the
+        frequencies of the common axis. Its lateral color follows as a phase.
+        """
+        psfs = self._psfs[k]
+        # The transmitted power of a wavelength is the sum over the common pupil grid.
+        powers = [
+            point.weight * sum(be.sum(be.abs(pupil) ** 2) for pupil in psf.pupils)
+            for point, psf in zip(self._spectrum, psfs, strict=True)
+        ]
+        # Every PSF is the `Wavefront` of its wavelength. This one has them all.
+        wavefront = copy.copy(psfs[self._reference_index])
+        wavefront.wavelengths = self._spectrum
+        wavefront.data = {key: data for psf in psfs for key, data in psf.data.items()}
+        sagittal, tangential = zip(*lateral_shifts(wavefront), strict=True)
+
+        mtf = []
+        for axis, shifts in enumerate((tangential, sagittal)):
+            frequency = be.arange(self.grid_size // 2) * self._frequency_steps[k][axis]
+            otfs = [
+                _otf_at_lags(psf.psf, axis, frequency / steps[axis], self.num_rays)
+                for psf, steps in zip(psfs, self._native_steps[k], strict=True)
+            ]
+            curve = combine_otfs(otfs, powers, [frequency * shift for shift in shifts])
+            mtf.append(be.clip(curve, 0.0, 1.0))
+        return mtf
+
     def _get_mtf_frequency_steps(
-        self, field: tuple[float, float]
+        self, field: tuple[float, float], wavelength: float | None = None
     ) -> tuple[BEArray, BEArray]:
         """Calibrate pupil autocorrelation lags to image-space frequencies.
 
@@ -283,6 +358,7 @@ class ScalarFFTMTF(BaseMTF):
 
         Args:
             field: The normalized (Hx, Hy) field coordinates.
+            wavelength: The wavelength in µm. Defaults to `resolved_wavelength`.
 
         Returns:
             The tangential and sagittal frequency steps in cycles/mm.
@@ -297,7 +373,7 @@ class ScalarFFTMTF(BaseMTF):
         return pupil_frequency_steps(
             self.optic,
             field,
-            self.resolved_wavelength,
+            self.resolved_wavelength if wavelength is None else wavelength,
             self.num_rays,
         )
 
@@ -321,8 +397,8 @@ class FFTMTF:
         optic (Optic): The optical system object.
         fields (str or list, optional): The field coordinates for which to
             calculate the MTF. Defaults to 'all'.
-        wavelength (str or float, optional): The wavelength of light to use.
-            Defaults to 'primary'.
+        wavelength (str, float or list, optional): 'primary', a value in µm,
+            'all' or a list of values. Defaults to 'primary'.
         num_rays (int, optional): The number of rays to use for the PSF
             calculation. Defaults to 128.
         grid_size (int or None, optional): The FFT grid size. Defaults to None.
@@ -338,7 +414,7 @@ class FFTMTF:
         cls,
         optic,
         fields: str | list = "all",
-        wavelength: str | float = "primary",
+        wavelength: str | float | list[float] = "primary",
         num_rays=128,
         grid_size=None,
         max_freq="cutoff",

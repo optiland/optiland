@@ -26,25 +26,4 @@ class VectorialFFTMTF(ScalarFFTMTF):
     Inherits all constructor arguments and attributes from `ScalarFFTMTF`.
     """
 
-    def _calculate_psf(self):
-        """Calculates and stores the PSF using the vectorial FFT method.
-
-        This method uses the resolved field points and wavelength from BaseMTF,
-        and explicitly uses the vectorial FFT PSF implementation to account
-        for polarization effects.
-        """
-        self._store_psfs(
-            [
-                VectorialFFTPSF(
-                    self.optic,
-                    field,
-                    self.resolved_wavelength,
-                    self.num_rays,
-                    self.grid_size,
-                    self.strategy,
-                    self.remove_tilt,
-                    **self.strategy_kwargs,
-                )
-                for field in self.resolved_fields
-            ]
-        )
+    _psf_class = VectorialFFTPSF

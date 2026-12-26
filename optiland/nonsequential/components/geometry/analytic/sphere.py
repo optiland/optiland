@@ -90,9 +90,10 @@ class SphereGeometry(AnalyticGeometry):
         t = be.where(use_t1, t1, be.where(use_t2, t2, inf_arr))
 
         # Compute hit position and normal
-        hx = ox + t * dx
-        hy = oy + t * dy
-        hz = oz + t * dz
+        safe_t = be.where(be.isfinite(t), t, be.zeros_like(t))
+        hx = ox + safe_t * dx
+        hy = oy + safe_t * dy
+        hz = oz + safe_t * dz
 
         # n_geom: inward, toward the sphere centre, fixed regardless of ray
         # direction (see the material_back contract in the docstring above).
