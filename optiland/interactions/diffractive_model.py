@@ -46,28 +46,31 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
         # grating period (uncorrected)
         d = self.geometry.grating_period
 
-        # correct grating period considering projection effect on the surface
-        pp = d / be.sqrt(fx**2 + fy**2)
+        # The groove period is constant in the x-y plane of the surface's local
+        # frame, so the phase gradient there is m * lambda / d * u, with u the
+        # in-plane groove normal (-sin(a), cos(a)) and a the groove orientation
+        # angle. Phase matching keeps only the part of it tangent to the surface.
+        # That part lies along the unit grating vector f and has the length
+        # m * lambda / d * |u . f|, so the period along the surface is
+        # d / |u . f|. The component of f along the grooves, which appears off
+        # axis on a curved surface, must not enter.
+        a = self.geometry.groove_orientation_angle
+        ux = -be.sin(a)
+        uy = be.cos(a)
+        projection = fx * ux + fy * uy
+        pp = d / be.abs(projection)
 
         # grating order
         m = self.geometry.grating_order
 
         rays.gratingdiffract(nx, ny, nz, fx, fy, fz, m, pp, n1, n2, self.is_reflective)
 
-        # Optical path contribution of the diffraction order. The groove
-        # period is constant in the x-y plane of the surface's local frame,
-        # so the grating phase is m * lambda / d * (-x sin(a) + y cos(a)),
-        # with a the groove orientation angle and d the uncorrected grating
-        # period. This holds for flat and curved (StandardGratingGeometry)
-        # gratings alike; without it the optical path of a diffracted ray
-        # ignores the order, so wavefront/OPD analyses of grating systems
-        # are wrong. The in-plane phase-gradient direction is
-        # (-sin(a), cos(a)); the grating vector can point the other way, so
-        # the sign follows it.
-        a = self.geometry.groove_orientation_angle
-        ux = -be.sin(a)
-        uy = be.cos(a)
-        sgn = be.sign(fx * ux + fy * uy)
+        # Optical path contribution of the diffraction order: the phase
+        # m * lambda / d * (u . r) whose gradient sets the direction above.
+        # Without it the optical path of a diffracted ray ignores the order, so
+        # wavefront/OPD analyses of grating systems are wrong. The grating
+        # vector can point against u, so the sign follows it.
+        sgn = be.sign(projection)
         rays.opd = rays.opd + m * (rays.w / d) * sgn * (rays.x * ux + rays.y * uy)
 
         # Apply coating and BSDF
