@@ -11,7 +11,11 @@ from scipy import optimize
 
 import optiland.backend as be
 from optiland import _epoch
-from optiland.optimization.failure import MACHINE_ERRORS, reject_hard_constraints
+from optiland.optimization.failure import (
+    FAILED_END,
+    MACHINE_ERRORS,
+    reject_hard_constraints,
+)
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
@@ -193,6 +197,9 @@ class LeastSquares(OptimizerGeneric):
             )
 
         self._apply_solution(result.x)
+        if self._best_x is None:  # no evaluation succeeded
+            result.success = False
+            result.message = f"{FAILED_END} {result.message}"
 
         if live_plotter is not None:
             live_plotter.update()

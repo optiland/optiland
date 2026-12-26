@@ -52,6 +52,7 @@ class ProblemEvaluation:
         nfev: Evaluations so far.
         best_x: The variable vector with the lowest finite merit, or None.
         best_merit: That merit.
+        penalties: The values :meth:`merit` returned for failed evaluations.
     """
 
     def __init__(self, problem: OptimizationProblem, on_failure: str = "reject"):
@@ -64,6 +65,7 @@ class ProblemEvaluation:
         self.nfev = 0
         self.best_x: np.ndarray | None = None
         self.best_merit = math.inf
+        self.penalties: set[float] = set()
         self._optics = tuple({id(v.optic): v.optic for v in problem.variables}.values())
         self._n_rows = max(problem.num_residuals, 1)
         self._ref_norm = 0.0
@@ -148,7 +150,9 @@ class ProblemEvaluation:
         if r is None or not np.all(np.isfinite(r)):
             if self.on_failure == "raise":
                 raise OptimizationFailure("Non-finite merit.")
-            return penalty_merit(self._ref_norm)
+            penalty = penalty_merit(self._ref_norm)
+            self.penalties.add(penalty)
+            return penalty
         merit = float(r @ r)
         self._record(x, merit)
         return merit

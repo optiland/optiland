@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from scipy import optimize
 
 import optiland.backend as be
-from optiland.optimization.failure import reject_hard_constraints
+from optiland.optimization.failure import FAILED_END, reject_hard_constraints
 
 from ..base import BaseOptimizer
 from ..live_plotter import LiveOptimizationPlotter
@@ -27,8 +27,8 @@ if TYPE_CHECKING:
     from ...problem import OptimizationProblem
 
 # Merit returned by ``OptimizerGeneric._fun`` when an evaluation fails (NaN or
-# ``ValueError``). Population optimizers compare against it so that a run whose
-# best point is still this stand-in is never reported as a success.
+# ``ValueError``). Optimizers compare against it so that a run that ends at this
+# stand-in is never reported as a success.
 _FAILED_EVALUATION_MERIT = 1e10
 
 
@@ -88,7 +88,8 @@ class OptimizerGeneric(BaseOptimizer):
             plot: If True, update live plots during optimization.
 
         Returns:
-            result (OptimizeResult): The optimization result.
+            result (OptimizeResult): The optimization result. ``success`` is
+                False if the merit of the final lens is NaN.
 
         """
         reject_hard_constraints(self.problem, type(self).__name__)
@@ -135,6 +136,20 @@ class OptimizerGeneric(BaseOptimizer):
             live_plotter.update()
             live_plotter.finalize()
 
+        return self._check_result(result)
+
+    def _check_result(self, result: optimize.OptimizeResult) -> optimize.OptimizeResult:
+        """Withdraw the success of a run whose final lens has no valid merit.
+
+        SciPy can return the stand-in of a failed trial beside an ``x`` that is good,
+        so a run that ends at the stand-in is evaluated once more at ``x``.
+        """
+        if (
+            result.fun == _FAILED_EVALUATION_MERIT
+            and self._fun(result.x) == _FAILED_EVALUATION_MERIT
+        ):
+            result.success = False
+            result.message = f"{FAILED_END} {result.message}"
         return result
 
     def undo(self):

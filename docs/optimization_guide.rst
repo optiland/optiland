@@ -287,8 +287,8 @@ treats this the same way everywhere:
   restored at the end of the run.
 * **SciPy-based methods** cannot digest ``NaN``, so failed rows are replaced by
   a penalty that scales with the last finite residual norm, which keeps their
-  finite-difference Jacobians usable. The best finite design seen is
-  restored if the final point is non-finite.
+  finite-difference Jacobians usable. The least-squares methods restore the
+  best finite design seen if the final point is non-finite.
 * **The starting design must be traceable.** A non-finite initial residual
   raises ``ConfigurationError`` naming the failing operands or blocks.
 * ``on_failure="raise"`` (``"dls"``, SciPy local solvers) raises
@@ -296,6 +296,8 @@ treats this the same way everywhere:
   *which* operand fails.
 * ``MemoryError``, ``OSError`` and ``ImportError`` say nothing about the design.
   They are raised, and the run stops.
+* **A run whose final lens could not be evaluated is no success.** The result
+  has ``success=False``, and ``message`` gives this reason.
 
 If a run keeps rejecting steps and ends with ``success=False``: loosen
 variable bounds that allow impossible geometry, check the starting design with

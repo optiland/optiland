@@ -114,4 +114,4 @@ class DifferentialEvolution(OptimizerGeneric):
             live_plotter.update()
             live_plotter.finalize()
 
-        return result
+        return self._check_result(result)
