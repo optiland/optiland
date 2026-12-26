@@ -39,14 +39,18 @@ torch = pytest.importorskip("torch", reason="Torch not available — skip gradie
 
 import optiland.backend as be
 from optiland.nonsequential import (
+    AnnularPlaneGeometry,
     CollimatedSourceConfig,
+    CylindricalFrustumGeometry,
     IrradianceDetectorConfig,
     LensConfig,
     MirrorConfig,
     NSQScene,
     PointSourceConfig,
     Spectrum,
+    SphereGeometry,
 )
+from tests.utils import assert_allclose
 
 # Relative tolerance for autograd-vs-FD agreement. Central differences with
 # common random numbers land well inside this; the gradient bugs this module
@@ -421,6 +425,74 @@ class TestGradientNumericalSafety:
             assert result.total_flux_detected > 0.0
         finally:
             be.grad_mode.disable()
+
+
+# (geometry of one parameter, its value, a masked-out ray, a ray that hits,
+# d(loss)/d(parameter)); a ray is (origin, direction)
+_MASKED_RAY_CASES = [
+    pytest.param(
+        lambda r: CylindricalFrustumGeometry(r, r, z_front=0.0, z_back=5.0),
+        12.5,
+        ([5.0, 0.0, -10.0], [0.0, 0.0, 1.0]),  # parallel to the axis
+        ([0.0, 0.0, 2.5], [1.0, 0.0, 0.0]),  # t = r
+        1.0,
+        id="frustum",
+    ),
+    pytest.param(
+        lambda z: AnnularPlaneGeometry(10.0, 12.5, z_offset=z),
+        0.0,
+        ([11.0, 0.0, -1.0], [1.0, 0.0, 0.0]),  # parallel to the plane
+        ([11.0, 0.0, -1.0], [0.0, 0.0, 1.0]),  # t = z_offset + 1
+        1.0,
+        id="annulus",
+    ),
+    pytest.param(
+        SphereGeometry,
+        10.0,
+        ([11.0, 0.0, -30.0], [0.0, 0.0, 1.0]),  # misses
+        ([0.0, 0.0, -30.0], [0.0, 0.0, 1.0]),  # t = 30 - r
+        -1.0,
+        id="sphere",
+    ),
+]
+
+
+class TestMaskedRayGradients:
+    """Gradients beside a ray that the intersection masks out."""
+
+    def setup_method(self):
+        be.set_backend("torch")
+        # float32 shows every fault; float64 hides the masked divisions
+        be.set_precision("float32")
+
+    def teardown_method(self):
+        be.set_precision("float64")
+        be.set_backend("numpy")
+
+    @pytest.mark.parametrize(
+        "make_geometry, value, masked_ray, hit_ray, expected", _MASKED_RAY_CASES
+    )
+    def test_gradients_are_finite_and_correct(
+        self, make_geometry, value, masked_ray, hit_ray, expected
+    ):
+        """Guards: a masked-out ray leaves every gradient finite and the hit's exact."""
+
+        def leaf(values):
+            return torch.tensor(values, dtype=torch.float32, requires_grad=True)
+
+        param = leaf(value)
+        origins = leaf([masked_ray[0], hit_ray[0]])
+        directions = leaf([masked_ray[1], hit_ray[1]])
+
+        t, normals, hit_mask, _ = make_geometry(param).ray_intersect(
+            origins, directions
+        )
+        assert hit_mask.tolist() == [False, True]
+        (t[1] + normals[1].sum()).backward()
+
+        for grad in (origins.grad, directions.grad, param.grad):
+            assert torch.isfinite(grad).all(), grad
+        assert_allclose(param.grad, expected)
 
 
 class TestDifferentiableParameterContract:

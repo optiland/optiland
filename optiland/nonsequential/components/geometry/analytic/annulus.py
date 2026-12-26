@@ -78,11 +78,9 @@ class AnnularPlaneGeometry(AnalyticGeometry):
             eps = 1e-9
         inf_arr = be.ones(N) * be.inf
         # Avoid division by zero for rays parallel to the plane
-        t = be.where(
-            be.abs(dz) > 1e-9,
-            (self.z_offset - oz) / (dz + 1e-30),
-            inf_arr,
-        )
+        valid = be.abs(dz) > 1e-9
+        safe_dz = be.where(valid, dz, be.ones_like(dz))
+        t = be.where(valid, (self.z_offset - oz) / safe_dz, inf_arr)
 
         # Compute hit position; inf t values naturally fail the r^2 check
         hx = origins[:, 0] + t * directions[:, 0]
