@@ -1164,12 +1164,7 @@ class LensEditor(QWidget):
             "Conic",
             "Semi-Diameter",
         ]
-        is_last_thickness = row == num_surfaces - 1 and header == "Thickness"
-        return not (
-            (is_image and is_non_editable_header)
-            or is_object_semi_diameter
-            or is_last_thickness
-        )
+        return not ((is_image and is_non_editable_header) or is_object_semi_diameter)
 
     def _attach_gauge(self, item, row, col_idx):
         """Free parameters carry a range gauge, painted by the delegate."""
