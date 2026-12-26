@@ -8,7 +8,11 @@ from optiland import backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.even_asphere import EvenAsphere
 from optiland.geometries.plane import Plane
+from optiland.geometries.standard import StandardGeometry
 from optiland.interactions.phase_interaction_model import PhaseInteractionModel
+from optiland.interactions.refractive_reflective_model import (
+    RefractiveReflectiveModel,
+)
 from optiland.materials.abbe import AbbeMaterial
 from optiland.materials.ideal import IdealMaterial
 from optiland.phase.height_profile import HeightProfile
@@ -216,7 +220,7 @@ def test_unit_conversion_mm_microns(mock_surface):
 
 
 @pytest.mark.parametrize(
-    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, 0.04)]
+    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, -0.04)]
 )
 def test_interact_paraxial_rays_uses_asphere_r2_power(
     mock_surface, is_reflective, expected_u
@@ -234,3 +238,25 @@ def test_interact_paraxial_rays_uses_asphere_r2_power(
     interacted_rays = model.interact_paraxial_rays(rays)
 
     assert_allclose(interacted_rays.u, be.array([expected_u]), atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [1.0, 1.5])
+@pytest.mark.parametrize("radius", [be.inf, -100.0])
+def test_zero_phase_mirror_matches_plain_mirror_paraxially(mock_surface, radius, n):
+    """Without a phase gradient, the reflected slope is that of a plain mirror."""
+    mock_surface.geometry = StandardGeometry(CoordinateSystem(), radius=radius)
+    mock_surface.material_pre = IdealMaterial(n=n)
+    phase_profile = RadialPhaseProfile(coefficients=[0.0])
+
+    def reflected_slope(model):
+        rays = ParaxialRays(
+            y=be.array([1.0]), u=be.array([0.1]), z=be.array([0.0]), wavelength=0.5
+        )
+        return model.interact_paraxial_rays(rays).u
+
+    phase_mirror = PhaseInteractionModel(mock_surface, phase_profile, True)
+    plain_mirror = RefractiveReflectiveModel(mock_surface, is_reflective=True)
+
+    u_phase = reflected_slope(phase_mirror)
+    assert_allclose(u_phase, reflected_slope(plain_mirror), atol=1e-12)
+    assert_allclose(u_phase, be.array([-0.1 - 2 / radius]), atol=1e-12)
