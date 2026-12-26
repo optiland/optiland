@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 
+import optiland.backend as be
 from optiland.materials import AbbeMaterial
 from optiland.samples.objectives import CookeTriplet
 from optiland_gui.optiland_connector import OptilandConnector
@@ -51,7 +52,7 @@ def test_vary_model_replaces_glass_and_adds_variables(service, connector):
     service.set_vary(1, "model")
     material = connector.get_optic().surfaces[1].material_post
     assert isinstance(material, AbbeMaterial)
-    assert float(material.n(0.5875618)) == pytest.approx(nd, abs=1e-4)
+    assert be.to_numpy(material.n(0.5875618)).item() == pytest.approx(nd, abs=1e-4)
     assert sorted(v["type"] for v in _glass_vars(connector, 1)) == ["abbe", "index"]
     row = next(r for r in service.rows() if r.surface == 1)
     assert row.vary == "model" and row.ref.kind is GlassKind.MODEL
