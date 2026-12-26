@@ -7,6 +7,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from functools import wraps
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
@@ -35,6 +36,25 @@ def _quartic_coefficient(geometry: Any) -> float:
     base_curvature = 1 / geometry.radius
     paraxial_curvature = 1 / geometry.paraxial_radius
     return quartic + (1 + geometry.k) * (base_curvature**3 - paraxial_curvature**3) / 8
+
+
+def _zero_for_ideal_lens(term: Callable) -> Callable:
+    """Make a Seidel term 0 at an ideal lens (a ``paraxial`` surface).
+
+    An ideal lens changes the tangent of a ray's angle in proportion to the ray's
+    height, so it has no monochromatic aberrations. The terms are for a surface that
+    refracts or reflects, and would treat it as a flat one that bends the chief ray.
+    """
+
+    # The name is the key of the stored terms (see _compute_over_surfaces).
+    @wraps(term)
+    def wrapper(self: ThirdOrderAberrations, k: int) -> BEArray:
+        model = self._optic.surfaces[k].interaction_model
+        if getattr(model, "interaction_type", None) == "thin_lens":
+            return be.zeros_like(self._ya[k])
+        return term(self, k)
+
+    return wrapper
 
 
 class ThirdOrderAberrations:
@@ -274,20 +294,24 @@ class ThirdOrderAberrations:
         spherical = term / (2 * self._n[k] * self._n[-1] * self._ua[-1])
         return spherical + self._get_conic_term(k, p_ya=4, p_yb=0)
 
+    @_zero_for_ideal_lens
     def _TSC_term(self, k: int) -> float:
         if self._on_axis:
             return self._TSC_on_axis_term(k)
         spherical = self._B[k - 1] * self._i[k - 1] ** 2 * self._hp
         return spherical + self._get_conic_term(k, p_ya=4, p_yb=0)
 
+    @_zero_for_ideal_lens
     def _CC_term(self, k: int) -> float:
         spherical = self._B[k - 1] * self._i[k - 1] * self._ip[k - 1] * self._hp
         return spherical + self._get_conic_term(k, p_ya=3, p_yb=1)
 
+    @_zero_for_ideal_lens
     def _TAC_term(self, k: int) -> float:
         spherical = self._B[k - 1] * self._ip[k - 1] ** 2 * self._hp
         return spherical + self._get_conic_term(k, p_ya=2, p_yb=2)
 
+    @_zero_for_ideal_lens
     def _TPC_term(self, k: int) -> BEArray:
         return (
             (self._n[k] - self._n[k - 1])
@@ -297,6 +321,7 @@ class ThirdOrderAberrations:
             / (2 * self._n[k] * self._n[k - 1])
         )
 
+    @_zero_for_ideal_lens
     def _DC_term(self, k: int) -> BEArray:
         spherical = self._hp * (
             self._Bp[k - 1] * self._i[k - 1] * self._ip[k - 1]

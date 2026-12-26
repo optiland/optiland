@@ -342,6 +342,27 @@ def test_psf_has_the_calibration_of_the_mtf(
     assert_allclose(extent, expected, rtol=1e-9, atol=0)
 
 
+@pytest.mark.parametrize("psf_class", [FFTPSF, MMDFTPSF])
+def test_polychromatic_psf_uses_the_same_calibration(set_test_backend, psf_class):
+    """A clipped edge ray warns at each wavelength and gives the same pitch."""
+    optic = _singlet(r_max=5.0)
+    grid = "grid_size" if psf_class is FFTPSF else "image_size"
+
+    def results(wavelength):
+        psf = psf_class(optic, (0, 1), wavelength, num_rays=32, **{grid: 64})
+        return psf, psf._get_pixel_pitch()[:2]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        single, single_pitch = results(WAVELENGTH)
+        double, double_pitch = results([WAVELENGTH, WAVELENGTH])
+    assert_allclose(double_pitch, single_pitch)
+    assert_allclose(double.psf, single.psf, rtol=0, atol=1e-10)
+
+    _, messages = _messages_of(lambda: results([0.5, WAVELENGTH]))
+    assert len(messages) == 2  # one for each wavelength
+
+
 @pytest.mark.parametrize("r_max", [5.0, 4.5])
 def test_direction_matrix_has_the_frequency_steps(set_test_backend, r_max):
     """On a flat image, its columns are the steps, also for replaced pairs."""

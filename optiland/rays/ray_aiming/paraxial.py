@@ -240,7 +240,53 @@ class ParaxialRayAimer(BaseRayAimer):
             )
         if directions is None:
             directions = _unit_directions(x0, y0, z0, x1, y1, z1, flip, axis)
+        # A virtual entrance pupil can also lie in front of the plane from which
+        # the rays of an object at infinity start. The aim points are then behind
+        # all the launch points.
+        if self.optic.object_surface.is_infinite and self._starts_past_pupil(
+            Hx, Hy, (x1 - x0, y1 - y0, z1 - z0), axis
+        ):
+            directions = tuple(-component for component in directions)
         return x0, y0, z0, *directions
+
+    def _starts_past_pupil(
+        self,
+        Hx: BEArray,
+        Hy: BEArray,
+        to_pupil: tuple[BEArray, BEArray, BEArray],
+        axis: Sequence[ScalarOrArray] | None,
+    ) -> bool:
+        """Whether the rays of an object at infinity start past the entrance pupil.
+
+        All rays start at the same distance from the pupil along the axis, so the
+        first ray decides for all of them.
+
+        Args:
+            Hx: Normalized x field coordinates.
+            Hy: Normalized y field coordinates.
+            to_pupil: Vectors from the launch points to the aim points.
+            axis: The entry axis (three components), or None for the z axis.
+
+        Returns:
+            True if the vectors to the aim points are opposite to the light.
+        """
+        if be.size(to_pupil[2]) == 0:
+            return False
+        first = [component[0] for component in to_pupil]
+        if axis is None:
+            along = first[2]
+        else:
+            along = sum(
+                c * be.reshape(be.array(a), (-1,))[0]
+                for c, a in zip(first, axis, strict=True)
+            )
+        # A field beyond 90 degrees travels against the axis by design.
+        fields = self.optic.fields
+        if isinstance(fields.field_definition, AngleField):
+            angle = fields.max_field * be.sqrt(Hx[0] ** 2 + Hy[0] ** 2)
+            if be.cos(be.radians(angle)) < 0:
+                along = -along
+        return bool(along < -_MIN_AIM_DISTANCE)
 
     def _check_telecentric_compatibility(self) -> None:
         """Video compatibility checks for telecentric object space."""

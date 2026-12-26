@@ -1540,7 +1540,7 @@ class OptimizationPanel(QWidget):
             else 0.0
         )
         message = f"Merit {initial:.4g} → {final:.4g} (−{pct:.0f} %) in {elapsed:.1f} s"
-        service = getattr(self.connector, "_optimization_service", None)
+        service = getattr(self.connector, "optimization_service", None)
         can_undo = getattr(service, "can_undo_applied", True)
         if can_undo:
             tm.notify(

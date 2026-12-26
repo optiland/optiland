@@ -18,7 +18,8 @@ from matplotlib.colors import LogNorm
 from scipy.ndimage import zoom
 
 import optiland.backend as be
-from optiland.utils import get_working_FNO, resolve_wavelength
+from optiland.psf._polychromatic import PSFSpectrum, resolve_spectrum
+from optiland.utils import get_working_FNO
 from optiland.wavefront import Wavefront
 
 if TYPE_CHECKING:
@@ -55,8 +56,9 @@ class BasePSF(Wavefront):
     Args:
         optic (Optic): The optical system.
         field (tuple): The field as (x, y) at which to compute the PSF.
-        wavelength (str | float): The wavelength of light. Can be 'primary' or a
-            float value.
+        wavelength (str | float | list[float]): 'all' (the wavelengths and
+            weights of the optic), 'primary', a value in micrometers, or a list
+            of values with equal weights. Wavelengths of weight zero are left out.
         num_rays (int, optional): The number of rays used for wavefront
             computation. Defaults to 128.
         strategy (str): The calculation strategy to use. Supported options are
@@ -66,8 +68,16 @@ class BasePSF(Wavefront):
             piston stays. Defaults to True.
         **kwargs: Additional keyword arguments passed to the strategy.
 
+    The PSF of several wavelengths is their incoherent sum. A weight is the
+    relative spectral power that enters the pupil. The origin is the image point
+    of the reference wavelength, which is the primary wavelength if it is
+    included and the first one otherwise. The others are displaced by their
+    lateral color.
+
     Attributes:
-        psf (ndarray): The computed PSF. This should be set by subclasses.
+        psf (ndarray): The computed PSF. This should be set by subclasses. With
+            several wavelengths, 100 is the peak of the same sum without
+            aberrations and lateral color.
 
     Methods:
         view(projection='2d', log=False, figsize=(7, 5.5), threshold=0.05,
@@ -81,13 +91,13 @@ class BasePSF(Wavefront):
         self,
         optic: Optic,
         field: Field,
-        wavelength: str | float,
+        wavelength: str | float | list[float],
         num_rays=128,
         strategy="chief_ray",
         remove_tilt=True,
         **kwargs,
     ):
-        """Set up wavefront sampling for a single field and wavelength.
+        """Set up wavefront sampling for a single field.
 
         Builds the parent ``Wavefront`` with a uniform pupil distribution and
         leaves ``psf`` as ``None`` until a subclass computes it.
@@ -96,8 +106,8 @@ class BasePSF(Wavefront):
             optic (Optic): The optical system.
             field (tuple): Field coordinates ``(x, y)`` at which to compute the
                 PSF.
-            wavelength (str | float): Wavelength of light. May be ``'primary'``
-                or a numeric value.
+            wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Rays used along one pupil dimension for
                 wavefront computation. Defaults to 128.
             strategy (str): Wavefront reference strategy: ``"chief_ray"``,
@@ -107,17 +117,19 @@ class BasePSF(Wavefront):
                 piston stays. Defaults to True.
             **kwargs: Extra keyword arguments forwarded to the strategy.
         """
-        resolved_wavelength = resolve_wavelength(optic, wavelength)
+        spectrum = resolve_spectrum(optic, wavelength)
         super().__init__(
             optic=optic,
             fields=[field],
-            wavelengths=[resolved_wavelength],
+            wavelengths=[point.value for point in spectrum],
             num_rays=num_rays,
             distribution="uniform",
             strategy=strategy,
             remove_tilt=remove_tilt,
             **kwargs,
         )
+        self.wavelengths = spectrum  # with the weights
+        self._spectrum = PSFSpectrum(self)
         self.psf = None  # Subclasses must compute and set this
 
     def view(
@@ -652,9 +664,13 @@ class BasePSF(Wavefront):
         center = num // 2
         return be.linspace(-center * pitch, (num - 1 - center) * pitch, num)
 
-    def _get_working_FNO(self):
+    def _get_working_FNO(self, wavelength: float | None = None):
         """Calculates the working F-number of the optical system for the
         single defined field point and given wavelength.
+
+        Args:
+            wavelength (float, optional): The wavelength in micrometers.
+                Defaults to the reference wavelength.
 
         Algorithm:
             1. Retrieve the defined given wavelength and field coordinates.
@@ -670,6 +686,6 @@ class BasePSF(Wavefront):
         Returns:
             float: The working F-number.
         """
-        return get_working_FNO(
-            self.optic, self.fields[0].coord, self.wavelengths[0].value
-        )
+        if wavelength is None:
+            wavelength = self._spectrum.reference
+        return get_working_FNO(self.optic, self.fields[0].coord, wavelength)

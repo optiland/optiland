@@ -214,7 +214,7 @@ def preview_service(qapp, minimal_optic):
         calculation_jobs=jobs,
         get_optic=lambda: minimal_optic,
         get_optimization_operands=lambda: definitions,
-        _optimization_service=SimpleNamespace(OPERAND_METADATA={}),
+        optimization_service=SimpleNamespace(OPERAND_METADATA={}),
     )
     service = OperandPreviews(connector)
     yield state, jobs, service, definitions
@@ -362,7 +362,7 @@ def test_real_slow_operand_cancel_recovery_and_heartbeat(
         calculation_jobs=jobs,
         get_optic=lambda: minimal_optic,
         get_optimization_operands=lambda: definitions,
-        _optimization_service=SimpleNamespace(OPERAND_METADATA={}),
+        optimization_service=SimpleNamespace(OPERAND_METADATA={}),
     )
     service = OperandPreviews(connector)
     heartbeat = QTimer()

@@ -394,7 +394,7 @@ def test_skew_field_is_rotated_meridional_psf(set_test_backend, monkeypatch):
     symmetry. The remaining error is pupil-grid discretization and decreases
     with num_rays (about 3e-4, 6e-5 and 2e-5 at 64, 128 and 256 rays).
     """
-    import optiland.psf.mmdft as mmdft_module
+    import optiland.psf._polychromatic as spectrum_module
 
     azimuth = 36.87
     optic, meridional, skew = _rotated_field_optic(18.0, azimuth)
@@ -415,11 +415,11 @@ def test_skew_field_is_rotated_meridional_psf(set_test_backend, monkeypatch):
     assert _rotation_error(optic, meridional, skew, azimuth, **kwargs) < 1e-4
 
     # Control: without the off-diagonal coupling the symmetry is broken.
-    full_matrix = mmdft_module.pupil_direction_matrix
+    full_matrix = spectrum_module.pupil_direction_matrix
 
-    def diagonal_only(*args):
-        A = full_matrix(*args)
+    def diagonal_only(*args, **kwargs):
+        A = full_matrix(*args, **kwargs)
         return A * be.array([[1.0, 0.0], [0.0, 1.0]])
 
-    monkeypatch.setattr(mmdft_module, "pupil_direction_matrix", diagonal_only)
+    monkeypatch.setattr(spectrum_module, "pupil_direction_matrix", diagonal_only)
     assert _rotation_error(optic, meridional, skew, azimuth, **kwargs) > 1e-3

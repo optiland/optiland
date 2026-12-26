@@ -58,7 +58,6 @@ class TunePreviewMixin:
         """Take the canvas for a preview over a ghost, with a badge."""
         self._preview_active = True
         self._preview_ghost = ghost
-        self._preview_bounds = None
         self._preview_edit_token = self.connector.document_state.edit_token
         self._preview_context = {
             "document_id": self.connector.document_state.token.document_id,

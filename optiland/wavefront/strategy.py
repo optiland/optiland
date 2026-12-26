@@ -20,6 +20,7 @@ from ..fields.field_types import (
     ParaxialImageHeightField,
     RealImageHeightField,
 )
+from ._beam_reference import reference_for_beam
 from ._strategy_options import warn_unknown_options
 from .reference_geometry import (
     PlanarReference,
@@ -289,12 +290,7 @@ class ChiefRayStrategy(ReferenceStrategy):
         )
         geometry = self._create_reference_geometry(self._chief_ray)
 
-        # 2. Use relative paths so a large common geometric term cancels
-        # before floating-point subtraction of chief and sample OPDs.
-        opd_img_ref = geometry._relative_path_length(self._chief_ray, self.n_image)
-        opd_ref = self._chief_ray.opd - opd_img_ref
-
-        # 3. Trace the full grid of rays for the field
+        # 2. Trace the full grid of rays for the field
         rays = self.optic.trace(
             *field,
             wavelength,
@@ -303,8 +299,12 @@ class ChiefRayStrategy(ReferenceStrategy):
             retain_launch=True,
         )
         intensity = self.optic.surfaces.intensity[-1, :]
+        geometry = reference_for_beam(geometry, self._chief_ray, rays, intensity, field)
 
-        # 4. Compute OPD for all rays
+        # 3. Compute the OPDs with relative paths, so a large common geometric term
+        # cancels before the chief and sample OPDs are subtracted.
+        opd_img_ref = geometry._relative_path_length(self._chief_ray, self.n_image)
+        opd_ref = self._chief_ray.opd - opd_img_ref
         opd_img = geometry.path_length(rays, self.n_image)
         opd = rays.opd - geometry._relative_path_length(rays, self.n_image)
 
@@ -312,7 +312,7 @@ class ChiefRayStrategy(ReferenceStrategy):
         rays._launch_state = None
         self._chief_ray._launch_state = None
 
-        # 5. Normalize OPD and calculate pupil coordinates
+        # 4. Normalize OPD and calculate pupil coordinates
         opd_wv = (opd_ref - opd) / (wavelength * 1e-3)
         t = opd_img / self.n_image
         pupil_x = rays.x - t * rays.L
@@ -334,7 +334,7 @@ class ChiefRayStrategy(ReferenceStrategy):
         pupil_z = be.where(valid_mask, pupil_z, be.zeros_like(pupil_z))
         intensity = be.where(valid_mask, intensity, be.zeros_like(intensity))
 
-        # 6. Handle polarization data if available
+        # 5. Handle polarization data if available
         kwargs = {}
         prt_matrix = getattr(rays, "p", None)
         exit_fields = getattr(rays, "get_exit_fields", None)

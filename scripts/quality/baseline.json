@@ -1018,7 +1018,6 @@
   },
   "optiland_gui/dash_panel.py": {
    "PLR0915": 1,
-   "SLF001": 1,
    "lines": 1078
   },
   "optiland_gui/dash_panel.py::DashPanel": {
@@ -1047,8 +1046,7 @@
   "optiland_gui/layout_presenter.py": {
    "PLC0415": 11,
    "PLR0913": 1,
-   "SLF001": 26,
-   "lines": 636
+   "lines": 606
   },
   "optiland_gui/lens_editor.py": {
    "PLC0415": 1,
@@ -1173,9 +1171,6 @@
   "optiland_gui/services/material_preview_worker.py": {
    "PLC0415": 3
   },
-  "optiland_gui/services/material_previews.py": {
-   "SLF001": 1
-  },
   "optiland_gui/services/materials_model.py": {
    "PLC0415": 4
   },
@@ -1186,9 +1181,6 @@
   },
   "optiland_gui/services/materials_service.py::MaterialsService": {
    "lines": 724
-  },
-  "optiland_gui/services/operand_previews.py": {
-   "SLF001": 1
   },
   "optiland_gui/services/optimization_jobs.py": {
    "PLC0415": 1
@@ -1288,11 +1280,10 @@
   "optiland_gui/viewer_panel.py": {
    "PLC0415": 1,
    "PLR0915": 2,
-   "SLF001": 1,
    "lines": 1099
   },
   "optiland_gui/viewer_panel.py::MatplotlibViewer": {
-   "lines": 545
+   "lines": 538
   },
   "optiland_gui/widgets/command_palette.py": {
    "PLC0415": 1
@@ -1378,7 +1369,7 @@
   },
   "optiland_gui/widgets/tolerance_table.py": {
    "C901": 1,
-   "lines": 606
+   "lines": 605
   }
  }
 }

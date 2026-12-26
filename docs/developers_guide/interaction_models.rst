@@ -24,6 +24,8 @@ ThinLensInteractionModel
 
 The `ThinLensInteractionModel` is used for paraxial surfaces. It simplifies the surface to an ideal thin lens with a given focal length.
 
+A refracting thin lens adds the optical path that turns the arriving wave into a perfect one, at every field, object distance and refractive index. That path depends on the wave and not only on the ray height: its vergence comes from a paraxial trace of the surfaces before the lens, and its direction from the slope of each ray. A reflecting thin lens adds the path that is exact for collimated light on axis in air.
+
 AbbeLensInteractionModel
 ------------------------
 
