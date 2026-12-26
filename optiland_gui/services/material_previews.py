@@ -145,9 +145,7 @@ class MaterialPreviews(QObject):
             snapshot = OpticSnapshot.capture(optic)
             operands = self.connector.get_optimization_operands()
             metadata = (
-                self.connector._optimization_service.OPERAND_METADATA
-                if operands
-                else {}
+                self.connector.optimization_service.OPERAND_METADATA if operands else {}
             )
             self._request = self.jobs.submit(
                 self.target,

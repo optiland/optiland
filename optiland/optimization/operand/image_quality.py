@@ -109,7 +109,7 @@ class ImageQualityOperand:
         optic: Optic,
         Hx: float,
         Hy: float,
-        wavelength: str | float,
+        wavelength: str | float | list[float],
         frequency: float,
         azimuth: Literal["tangential", "sagittal"] = "tangential",
         method: Literal["sampled", "geometric"] = "sampled",
@@ -120,6 +120,9 @@ class ImageQualityOperand:
         Following Optiland's MTF analyses, the tangential MTF is evaluated for
         a frequency along the image y axis and the sagittal MTF for a
         frequency along the image x axis, independent of the field azimuth.
+
+        Several wavelengths give the polychromatic MTF. Their weights are used
+        inside it, so the operand itself is not weighted by wavelength.
 
         Two methods are available:
 
@@ -137,7 +140,9 @@ class ImageQualityOperand:
             optic: The optic object.
             Hx: The normalized x field coordinate.
             Hy: The normalized y field coordinate.
-            wavelength: The wavelength in µm, or 'primary'.
+            wavelength: The wavelength in µm, 'primary', 'all' for the
+                wavelengths and weights of the optic, or a list of values with
+                equal weights.
             frequency: The spatial frequency in cycles/mm in image space.
             azimuth: 'tangential' (frequency along image y) or 'sagittal'
                 (frequency along image x). Default is 'tangential'.
@@ -156,7 +161,6 @@ class ImageQualityOperand:
             raise ValueError(
                 f"Invalid azimuth '{azimuth}'. Must be 'tangential' or 'sagittal'."
             )
-        wavelength = resolve_wavelength(optic, wavelength)
 
         if method == "sampled":
             from optiland.mtf import SampledMTF

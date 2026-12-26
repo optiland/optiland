@@ -34,23 +34,28 @@ class ScalarHuygensMTF(BaseMTF):
         optic (Optic): The optic for which to calculate the MTF.
         fields (str or list, optional): The field coordinates for which to
             calculate the MTF. Defaults to 'all'.
-        wavelength (str or float, optional): The wavelength of light to use
-            for the MTF calculation. Defaults to 'primary'.
+        wavelength (str, float or list, optional): 'primary', a value in µm,
+            'all' (the wavelengths and weights of the optic) or a list of values
+            with equal weights. Several wavelengths give the polychromatic MTF.
+            Defaults to 'primary'.
         num_rays (int, optional): The number of rays to use for the HuygensPSF
             calculation along one dimension of the pupil grid. Defaults to 128.
         image_size (int, optional): The size of the image grid for PSF
             calculation and subsequent MTF. Defaults to 128.
         max_freq (str or float, optional): The maximum frequency for the MTF
             calculation in cycles/mm. If 'cutoff', it's determined by the
-            diffraction limit (1 / (lambda * FNO)). Defaults to 'cutoff'.
+            diffraction limit (1 / (lambda * FNO)), the highest one if there
+            are several wavelengths. Defaults to 'cutoff'.
 
     Attributes:
         num_rays (int): The number of rays used for the PSF calculation.
         image_size (int): The size of the grid used for the PSF/MTF calculation.
         max_freq (float): The maximum frequency for the MTF calculation
             (cycles/mm).
-        FNO (float): The F-number of the optic.
-        psf_data (list): List of 2D PSF data arrays for each field.
+        FNO (list): The working F-number for each field, at
+            `resolved_wavelength`.
+        psf_data (list): List of 2D PSF data arrays for each field. With several
+            wavelengths, the polychromatic PSF.
         psf_instances (list): List of PSF instances for each field.
         mtf (list): List of MTF data ([tangential, sagittal]) for each field.
         freq (be.ndarray): Array of frequency points for the MTF curve
@@ -61,7 +66,7 @@ class ScalarHuygensMTF(BaseMTF):
         self,
         optic,
         fields: str | list = "all",
-        wavelength: str | float = "primary",
+        wavelength: str | float | list[float] = "primary",
         num_rays=128,
         image_size=128,
         max_freq="cutoff",
@@ -78,8 +83,7 @@ class ScalarHuygensMTF(BaseMTF):
         ]
 
         if max_freq == "cutoff":
-            on_axis_fno = self._get_fno()
-            self.max_freq = 1 / (self.resolved_wavelength * 1e-3 * on_axis_fno)
+            self.max_freq = max(self._get_cutoffs())
         else:
             self.max_freq = max_freq
 
@@ -95,6 +99,12 @@ class ScalarHuygensMTF(BaseMTF):
         # Backward-compatible alias (tangential is the primary reference).
         self.freq = self.freq_tang
 
+    def _psf_wavelength(self) -> str | float | list[float]:
+        """Returns the ``wavelength`` argument of the PSFs."""
+        if len(self._spectrum) == 1:
+            return self.resolved_wavelength
+        return self.wavelength
+
     def _calculate_psf(self):
         """Calculates and stores the Point Spread Functions (PSFs).
 
@@ -106,12 +116,12 @@ class ScalarHuygensMTF(BaseMTF):
         self.psf_data = []
         self.psf_instances = []
 
-        # Pre-calculate normalization once (on-axis, primary wavelength)
+        # Pre-calculate normalization once (on-axis, same wavelengths)
         # This avoiding redundant PSF peak calculations for every field.
         norm_psf = ScalarHuygensPSF(
             optic=self.optic,
             field=(0, 0),
-            wavelength=self.resolved_wavelength,
+            wavelength=self._psf_wavelength(),
             num_rays=self.num_rays,
             image_size=self.image_size,
         )
@@ -121,7 +131,7 @@ class ScalarHuygensMTF(BaseMTF):
             psf_calculator = ScalarHuygensPSF(
                 optic=self.optic,
                 field=field_coord,
-                wavelength=self.resolved_wavelength,
+                wavelength=self._psf_wavelength(),
                 num_rays=self.num_rays,
                 image_size=self.image_size,
                 oversample=4.0,
@@ -284,12 +294,12 @@ class VectorialHuygensMTF(ScalarHuygensMTF):
         self.psf_data = []
         self.psf_instances = []
 
-        # Pre-calculate normalization once (on-axis, primary wavelength)
+        # Pre-calculate normalization once (on-axis, same wavelengths)
         # This avoiding redundant PSF peak calculations for every field.
         norm_psf = VectorialHuygensPSF(
             optic=self.optic,
             field=(0, 0),
-            wavelength=self.resolved_wavelength,
+            wavelength=self._psf_wavelength(),
             num_rays=self.num_rays,
             image_size=self.image_size,
         )
@@ -299,7 +309,7 @@ class VectorialHuygensMTF(ScalarHuygensMTF):
             psf_calculator = VectorialHuygensPSF(
                 optic=self.optic,
                 field=field_coord,
-                wavelength=self.resolved_wavelength,
+                wavelength=self._psf_wavelength(),
                 num_rays=self.num_rays,
                 image_size=self.image_size,
                 oversample=4.0,
@@ -321,8 +331,8 @@ class HuygensMTF:
         optic (Optic): The optical system object.
         fields (str or list, optional): The field coordinates for which to
             calculate the MTF. Defaults to 'all'.
-        wavelength (str or float, optional): The wavelength of light to use.
-            Defaults to 'primary'.
+        wavelength (str, float or list, optional): 'primary', a value in µm,
+            'all' or a list of values. Defaults to 'primary'.
         num_rays (int, optional): The number of rays to use for the PSF
             calculation. Defaults to 128.
         image_size (int, optional): The size of the image grid for PSF
@@ -335,7 +345,7 @@ class HuygensMTF:
         cls,
         optic,
         fields: str | list = "all",
-        wavelength: str | float = "primary",
+        wavelength: str | float | list[float] = "primary",
         num_rays=128,
         image_size=128,
         max_freq="cutoff",

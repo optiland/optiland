@@ -50,6 +50,7 @@ def test_shared_presenter_needs_no_chief_checkbox(qapp, theme):
     from matplotlib.figure import Figure
 
     from optiland_gui.layout_presenter import present_2d
+    from optiland_gui.layout_scene import LayoutScene2D
 
     figure = Figure()
     canvas = FigureCanvasQTAgg(figure)
@@ -59,8 +60,7 @@ def test_shared_presenter_needs_no_chief_checkbox(qapp, theme):
         ax=figure.add_subplot(),
         current_theme=theme,
         toolbar=SimpleNamespace(finish_navigation=MagicMock()),
-        _preserve_next=False,
-        _user_initiated_view_change=False,
+        scene=LayoutScene2D(),
     )
     data = {
         "name": "Synthetic preview",
@@ -86,7 +86,7 @@ def test_shared_presenter_needs_no_chief_checkbox(qapp, theme):
         for restyle in (False, True):
             present_2d(viewer, data, context, restyle=restyle)
             assert len(viewer.ax.lines) == 1
-            line, normal_color, width, order = viewer._chief_ray_artists[0]
+            line, normal_color, width, order = viewer.scene.chief_rays[0]
             assert line.get_color() == normal_color
             assert line.get_linewidth() == width == 1
             assert line.get_zorder() == order
@@ -262,7 +262,7 @@ def test_checkbox_restyles_without_jobs_and_latest_choice_survives_result(
         state.set_selected_indices([1])
         serial, token = jobs._serial, connector.document_state.edit_token
         old_data = viewer.layout_job.data
-        line, normal_color, normal_width, order = viewer._chief_ray_artists[0]
+        line, normal_color, normal_width, order = viewer.scene.chief_rays[0]
         assert to_rgba(line.get_color()) == to_rgba(CHIEF_DARK)
         assert line.get_zorder() > order and line.get_linewidth() > normal_width
         trace = MagicMock(side_effect=AssertionError("Display toggle retraced"))
@@ -285,17 +285,17 @@ def test_checkbox_restyles_without_jobs_and_latest_choice_survives_result(
             len([p for p in viewer.layout_job.data["primitives"] if p["role"] == "ray"])
             == 5
         )
-        line = viewer._chief_ray_artists[0][0]
+        line = viewer.scene.chief_rays[0][0]
         assert to_rgba(line.get_color()) == to_rgba(CHIEF_DARK)
         viewer.update_theme("light")
-        assert to_rgba(viewer._chief_ray_artists[0][0].get_color()) == to_rgba(
+        assert to_rgba(viewer.scene.chief_rays[0][0].get_color()) == to_rgba(
             CHIEF_LIGHT
         )
         assert jobs._serial == serial + 1
         assert viewer.ax.get_xlim() == (0, 35)
         viewer.reset_view()
         assert viewer.ax.get_xlim() != (0, 35)
-        assert to_rgba(viewer._chief_ray_artists[0][0].get_color()) == to_rgba(
+        assert to_rgba(viewer.scene.chief_rays[0][0].get_color()) == to_rgba(
             CHIEF_LIGHT
         )
         assert jobs._serial == serial + 1

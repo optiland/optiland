@@ -157,6 +157,7 @@ def test_zero_width_bundle_keeps_reference_highlights_finite_and_visible():
 @pytest.mark.parametrize("with_normals", [False, True])
 def test_standalone_surface_reuses_payload_and_retained_polydata(qapp, with_normals):
     from optiland_gui.layout_presenter import present_3d
+    from optiland_gui.layout_scene import LayoutScene3D
 
     optic = plane_sequence(4, mirror=True)
     # The actual wire transport must retain shared arrays as well as direct calls.
@@ -178,8 +179,8 @@ def test_standalone_surface_reuses_payload_and_retained_polydata(qapp, with_norm
         base["normals"] = overlay["normals"] = normals
     viewer = SimpleNamespace(
         current_theme="dark",
-        _initialized=True,
-        _has_scene=False,
+        scene=LayoutScene3D(),
+        ensure_interactor=lambda: None,
         clear_3d_highlights=lambda: None,
         install_3d_highlights=lambda *args: None,
         renderer=vtk.vtkRenderer(),
@@ -188,7 +189,7 @@ def test_standalone_surface_reuses_payload_and_retained_polydata(qapp, with_norm
     present_3d(viewer, data, {"document_id": "test"})
     matching = [
         actor
-        for actor, mesh in viewer._scene_actor_specs
+        for actor, mesh in viewer.scene.actor_specs
         if mesh is base or mesh is overlay
     ]
     assert len(matching) == 2

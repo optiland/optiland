@@ -15,13 +15,20 @@ import matplotlib.pyplot as plt
 import optiland.backend as be
 from optiland.analysis import SpotDiagram
 from optiland.analysis.base import BaseAnalysis
-from optiland.utils import resolve_wavelength
+from optiland.psf._polychromatic import resolve_spectrum
+
+from ._polychromatic import (
+    combine_otfs,
+    diffraction_limit,
+    polychromatic_diffraction_limit,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
     from optiland._types import BEArray, DistributionType, ScalarOrArray
+    from optiland.analysis.spot_diagram.core import SpotData
     from optiland.optic import Optic
 
 
@@ -31,12 +38,19 @@ class GeometricMTF(SpotDiagram):
     This class represents the Geometric MTF (Modulation Transfer Function) of
     an optical system. It inherits from the SpotDiagram class.
 
+    With several wavelengths, the transforms of their spots are added as complex
+    numbers, about one origin on the image surface, so lateral color is included.
+    Each is first scaled by the diffraction limit of its wavelength, and weighted
+    by the wavelength weight times the power that reaches the image. Within one
+    wavelength, all rays that reach the image count equally.
+
     Args:
         optic (Optic): The optical system for which to calculate the MTF.
         fields (str or list, optional): The field points at which to calculate
             the MTF. Defaults to 'all'.
-        wavelength (str or float, optional): The wavelength at which to
-            calculate the MTF. Defaults to 'primary'.
+        wavelength (str, float or list, optional): 'primary', a value in µm,
+            'all' (the wavelengths and weights of the optic) or a list of values
+            with equal weights. Defaults to 'primary'.
         num_rays (int, optional): The number of rays to trace for each field
             point. Defaults to 100.
         distribution (str, optional): The distribution of rays within each
@@ -51,11 +65,15 @@ class GeometricMTF(SpotDiagram):
     Attributes:
         num_points (int): The number of points to sample in the MTF curve.
         scale (bool): Whether to scale the MTF curve.
+        cutoff_freq (float): The diffraction cutoff frequency, the highest one if
+            there are several wavelengths.
         max_freq (float): The maximum frequency to consider in the MTF curve.
         freq (be.ndarray): The frequency values for the MTF curve.
         mtf (list): The MTF data for each field point. Each element is a list
             containing tangential and sagittal MTF data (`be.ndarray`) for a field.
-        diff_limited_mtf (be.ndarray): The diffraction-limited MTF curve.
+        diff_limited_mtf (be.ndarray): The diffraction-limited MTF curve. With
+            several wavelengths, the mean of their curves, weighted by the power
+            on axis.
 
     Methods:
         view(figsize=(12, 4), add_reference=False): Plots the MTF curve.
@@ -75,7 +93,7 @@ class GeometricMTF(SpotDiagram):
         self,
         optic: Optic,
         fields: str | list = "all",
-        wavelength: str | float = "primary",
+        wavelength: str | float | list[float] = "primary",
         num_rays=100,
         distribution: DistributionType = "uniform",
         num_points=256,
@@ -85,16 +103,19 @@ class GeometricMTF(SpotDiagram):
         self.num_points = num_points
         self.scale = scale
 
-        resolved_wavelength = resolve_wavelength(optic, wavelength)
+        spectrum = resolve_spectrum(optic, wavelength)
+        values = [point.value for point in spectrum]
         # wavelength must be converted to mm for frequency units cycles/mm
-        self.cutoff_freq = 1 / (resolved_wavelength * 1e-3 * optic.paraxial.FNO())
+        self._cutoffs = [1 / (v * 1e-3 * optic.paraxial.FNO()) for v in values]
+        self.cutoff_freq = max(self._cutoffs)
         if max_freq == "cutoff":
             self.max_freq = self.cutoff_freq
         else:
             # If a specific max_freq is provided, use it directly
             self.max_freq = max_freq
 
-        super().__init__(optic, fields, [resolved_wavelength], num_rays, distribution)
+        super().__init__(optic, fields, values, num_rays, distribution)
+        self.wavelengths = spectrum  # with the weights
 
         self.freq = be.linspace(0, self.max_freq, num_points)
         self.mtf, self.diff_limited_mtf = self._generate_mtf_data()
@@ -163,13 +184,16 @@ class GeometricMTF(SpotDiagram):
 
         """
         if self.scale:
-            ratio = be.clip(self.freq / self.cutoff_freq, 0.0, 1.0)
-            phi = be.arccos(ratio)
-            scale_factor = 2 / be.pi * (phi - be.cos(phi) * be.sin(phi))
+            scale_factor = polychromatic_diffraction_limit(
+                self.optic, self.wavelengths, self.freq, self._cutoffs
+            )
         else:
             scale_factor = 1
 
-        mtf = []  # TODO: add option for polychromatic MTF
+        if len(self.wavelengths) > 1:
+            return [self._polychromatic_mtf(spots) for spots in self.data], scale_factor
+
+        mtf = []
         for field_data in self.data:
             spot_data_item = field_data[0]
             xi, yi = spot_data_item.x, spot_data_item.y
@@ -180,6 +204,40 @@ class GeometricMTF(SpotDiagram):
                 ],
             )
         return mtf, scale_factor
+
+    def _polychromatic_mtf(self, spots: list[SpotData]) -> list[BEArray]:
+        """Computes the MTF of one field over several wavelengths.
+
+        Args:
+            spots (list[SpotData]): The spot of each wavelength.
+
+        Returns:
+            list[be.ndarray]: The tangential and sagittal MTF.
+        """
+        powers = [
+            point.weight * be.sum(spot.intensity)
+            for point, spot in zip(self.wavelengths, spots, strict=True)
+        ]
+        mtf = []
+        for axis in ("y", "x"):
+            otfs = []
+            for spot, cutoff in zip(spots, self._cutoffs, strict=True):
+                if spot.x.shape[0] == 0:  # no ray, and no power
+                    otfs.append(be.zeros_like(self.freq))
+                    continue
+                A, x, _ = self._line_spread(getattr(spot, axis))
+                kernel = be.exp(-2j * be.pi * be.outer(self.freq, x))
+                otf = be.matmul(be.to_complex(kernel), be.to_complex(A)) / be.sum(A)
+                scale = diffraction_limit(self.freq, cutoff) if self.scale else 1
+                otfs.append(otf * scale)
+            mtf.append(combine_otfs(otfs, powers))
+        return mtf
+
+    def _line_spread(self, xi: BEArray) -> tuple[BEArray, BEArray, BEArray]:
+        """Returns the ray counts, the bin centers and the bin width of a spot."""
+        A, edges = be.histogram(xi, bins=self.num_points + 1)
+        x = (edges[1:] + edges[:-1]) / 2
+        return A, x, x[1] - x[0]
 
     def _compute_field_data(
         self, xi: BEArray, v: BEArray, scale_factor: ScalarOrArray
@@ -195,9 +253,7 @@ class GeometricMTF(SpotDiagram):
             be.ndarray: The MTF data for the field point.
 
         """
-        A, edges = be.histogram(xi, bins=self.num_points + 1)
-        x = (edges[1:] + edges[:-1]) / 2
-        dx = x[1] - x[0]
+        A, x, dx = self._line_spread(xi)
 
         mtf = be.copy(be.zeros_like(v))  # copy required to maintain gradient
         for k in range(len(v)):

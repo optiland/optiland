@@ -8,6 +8,7 @@ from matplotlib.patches import Polygon
 
 from optiland.visualization.themes import get_active_theme
 from optiland_gui import gui_plot_utils
+from optiland_gui.layout_scene import PreviewState
 from optiland_gui.theme.tokens import MODES, resolve_tokens
 
 
@@ -15,7 +16,7 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
     """Reconstruct the 2D canvas and retain surface identities for highlighting."""
     gui_plot_utils.apply_gui_matplotlib_styles(viewer.current_theme)
     theme = get_active_theme().parameters
-    viewer._is_plotting = True
+    viewer.scene.drawing = True
     try:
         preserve = _preserves_view(viewer, context, restyle, reset)
         xlim, ylim = viewer.ax.get_xlim(), viewer.ax.get_ylim()
@@ -31,9 +32,9 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
             viewer.ax.set_aspect("equal", adjustable="box")
         _install_2d_highlights(viewer, data, context, (body_artists, surface_artists))
         viewer.canvas.draw_idle()
-        viewer._scene_document_id = context["document_id"]
+        viewer.scene.document_id = context["document_id"]
     finally:
-        viewer._is_plotting = False
+        viewer.scene.drawing = False
 
 
 def _view_change_requested(viewer, restyle):
@@ -42,17 +43,14 @@ def _view_change_requested(viewer, restyle):
         return True
     return bool(
         viewer.preserve_zoom
-        or viewer._preserve_next
-        or viewer._user_initiated_view_change
+        or viewer.scene.preserve_next
+        or viewer.scene.user_changed_view
     )
 
 
 def _preserves_view(viewer, context, restyle, reset):
     """Whether the new scene keeps the limits of the document already shown."""
-    same_document = (
-        getattr(viewer, "_scene_document_id", None) == context["document_id"]
-    )
-    if not same_document or reset:
+    if viewer.scene.document_id != context["document_id"] or reset:
         return False
     return _view_change_requested(viewer, restyle)
 
@@ -73,7 +71,7 @@ def _reset_2d_canvas(viewer):
 def _add_2d_primitives(viewer, data, context, theme):
     """Draw polygons and lines, returning the body and surface artist maps."""
     body_artists, surface_artists = {}, {}
-    viewer._chief_ray_artists = []
+    viewer.scene.chief_rays = []
     identities = context["surface_identities"]
     for item in data["primitives"]:
         owned = tuple(identities[i] for i in item["surfaces"])
@@ -85,7 +83,7 @@ def _add_2d_primitives(viewer, data, context, theme):
         if role == "surface" and len(owned) == 1:
             surface_artists[line] = owned[0]
         elif role == "ray" and item["chief"]:
-            viewer._chief_ray_artists.append(
+            viewer.scene.chief_rays.append(
                 (line, color, item["linewidth"], line.get_zorder())
             )
     return body_artists, surface_artists
@@ -185,25 +183,6 @@ PREVIEW_TWEEN_MAX_MS = 250
 PREVIEW_MARGIN = 0.06
 
 
-class _PreviewState:
-    """Artists and geometry the live preview keeps between frames."""
-
-    def __init__(self, ax, theme, signature):
-        self.ax = ax
-        self.theme = theme
-        self.signature = signature
-        self.polygons = []  # (artist, current xy)
-        self.lines = []
-        self.ghost = []
-        self.bounds = None  # fitted view target (x0, x1, y0, y1)
-        self.keep = False
-        self.anim = None
-        self.start = None
-        self.end = None
-        self.start_view = None
-        self.end_view = None
-
-
 def _signature(data):
     return tuple((item["kind"], item.get("role")) for item in data["primitives"])
 
@@ -275,25 +254,24 @@ def _resample(xy, count):
 
 def _set_view(viewer, ax, box):
     # The viewer reads limit changes as user navigation unless told otherwise.
-    viewer._is_plotting = True
+    viewer.scene.drawing = True
     try:
         ax.set_xlim(box[0], box[1])
         ax.set_ylim(box[2], box[3])
     finally:
-        viewer._is_plotting = False
+        viewer.scene.drawing = False
 
 
 def reset_preview_state(viewer):
     """Forget retained preview artists; the next frame rebuilds the canvas."""
-    state = getattr(viewer, "_preview_state", None)
+    state = viewer.scene.preview
     if state is not None and state.anim is not None:
         state.anim.stop()
-    viewer._preview_state = None
-    viewer._preview_bounds = None
+    viewer.scene.preview = None
 
 
 def _tween_duration(viewer):
-    service = getattr(getattr(viewer, "connector", None), "_optimization_service", None)
+    service = getattr(getattr(viewer, "connector", None), "optimization_service", None)
     options = getattr(service, "preview_options", None) or {}
     try:
         interval = 1000.0 / max(float(options.get("frequency", 3)), 0.1)
@@ -304,7 +282,7 @@ def _tween_duration(viewer):
 
 def _apply_tween(viewer, state, t):
     """Write the geometry at eased progress *t* in ``[0, 1]`` to the artists."""
-    if state.ax is not viewer.ax or viewer._preview_state is not state:
+    if state.ax is not viewer.ax or viewer.scene.preview is not state:
         return
     for slot, (artist, _xy) in enumerate(state.polygons):
         a, b = state.start["polygons"][slot], state.end["polygons"][slot]
@@ -354,7 +332,7 @@ def _build_preview(viewer, data, context, ghost, keep):
 
     ax = viewer.ax
     theme = get_active_theme().parameters
-    state = _PreviewState(ax, viewer.current_theme, _signature(data))
+    state = PreviewState(ax, viewer.current_theme, _signature(data))
     state.keep = keep
     lines = list(ax.lines)
     patches = list(ax.patches)
@@ -390,8 +368,7 @@ def _build_preview(viewer, data, context, ghost, keep):
             state.bounds = _with_margin(box)
             _set_view(viewer, ax, state.bounds)
             ax.set_aspect("equal", adjustable="box")
-        viewer._preview_bounds = state.bounds
-    viewer._preview_state = state
+    viewer.scene.preview = state
     viewer.canvas.draw_idle()
 
 
@@ -422,7 +399,6 @@ def _retarget_preview(viewer, state, data, ghost, keep, animate):
         if frame is not None and not _contains(state.bounds, frame):
             # Grow only, with a margin so the view settles instead of creeping.
             state.bounds = _union(state.bounds, _with_margin(frame))
-            viewer._preview_bounds = state.bounds
         xl, yl = state.ax.get_xlim(), state.ax.get_ylim()
         current = (xl[0], xl[1], yl[0], yl[1])
         if any(abs(p - q) > 1e-12 for p, q in zip(current, state.bounds, strict=True)):
@@ -450,8 +426,8 @@ def present_2d_preview(viewer, data, context, ghost, *, animate=True):
         ghost: Prepared layout of the starting design.
         animate: Glide between frames; ``False`` jumps straight to the frame.
     """
-    keep = bool(viewer.preserve_zoom or viewer._user_initiated_view_change)
-    state = getattr(viewer, "_preview_state", None)
+    keep = bool(viewer.preserve_zoom or viewer.scene.user_changed_view)
+    state = viewer.scene.preview
     if _preview_needs_rebuild(viewer, state, data):
         _build_preview(viewer, data, context, ghost, keep)
         return
@@ -476,7 +452,7 @@ def style_chief_rays(viewer):
     # green rays, including under red-green color-vision deficiencies.
     mode = viewer.current_theme if viewer.current_theme in MODES else "dark"
     blue = resolve_tokens(mode)["text-primary"]
-    for line, color, width, order in viewer._chief_ray_artists:
+    for line, color, width, order in viewer.scene.chief_rays:
         line.set_color(blue if highlight else color)
         line.set_linewidth(1.8 if highlight else width)
         line.set_zorder(5 if highlight else order)
@@ -488,16 +464,14 @@ def present_3d(viewer, data, context, restyle=False):
     gui_plot_utils.apply_gui_matplotlib_styles(viewer.current_theme)
     theme = get_active_theme().parameters
     viewer.clear_3d_highlights()
-    if not viewer._initialized:
-        viewer.iren.Initialize()
-        viewer._initialized = True
+    viewer.ensure_interactor()
     mode = viewer.current_theme if viewer.current_theme in MODES else "dark"
     fallback = resolve_tokens(mode)["plot-bg"]
     viewer.renderer.SetBackground(*to_rgb(theme.get("axes.facecolor", fallback)))
-    if restyle and hasattr(viewer, "_scene_actor_specs"):
-        for actor, mesh in viewer._scene_actor_specs:
+    if restyle and viewer.scene.actor_specs is not None:
+        for actor, mesh in viewer.scene.actor_specs:
             _style_3d_actor(actor, mesh, theme)
-        viewer.install_3d_highlights(viewer._scene_actor_specs, context)
+        viewer.install_3d_highlights(viewer.scene.actor_specs, context)
         viewer.vtkWidget.GetRenderWindow().Render()
         return
     actors = []
@@ -560,18 +534,14 @@ def _build_3d_actor(mesh, polydata, theme):
 
 def _install_3d_scene(viewer, actors, data, context):
     """Replace the renderer's props with ``actors`` and refresh the camera."""
-    viewer._scene_actor_specs = list(zip(actors, data["meshes"], strict=True))
+    viewer.scene.actor_specs = list(zip(actors, data["meshes"], strict=True))
     viewer.renderer.RemoveAllViewProps()
     for actor in actors:
         viewer.renderer.AddActor(actor)
-    viewer.install_3d_highlights(viewer._scene_actor_specs, context)
-    if (
-        not viewer._has_scene
-        or getattr(viewer, "_scene_document_id", None) != context["document_id"]
-    ):
+    viewer.install_3d_highlights(viewer.scene.actor_specs, context)
+    if viewer.scene.document_id != context["document_id"]:
         viewer.renderer.ResetCamera()
-    viewer._has_scene = True
-    viewer._scene_document_id = context["document_id"]
+    viewer.scene.document_id = context["document_id"]
     viewer.renderer.ResetCameraClippingRange()
     viewer.vtkWidget.GetRenderWindow().Render()
 

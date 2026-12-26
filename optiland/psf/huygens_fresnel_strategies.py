@@ -15,12 +15,28 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numba import njit, prange
 
 import optiland.backend as be
 from optiland.backend._torch import loaded_torch
+
+if TYPE_CHECKING:
+    from optiland.wavefront.wavefront_data import WavefrontData
+
+
+def _require_sphere(data: WavefrontData) -> WavefrontData:
+    """Return the data if its reference is a sphere, where the sum starts."""
+    if data.reference_center is None:
+        raise ValueError(
+            "The Huygens PSF needs a wavefront on a reference sphere, but this "
+            "one was measured against a plane: either afocal=True was given, or "
+            "the exit pupil is too close to the image. Use FFTPSF with one "
+            "wavelength instead."
+        )
+    return data
 
 
 class HuygensFresnelSummation(ABC):

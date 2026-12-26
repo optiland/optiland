@@ -178,18 +178,8 @@ KEYS = {
 
 
 def _shared_case(solver, bounds, kind):
-    """One case; the solver cannot vary asphere terms on a single lens either."""
-    marks = ()
-    if solver is OrthogonalDescent and kind == "asphere":
-        marks = pytest.mark.xfail(
-            raises=AttributeError,
-            strict=True,
-            reason="Orthogonal Descent needs array values, but the asphere terms "
-            "of a restored lens are plain floats",
-        )
-    return pytest.param(
-        solver, bounds, kind, id=f"{solver.__name__}-{kind}", marks=marks
-    )
+    """One case of the shared-variable test."""
+    return pytest.param(solver, bounds, kind, id=f"{solver.__name__}-{kind}")
 
 
 CATALOGUE = [

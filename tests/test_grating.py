@@ -3,8 +3,9 @@ from __future__ import annotations
 import pytest
 
 import optiland.backend as be
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
-from optiland.rays import RealRays
+from optiland.rays import ParaxialRays, RealRays
 
 from .utils import assert_allclose
 
@@ -287,3 +288,49 @@ def test_flat_reflective_grating_direction(set_test_backend):
         expected_m = m_in + order * lam / period
         expected_n = -((1.0 - expected_m**2) ** 0.5)
         assert_allclose(grating_dir, [0.0, expected_m, expected_n])
+
+
+def _immersed_mirror_slope(n, radius, y, u, order=None):
+    """Paraxial slope after a mirror in index n, ruled if an order is given."""
+    grating = {}
+    if order is not None:
+        grating = {
+            "surface_type": "grating",
+            "grating_order": order,
+            "grating_period": 5.0,
+            "groove_orientation_angle": 0.0,
+        }
+    optic = Optic()
+    optic.surfaces.add(index=0, z=-10.0, material=IdealMaterial(n=n))
+    optic.surfaces.add(
+        index=1, z=0.0, radius=radius, material="mirror", is_stop=True, **grating
+    )
+    optic.surfaces.add(index=2, z=-50.0)
+    rays = ParaxialRays(be.array([y]), be.array([u]), be.array([0.0]), 0.6)
+    optic.surfaces[1].interaction_model.interact_paraxial_rays(rays)
+    return rays.u
+
+
+@pytest.mark.parametrize("n", [1.0, 1.5])
+@pytest.mark.parametrize("radius", [be.inf, -100.0])
+def test_paraxial_reflective_grating_order_zero_is_a_mirror(
+    set_test_backend, radius, n
+):
+    grating = _immersed_mirror_slope(n, radius, y=2.0, u=0.05, order=0)
+    mirror = _immersed_mirror_slope(n, radius, y=2.0, u=0.05)
+    assert_allclose(grating, mirror, atol=1e-12)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("radius", [be.inf, -100.0])
+def test_paraxial_reflective_grating_shift_scales_with_index(
+    set_test_backend, radius, order
+):
+    """The slope added by the grating is |m| * w / (d * n)."""
+
+    def shift(n):
+        grating = _immersed_mirror_slope(n, radius, y=2.0, u=0.05, order=order)
+        return grating - _immersed_mirror_slope(n, radius, y=2.0, u=0.05)
+
+    assert_allclose(be.abs(shift(1.0)), be.array([0.6 / 5.0]), atol=1e-12)
+    assert_allclose(shift(1.5), shift(1.0) / 1.5, atol=1e-12)
