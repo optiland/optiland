@@ -43,28 +43,32 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
         # find grating vector
         fx, fy, fz = self.geometry.grating_vector(rays)
 
-        # grating period
-        pp = self.geometry.grating_period
+        # grating period (uncorrected)
+        d = self.geometry.grating_period
 
         # correct grating period considering projection effect on the surface
-        pp = pp / be.sqrt(fx**2 + fy**2)
+        pp = d / be.sqrt(fx**2 + fy**2)
 
         # grating order
         m = self.geometry.grating_order
 
         rays.gratingdiffract(nx, ny, nz, fx, fy, fz, m, pp, n1, n2, self.is_reflective)
 
-        # Optical path contribution of the diffraction order: the grating
-        # phase m * lambda * (r . f) / pp, where r is the ray position in the
-        # local frame of the surface and f is the in-plane grating vector
-        # (the direction of the phase gradient, perpendicular to the
-        # grooves). Without it the optical path of a diffracted ray ignores
-        # the order, so wavefront/OPD analyses of grating systems are wrong.
-        # For a plane grating with groove_orientation_angle=0 this reduces
-        # to m * lambda * y_local / d.
-        rays.opd = rays.opd + m * (rays.w / pp) * (
-            rays.x * fx + rays.y * fy + rays.z * fz
-        )
+        # Optical path contribution of the diffraction order. The groove
+        # period is constant in the x-y plane of the surface's local frame,
+        # so the grating phase is m * lambda / d * (-x sin(a) + y cos(a)),
+        # with a the groove orientation angle and d the uncorrected grating
+        # period. This holds for flat and curved (StandardGratingGeometry)
+        # gratings alike; without it the optical path of a diffracted ray
+        # ignores the order, so wavefront/OPD analyses of grating systems
+        # are wrong. The in-plane phase-gradient direction is
+        # (-sin(a), cos(a)); the grating vector can point the other way, so
+        # the sign follows it.
+        a = self.geometry.groove_orientation_angle
+        ux = -be.sin(a)
+        uy = be.cos(a)
+        sgn = be.sign(fx * ux + fy * uy)
+        rays.opd = rays.opd + m * (rays.w / d) * sgn * (rays.x * ux + rays.y * uy)
 
         # Apply coating and BSDF
         rays = self._apply_coating_and_bsdf(rays, nx, ny, nz)

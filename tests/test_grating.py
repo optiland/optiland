@@ -336,7 +336,7 @@ def test_paraxial_reflective_grating_shift_scales_with_index(
     assert_allclose(shift(1.5), shift(1.0) / 1.5, atol=1e-12)
 
 
-def _grating_opd_optic(order, groove_angle, material="mirror"):
+def _grating_opd_optic(order, groove_angle, material="mirror", radius=be.inf):
     """Three-surface optic whose surface 1 is the grating under test."""
     optic = Optic()
     optic.surfaces.add(index=0, z=-1000.0)
@@ -344,6 +344,7 @@ def _grating_opd_optic(order, groove_angle, material="mirror"):
         optic.surfaces.add(
             index=1,
             z=0.0,
+            radius=radius,
             material=material,
             is_stop=True,
             surface_type="grating",
@@ -355,6 +356,7 @@ def _grating_opd_optic(order, groove_angle, material="mirror"):
         optic.surfaces.add(
             index=1,
             z=0.0,
+            radius=radius,
             is_stop=True,
             surface_type="grating",
             grating_order=order,
@@ -365,9 +367,9 @@ def _grating_opd_optic(order, groove_angle, material="mirror"):
     return optic
 
 
-def _trace_grating(optic, l_in, m_in, lam):
+def _trace_grating(optic, l_in, m_in, lam, x0=0.0, y0=0.0):
     n_in = (1.0 - l_in**2 - m_in**2) ** 0.5
-    rays = RealRays([0.0], [0.0], [-10.0], [l_in], [m_in], [n_in], [1.0], [lam])
+    rays = RealRays([x0], [y0], [-10.0], [l_in], [m_in], [n_in], [1.0], [lam])
     optic.surfaces.trace(rays)
     return optic.surfaces
 
@@ -402,7 +404,7 @@ def test_flat_transmission_grating_opd(set_test_backend, order):
 
 @pytest.mark.parametrize("order", [1, -1])
 def test_tilted_groove_grating_opd(set_test_backend, order):
-    """The term is m * lambda * (r . f) / d for rotated grooves."""
+    """Rotated grooves: the phase is m * lambda / d * (-x sin(a) + y cos(a))."""
     lam, period = 0.55, 4.0
     l_in, m_in = 0.08, 0.05
     groove_angle = be.pi / 6.0
@@ -412,6 +414,62 @@ def test_tilted_groove_grating_opd(set_test_backend, order):
     )
     grat = _trace_grating(
         _grating_opd_optic(order, groove_angle, "mirror"), l_in, m_in, lam
+    )
+
+    x_hit, y_hit = base.x[1][0], base.y[1][0]
+    expected = (
+        order
+        * (lam / period)
+        * (-x_hit * be.sin(groove_angle) + y_hit * be.cos(groove_angle))
+    )
+    assert_allclose(grat.opd[1][0] - base.opd[1][0], expected)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_curved_reflective_grating_opd(set_test_backend, order):
+    """Curved gratings: the phase uses the uncorrected period d and the
+    in-plane groove-normal direction, i.e. m * lambda / d * y for vertical
+    grooves (not m * lambda / pp * (r . f), which mixes in the sag)."""
+    lam, period = 0.55, 4.0
+    m_in = 0.05
+    radius = 100.0
+
+    base = _trace_grating(
+        _grating_opd_optic(0, 0.0, "mirror", radius=radius), 0.0, m_in, lam, y0=5.0
+    )
+    grat = _trace_grating(
+        _grating_opd_optic(order, 0.0, "mirror", radius=radius), 0.0, m_in, lam, y0=5.0
+    )
+
+    y_hit = base.y[1][0]
+    expected = order * (lam / period) * y_hit
+    assert_allclose(grat.opd[1][0] - base.opd[1][0], expected)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_curved_tilted_groove_grating_opd(set_test_backend, order):
+    """Curved grating with rotated grooves: the phase is
+    m * lambda / d * (-x sin(a) + y cos(a)) in the local frame."""
+    lam, period = 0.55, 4.0
+    l_in, m_in = 0.08, 0.05
+    groove_angle = be.pi / 6.0
+    radius = 100.0
+
+    base = _trace_grating(
+        _grating_opd_optic(0, groove_angle, "mirror", radius=radius),
+        l_in,
+        m_in,
+        lam,
+        x0=3.0,
+        y0=5.0,
+    )
+    grat = _trace_grating(
+        _grating_opd_optic(order, groove_angle, "mirror", radius=radius),
+        l_in,
+        m_in,
+        lam,
+        x0=3.0,
+        y0=5.0,
     )
 
     x_hit, y_hit = base.x[1][0], base.y[1][0]
