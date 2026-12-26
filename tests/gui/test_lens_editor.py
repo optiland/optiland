@@ -166,6 +166,22 @@ def test_object_distance_edit_round_trips_through_connector(highlighting_connect
     assert math.isinf(float(optic.surfaces[0].thickness))
 
 
+@pytest.mark.parametrize("text", ["-inf", "-Infinity", " -INF ", "-1e400"])
+def test_negative_infinite_object_distance_is_stored_as_infinity(
+    highlighting_connector, text
+):
+    c = highlighting_connector
+    optic = c.get_optic()
+    focal_length = float(optic.paraxial.f2())
+    assert focal_length > 0
+
+    c.set_surface_data(0, c.COL_THICKNESS, text)
+
+    assert float(optic.surfaces[0].thickness) == float("inf")
+    assert c.get_surface_data(0, c.COL_THICKNESS) == "inf"
+    assert float(optic.paraxial.f2()) == pytest.approx(focal_length)
+
+
 def test_object_space_medium_edit_feeds_object_na(highlighting_connector):
     c = highlighting_connector
     optic = c.get_optic()
