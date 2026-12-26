@@ -11,7 +11,7 @@ from scipy import optimize
 
 import optiland.backend as be
 from optiland import _epoch
-from optiland.optimization.failure import reject_hard_constraints
+from optiland.optimization.failure import MACHINE_ERRORS, reject_hard_constraints
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
@@ -68,6 +68,8 @@ class LeastSquares(OptimizerGeneric):
                 ).reshape(-1)
         except _epoch.EpochViolationError:
             raise  # debug guard: a contract breach is a bug, not a bad design
+        except MACHINE_ERRORS:
+            raise
         except Exception:
             # e.g. critical ray failure: no usable rows at all
             self._last_finite = False

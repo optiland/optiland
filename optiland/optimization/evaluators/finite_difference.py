@@ -44,6 +44,7 @@ import optiland.backend as be
 from optiland import _epoch
 from optiland.optimization.evaluators.aim import resolve_aim_policy
 from optiland.optimization.failure import (
+    MACHINE_ERRORS,
     ConfigurationError,
     OptimizationFailure,
     describe_rows,
@@ -281,6 +282,8 @@ class FiniteDiffEvaluator:
             r = np.asarray(be.to_numpy(r), dtype=float).reshape(-1)
         except _epoch.EpochViolationError:
             raise  # debug guard: a contract breach is a bug, not a bad design
+        except MACHINE_ERRORS:
+            raise
         except Exception as exc:
             if self.on_failure == "raise":
                 raise OptimizationFailure(f"Design evaluation failed: {exc}") from exc

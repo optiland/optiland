@@ -32,6 +32,7 @@ import numpy as np
 
 import optiland.backend as be
 from optiland import _epoch
+from optiland.optimization.failure import MACHINE_ERRORS
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Sequence
@@ -179,9 +180,10 @@ class ResidualBlock(ABC):
         self._dropped = frozenset()
 
     def evaluate(self, context: BlockContext) -> BEArray:
-        """Return :meth:`residuals` with dropped rows at 0, never raising.
+        """Return :meth:`residuals` with dropped rows at 0.
 
-        An exception inside the block yields ``NaN`` rows.
+        An exception inside the block yields ``NaN`` rows, unless it is one of the
+        ``MACHINE_ERRORS``.
 
         Args:
             context: The traced rays of this evaluation.
@@ -193,6 +195,8 @@ class ResidualBlock(ABC):
             rows = be.ravel(self.residuals(context))
         except _epoch.EpochViolationError:
             raise  # debug guard: a contract breach is a bug, not a bad design
+        except MACHINE_ERRORS:
+            raise
         except Exception:
             return be.full((self.size(),), be.nan)
         if rows.shape[0] != self.size():
@@ -226,6 +230,8 @@ def _trace_request(request: BundleRequest) -> tuple[Any, int, int] | None:
         )
         surfaces = request.optic.surfaces
         data = {name: getattr(surfaces, name) for name in request.attrs}
+    except MACHINE_ERRORS:
+        raise
     except Exception:
         return None
     return SimpleNamespace(**data), 0, count

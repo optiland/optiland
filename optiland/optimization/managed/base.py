@@ -17,6 +17,7 @@ import numpy as np
 import optiland.backend as be
 from optiland import _epoch
 from optiland.optimization.failure import (
+    MACHINE_ERRORS,
     ConfigurationError,
     OptimizationFailure,
     describe_rows,
@@ -101,6 +102,8 @@ class ProblemEvaluation:
                 ).reshape(-1)
         except _epoch.EpochViolationError:
             raise  # a contract breach is a bug, not a bad design
+        except MACHINE_ERRORS:
+            raise
         except Exception as exc:
             if self.on_failure == "raise":
                 raise OptimizationFailure(

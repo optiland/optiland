@@ -28,6 +28,7 @@ import optiland.backend as be
 from optiland import _epoch
 from optiland.optimization.evaluators._param_sync import TorchParameterSync
 from optiland.optimization.failure import (
+    MACHINE_ERRORS,
     ConfigurationError,
     OptimizationFailure,
     describe_rows,
@@ -134,6 +135,8 @@ class AutogradEvaluator:
                         else self.problem.residual_vector()
                     )
         except _epoch.EpochViolationError:
+            raise
+        except MACHINE_ERRORS:
             raise
         except Exception as exc:
             if self.on_failure == "raise":

@@ -294,6 +294,8 @@ treats this the same way everywhere:
 * ``on_failure="raise"`` (``"dls"``, SciPy local solvers) raises
   ``OptimizationFailure`` at the first failure instead. Use it to find out
   *which* operand fails.
+* ``MemoryError``, ``OSError`` and ``ImportError`` say nothing about the design.
+  They are raised, and the run stops.
 
 If a run keeps rejecting steps and ends with ``success=False``: loosen
 variable bounds that allow impossible geometry, check the starting design with
