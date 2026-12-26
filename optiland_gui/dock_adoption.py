@@ -76,6 +76,12 @@ def show_tab_bars(window: QMainWindow) -> None:
         window: The main window, after its docks are arranged.
     """
     direct = Qt.FindChildOption.FindDirectChildrenOnly
+    newest = {}
     for bar in window.findChildren(QTabBar, options=direct):
-        if bar.count() > 1 and bar.isHidden():
+        if bar.count() > 1:
+            newest[frozenset(bar.tabText(i) for i in range(bar.count()))] = bar
+    # After a restored layout, Qt can still hold the group's old bar, also hidden
+    # and with the same tabs. Showing that one crashes.
+    for bar in newest.values():
+        if bar.isHidden():
             bar.show()

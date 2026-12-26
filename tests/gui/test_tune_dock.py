@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtWidgets import QMainWindow, QTabBar
 
+from optiland_gui.dock_adoption import show_tab_bars
 from optiland_gui.main_window import MainWindow
 from optiland_gui.panel_manager import DEFAULT_WORKSPACE_VARIANTS, DEFAULT_WORKSPACES
 from optiland_gui.tune_dock import show_live_tune
@@ -62,3 +64,20 @@ def test_an_older_saved_layout_gets_the_new_tab(qapp, window):
     manager.adopt_new_docks(state)
     qapp.processEvents()
     assert dock in window.tabifiedDockWidgets(manager.dock_registry()["properties"])
+
+
+def test_only_the_newest_bar_of_a_tab_group_is_shown(qapp):
+    """Showing the bar that a restored layout left behind crashes Qt."""
+    window = QMainWindow()
+    window.show()
+    bars = [QTabBar(window) for _ in range(2)]
+    for bar in bars:
+        bar.addTab("System Properties")
+        bar.addTab("Live Tune")
+        bar.hide()
+    try:
+        show_tab_bars(window)
+        assert [bar.isHidden() for bar in bars] == [True, False]
+    finally:
+        window.close()
+        window.deleteLater()
