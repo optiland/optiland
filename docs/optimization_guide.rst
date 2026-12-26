@@ -324,6 +324,11 @@ change to ``"dls"`` only after it is at least as fast and as good as SciPy on
 the whole benchmark set; until then, nothing changes for existing scripts.
 Pin ``method_choice="lm"`` if you want to be unaffected when it does.
 
+**Bounded ``"lm"`` runs now use ``"trf"``.** SciPy's ``"lm"`` does not support
+bounds, and ``LeastSquares`` used to warn and ignore them. If any variable is
+bounded it now warns and switches to ``"trf"``, so the result respects the
+bounds and differs from earlier releases. Runs without bounds are unchanged.
+
 **``maxiter`` for ``"dls"`` counts residual evaluations**, Jacobian columns
 included, the same as ``maxiter`` of ``"lm"`` and ``"trf"``.
 

@@ -116,8 +116,11 @@ class LeastSquares(OptimizerGeneric):
                                          evaluations including Jacobian
                                          columns). The only choice that
                                          enforces hard constraints.
-                                         'lm': Levenberg-Marquardt (DLS,
-                                         does not support bounds).
+                                         'lm': Levenberg-Marquardt (DLS).
+                                         SciPy's 'lm' does not support bounds,
+                                         so 'trf' is used, with a warning, if
+                                         any variable is bounded or there are
+                                         fewer residuals than variables.
                                          'trf': Trust Region Reflective
                                          (supports bounds).
                                          'dogbox': Dogleg algorithm
@@ -151,13 +154,10 @@ class LeastSquares(OptimizerGeneric):
 
         # Determine actual_bounds_for_scipy and adjust x0 if needed based on
         # the *final* method_choice
-        if (
-            method_choice == "lm"
-        ):  # 'lm' was originally chosen and conditions for switching were not met
+        if method_choice == "lm":  # only reached without any variable bounds
             actual_bounds_for_scipy = (-be.inf, be.inf)
         else:
-            # method_choice is 'trf' or 'dogbox' (either originally or
-            # after adjustment)
+            # 'trf' or 'dogbox', either requested or switched to
             actual_bounds_for_scipy = (lower_bounds_np, upper_bounds_np)
             self._clamp_start(x0_numpy, lower_bounds_np, upper_bounds_np)
 
@@ -226,8 +226,9 @@ class LeastSquares(OptimizerGeneric):
     ) -> str:
         """Validate ``method_choice`` and switch to 'trf' where SciPy requires it.
 
-        Warns when 'lm' cannot honor the problem (fewer residuals than
-        variables, or bounds) and when the method is unknown.
+        Switches from 'lm' to 'trf' when 'lm' cannot honor the problem (fewer
+        residuals than variables, or bounds). Warns on every switch, including
+        the one for an unknown method.
 
         Args:
             method_choice: The method requested by the caller.
@@ -250,14 +251,14 @@ class LeastSquares(OptimizerGeneric):
                 )
                 return "trf"
             if be.any(lower_bounds_np != -be.inf) or be.any(upper_bounds_np != be.inf):
-                # This warning is for 'lm' when bounds are present but m >= n
                 warnings.warn(
                     "Method 'lm' (Levenberg-Marquardt) chosen, "
                     "but variable bounds are set. "
-                    "SciPy's 'lm' method does not support bounds; bounds will "
-                    "be ignored.",
+                    "SciPy's 'lm' method does not support bounds. "
+                    "Switching to 'trf' method.",
                     stacklevel=3,
                 )
+                return "trf"
             return method_choice
         if method_choice not in ["trf", "dogbox"]:
             warnings.warn(
