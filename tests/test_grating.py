@@ -3,6 +3,8 @@ from __future__ import annotations
 import pytest
 
 import optiland.backend as be
+from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries import PlaneGrating, StandardGratingGeometry
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays import ParaxialRays, RealRays
@@ -201,19 +203,19 @@ def test_paraxial_flat_grating_transmission(
     lens.paraxial.trace(Hy=Hy, Py=Py, wavelength=wv)
     u = lens.surfaces.u[-1].item()
     y = lens.surfaces.y[-1].item()
-    assert_allclose([u, y], [0.1174, 3.522])
+    assert_allclose([u, y], [-0.1174, -3.522])
     Hy = 0.0
     Py = 1.0
     lens.paraxial.trace(Hy=Hy, Py=Py, wavelength=wv)
     u = lens.surfaces.u[-1].item()
     y = lens.surfaces.y[-1].item()
-    assert_allclose([u, y], [0.1174, 11.022])
+    assert_allclose([u, y], [-0.1174, 3.978])
     Hy = 0.8
     Py = 0.8
     lens.paraxial.trace(Hy=Hy, Py=Py, wavelength=wv)
     u = lens.surfaces.u[-1].item()
     y = lens.surfaces.y[-1].item()
-    assert_allclose([u, y], [0.25794083, 13.73822504])
+    assert_allclose([u, y], [0.02314083, 6.69422504])
 
 
 @pytest.mark.parametrize("order", [0, 1, -1])
@@ -515,3 +517,58 @@ def test_grating_direction_is_the_slope_of_the_optical_path(
             assert_allclose(
                 (path[i] - path[j]) / step, n_out * slope / step, rtol=0, atol=1e-8
             )
+
+
+@pytest.mark.parametrize("folds", [0, 1, 2])
+@pytest.mark.parametrize("material", ["mirror", IdealMaterial(n=1.5)])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("groove_angle", [0.0, 1.0, be.pi / 2, 2.0, be.pi])
+@pytest.mark.parametrize("radius", [be.inf, 100.0, -60.0])
+def test_paraxial_grating_slope_is_the_limit_of_the_real_ray(
+    set_test_backend, radius, groove_angle, order, material, folds
+):
+    """The paraxial slope must be M / N of a real ray at the vertex, also when
+    mirrors before the grating (folds) reverse the direction of travel."""
+    optic = Optic()
+    optic.surfaces.add(index=0, z=-10.0)
+    z, direction = 0.0, 1
+    for k in range(folds):
+        optic.surfaces.add(index=1 + k, z=z, material="mirror")
+        direction = -direction
+        z += 20.0 * direction
+    grating = folds + 1
+    optic.surfaces.add(
+        index=grating,
+        z=z,
+        radius=radius,
+        material=material,
+        is_stop=True,
+        surface_type="grating",
+        grating_order=order,
+        grating_period=2000.0,
+        groove_orientation_angle=groove_angle,
+    )
+    direction = -direction if material == "mirror" else direction
+    optic.surfaces.add(index=grating + 1, z=z + 20.0 * direction)
+
+    optic.surfaces.trace(RealRays(0.0, 0.0, -10.0, 0.0, 0.0, 1.0, 1.0, 0.6))
+    real = optic.surfaces.M[grating] / optic.surfaces.N[grating]
+    optic.surfaces.trace(ParaxialRays(0.0, 0.0, -10.0, 0.6))
+    # The slope is 3e-4 at most, so its cubic term is far below the tolerance.
+    assert_allclose(optic.surfaces.u[grating], real, rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("groove_angle", [0.0, 0.7, be.pi / 2, 2.0, be.pi, 4.0, -2.5])
+@pytest.mark.parametrize("radius", [be.inf, 100.0, -60.0])
+def test_vertex_grating_component_y_matches_the_grating_vector(
+    set_test_backend, radius, groove_angle
+):
+    args = (CoordinateSystem(), 1, 4.0, groove_angle)
+    geometries = [StandardGratingGeometry(args[0], radius, *args[1:])]
+    if radius == be.inf:
+        geometries.append(PlaneGrating(*args))
+    vertex = RealRays(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.6)
+    for geometry in geometries:
+        fy = geometry.grating_vector(vertex)[1]
+        component = geometry.vertex_grating_component_y() * be.ones_like(fy)
+        assert_allclose(component, fy, rtol=0, atol=1e-14)

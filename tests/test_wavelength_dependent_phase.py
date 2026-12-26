@@ -335,7 +335,7 @@ def test_paraxial_rays_use_the_grating_of_their_wavelength(mock_surface):
     )
     rays = model.interact_paraxial_rays(rays)
 
-    expected_u = -(W2 * 1e-3) / (periods[W2] * 1.5)
+    expected_u = (W2 * 1e-3) / (periods[W2] * 1.5)
     assert_allclose(rays.u, be.array([expected_u]), atol=1e-9)
 
 

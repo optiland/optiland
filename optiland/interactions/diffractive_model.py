@@ -81,6 +81,11 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
     def interact_paraxial_rays(self, rays: ParaxialRays) -> ParaxialRays:
         """Interact with paraxial rays, causing diffraction.
 
+        The order adds m * lambda / d * f_y to the y component of the ray
+        direction times the index, with f the grating vector at the vertex. The
+        slope is that component divided by the z component, so the term changes
+        sign with the direction of travel after the surface.
+
         Args:
             rays (ParaxialRays): The incoming paraxial rays.
 
@@ -93,11 +98,14 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
         # grating order
         m = self.geometry.grating_order
 
+        fy = self.geometry.vertex_grating_component_y()
+        order_term = rays.travel_sign * m * rays.w * fy / d
+
         if self.is_reflective:
             # reflect (derived from paraxial equations when n'=-n)
             n = self.material_pre.n(rays.w)
             rays.u = -rays.u - 2 * rays.y / self.geometry.radius
-            rays.u = rays.u + m * rays.w / (d * n)
+            rays.u = rays.u - order_term / n
         else:
             # surface power
             n1 = self.material_pre.n(rays.w)
@@ -105,6 +113,6 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
             power = (n2 - n1) / self.geometry.radius
 
             # refract
-            rays.u = (n1 / n2) * rays.u - rays.y * power / n2 - m * rays.w / (d * n2)
+            rays.u = (n1 / n2) * rays.u - rays.y * power / n2 + order_term / n2
 
         return rays

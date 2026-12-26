@@ -131,6 +131,17 @@ class PlaneGrating(BaseGeometry):
         # return zero_comp, one_comp, zero_comp
         return gvx, gvy, gvz
 
+    def vertex_grating_component_y(self):
+        """Calculate the y component of the grating vector at the vertex.
+
+        This is the closed form of ``grating_vector`` at x = y = 0.
+
+        Returns:
+            be.ndarray or float: The y component.
+
+        """
+        return be.cos(self.groove_orientation_angle)
+
     def to_dict(self):
         """Convert the plane geometry to a dictionary.
 

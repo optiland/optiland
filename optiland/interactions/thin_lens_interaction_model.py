@@ -248,6 +248,7 @@ class ThinLensInteractionModel(BaseInteractionModel):
                     else path.orientation_sign[k]
                 )
                 rays.u = sign * rays.u
+                rays.travel_sign = sign * path.parity_before[k]
                 rays = surface.interaction_model.interact_paraxial_rays(rays)
                 rays.u = sign * rays.u
 

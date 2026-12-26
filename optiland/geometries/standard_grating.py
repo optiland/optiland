@@ -254,6 +254,19 @@ class StandardGratingGeometry(BaseGeometry):
 
         return -fx, -fy, -fz
 
+    def vertex_grating_component_y(self):
+        """Calculate the y component of the grating vector at the vertex.
+
+        This is the closed form of ``grating_vector`` at x = y = 0, where the
+        groove direction is (1, tan(a), 0) normalized. The component is thus
+        never negative.
+
+        Returns:
+            be.ndarray or float: The y component.
+
+        """
+        return be.abs(be.cos(self.groove_orientation_angle))
+
     def to_dict(self):
         """Convert the geometry to a dictionary.
 

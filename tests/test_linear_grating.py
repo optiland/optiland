@@ -98,7 +98,7 @@ def test_linear_grating_interact_paraxial_rays(mock_surface):
     interacted_rays = model.interact_paraxial_rays(rays)
 
     n_post = mock_surface.material_post.n(wavelength)
-    expected_u = -(wavelength * 1e-3) / (period * n_post)
+    expected_u = (wavelength * 1e-3) / (period * n_post)
     assert_allclose(interacted_rays.u, be.array([expected_u]), atol=1e-9)
 
 
