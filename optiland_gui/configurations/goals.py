@@ -1,0 +1,113 @@
+"""Goals that differ between configurations.
+
+A goal is an operand definition of the optimization setup. Its optional entry
+``"per_configuration"`` maps a configuration id to the values that differ there:
+``enabled``, ``target``, ``min_val``, ``max_val`` and ``weight``. The entry
+travels with the goal, so sorting, copying, undo and saving need no other code.
+
+The functions return changed copies and never edit their arguments.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from .model import Configuration
+
+KEY = "per_configuration"
+#: What an override can change.
+FIELDS = ("enabled", "target", "min_val", "max_val", "weight")
+_LIMITS = ("min_val", "max_val")
+
+
+def resolve(goal: dict, configuration: Configuration) -> dict | None:
+    """Return the goal as one configuration sees it.
+
+    Args:
+        goal: The goal, with or without overrides.
+        configuration: The configuration.
+
+    Returns:
+        A plain goal whose weight includes that of the configuration, or None
+        if the goal is off there.
+    """
+    plain = _merge(goal, configuration.id)
+    if plain is not None:
+        plain["weight"] = plain.get("weight", 1.0) * configuration.weight
+    return plain
+
+
+def _merge(goal: dict, configuration_id: str) -> dict | None:
+    """Return the goal with one override applied, None if it is off."""
+    plain = {key: value for key, value in goal.items() if key != KEY}
+    override = dict(goal.get(KEY, {}).get(configuration_id, {}))
+    if not override.pop("enabled", True):
+        return None
+    # An operand takes a target or limits, not both. An override of one kind
+    # therefore replaces a goal of the other kind.
+    if override.get("target") is not None:
+        plain.update(dict.fromkeys(_LIMITS))
+    elif any(override.get(name) is not None for name in _LIMITS):
+        plain["target"] = None
+    return {**plain, **override}
+
+
+def set_override(goal: dict, configuration_id: str, **values: Any) -> dict:
+    """Change a goal in one configuration only.
+
+    Args:
+        goal: The goal.
+        configuration_id: The configuration.
+        **values: New values, named as in :data:`FIELDS`.
+
+    Raises:
+        ValueError: If a name is not in :data:`FIELDS`.
+    """
+    unknown = values.keys() - set(FIELDS)
+    if unknown:
+        raise ValueError(f"A goal cannot override {', '.join(sorted(unknown))}.")
+    overrides = goal.get(KEY, {})
+    changed = {**overrides.get(configuration_id, {}), **values}
+    return {**goal, KEY: {**overrides, configuration_id: changed}}
+
+
+def clear_overrides(goal: dict, configuration_ids: Iterable[str] | None = None) -> dict:
+    """Make a goal the same again.
+
+    Args:
+        goal: The goal.
+        configuration_ids: Where to drop the override; None means everywhere.
+    """
+    dropped = set(goal.get(KEY, {}) if configuration_ids is None else configuration_ids)
+    kept = {i: v for i, v in goal.get(KEY, {}).items() if i not in dropped}
+    plain = {key: value for key, value in goal.items() if key != KEY}
+    return {**plain, KEY: kept} if kept else plain
+
+
+def remove_configuration(goals: list[dict], configuration_id: str) -> list[dict]:
+    """Drop the overrides of a deleted configuration from every goal."""
+    return [clear_overrides(goal, (configuration_id,)) for goal in goals]
+
+
+def copy_configuration(goals: list[dict], source: str, target: str) -> list[dict]:
+    """Give a new configuration the overrides of the one it was copied from."""
+    copied = []
+    for goal in goals:
+        values = goal.get(KEY, {}).get(source)
+        copied.append(
+            set_override(goal, target, **copy.deepcopy(values)) if values else goal
+        )
+    return copied
+
+
+def collapse(goals: list[dict], configuration_id: str) -> list[dict]:
+    """Return the plain goals of a lens that keeps only one configuration.
+
+    Goals that are off in that configuration are left out.
+    """
+    merged = (_merge(goal, configuration_id) for goal in goals)
+    return [goal for goal in merged if goal is not None]

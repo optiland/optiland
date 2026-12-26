@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland.optimization.observers import CancelToken
 
+from ._configuration_problem import build_joint_run
 from ._optimization_inputs import build_problem
 from .job_records import OpticSnapshot, check_cancelled
 
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
 
     from optiland.optimization import OptimizationProblem
     from optiland.optimization.state import OptimizationResult, OptimizationState
+
+    from ._configuration_problem import JointRun
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +178,8 @@ class OptimizeRun:
 
     Args:
         parameters: ``variables``, ``operands``, ``operand_metadata``,
-            ``optimizer``, ``optimizer_kwargs`` and optionally ``preview``.
+            ``optimizer``, ``optimizer_kwargs`` and optionally ``preview`` and
+            ``configurations``, see :func:`build_joint_run`.
         progress: Worker progress reporter.
         cancelled: The job's cancellation event.
         started: ``time.monotonic()`` at the start of the job.
@@ -194,6 +198,8 @@ class OptimizeRun:
         self._started = started
         self._optic = None
         self._problem = None
+        self._definitions: list[dict] = []
+        self._joint: JointRun | None = None
         self._original_update = None
         self._counters = {"evaluations": 0, "callbacks": 0}
         self._last_report = -math.inf
@@ -208,21 +214,19 @@ class OptimizeRun:
             snapshot: The detached starting design.
 
         Returns:
-            The candidate snapshot, merits, convergence flag and counters.
+            The candidate snapshot, merits, convergence flag and counters. A
+            run over configurations adds ``configurations``, the solved table,
+            and ``configuration_merits``, the initial and final merit by id.
         """
         parameters = self._parameters
         check_cancelled(self._cancelled)
         self._progress("Preparing optimization")
-        self._optic = snapshot.restore()
-        self._problem = build_problem(
-            self._optic,
-            parameters["variables"],
-            parameters["operands"],
-            parameters["operand_metadata"],
-        )
+        self._prepare(snapshot)
         self._original_update = self._problem.update_optics
         self.update()
         initial_merit = float(self._problem.rss())
+        if self._joint is not None:
+            self._joint.begin()
         optimizer_type = _import_optimizer(parameters["optimizer"])
         optimizer = optimizer_type(self._problem)
         self._latest_merit = initial_merit
@@ -234,6 +238,24 @@ class OptimizeRun:
         check_cancelled(self._cancelled)
         self.update()
         return self._outcome(result, initial_merit)
+
+    def _prepare(self, snapshot: OpticSnapshot) -> None:
+        """Build the problem, joint if the lens has configurations."""
+        parameters = self._parameters
+        if "configurations" in parameters:
+            self._joint = build_joint_run(snapshot, parameters)
+            self._optic = self._joint.optic
+            self._problem = self._joint.problem
+            self._definitions = self._joint.definitions
+            return
+        self._optic = snapshot.restore()
+        self._definitions = parameters["variables"]
+        self._problem = build_problem(
+            self._optic,
+            self._definitions,
+            parameters["operands"],
+            parameters["operand_metadata"],
+        )
 
     def update(self) -> None:
         """Update the optic, with cancellation checks on both sides."""
@@ -289,6 +311,8 @@ class OptimizeRun:
         }
         if preview_due:
             self._attach_preview(details, preview)
+        if self._joint is not None and accepted:
+            self._joint.report(details, now)
         self._progress("Optimizing", details=details)
 
     def _attach_preview(self, details: dict, preview: dict) -> None:
@@ -445,7 +469,8 @@ class OptimizeRun:
         """
         final_merit = float(self._problem.rss())
         if not math.isfinite(final_merit):
-            raise ValueError("Optimization produced a non-finite final merit.")
+            hint = "" if self._joint is None else self._joint.failure_hint()
+            raise ValueError(f"Optimization produced a non-finite final merit.{hint}")
         # Some public algorithms return no convergence result. Preserve their
         # finite candidate for explicit review instead of inventing a
         # convergence outcome.
@@ -453,7 +478,7 @@ class OptimizeRun:
         message = str(
             getattr(result, "message", "Algorithm returned no convergence status.")
         )
-        violations = _bound_violations(self._problem, self._parameters["variables"])
+        violations = _bound_violations(self._problem, self._definitions)
         if violations:
             converged = False
             message = (
@@ -471,4 +496,5 @@ class OptimizeRun:
             "iterations": getattr(result, "nit", None),
             "evaluations": int(getattr(result, "nfev", self._counters["evaluations"])),
             "elapsed": time.monotonic() - self._started,
+            **({} if self._joint is None else self._joint.results()),
         }
