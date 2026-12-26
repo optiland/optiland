@@ -206,9 +206,23 @@ def test_edited_object_row_survives_layout_snapshot(highlighting_connector):
     c.set_surface_data(0, c.COL_RADIUS, "-100")
     c.set_surface_data(0, c.COL_CONIC, "-0.5")
 
-    prepare_2d(
-        OpticSnapshot.capture(c.get_optic()),
+    snapshot = OpticSnapshot.capture(c.get_optic())
+    restored = snapshot.restore()
+    obj = restored.surfaces[0]
+    assert float(obj.thickness) == pytest.approx(200.0)
+    assert float(obj.geometry.radius) == pytest.approx(-100.0)
+    assert float(obj.geometry.k) == pytest.approx(-0.5)
+    wavelength = restored.primary_wavelength
+    assert float(restored.surfaces[1].material_pre.n(wavelength)) == pytest.approx(1.33)
+
+    data = prepare_2d(
+        snapshot,
         {"num_rays": 3, "distribution": "line_y"},
         lambda *args: None,
         threading.Event(),
     )
+    rays = [p for p in data["primitives"] if p["role"] == "ray"]
+    assert rays
+    # Layout rays start on the object, 200 mm in front of the first lens surface.
+    for ray in rays:
+        assert float(ray["xy"][0, 0]) == pytest.approx(-200.0)
