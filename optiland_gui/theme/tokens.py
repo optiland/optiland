@@ -86,6 +86,7 @@ _A_DARK: dict[str, str] = {
     "info-text": "#8CC8F5",
     "selection-bg": "#04395E",
     "variable-marker": "#E0A030",
+    "link-marker": "#2BB3A3",
     # Plots.
     "plot-bg": "#1E2024",
     "plot-fig-bg": "#1E2024",
@@ -167,6 +168,7 @@ _A_LIGHT: dict[str, str] = {
     "info-text": "#0B5C96",
     "selection-bg": "#CCE4F7",
     "variable-marker": "#B26A00",
+    "link-marker": "#12695F",
     "plot-bg": "#FFFFFF",
     "plot-fig-bg": "#F5F6F8",
     "plot-axes": "#B4BBC6",

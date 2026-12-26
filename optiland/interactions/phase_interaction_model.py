@@ -167,9 +167,10 @@ class PhaseInteractionModel(BaseInteractionModel):
         geometry = self.parent_surface.geometry
         R = getattr(geometry, "paraxial_radius", geometry.radius)
         if self.is_reflective:
+            # reflect (derived from paraxial equations when n'=-n)
             n = n1
             power = -2 * n / R  # Will be zero for Plane
-            u_geom = rays.u - y * power / n
+            u_geom = -rays.u + y * power / n
             rays.u = u_geom + grad_deflection / n
         else:
             # The sign of grad_deflection is flipped to match the convention

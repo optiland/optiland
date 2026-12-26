@@ -57,6 +57,9 @@ class BaseJones(ABC):
 class JonesFresnel(BaseJones):
     """Class representing the Jones matrix for Fresnel calculations.
 
+    Transmission coefficients preserve the field phase and are normalized so
+    their squared magnitudes give the transmitted power fractions.
+
     Args:
         material_pre (Material): Material object representing the
             material before the surface.
@@ -123,8 +126,24 @@ class JonesFresnel(BaseJones):
             jones_matrix[:, 1, 1] = p
             jones_matrix[:, 2, 2] = -1
         else:
-            s = 2 * cos_theta_i / (cos_theta_i + root)
-            p = 2 * n * cos_theta_i / (n**2 * cos_theta_i + root)
+            # Jones-vector norms represent ray power. Include the square root
+            # of the normal Poynting-flux ratio in the field coefficients.
+            # Combining cos(theta_i) with the positive flux avoids division
+            # by cos(theta_i) at grazing incidence.
+            def flux_numerator(normal_flux):
+                flux = cos_theta_i * normal_flux
+                nonpositive = flux <= 0
+                # Evanescent waves transport no normal power. A nonzero
+                # inactive sqrt input also avoids an infinite derivative at 0.
+                return 2 * be.where(
+                    nonpositive, 0, be.sqrt(be.where(nonpositive, 1, flux))
+                )
+
+            s = flux_numerator(be.real(root)) / (cos_theta_i + root)
+            # The p factor Re(n * conj(cos(theta_t))) = Re(root * conj(n) / n)
+            # differs from the s factor in an absorbing exit medium.
+            p_flux = be.real(root * be.conj(n) / n)
+            p = n * flux_numerator(p_flux) / (n**2 * cos_theta_i + root)
 
             jones_matrix[:, 0, 0] = s
             jones_matrix[:, 1, 1] = p

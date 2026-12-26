@@ -106,6 +106,17 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Allows users to view and edit surface parameters like radius, thickness, material, conic constant, and semi-diameter.
     *   Interacts with `OptilandConnector` to fetch data and commit changes, triggering updates in other relevant panels.
     *   Supports adding and removing surfaces.
+    *   Links (core pickups and solves) are split in layers. ``services/surface_links.py``
+        describes and checks them, and its ``SOLVE_KINDS`` registry lists the solves the table
+        can create. ``services/link_solver.py`` applies them until no value changes any more,
+        ``services/link_remap.py`` renumbers them after structural edits, and
+        ``services/link_service.py`` (``connector.link_service``) makes undoable edits that
+        are tried on a detached copy first. ``Document.commit`` updates linked values after
+        every optical edit and takes the edit back if that fails.
+        ``surface_links.is_linked(optic, surface, parameter)`` tells whether a value is set by
+        a link. A thickness solve of core surface ``k`` belongs to the cell of row ``k - 1``.
+    *   ``lens_links.py`` connects links with table cells, and ``widgets/link_popover.py`` is
+        their editor.
 
 *   **Viewer Panel (`viewer_panel.py`)**:
 

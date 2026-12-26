@@ -80,6 +80,8 @@ jobs:
       ROW_ID: ${{ matrix.id }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # versioningit needs tags; protolens requires optiland>=0.6.3
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
