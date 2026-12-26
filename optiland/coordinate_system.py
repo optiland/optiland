@@ -265,22 +265,26 @@ class CoordinateSystem:
         Returns:
             The rotation matrix of the coordinate system.
         """
-        rx, ry, rz = (be.reshape(a, ()) for a in (self.rx, self.ry, self.rz))
-        cx, sx, cy, sy, cz, sz = (f(a) for a in (rx, ry, rz) for f in (be.cos, be.sin))
-        zero, one = be.zeros_like(rx), be.ones_like(rx)
+        # The angles can come from another backend or precision than the current
+        # one, so they are converted first.
+        angles = be.cast(be.array((self.rx, self.ry, self.rz))).reshape(3)
+        (cx, cy, cz), (sx, sy, sz) = be.cos(angles), be.sin(angles)
 
-        def matrix(*entries):
-            # Stacking keeps the angles in the autograd graph; a nested list
-            # would be converted entry by entry with float().
-            return be.reshape(be.stack(entries), (3, 3))
-
-        Rx = matrix(one, zero, zero, zero, cx, -sx, zero, sx, cx)
-        Ry = matrix(cy, zero, sy, zero, one, zero, -sy, zero, cy)
-        Rz = matrix(cz, -sz, zero, sz, cz, zero, zero, zero, one)
-
-        R = Rz @ Ry @ Rx
-
-        return R
+        # The entries of Rz @ Ry @ Rx. A flat sequence keeps the angles in the
+        # autograd graph; a nested list would be converted with float().
+        cz_sy, sz_sy = cz * sy, sz * sy
+        entries = (
+            cz * cy,
+            cz_sy * sx - sz * cx,
+            cz_sy * cx + sz * sx,
+            sz * cy,
+            sz_sy * sx + cz * cx,
+            sz_sy * cx - cz * sx,
+            -sy,
+            cy * sx,
+            cy * cx,
+        )
+        return be.array(entries).reshape(3, 3)
 
     def get_effective_transform(self) -> tuple[BEArray, BEArray]:
         """Get the effective translation and rotation matrix of the CS
