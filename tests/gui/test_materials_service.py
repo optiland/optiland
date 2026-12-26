@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 
+import optiland.backend as be
 from optiland.samples.objectives import CookeTriplet
 from optiland_gui.optiland_connector import OptilandConnector
 from optiland_gui.services.glass_substitution import element_power
@@ -57,7 +58,7 @@ def test_rows_pair_glass_surfaces_and_mute_air(service):
 def test_element_power_matches_thin_lens(service):
     first = glass_rows(service)[0]
     optic = service._optic()
-    n = float(optic.surfaces[1].material_post.n(0.55))
+    n = be.to_numpy(optic.surfaces[1].material_post.n(0.55)).item()
     r1, r2 = optic.surfaces[1].geometry.radius, optic.surfaces[2].geometry.radius
     expected = (n - 1.0) * (1.0 / float(r1) - 1.0 / float(r2))
     assert first.power == pytest.approx(expected, rel=1e-6)
@@ -316,7 +317,7 @@ def test_cemented_doublet_power_uses_each_glass_thin_lens(service):
     s = optic.surfaces
 
     def thin(k):
-        n = float(s[k].material_post.n(0.55))
+        n = be.to_numpy(s[k].material_post.n(0.55)).item()
         c1 = 1.0 / float(s[k].geometry.radius)
         c2 = 1.0 / float(s[k + 1].geometry.radius)
         return (n - 1.0) * (c1 - c2)
