@@ -30,7 +30,7 @@ class EditorHoverPresentation(QObject):
 
     def tint(self, row: int, column: int) -> QColor | None:
         if row != self.hovered_row():
-            return None
+            return self.editor.links.source_tint(row, column)
         pointed = column == self.state.hovered_column
         dark = self.table.palette().color(QPalette.Base).lightnessF() < 0.5
         selected = self.table.selectionModel().isRowSelected(row)

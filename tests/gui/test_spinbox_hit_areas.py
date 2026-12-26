@@ -441,6 +441,7 @@ def test_native_delegate_spinboxes_get_editor_local_guards(qapp, value, expected
     owner = SimpleNamespace(
         tableWidget=table,
         connector=SimpleNamespace(COL_MATERIAL=-1),
+        links=SimpleNamespace(intercept=lambda index: False),
         hover_presentation=SimpleNamespace(
             register_editor=lambda widget, index: registered.append(widget),
             unregister_editor=lambda widget: registered.remove(widget),
