@@ -270,6 +270,32 @@ def test_sobol_distribution(set_test_backend, num_points):
     assert be.all(d.x**2 + d.y**2 <= 1.0 + 1e-7)
 
 
+def test_sobol_weights_are_equal_and_normalized(set_test_backend):
+    d = distribution.SobolDistribution(seed=42)
+    assert len(d.weights) == 0
+    # Reuse the object, so that the weights must follow each new set of points.
+    for num_points in (100, 128, 1):
+        d.generate_points(num_points)
+        assert d.weights.shape == d.x.shape
+        assert d.weights.dtype == d.x.dtype
+        assert_allclose(d.weights, [1 / num_points] * num_points, rtol=1e-12)
+
+
+def test_sobol_weights_integrate_over_the_disk(set_test_backend):
+    d = distribution.SobolDistribution(seed=42)
+    d.generate_points(1024)
+    for a, b in [(1, 0), (0, 1), (1, 1), (2, 0), (0, 2), (2, 2), (4, 0)]:
+        got = be.sum(d.x**a * d.y**b * d.weights)
+        assert_allclose(got, _disk_moment(a, b), rtol=0, atol=2e-3)
+
+
+def test_sobol_zero_points_numpy():
+    be.set_backend("numpy")
+    d = distribution.SobolDistribution(seed=42)
+    d.generate_points(0)
+    assert len(d.x) == len(d.y) == len(d.weights) == 0
+
+
 def _disk_moment(a, b):
     """Exact mean of x^a y^b over the unit disk."""
     if a % 2 or b % 2:

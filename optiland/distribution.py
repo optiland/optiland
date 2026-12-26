@@ -411,11 +411,15 @@ class SobolDistribution(BaseDistribution):
         seed (int | None): Seed for the Sobol sequence generator.
         x: The x-coordinates of the generated points.
         y: The y-coordinates of the generated points.
+        weights: Array of quadrature weights over the unit disk, normalized to
+            1.0. Every point has the same weight, because the points have
+            uniform density over the disk.
     """
 
     def __init__(self, seed: int | None = None):
         super().__init__()
         self.seed = seed
+        self.weights: BEArray = be.empty(0)
 
     def generate_points(self, num_points: int):
         """Generates Sobol points.
@@ -436,6 +440,8 @@ class SobolDistribution(BaseDistribution):
 
         self.x = r * be.cos(theta)
         self.y = r * be.sin(theta)
+        # The NumPy backend accepts num_points=0, so do not divide by zero.
+        self.weights = be.full((num_points,), 1 / max(num_points, 1))
 
 
 def create_distribution(distribution_type: DistributionType) -> BaseDistribution:
