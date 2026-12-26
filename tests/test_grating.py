@@ -334,3 +334,90 @@ def test_paraxial_reflective_grating_shift_scales_with_index(
 
     assert_allclose(be.abs(shift(1.0)), be.array([0.6 / 5.0]), atol=1e-12)
     assert_allclose(shift(1.5), shift(1.0) / 1.5, atol=1e-12)
+
+
+def _grating_opd_optic(order, groove_angle, material="mirror"):
+    """Three-surface optic whose surface 1 is the grating under test."""
+    optic = Optic()
+    optic.surfaces.add(index=0, z=-1000.0)
+    if material:
+        optic.surfaces.add(
+            index=1,
+            z=0.0,
+            material=material,
+            is_stop=True,
+            surface_type="grating",
+            grating_order=order,
+            grating_period=4.0,
+            groove_orientation_angle=groove_angle,
+        )
+    else:
+        optic.surfaces.add(
+            index=1,
+            z=0.0,
+            is_stop=True,
+            surface_type="grating",
+            grating_order=order,
+            grating_period=4.0,
+            groove_orientation_angle=groove_angle,
+        )
+    optic.surfaces.add(index=2, z=-50.0 if material else 50.0)
+    return optic
+
+
+def _trace_grating(optic, l_in, m_in, lam):
+    n_in = (1.0 - l_in**2 - m_in**2) ** 0.5
+    rays = RealRays([0.0], [0.0], [-10.0], [l_in], [m_in], [n_in], [1.0], [lam])
+    optic.surfaces.trace(rays)
+    return optic.surfaces
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_flat_reflective_grating_opd(set_test_backend, order):
+    """The grating adds m * lambda * y_local / d to the optical path."""
+    lam, period = 0.55, 4.0
+    m_in = 0.05
+
+    base = _trace_grating(_grating_opd_optic(0, 0.0), 0.0, m_in, lam)
+    grat = _trace_grating(_grating_opd_optic(order, 0.0), 0.0, m_in, lam)
+
+    y_hit = base.y[1][0]
+    expected = order * (lam / period) * y_hit
+    assert_allclose(grat.opd[1][0] - base.opd[1][0], expected)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_flat_transmission_grating_opd(set_test_backend, order):
+    """The same grating phase term applies to transmission gratings."""
+    lam, period = 0.55, 4.0
+    m_in = 0.05
+
+    base = _trace_grating(_grating_opd_optic(0, 0.0, material=None), 0.0, m_in, lam)
+    grat = _trace_grating(_grating_opd_optic(order, 0.0, material=None), 0.0, m_in, lam)
+
+    y_hit = base.y[1][0]
+    expected = order * (lam / period) * y_hit
+    assert_allclose(grat.opd[1][0] - base.opd[1][0], expected)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_tilted_groove_grating_opd(set_test_backend, order):
+    """The term is m * lambda * (r . f) / d for rotated grooves."""
+    lam, period = 0.55, 4.0
+    l_in, m_in = 0.08, 0.05
+    groove_angle = be.pi / 6.0
+
+    base = _trace_grating(
+        _grating_opd_optic(0, groove_angle, "mirror"), l_in, m_in, lam
+    )
+    grat = _trace_grating(
+        _grating_opd_optic(order, groove_angle, "mirror"), l_in, m_in, lam
+    )
+
+    x_hit, y_hit = base.x[1][0], base.y[1][0]
+    expected = (
+        order
+        * (lam / period)
+        * (-x_hit * be.sin(groove_angle) + y_hit * be.cos(groove_angle))
+    )
+    assert_allclose(grat.opd[1][0] - base.opd[1][0], expected)

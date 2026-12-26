@@ -54,6 +54,18 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
 
         rays.gratingdiffract(nx, ny, nz, fx, fy, fz, m, pp, n1, n2, self.is_reflective)
 
+        # Optical path contribution of the diffraction order: the grating
+        # phase m * lambda * (r . f) / pp, where r is the ray position in the
+        # local frame of the surface and f is the in-plane grating vector
+        # (the direction of the phase gradient, perpendicular to the
+        # grooves). Without it the optical path of a diffracted ray ignores
+        # the order, so wavefront/OPD analyses of grating systems are wrong.
+        # For a plane grating with groove_orientation_angle=0 this reduces
+        # to m * lambda * y_local / d.
+        rays.opd = rays.opd + m * (rays.w / pp) * (
+            rays.x * fx + rays.y * fy + rays.z * fz
+        )
+
         # Apply coating and BSDF
         rays = self._apply_coating_and_bsdf(rays, nx, ny, nz)
 
