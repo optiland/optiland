@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+import optiland.backend as be
 from optiland.paraxial_path import require_global_z_geometry
 from optiland.solves.base import BaseSolve
 
@@ -104,6 +105,21 @@ class ThicknessSolve(BaseSolve, ABC):
             current_z = surface.geometry.cs.z
             new_z = current_z + offset
             surface.geometry.cs.z = new_z
+
+        # Keep the stored gap in front of the shifted surface in step with the
+        # new position, so that a later set_thickness, which rebuilds the
+        # positions from the stored gaps, does not undo the solve. A shift
+        # that starts at surface 1 (or at the object) is not kept this way:
+        # the rebuild puts surface 1 back at z = 0.
+        if self.surface_idx >= 2:
+            surfaces = self.optic.surfaces
+            gap = (
+                surfaces[self.surface_idx].geometry.cs.z
+                - surfaces[self.surface_idx - 1].geometry.cs.z
+            )
+            surfaces[self.surface_idx - 1].thickness = float(
+                be.to_numpy(gap).reshape(-1)[0]
+            )
 
     def to_dict(self):
         """Returns a dictionary representation of the solve."""

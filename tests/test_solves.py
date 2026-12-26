@@ -450,3 +450,35 @@ class TestSolveManager:
 
         manager.clear()
         assert len(manager) == 0
+
+
+@pytest.mark.parametrize(
+    "solve_args",
+    [
+        ("quick_focus",),
+        ("marginal_ray_height", 7, 0.5),
+        ("chief_ray_height", 6, 0.5),
+    ],
+    ids=["quick_focus", "marginal_ray_height", "chief_ray_height"],
+)
+def test_set_thickness_keeps_solved_positions(set_test_backend, solve_args):
+    """A solve stores the gap it moved, so set_thickness does not undo it."""
+    optic = CookeTriplet()
+    # Start 1 mm out of focus, so that every solve has to move the image.
+    last = len(optic.surfaces) - 2
+    optic.updater.set_thickness(float(optic.surfaces[last].thickness) + 1.0, last)
+    optic.solves.add(*solve_args)
+    solved = be.to_numpy(optic.surfaces.positions).ravel().copy()
+
+    for index in range(1, len(optic.surfaces) - 1):
+        stored = be.to_numpy(be.array(optic.surfaces[index].thickness)).ravel()[0]
+        real = be.to_numpy(optic.surfaces.get_thickness(index)).ravel()[0]
+        assert_allclose(stored, real, atol=1e-10)
+
+    # Setting a thickness to the value it already has must move nothing.
+    optic.solves.clear()
+    value = be.to_numpy(be.array(optic.surfaces[1].thickness)).ravel()[0]
+    optic.updater.set_thickness(float(value), 1)
+
+    after = be.to_numpy(optic.surfaces.positions).ravel()
+    assert_allclose(after[1:], solved[1:], atol=1e-10)

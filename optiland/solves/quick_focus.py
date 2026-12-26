@@ -133,4 +133,10 @@ class QuickFocusSolve(BaseSolve):
             wavelength=self.optic.wavelengths.primary_wavelength.value,
         )
 
-        self.optic.surfaces[-1].geometry.cs.z = z_focus
+        surfaces = self.optic.surfaces
+        surfaces[-1].geometry.cs.z = z_focus
+        # Keep the stored gap in step with the new image position, as
+        # image_solve does, so that a later set_thickness, which rebuilds the
+        # positions from the stored gaps, does not move the image back.
+        gap = z_focus - surfaces[-2].geometry.cs.z
+        surfaces[-2].thickness = float(be.to_numpy(gap).reshape(-1)[0])
