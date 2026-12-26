@@ -114,3 +114,131 @@ class TestLensEditorVariableHighlighting:
 
         item = editor.tableWidget.item(1, mock_connector.COL_THICKNESS)
         assert item.toolTip() == "Variable · unbounded"
+
+
+class TestObjectRowEditability:
+    def _flags(self, editor, row, col):
+        from PySide6.QtCore import Qt
+
+        item = editor.tableWidget.item(row, col)
+        return bool(item.flags() & Qt.ItemFlag.ItemIsEditable)
+
+    def test_object_row_cells_are_editable(self, qapp, mock_connector):
+        from optiland_gui.lens_editor import LensEditor
+
+        editor = LensEditor(mock_connector)
+        editor.load_data()
+
+        c = mock_connector
+        for col in (c.COL_RADIUS, c.COL_THICKNESS, c.COL_MATERIAL, c.COL_CONIC):
+            assert self._flags(editor, 0, col)
+        # ObjectSurface does not serialize an aperture, so this stays locked.
+        assert not self._flags(editor, 0, c.COL_SEMI_DIAMETER)
+
+    def test_image_row_cells_stay_locked(self, qapp, mock_connector):
+        from optiland_gui.lens_editor import LensEditor
+
+        editor = LensEditor(mock_connector)
+        editor.load_data()
+
+        c = mock_connector
+        for col in (
+            c.COL_RADIUS,
+            c.COL_THICKNESS,
+            c.COL_MATERIAL,
+            c.COL_CONIC,
+            c.COL_SEMI_DIAMETER,
+        ):
+            assert not self._flags(editor, 3, col)
+
+
+def test_object_distance_edit_round_trips_through_connector(highlighting_connector):
+    import math
+
+    c = highlighting_connector
+    optic = c.get_optic()
+
+    c.set_surface_data(0, c.COL_THICKNESS, "120")
+    assert float(optic.surfaces[0].thickness) == pytest.approx(120.0)
+    assert float(optic.surfaces.get_thickness(0)[0]) == pytest.approx(120.0)
+
+    c.set_surface_data(0, c.COL_THICKNESS, "inf")
+    assert math.isinf(float(optic.surfaces[0].thickness))
+
+
+@pytest.mark.parametrize("text", ["-inf", "-Infinity", " -INF ", "-1e400"])
+def test_negative_infinite_object_distance_is_stored_as_infinity(
+    highlighting_connector, text
+):
+    c = highlighting_connector
+    optic = c.get_optic()
+    focal_length = float(optic.paraxial.f2())
+    assert focal_length > 0
+
+    c.set_surface_data(0, c.COL_THICKNESS, text)
+
+    assert float(optic.surfaces[0].thickness) == float("inf")
+    assert c.get_surface_data(0, c.COL_THICKNESS) == "inf"
+    assert float(optic.paraxial.f2()) == pytest.approx(focal_length)
+
+
+def test_object_space_medium_edit_feeds_object_na(highlighting_connector):
+    c = highlighting_connector
+    optic = c.get_optic()
+    c.set_surface_data(0, c.COL_THICKNESS, "40")
+    optic.set_aperture("objectNA", 0.1)
+    epd_air = float(optic.paraxial.EPD())
+
+    c.set_surface_data(0, c.COL_MATERIAL, "1.33")
+
+    wavelength = optic.primary_wavelength
+    assert float(optic.surfaces[1].material_pre.n(wavelength)) == pytest.approx(1.33)
+    # NA = n sin(theta): a denser object medium means a smaller marginal angle.
+    assert float(optic.paraxial.EPD()) < epd_air
+
+
+def test_object_surface_shape_edits_reach_the_optic(highlighting_connector):
+    c = highlighting_connector
+    optic = c.get_optic()
+    c.set_surface_data(0, c.COL_THICKNESS, "200")
+
+    c.set_surface_data(0, c.COL_RADIUS, "-100")
+    c.set_surface_data(0, c.COL_CONIC, "-0.5")
+
+    geometry = optic.surfaces[0].geometry
+    assert float(geometry.radius) == pytest.approx(-100.0)
+    assert float(geometry.k) == pytest.approx(-0.5)
+
+
+def test_edited_object_row_survives_layout_snapshot(highlighting_connector):
+    import threading
+
+    from optiland_gui.services.job_records import OpticSnapshot
+    from optiland_gui.services.layout_tasks import prepare_2d
+
+    c = highlighting_connector
+    c.set_surface_data(0, c.COL_THICKNESS, "200")
+    c.set_surface_data(0, c.COL_MATERIAL, "1.33")
+    c.set_surface_data(0, c.COL_RADIUS, "-100")
+    c.set_surface_data(0, c.COL_CONIC, "-0.5")
+
+    snapshot = OpticSnapshot.capture(c.get_optic())
+    restored = snapshot.restore()
+    obj = restored.surfaces[0]
+    assert float(obj.thickness) == pytest.approx(200.0)
+    assert float(obj.geometry.radius) == pytest.approx(-100.0)
+    assert float(obj.geometry.k) == pytest.approx(-0.5)
+    wavelength = restored.primary_wavelength
+    assert float(restored.surfaces[1].material_pre.n(wavelength)) == pytest.approx(1.33)
+
+    data = prepare_2d(
+        snapshot,
+        {"num_rays": 3, "distribution": "line_y"},
+        lambda *args: None,
+        threading.Event(),
+    )
+    rays = [p for p in data["primitives"] if p["role"] == "ray"]
+    assert rays
+    # Layout rays start on the object, 200 mm in front of the first lens surface.
+    for ray in rays:
+        assert float(ray["xy"][0, 0]) == pytest.approx(-200.0)

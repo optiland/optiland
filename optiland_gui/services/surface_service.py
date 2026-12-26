@@ -455,7 +455,12 @@ class SurfaceService:
         optic = self._document.optic
         row = optic.surfaces.surfaces.index(surface)
         if row < self.get_surface_count() - 1:
-            optic.updater.set_thickness(float(value), row)
+            thickness = float(value)
+            # An object at -inf is still at infinity and the table shows "inf",
+            # but the paraxial trace reads the sign and flips the focal length.
+            if row == 0 and thickness == float("-inf"):
+                thickness = float("inf")
+            optic.updater.set_thickness(thickness, row)
 
     def _set_semi_diameter_data(self, surface: object, value: str) -> None:
         """Set the semi-diameter aperture on *surface*.
