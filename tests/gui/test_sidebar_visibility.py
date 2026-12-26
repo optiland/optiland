@@ -370,7 +370,9 @@ def test_production_sidebar_enables_native_visibility_action(
 
     def viewer(*args):
         widget = QWidget()
-        widget.viewer2D = SimpleNamespace(set_interaction_state=MagicMock())
+        widget.viewer2D = SimpleNamespace(
+            set_interaction_state=MagicMock(), follow_tuning=MagicMock()
+        )
         widget.viewer3D = None
         return widget
 

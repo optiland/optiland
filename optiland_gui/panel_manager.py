@@ -16,16 +16,14 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QByteArray, QPoint, QRect, Qt
 from PySide6.QtWidgets import (
     QDockWidget,
-    QFrame,
     QLabel,
     QMainWindow,
-    QScrollArea,
     QWidget,
 )
 
 from .analysis_panel import AnalysisPanel
 from .dash_panel import DashPanel
-from .dock_adoption import show_tab_bars, tab_if_unknown
+from .dock_adoption import scroll_wrapped, show_tab_bars, tab_if_unknown
 from .lens_editor import LensEditor
 from .optimization_panel import OptimizationPanel
 from .requirements_panel import RequirementsPanel
@@ -33,6 +31,7 @@ from .services.requirements_service import RequirementsService
 from .surface_inspector import SurfaceInspector
 from .surface_interaction import SurfaceInteractionState
 from .system_properties_panel import SystemPropertiesPanel
+from .tune_dock import create_tune_panel
 from .viewer_panel import ViewerPanel
 from .widgets.custom_dock_widget import CustomDockWidget
 from .widgets.python_terminal import PythonTerminalWidget
@@ -56,10 +55,6 @@ _AUTO_LAYOUT_PREFIX = "layouts/auto"
 
 # Fraction of the screen's available area used for a freshly created window.
 _SCREEN_FILL = 0.88
-
-#: Object name of the scroll area that wraps tall or wide dock content, so a
-#: dock can shrink below its panel's minimum size on small screens.
-DOCK_SCROLL_NAME = "DockScrollArea"
 
 
 @dataclass(frozen=True)
@@ -126,6 +121,8 @@ def _column(*children: tuple[float, LayoutNode]) -> Split:
 # :meth:`PanelManager.register_dock` and :meth:`PanelManager.register_workspace`,
 # which is also how extensions add their own.
 _CONTEXT_COLUMN = _column((55, "viewer"), (45, "lens"))
+# Tuning belongs under the drawing that it moves.
+_PROPERTIES = Tabs(("properties", "tune"))
 
 DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
     "design": WorkspaceSpec(
@@ -134,7 +131,7 @@ DEFAULT_WORKSPACES: dict[str, WorkspaceSpec] = {
             # The Surface Inspector sits under the lens editor so its
             # coefficients are always in view while a surface is selected.
             (46, _column((58, "lens"), (42, "inspector"))),
-            (54, _column((64, "viewer"), (36, "properties"))),
+            (54, _column((64, "viewer"), (36, _PROPERTIES))),
         ),
         focus="lens",
     ),
@@ -157,7 +154,7 @@ DEFAULT_WORKSPACE_VARIANTS: dict[str, dict[SizeClass, WorkspaceSpec]] = {
             "Design",
             _row(
                 (66, _column((46, "viewer"), (54, "lens"))),
-                (34, _column((52, "properties"), (48, "inspector"))),
+                (34, _column((52, _PROPERTIES), (48, "inspector"))),
             ),
             focus="lens",
         ),
@@ -167,7 +164,7 @@ DEFAULT_WORKSPACE_VARIANTS: dict[str, dict[SizeClass, WorkspaceSpec]] = {
             _row(
                 (38, "lens"),
                 (40, "viewer"),
-                (22, _column((55, "properties"), (45, "inspector"))),
+                (22, _column((55, _PROPERTIES), (45, "inspector"))),
             ),
             focus="lens",
         ),
@@ -212,25 +209,6 @@ DEFAULT_WORKSPACE_VARIANTS: dict[str, dict[SizeClass, WorkspaceSpec]] = {
         ),
     },
 }
-
-
-def _scroll_wrapped(widget: QWidget) -> QScrollArea:
-    """Return a frameless scroll area that resizes ``widget`` to fill it.
-
-    Args:
-        widget: The panel to embed.
-
-    Returns:
-        The scroll area, named :data:`DOCK_SCROLL_NAME`.
-    """
-    scroll = QScrollArea()
-    scroll.setObjectName(DOCK_SCROLL_NAME)
-    scroll.setFrameShape(QFrame.Shape.NoFrame)
-    scroll.setWidgetResizable(True)
-    scroll.setWidget(widget)
-    # setWidget turns the fill on; the panel keeps the dock background.
-    widget.setAutoFillBackground(False)
-    return scroll
 
 
 def default_window_size(available_width: int, available_height: int) -> tuple[int, int]:
@@ -372,11 +350,13 @@ class PanelManager:
         # Not the panel's show event: Qt also shows the docks of hidden tabs.
         self.requirements_dock.visibilityChanged.connect(service.set_active)
         self.register_dock("requirements", self.requirements_dock)
-        self.register_workspace(
-            "dash",
-            WorkspaceSpec("Dash", Tabs(("dash", "requirements")), focus="dash"),
-        )
+        tabs = Tabs(("dash", "requirements"))
+        self.register_workspace("dash", WorkspaceSpec("Dash", tabs, focus="dash"))
         self.dash_panel.analysisRequested.connect(self.open_dash_analysis)
+        panel = self.tune_panel = create_tune_panel(self)
+        dock = self._create_dock(panel, "TuneDock", "Live Tune", scrollable=True)
+        dock.visibilityChanged.connect(panel.service.set_active)
+        self.register_dock("tune", dock)
 
         self._create_home_panel()
         self._create_tolerancing_panels()
@@ -640,7 +620,7 @@ class PanelManager:
             The configured dock widget.
         """
         if scrollable:
-            widget = _scroll_wrapped(widget)
+            widget = scroll_wrapped(widget)
         if use_custom_title_bar:
             dock = CustomDockWidget(title, self.main_window)
             dock.setWidget(widget)
@@ -798,8 +778,8 @@ class PanelManager:
     def adopt_new_docks(self, state: QByteArray | bytes | bytearray) -> None:
         """Place docks that a restored layout is too old to know."""
         docks = self.dock_registry()
-        pair = docks.get("requirements"), docks.get("dash")
-        tab_if_unknown(self.main_window, state, *pair)
+        for new, partner in (("requirements", "dash"), ("tune", "properties")):
+            tab_if_unknown(self.main_window, state, docks.get(new), docks.get(partner))
 
     def clear_saved_auto_layouts(
         self, workspace: str | None = None, size_class: SizeClass | None = None
@@ -1292,8 +1272,8 @@ class PanelManager:
         self.viewer_panel.update_theme(theme_name)
         self.python_terminal.set_theme(theme_name)
         self.optimization_panel.update_theme(theme_name)
-        self.dash_panel.set_theme(theme_name)
-        self.requirements_panel.set_theme(theme_name)
+        for panel in (self.dash_panel, self.requirements_panel, self.tune_panel):
+            panel.set_theme(theme_name)
         materials = getattr(self, "materials_panel", None)
         if materials is not None:
             materials.set_theme(theme_name)

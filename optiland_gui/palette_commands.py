@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .tune_dock import show_live_tune
 from .widgets.command_palette import PaletteCommand
 
 if TYPE_CHECKING:
@@ -76,6 +77,15 @@ def register_palette_commands(window: MainWindow) -> None:
 
     register_workspace_commands(window)
     _register_tolerancing_commands(window)
+    reg.register(
+        PaletteCommand(
+            "Live Tune",
+            "Drag parameters and watch the lens respond",
+            lambda: show_live_tune(window.panel_manager),
+            keywords=["slider", "tune", "hold"],
+            category="View",
+        )
+    )
 
     # --- Analysis types ---
     if hasattr(window, "panel_manager") and window.panel_manager.analysis_panel:

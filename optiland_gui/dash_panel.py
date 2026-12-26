@@ -249,24 +249,40 @@ class LayoutPlot(_MiniPlot):
 
 
 class SpotPlot(_MiniPlot):
-    """One small spot plot per field, all at a common scale."""
+    """One small spot plot per field, all at a common scale.
+
+    The data are ``{"fields": [...]}`` as ``spot_summary`` returns them. With
+    ``"start"``, the fields of an earlier lens, its spots are drawn behind in
+    the color of muted text.
+    """
 
     MAX_FIELDS = 5
 
+    def _kept(self, fields: list[dict]) -> list[dict]:
+        if len(fields) <= self.MAX_FIELDS:
+            return fields
+        keep = np.unique(np.linspace(0, len(fields) - 1, self.MAX_FIELDS).round())
+        return [fields[int(i)] for i in keep]
+
+    @staticmethod
+    def _dots(painter: QPainter, box: QRectF, field: dict, extent: float) -> None:
+        half = box.width() / 2
+        for x, y in zip(field["x"], field["y"], strict=False):
+            if not np.isfinite(x + y):
+                continue
+            center = box.center() + QPointF(half * x / extent, -half * y / extent)
+            painter.drawEllipse(center, 1.6, 1.6)
+
     def paint(self, painter: QPainter, rect: QRectF) -> None:
-        fields = self.data["fields"]
-        if len(fields) > self.MAX_FIELDS:
-            keep = np.unique(np.linspace(0, len(fields) - 1, self.MAX_FIELDS).round())
-            fields = [fields[int(i)] for i in keep]
-        extent = nice_extent(
-            max(
-                (max(np.abs(f["x"]).max(), np.abs(f["y"]).max()) for f in fields),
-                default=1.0,
-            )
-        )
+        fields = self._kept(self.data["fields"])
+        start = self._kept(self.data.get("start") or [])
+        reach = [np.abs(f[axis]) for f in (*fields, *start) for axis in "xy"]
+        reach = np.concatenate([np.zeros(1), *reach])
+        # A field that lost all rays has no dots, and must not stop the others.
+        extent = nice_extent(reach[np.isfinite(reach)].max() or 1.0)
         gap = 6.0
         cell = (rect.width() - gap * (len(fields) - 1)) / len(fields)
-        side = min(cell, rect.height() - 34)
+        side = min(cell, rect.height() - 44)  # room for three lines of text
         if side <= 8:
             return
         top = rect.top() + 4
@@ -287,26 +303,22 @@ class SpotPlot(_MiniPlot):
                 QPointF(box.right(), box.center().y()),
             )
             painter.setPen(Qt.PenStyle.NoPen)
+            if i < len(start):
+                behind = QColor(self.colors["muted"])
+                behind.setAlphaF(0.55)
+                painter.setBrush(behind)
+                self._dots(painter, box, start[i], extent)
             painter.setBrush(QColor(series[i % len(series)]))
-            half = side / 2
-            for x, y in zip(field["x"], field["y"], strict=False):
-                painter.drawEllipse(
-                    QPointF(
-                        box.center().x() + half * x / extent,
-                        box.center().y() - half * y / extent,
-                    ),
-                    1.6,
-                    1.6,
-                )
+            self._dots(painter, box, field, extent)
             label = (
                 f"{field['field'][1]:g}"
                 if field["field"][0] == 0
                 else (f"{field['field'][0]:g},{field['field'][1]:g}")
             )
             self._text(painter, box.center().x(), box.bottom() + 9, f"H {label}")
-            self._text(
-                painter, box.center().x(), box.bottom() + 21, f"{field['rms']:.1f} µm"
-            )
+            size = field["rms"]
+            size = f"{size:.1f} µm" if math.isfinite(size) else "no rays"
+            self._text(painter, box.center().x(), box.bottom() + 21, size)
         self._text(
             painter,
             rect.center().x(),
