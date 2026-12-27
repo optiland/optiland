@@ -28,6 +28,7 @@ class ConfigurationStrip(QTabBar):
     def __init__(self, service: ConfigurationService) -> None:
         super().__init__()
         self.setObjectName("ConfigurationStrip")
+        self.setProperty("helpKey", "configurations.strip")
         self.setAccessibleName("Open configuration")
         self.setExpanding(False)
         self.setDrawBase(False)

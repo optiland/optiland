@@ -171,6 +171,7 @@ class ZoomButton(QPushButton):
 
     def __init__(self, connector: OptilandConnector) -> None:
         super().__init__("Set up zoom…")
+        self.setProperty("helpKey", "configurations.zoom")
         self._connector = connector
         set_variant(self, "secondary")
         self.clicked.connect(self._open)

@@ -307,6 +307,7 @@ class ConfigurationTable(QTableView):
     def __init__(self, model: ConfigurationTableModel) -> None:
         super().__init__()
         self.setObjectName("ConfigurationTable")
+        self.setProperty("helpKey", "configurations.table")
         self.setAccessibleName("Configurations")
         self.names = ConfigurationHeader(self)
         self.setHorizontalHeader(self.names)

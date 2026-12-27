@@ -344,6 +344,25 @@ _ENTRIES: dict[str, HelpEntry] = {
     "action.configuration_previous": _e(
         "Previous configuration", "Opens the previous configuration in the editor."
     ),
+    "configurations.strip": _e(
+        "Configurations",
+        "Click a name to open that configuration. All draws them stacked and "
+        "changes nothing.",
+    ),
+    "configurations.table": _e(
+        "Configuration table",
+        "One column per configuration. Click a header to open it, double-click "
+        "to rename, right-click for more.",
+    ),
+    "configurations.align": _e(
+        "Align at",
+        "The surface at which the stacked layouts have the same z position.",
+    ),
+    "configurations.zoom": _e(
+        "Set up zoom",
+        "Makes positions in which the checked gaps can differ and be optimized, "
+        "with one focal length goal to set per position.",
+    ),
     "configurations.bounds": _e(
         "Bounds",
         "Limits of a free value in one configuration. An empty field is no limit.",

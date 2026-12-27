@@ -65,6 +65,7 @@ class StackView(QObject):
 
         self.align = QComboBox()
         self.align.setObjectName("stack_alignment")
+        self.align.setProperty("helpKey", "configurations.align")
         self.align.addItem("First surface", ALIGN_FIRST)
         self.align.addItem("Image", ALIGN_IMAGE)
         self.align.setToolTip("Where the stacked layouts have the same z")

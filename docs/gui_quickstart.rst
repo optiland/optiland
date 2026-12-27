@@ -461,6 +461,75 @@ Let's modify a surface and see the update:
 *   The analysis runs automatically for valid systems, or you can click the **Run** button in the toolbar to re-execute it.
 *   The results will be displayed in the Analysis Panel, showing a plot of RMS spot size against field coordinate. If you edit the lens afterward, click the **Out of date · Rerun** chip to refresh.
 
+Lens Configurations
+-------------------
+
+A configuration is one state of the same lens: a zoom position, a scan angle or a
+conjugate. Open the **Configurations** workspace from the navigation rail. The
+editor, the views and the analyses always show one configuration, the open one.
+Its name stands in the strip above the viewer and in the headers of the panels
+that show results.
+
+Making configurations
+~~~~~~~~~~~~~~~~~~~~~
+
+*   **Add configuration** copies the open configuration. Then use **Add
+    parameter** to choose the values that may differ, such as one thickness.
+*   **Set up zoom…** asks for the number of positions and the gaps that move. It
+    makes those gaps differ and free in every position, and adds one focal length
+    goal if the lens has none. Set the target of that goal in each position. The
+    whole setup is one undo step.
+
+Editing the table
+~~~~~~~~~~~~~~~~~
+
+The table has one column per configuration and three groups of rows: parameters,
+goals and results.
+
+*   Click a column header to open that configuration, or press **Ctrl+PgDown**
+    and **Ctrl+PgUp**. Double-click a header to rename it.
+*   Right-click a header for its weight, whether optimization includes it, its
+    position, **Duplicate** and **Delete**.
+*   Click the marker of a value to free or fix it. Right-click a cell for its
+    bounds, and a row label to copy one value to all configurations or to make
+    the value the same everywhere again.
+*   Right-click a goal cell to change its weight or switch it off there.
+*   Copy and paste work on tab-separated cells. A paste that has one value the
+    table cannot take changes nothing.
+
+In the Lens Editor, the Surface Inspector and Live Tune, a small violet mark shows
+a value that differs per configuration. An edit there changes the open
+configuration only. Their context menus have **Vary per configuration** and
+**Same in all configurations**.
+
+Seeing all configurations
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**All**, the last entry of the strip above the viewer, draws the 2D layouts
+stacked with one z scale. It does not change the open configuration.
+
+*   Choose **Align at** in the viewer settings to line up the first surface or
+    the image.
+*   Click a layout to open that configuration.
+*   Dotted lines join neighbouring layouts at the gaps that differ.
+*   With more than six configurations, the open one and its nearest neighbours
+    are shown.
+
+There is no stacked 3D view.
+
+Optimizing and saving
+~~~~~~~~~~~~~~~~~~~~~
+
+An optimization run covers all configurations that are included. In the
+**Optimization** workspace, **Optimize** can limit it to the open one, and
+**Move** can keep shared values as they are. Configurations are saved in the lens
+file. Exports to other formats contain the open configuration only.
+
+Not supported: a temperature or pressure per configuration, goals that compare
+configurations, tolerancing over configurations, import or export of
+configurations from other programs, and glass variables while the lens has more
+than one configuration. A value set by a pickup or a solve cannot differ.
+
 Explore Further
 ---------------
 
