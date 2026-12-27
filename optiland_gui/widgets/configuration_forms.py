@@ -1,4 +1,4 @@
-"""Small popups of the configuration table: bounds, weights and new rows."""
+"""Small popups of the configurations: bounds, weights, new rows and zoom setup."""
 
 from __future__ import annotations
 
@@ -8,6 +8,9 @@ from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -15,16 +18,23 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.configurations.model import Freedom
+from optiland_gui.configurations.zoom import air_gaps, set_up_zoom
+from optiland_gui.utils.variants import set_variant
 
 from .link_popover import LinkPopover
-from .spec_form import FieldError, SpecForm
+from .spec_form import FieldError, FormField, SpecForm
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from optiland_gui.configurations.parameters import ConfigurableParameter
+    from optiland_gui.configurations.zoom import Gap
+    from optiland_gui.optiland_connector import OptilandConnector
 
 _PICKER_SIZE = (320, 380)
+#: More positions than this make a table that nobody can read.
+_MAX_POSITIONS = 50
+_GAP_LIST_HEIGHT = 140
 
 
 class BoundsForm(SpecForm):
@@ -84,6 +94,59 @@ class WeightForm(SpecForm):
         return value
 
 
+class ZoomForm(SpecForm):
+    """Asks for the number of zoom positions and the gaps that move.
+
+    Args:
+        gaps: The air gaps of the lens. A blocked one cannot be chosen.
+    """
+
+    def __init__(self, gaps: Iterable[Gap]) -> None:
+        super().__init__("Set up zoom", "Set up")
+        self.setProperty("helpKey", "configurations.zoom")
+        self._add_edit("positions", "Positions", "", 3)
+        self.gaps = QListWidget()
+        self.gaps.setMaximumHeight(_GAP_LIST_HEIGHT)
+        for gap in gaps:
+            where = "Object distance" if gap.surface == 0 else f"Surface {gap.surface}"
+            item = QListWidgetItem(f"{where}: {gap.value:.6g}", self.gaps)
+            item.setData(Qt.ItemDataRole.UserRole, gap.surface)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            item.setToolTip(gap.reason)
+            if gap.reason:
+                item.setFlags(Qt.ItemFlag.NoItemFlags)
+        self._fields["gaps"] = FormField("Gaps that move", self.gaps, "", self)
+        self.set_compact(True)
+
+    def _place(self) -> None:
+        super()._place()
+        # The list needs the whole width.
+        field = self._fields["gaps"]
+        self._grid.removeWidget(field)
+        self._grid.addWidget(field, 1, 0, 1, 2)
+
+    def build(self) -> tuple[int, list[int]]:
+        """Return the number of positions and the surfaces of the chosen gaps.
+
+        Raises:
+            FieldError: If a field cannot be used.
+        """
+        positions = self._number("positions")
+        if not (positions.is_integer() and 2 <= positions <= _MAX_POSITIONS):
+            raise FieldError(
+                "positions", f"Enter a whole number from 2 to {_MAX_POSITIONS}."
+            )
+        items = (self.gaps.item(i) for i in range(self.gaps.count()))
+        surfaces = [
+            item.data(Qt.ItemDataRole.UserRole)
+            for item in items
+            if item.checkState() == Qt.CheckState.Checked
+        ]
+        if not surfaces:
+            raise FieldError("gaps", "Check at least one gap that moves.")
+        return int(positions), surfaces
+
+
 def open_form(form: SpecForm, parent: QWidget, where: QRect) -> LinkPopover:
     """Show a form beside a cell; it closes when the input is accepted.
 
@@ -97,6 +160,42 @@ def open_form(form: SpecForm, parent: QWidget, where: QRect) -> LinkPopover:
     form.submitted.connect(lambda _value: popover.close())
     popover.open_at(where)
     return popover
+
+
+class ZoomButton(QPushButton):
+    """Opens the zoom form beside itself and sets up the zoom.
+
+    Args:
+        connector: The connector of the application.
+    """
+
+    def __init__(self, connector: OptilandConnector) -> None:
+        super().__init__("Set up zoom…")
+        self._connector = connector
+        set_variant(self, "secondary")
+        self.clicked.connect(self._open)
+        connector.configurations.blockerChanged.connect(self._follow_blocker)
+        self._follow_blocker()
+
+    def _follow_blocker(self) -> None:
+        reason = self._connector.configurations.blocker
+        self.setEnabled(not reason)
+        self.setToolTip(reason)
+
+    def _open(self) -> None:
+        connector = self._connector
+        service, optic = connector.configurations, connector.get_optic()
+        token = connector.document_state.edit_token
+        form = ZoomForm(air_gaps(optic))
+
+        def submit(answer: tuple[int, list[int]]) -> None:
+            if connector.document_state.edit_token != token:  # the gaps may differ
+                service.refuse("Zoom not set up", "The lens has changed.")
+                return
+            set_up_zoom(service, optic, connector.optimization_service, *answer)
+
+        form.submitted.connect(submit)
+        open_form(form, self, QRect(self.mapToGlobal(QPoint()), self.size()))
 
 
 class ParameterPicker(QFrame):

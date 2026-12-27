@@ -16,6 +16,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
@@ -33,6 +34,7 @@ from .widgets.configuration_forms import (
     BoundsForm,
     ParameterPicker,
     WeightForm,
+    ZoomButton,
     open_form,
 )
 from .widgets.configuration_model import ConfigurationTableModel
@@ -115,11 +117,16 @@ class ConfigurationsPanel(QWidget):
         self.first_button = QPushButton("Add configuration")
         set_variant(self.first_button, "primary")
         self.first_button.clicked.connect(self.commands["configuration_add"].trigger)
+        self.zoom_button = ZoomButton(self._connector)
         column = QVBoxLayout(empty)
         column.addStretch(1)
         column.addWidget(purpose)
         column.addSpacing(8)
-        column.addWidget(self.first_button, 0, Qt.AlignmentFlag.AlignCenter)
+        buttons = QHBoxLayout()
+        buttons.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        buttons.addWidget(self.first_button)
+        buttons.addWidget(self.zoom_button)
+        column.addLayout(buttons)
         column.addStretch(1)
 
         content = QWidget()
