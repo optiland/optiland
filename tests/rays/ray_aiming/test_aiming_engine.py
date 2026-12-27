@@ -252,6 +252,24 @@ def test_unreachable_field_is_nan_and_hides_no_other(set_test_backend):
     assert (result.status == RayStatus.SOLVED).tolist() == [True, True, False, False]
 
 
+@pytest.mark.parametrize("bad", [(np.nan, 0.55), (1.0, np.nan), (np.inf, 0.55)])
+@pytest.mark.parametrize("warm", [False, True])
+def test_field_that_is_not_a_number(set_test_backend, warm, bad):
+    """It is lost, whether or not there are maps, and the other field is not."""
+    engine = AimingEngine(CookeTriplet())
+    if warm:
+        _aim(engine, (0.0, 1.0), np.zeros((2, 1)))
+    Hy, wavelength = bad
+    result, launch = _aim(
+        engine,
+        ([0.0, 0.0], [1.0, Hy]),
+        np.array([[0.5, 0.5], [0.0, 0.0]]),
+        be.array(np.array([0.55, wavelength])),
+    )
+    assert result.status.tolist() == [RayStatus.SOLVED, RayStatus.NOT_CONVERGED]
+    assert np.isnan(launch).all(axis=0).tolist() == [False, True]
+
+
 def _single_precision():
     be.set_backend("torch")
     be.set_device("cpu")

@@ -303,8 +303,13 @@ class AimingEngine:
                 helpers.start()
                 solve_from_neighbours(helpers, solve_from_chief(helpers))
             blocked = solve_from_neighbours(rays, blocked, helpers)
-        # Without a chief ray: something on the way to the field stopped it.
-        blocked |= (np.isnan(rays.maps["chief"][:, 0]) & (reach < 1.0))[rays.group]
+        # Without a chief ray: something on the way to the field stopped it, unless
+        # the field is not even a number.
+        maps = rays.maps
+        no_chief = np.isnan(maps["chief"][:, 0]) & np.isfinite(maps["field"]).all(
+            axis=1
+        )
+        blocked |= (no_chief & (reach < 1.0))[rays.group]
         status = np.where(blocked, RayStatus.UNREACHABLE, RayStatus.NOT_CONVERGED)
         return np.where(rays.solved, RayStatus.SOLVED, status)
 
