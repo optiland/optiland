@@ -1154,16 +1154,11 @@ class LensEditor(QWidget):
         # Finite-conjugate systems need the object distance, medium
         # (immersion) and shape. The object's semi-diameter stays locked:
         # ObjectSurface does not serialize an aperture, so one set here
-        # would be lost on save and break background layout snapshots.
+        # would be lost on save and break background layout snapshots. The
+        # image radius and conic stay editable, for a curved image surface.
         is_image = row == num_surfaces - 1
         is_object_semi_diameter = row == 0 and header == "Semi-Diameter"
-        is_non_editable_header = header in [
-            "Radius",
-            "Thickness",
-            "Material",
-            "Conic",
-            "Semi-Diameter",
-        ]
+        is_non_editable_header = header in ["Thickness", "Material", "Semi-Diameter"]
         return not ((is_image and is_non_editable_header) or is_object_semi_diameter)
 
     def _attach_gauge(self, item, row, col_idx):
