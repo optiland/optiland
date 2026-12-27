@@ -1476,7 +1476,7 @@ def _central_difference_check(build, metric, aiming, p0, h):
     assert_allclose(autograd, fd, rtol=1e-5, atol=1e-9)
 
 
-@pytest.mark.parametrize("aiming", ["paraxial", "iterative"])
+@pytest.mark.parametrize("aiming", ["paraxial", "iterative", "robust"])
 @pytest.mark.parametrize("field_type", ["angle", "object_height"])
 def test_finite_object_distance_gradient(set_test_backend, aiming, field_type):
     """The object point and the pupil-center launch must keep the object
