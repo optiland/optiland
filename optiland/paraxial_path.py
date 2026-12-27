@@ -263,8 +263,9 @@ def require_nonsingular_tangent_angles(
                 "of an odd multiple of 90 degrees, where its tangent is "
                 "numerically singular (floating-point tan returns a huge "
                 "finite number instead of failing). Use a field angle away "
-                "from the pole; nonsingular wide angles such as 89, 91, 95 "
-                "or 105 degrees remain supported."
+                "from the pole, for example 89.999 or 90.001 instead of 90; "
+                "nonsingular wide angles such as 89, 91, 95 or 105 degrees "
+                "remain supported."
             )
 
 

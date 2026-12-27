@@ -255,10 +255,10 @@ Explicitly unsupported (rejected, not approximated)
   entry frame only for ``+z`` entry. A ``+z``-entered system folded
   downstream of the object keeps ``object_height`` support (subject to the
   usual scalar-domain diagnostics for any first-order quantity involved);
-- ambiguous two-dimensional angle fields at or beyond 90 degrees total
-  (``AMBIGUOUS_WIDE_ANGLE_FIELD``): the component-angle representation does
-  not uniquely define a 3-D direction there. One-dimensional wide-angle
-  fields keep working;
+- ambiguous two-dimensional angle fields with ``|fx| + |fy|`` at or above
+  180 degrees (``AMBIGUOUS_WIDE_ANGLE_FIELD``): different fields share one
+  direction there. One-dimensional wide-angle fields keep working. See
+  :ref:`two-dimensional-angle-fields`;
 - component field angles at an odd multiple of 90 degrees
   (``SINGULAR_ANGLE_TANGENT``): floating-point ``tan`` returns a huge
   finite number at the pole instead of failing, so every tangent
@@ -267,6 +267,42 @@ Explicitly unsupported (rejected, not approximated)
   precision-derived width (:math:`90\sqrt{\varepsilon}` degrees: ~1.3e-6
   in float64, ~0.031 in float32) of the pole. Nonsingular wide angles
   such as 89, 91, 95 or 105 degrees remain supported.
+
+.. _two-dimensional-angle-fields:
+
+Two-dimensional angle fields
+----------------------------
+
+For an object at infinity, a field with component angles ``(fx, fy)`` in
+degrees travels along the normalized direction
+
+.. math::
+
+   (L, M, N) \propto
+   (\operatorname{sgn} f_x\,|\tan f_x|,\;
+   \operatorname{sgn} f_y\,|\tan f_y|,\; s),
+
+with :math:`s = -1` if :math:`|f_x| > 90` or :math:`|f_y| > 90`, and
+:math:`s = +1` otherwise. Every field with ``|fx| + |fy| < 180`` has its own
+direction. A component of exactly 90 degrees raises
+``SINGULAR_ANGLE_TANGENT``; use 89.999 or 90.001.
+
+The components are not polar angles, so the angle between the field direction
+and the axis is not :math:`\sqrt{f_x^2 + f_y^2}`:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``(fx, fy)``
+     - angle from the axis
+   * - (30, 40)
+     - 45.5
+   * - (80, 80)
+     - 82.9
+   * - (100, 30)
+     - 99.9
+   * - (100, 0)
+     - 100
 
 z-bound geometry mutations (rejected before any state changes)
 ---------------------------------------------------------------
