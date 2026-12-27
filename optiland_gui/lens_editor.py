@@ -65,6 +65,7 @@ from optiland_gui.theme.engine import current_theme
 from optiland_gui.theme.icons import icon
 
 from .config import DEFAULT_TAB_POSITION
+from .configuration_marks import LensVariesCells
 from .editor_hover_presentation import EditorHoverPresentation
 from .lens_links import LensLinkCells
 from .services.surface_parameters import (
@@ -584,6 +585,7 @@ class _AccentFocusDelegate(QStyledItemDelegate):
         if link is not None:
             paint_link_marker(painter, option, link, cell)
         self._paint_heat(painter, option, index)
+        self.editor.varies.paint(painter, option.rect, index.row(), index.column())
 
         if option.state & QStyle.State_HasFocus:
             painter.save()
@@ -629,6 +631,7 @@ class _AccentFocusDelegate(QStyledItemDelegate):
         if event.type() == QEvent.Type.ToolTip and index.isValid():
             row, column = index.row(), index.column()
             parts = [self.editor.links.tooltip(row, column)]
+            parts.append(self.editor.varies.tooltip(row, column))
             heat = self.editor.row_heat(row)
             if heat is not None and self.editor.cell_is_toleranced(heat, column):
                 parts.append(heat.tooltip())
@@ -683,6 +686,7 @@ class LensEditor(QWidget):
         self.free_tracker.changed.connect(self._on_live_values_changed)
         self._init_ui()
         self.links = LensLinkCells(self)
+        self.varies = LensVariesCells(self)
         self.hover_presentation = EditorHoverPresentation(self)
         self.setup_table()
         self.load_data()
@@ -1606,6 +1610,7 @@ class LensEditor(QWidget):
             linked = self.links.add_actions(menu, surface_index, ui_col)
             if not linked:
                 self._add_free_action(menu, surface_index, ui_col)
+            self.varies.add_actions(menu, surface_index, ui_col)
             suggested_type = self._suggested_variable_type(ui_col)
             add_var_action = menu.addAction(
                 "Add as Optimization Variable...  Ctrl+Shift+V"
