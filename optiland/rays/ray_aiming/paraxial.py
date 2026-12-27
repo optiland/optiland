@@ -14,10 +14,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland.aperture import ObjectNAAperture
 from optiland.fields.field_types import AngleField
-from optiland.paraxial_path import (
-    UnsupportedParaxialGeometryError,
-    paraxial_seed_scope,
-)
+from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.registry import register_aimer
 
@@ -83,6 +80,27 @@ def _unit_directions(
         M = be.where(behind, -M, M)
         N = be.where(behind, -N, N)
     return L, M, N
+
+
+def _entry_to_global(
+    a: BEArray,
+    b: BEArray,
+    c: BEArray,
+    axes: tuple[Sequence[ScalarOrArray], ...],
+) -> tuple[BEArray, ...]:
+    """Return the global components of ``a * u + b * v + c * d0``.
+
+    Args:
+        a: The components along u.
+        b: The components along v.
+        c: The components along d0.
+        axes: The axes (u, v, d0) of the entry frame, three components each.
+
+    Returns:
+        The global x, y and z components.
+    """
+    u0, v0, d0 = axes
+    return tuple(a * u0[i] + b * v0[i] + c * d0[i] for i in range(3))
 
 
 @register_aimer("paraxial")
@@ -158,36 +176,10 @@ class ParaxialRayAimer(BaseRayAimer):
         frame = None
         if self.optic.obj_space_telecentric:
             self._check_telecentric_compatibility()
-            # The telecentric launches below use global +z as their axis
-            # and global x/y for pupil offsets; this construction is only
-            # valid while the beam enters along +z. Reject other entries
-            # rather than silently constructing invalid targets.
-            path = self.optic.surfaces.build_paraxial_path()
-            if not path.entry_is_positive_z:
-                raise UnsupportedParaxialGeometryError(
-                    "Object-space telecentric ray aiming is only supported "
-                    "for systems entered along global +z; this system's "
-                    "entry direction is off that axis. A local-coordinate "
-                    "telecentric construction is not yet implemented. Real "
-                    "ray tracing remains available."
-                )
+            axes = self._telecentric_axes()
             if isinstance(self.optic.aperture, ObjectNAAperture):
-                # Share the aperture's NA = n*sin(theta) conversion, reference
-                # wavelength and validation with its EPD calculation.
-                sine = self.optic.aperture.object_space_sine(self.optic)
-                # Work directly with directions to avoid a target at 1/sine.
-                # Normalization retains the existing slope-based pupil sampling.
-                L = Px * sine
-                M = Py * sine
-                N = be.ones_like(Px) * be.sqrt(1 - sine**2)
-                norm = be.sqrt(L**2 + M**2 + N**2)
-                return x0, y0, z0, L / norm, M / norm, N / norm
-
-            sin = self.optic.aperture.value
-            z = be.sqrt(1 - sin**2) / sin + z0
-            z1 = be.full_like(Px, z)
-            x1 = Px + x0
-            y1 = Py + y0
+                return x0, y0, z0, *self._na_cone_directions(Px, Py, axes)
+            x1, y1, z1 = self._telecentric_aim_points((x0, y0, z0), Px, Py, axes)
         else:
             EPD = self.optic.paraxial.EPD()
             frame = self.optic.surfaces._entry_frame()
@@ -248,6 +240,75 @@ class ParaxialRayAimer(BaseRayAimer):
         ):
             directions = tuple(-component for component in directions)
         return x0, y0, z0, *directions
+
+    def _telecentric_axes(self) -> tuple[Sequence[ScalarOrArray], ...] | None:
+        """Return the axes (u, v, d0) of the telecentric launch cones.
+
+        The cone axis is the entry direction d0, and the pupil offsets lie on the
+        transverse basis (u, v).
+
+        Returns:
+            The axes, or None for entry along +z. They are then the global axes,
+            and the launches skip the change of basis.
+        """
+        path = self.optic.surfaces.build_paraxial_path()
+        if path.entry_is_positive_z:
+            return None
+        return path.entry_u, path.entry_v, path.entry_direction
+
+    def _na_cone_directions(
+        self,
+        Px: BEArray,
+        Py: BEArray,
+        axes: tuple[Sequence[ScalarOrArray], ...] | None,
+    ) -> tuple[BEArray, ...]:
+        """Return the telecentric launch directions for an object-space NA.
+
+        Args:
+            Px: Normalized x pupil coordinates.
+            Py: Normalized y pupil coordinates.
+            axes: The axes from :meth:`_telecentric_axes`.
+
+        Returns:
+            The direction cosines L, M and N.
+        """
+        # Share the aperture's NA = n*sin(theta) conversion, reference
+        # wavelength and validation with its EPD calculation.
+        sine = self.optic.aperture.object_space_sine(self.optic)
+        # Work directly with directions to avoid a target at 1/sine.
+        # Normalization retains the existing slope-based pupil sampling.
+        L = Px * sine
+        M = Py * sine
+        N = be.ones_like(Px) * be.sqrt(1 - sine**2)
+        norm = be.sqrt(L**2 + M**2 + N**2)
+        L, M, N = L / norm, M / norm, N / norm
+        return (L, M, N) if axes is None else _entry_to_global(L, M, N, axes)
+
+    def _telecentric_aim_points(
+        self,
+        origins: tuple[BEArray, BEArray, BEArray],
+        Px: BEArray,
+        Py: BEArray,
+        axes: tuple[Sequence[ScalarOrArray], ...] | None,
+    ) -> tuple[BEArray, ...]:
+        """Return telecentric aim points when the aperture value is a launch sine.
+
+        Args:
+            origins: The x, y and z coordinates of the ray origins.
+            Px: Normalized x pupil coordinates.
+            Py: Normalized y pupil coordinates.
+            axes: The axes from :meth:`_telecentric_axes`.
+
+        Returns:
+            The x, y and z coordinates of the aim points.
+        """
+        x0, y0, z0 = origins
+        sin = self.optic.aperture.value
+        distance = be.sqrt(1 - sin**2) / sin
+        if axes is None:
+            return Px + x0, Py + y0, be.full_like(Px, distance + z0)
+        dx, dy, dz = _entry_to_global(Px, Py, distance, axes)
+        return x0 + dx, y0 + dy, z0 + dz
 
     def _starts_past_pupil(
         self,
