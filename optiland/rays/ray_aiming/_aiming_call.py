@@ -13,9 +13,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
+from optiland.rays.ray_aiming.parameterization import LaunchParameterization
 
 if TYPE_CHECKING:
-    from optiland.rays.ray_aiming.parameterization import LaunchParameterization
+    from optiland.optic import Optic
     from optiland.rays.ray_aiming.robust import RobustFieldReport
 
 
@@ -51,6 +53,17 @@ class AimingStop:
     is_inf: bool
     radius: float
     param: LaunchParameterization
+
+    @classmethod
+    def for_optic(cls, optic: Optic) -> AimingStop:
+        """The aperture stop of a system in its present state."""
+        is_inf = getattr(optic.object_surface, "is_infinite", False)
+        return cls(
+            stop_idx=optic.surfaces.stop_index,
+            is_inf=is_inf,
+            radius=get_stop_radius_strategy(optic, "robust").calculate_stop_radius(),
+            param=LaunchParameterization.for_optic(optic, bool(is_inf)),
+        )
 
 
 def _one_per_ray(values: Any, n: int) -> Any:

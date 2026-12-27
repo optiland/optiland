@@ -28,7 +28,6 @@ from optiland.backend._torch import loaded_torch
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop, FieldGroup
 from optiland.rays.ray_aiming.base import BaseRayAimer
-from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.rays.ray_aiming.parameterization import (
     LaunchParameterization,
@@ -434,11 +433,7 @@ class RobustRayAimer(BaseRayAimer):
 
     def _stop(self) -> AimingStop:
         """The aperture stop of the system in its present state."""
-        stop_idx = self.optic.surfaces.stop_index
-        is_inf = getattr(self.optic.object_surface, "is_infinite", False)
-        radius = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
-        param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-        return AimingStop(stop_idx, is_inf, radius, param)
+        return AimingStop.for_optic(self.optic)
 
     def _field_map(
         self, call: AimingCall, group: FieldGroup, stop: AimingStop
