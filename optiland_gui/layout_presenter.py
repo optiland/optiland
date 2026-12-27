@@ -102,7 +102,10 @@ def _add_2d_polygon(viewer, item, theme):
         edgecolor=theme.get("axes.edgecolor", "gray"),
         linewidth=item["linewidth"],
     )
-    viewer.ax.add_patch(patch)
+    # ``add_patch`` finds the limits edge by edge in Python, which took most of
+    # the time of a drawing. The corners of a polygon give the same limits.
+    viewer.ax.add_artist(patch)
+    viewer.ax.update_datalim(patch.get_xy())
     return patch
 
 

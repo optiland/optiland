@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from matplotlib.figure import Figure
+from matplotlib.patches import Polygon
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox
@@ -17,6 +19,7 @@ from optiland_gui.configuration_stack import (
     shown_ids,
 )
 from optiland_gui.widgets.configuration_strip import ConfigurationStrip
+from tests.utils import assert_allclose
 from tests.gui.test_calculation_jobs import wait_for
 from tests.gui.test_configurations_dock import window  # noqa: F401
 
@@ -441,3 +444,21 @@ def test_the_names_take_the_place_of_the_y_axis(stack):
     stack.click_tab(0)
     stack.wait()
     assert y_numbers() and stack.viewer.ax.get_ylabel()
+
+
+def test_the_lens_bodies_set_the_same_limits_as_patches(stack):
+    stack.show_all()
+    axes = stack.viewer.ax
+    bodies = [p for p in axes.patches if isinstance(p, Polygon)]
+    assert len(bodies) == 9  # three lenses in each of three layouts
+    reference = Figure().add_subplot()
+    ours = Figure().add_subplot()
+    for body in bodies:
+        reference.add_patch(Polygon(body.get_xy(), closed=True))
+        ours.update_datalim(body.get_xy())
+    assert_allclose(ours.dataLim.get_points(), reference.dataLim.get_points())
+    z0, y0 = axes.dataLim.get_points()[0]
+    z1, y1 = axes.dataLim.get_points()[1]
+    for body in bodies:
+        z, y = body.get_xy().T
+        assert z0 <= z.min() and z.max() <= z1 and y0 <= y.min() and y.max() <= y1

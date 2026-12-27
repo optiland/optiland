@@ -1239,7 +1239,8 @@ QCheckBox:focus {
     border-color: ${accent-hover};
 }
 
-QCheckBox::indicator {
+QCheckBox::indicator,
+QFrame#LinkPopover QListWidget::indicator {
     width: 18px;
     height: 18px;
     border: 1px solid ${text-muted};
@@ -1251,11 +1252,13 @@ QCheckBox::indicator:unchecked {
     image: none;
 }
 
-QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate {
+QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate,
+QFrame#LinkPopover QListWidget::indicator:checked {
     background-color: ${accent-solid};
 }
 
-QCheckBox::indicator:checked {
+QCheckBox::indicator:checked,
+QFrame#LinkPopover QListWidget::indicator:checked {
     image: url(:/icons/checkbox-tick.svg);
 }
 
@@ -2653,6 +2656,19 @@ QFrame#LinkPopover QLineEdit:focus {
 QFrame#LinkPopover QCheckBox {
     background-color: transparent;
     color: ${text-primary};
+}
+
+/* Without this the list is white in the dark theme. */
+QFrame#LinkPopover QListWidget {
+    color: ${text-primary};
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-md};
+}
+
+QFrame#LinkPopover QListWidget::indicator {
+    width: 14px;
+    height: 14px;
 }
 
 QLabel#LinkPreview {

@@ -477,8 +477,8 @@ Making configurations
     parameter** to choose the values that may differ, such as one thickness.
 *   **Set up zoom…** asks for the number of positions and the gaps that move. It
     makes those gaps differ and free in every position, and adds one focal length
-    goal if the lens has none. Set the target of that goal in each position. The
-    whole setup is one undo step.
+    goal if the lens has none, listed as **Back focal length** (the operand
+    ``f2``). Set its target in each position. The whole setup is one undo step.
 
 Editing the table
 ~~~~~~~~~~~~~~~~~
