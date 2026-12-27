@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
 )
 
 from .analysis_panel import AnalysisPanel
+from .configurations_dock import create_configurations_panel
 from .dash_panel import DashPanel
-from .dock_adoption import scroll_wrapped, show_tab_bars, tab_if_unknown
+from .dock_adoption import NEWER_DOCKS, scroll_wrapped, show_tab_bars, tab_if_unknown
 from .lens_editor import LensEditor
 from .optimization_panel import OptimizationPanel
 from .requirements_panel import RequirementsPanel
@@ -211,6 +212,18 @@ DEFAULT_WORKSPACE_VARIANTS: dict[str, dict[SizeClass, WorkspaceSpec]] = {
 }
 
 
+_CONFIGURATIONS = Tabs(("configurations", "lens"))
+#: The table below the viewer, or beside it if there is room.
+_CONFIGURATION_VARIANTS: dict[SizeClass, WorkspaceSpec] = {
+    size: WorkspaceSpec("Configurations", layout, focus="configurations")
+    for size, layout in (
+        ("compact", _column((46, "viewer"), (54, _CONFIGURATIONS))),
+        ("regular", _column((55, "viewer"), (45, _CONFIGURATIONS))),
+        ("wide", _row((55, "viewer"), (45, _CONFIGURATIONS))),
+    )
+}
+
+
 def default_window_size(available_width: int, available_height: int) -> tuple[int, int]:
     """Return an initial window size that scales with the screen.
 
@@ -358,6 +371,7 @@ class PanelManager:
         dock.visibilityChanged.connect(panel.service.set_active)
         self.register_dock("tune", dock)
 
+        create_configurations_panel(self, self._create_dock, _CONFIGURATION_VARIANTS)
         self._create_home_panel()
         self._create_tolerancing_panels()
         self._create_materials_panels()
@@ -777,9 +791,9 @@ class PanelManager:
 
     def adopt_new_docks(self, state: QByteArray | bytes | bytearray) -> None:
         """Place docks that a restored layout is too old to know."""
-        docks = self.dock_registry()
-        for new, partner in (("requirements", "dash"), ("tune", "properties")):
-            tab_if_unknown(self.main_window, state, docks.get(new), docks.get(partner))
+        window, docks = self.main_window, self.dock_registry()
+        for new, (partner, hide) in NEWER_DOCKS.items():
+            tab_if_unknown(window, state, docks.get(new), docks.get(partner), hide)
 
     def clear_saved_auto_layouts(
         self, workspace: str | None = None, size_class: SizeClass | None = None

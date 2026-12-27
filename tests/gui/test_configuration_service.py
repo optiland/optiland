@@ -12,6 +12,7 @@ from optiland.samples.objectives import CookeTriplet
 from optiland_gui.configurations import goals
 from optiland_gui.configurations.model import Freedom, ParameterKey
 from optiland_gui.services.history_service import same_state
+from optiland_gui.services.tune_service import TuneService
 from tests.gui.configurations_bench import (
     APERTURE,
     GAP2,
@@ -393,3 +394,26 @@ def test_rows_follow_their_surfaces_and_undo_brings_them_back(bench):
     assert bench.service.activate(mid) and bench.service.activate(wide)
     bench.document.undo()
     assert same_state(bench.everything(), before)
+
+
+def test_live_tune_changes_only_the_open_configuration(bench):
+    """A tuned row value belongs to the active column, also after a switch."""
+    ids = bench.add_two(GAP2)
+    before = bench.value(GAP2)
+    tune = TuneService(bench.connector)
+    tune.set_active(True)
+    try:
+        tune.set_hold_focus(False)
+        assert tune.add(2, "thickness")
+        tune.set_value(0, before + 0.5)
+        assert [bench.value(GAP2, i) for i in ids] == [before] * 3, "only a preview"
+        assert tune.commit()
+        changed = bench.value(GAP2)
+        assert changed == pytest.approx(before + 0.5)
+        assert [bench.value(GAP2, i) for i in ids[1:]] == [before] * 2
+        assert bench.service.activate(ids[1])
+        assert tune.knobs[0].value == pytest.approx(before)
+        assert bench.service.activate(ids[0])
+        assert bench.value(GAP2) == changed
+    finally:
+        tune.set_active(False)

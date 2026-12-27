@@ -57,6 +57,8 @@ class ConfigurationService(QObject):
     Attributes:
         cells: Edits the rows, the values and the goals of the table.
         scope: What the next optimization run covers.
+        last_switch: The edit tokens of the document before and after the last
+            switch. No result of any configuration changes between these two.
     """
 
     #: The table changed. The values of the active configuration are in the lens
@@ -80,6 +82,7 @@ class ConfigurationService(QObject):
         self._history = history
         self._notify = notify
         self._warned_many = False
+        self.last_switch: tuple[object, object] | None = None
         self._section = ConfigurationSection(self.changed.emit)
         self.cells = CellEdits(self, document, optimization)
         self.scope = ConfigurationScope(self, document, optimization)
@@ -159,9 +162,12 @@ class ConfigurationService(QObject):
         if switched is None:
             return False
         table, variables = switched
+        state = self._document.state
+        before = state.edit_token
         with self._document.transaction():
             self._install(table, variables=variables)
             self._document.notify_change("optical")
+            self.last_switch = (before, state.edit_token)
         self.changed.emit()
         return True
 

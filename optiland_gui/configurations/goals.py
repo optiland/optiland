@@ -35,14 +35,22 @@ def resolve(goal: dict, configuration: Configuration) -> dict | None:
         A plain goal whose weight includes that of the configuration, or None
         if the goal is off there.
     """
-    plain = _merge(goal, configuration.id)
+    plain = goal_in(goal, configuration.id)
     if plain is not None:
         plain["weight"] = plain.get("weight", 1.0) * configuration.weight
     return plain
 
 
-def _merge(goal: dict, configuration_id: str) -> dict | None:
-    """Return the goal with one override applied, None if it is off."""
+def goal_in(goal: dict, configuration_id: str) -> dict | None:
+    """Return the goal as one configuration sees it, without its weight.
+
+    Args:
+        goal: The goal, with or without overrides.
+        configuration_id: The configuration.
+
+    Returns:
+        A plain goal, or None if it is off there.
+    """
     plain = {key: value for key, value in goal.items() if key != KEY}
     override = dict(goal.get(KEY, {}).get(configuration_id, {}))
     if not override.pop("enabled", True):
@@ -109,5 +117,5 @@ def collapse(goals: list[dict], configuration_id: str) -> list[dict]:
 
     Goals that are off in that configuration are left out.
     """
-    merged = (_merge(goal, configuration_id) for goal in goals)
+    merged = (goal_in(goal, configuration_id) for goal in goals)
     return [goal for goal in merged if goal is not None]
