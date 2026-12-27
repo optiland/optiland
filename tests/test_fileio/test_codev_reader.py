@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
+
 import pytest
 
 import optiland.backend as be
@@ -356,6 +358,32 @@ class TestCodeVDataParser:
         with pytest.warns(UserWarning, match="Private glass catalog"):
             model = parser.parse()
 
+    def test_private_glass_row_is_read(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 550 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 550 480\n"
+            "  'OPT1' 1.617524221 1.622608561 1.628151197\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        assert model.private_glasses["OPT1"] == pytest.approx(
+            [1.617524221, 1.622608561, 1.628151197]
+        )
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, AbbeMaterial)
+        assert material.n(0.55) == pytest.approx(1.622608561, abs=1e-4)
+
 
 # ---------------------------------------------------------------------------
 # CodeVToOpticConverter
@@ -454,9 +482,7 @@ class TestCodeVToOpticConverter:
             converter._configure_aperture()
 
     def test_aperture_na_raises(self):
-        converter = CodeVToOpticConverter(
-            {"surfaces": {}, "aperture": {"NA": 0.1}}
-        )
+        converter = CodeVToOpticConverter({"surfaces": {}, "aperture": {"NA": 0.1}})
         converter.optic = Optic()
         with pytest.raises(NotImplementedError, match="image-space numerical aperture"):
             converter._configure_aperture()
@@ -537,3 +563,23 @@ class TestLoadCodeVFile:
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_codev_file("nonexistent.seq")
+
+
+def test_round_trip_keeps_private_glass(tmp_path):
+    """A glass the writer can only express privately survives a round trip."""
+    from optiland.fileio import save_codev_file
+    from optiland.samples.objectives import CookeTriplet
+
+    optic = CookeTriplet()
+    path = tmp_path / "cooke.seq"
+    with pytest.warns(UserWarning):
+        save_codev_file(optic, str(path))
+    with pytest.warns(UserWarning, match="Private glass catalog"):
+        loaded = load_codev_file(str(path))
+
+    for index in (1, 5):
+        expected = float(np.atleast_1d(optic.surfaces[index].material_post.n(0.55))[0])
+        actual = float(np.atleast_1d(loaded.surfaces[index].material_post.n(0.55))[0])
+        assert actual == pytest.approx(expected, abs=1e-4)
+
+    assert loaded.paraxial.f2() == pytest.approx(optic.paraxial.f2(), rel=1e-4)
