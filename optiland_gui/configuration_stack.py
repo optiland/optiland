@@ -160,6 +160,10 @@ class StackView(QObject):
         self._mark_active()
         self._join_layouts(tokens["text-muted"])
         axes.set_title("\n".join(self._title_lines(data)))
+        # A y position in the stack means nothing, and its numbers would run
+        # into the names.
+        axes.set_ylabel("")
+        axes.tick_params(axis="y", left=False, labelleft=False)
         if not viewer.scene.user_changed_view:
             self._fit(z0, z1)
 

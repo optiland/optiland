@@ -427,3 +427,17 @@ def test_a_resize_refits_the_names_without_drawing_the_stack_again(stack, monkey
     stack.qapp.processEvents()
     assert axes.get_xlim()[0] < left  # the names need more room, in mm
     assert not drawn
+
+
+def test_the_names_take_the_place_of_the_y_axis(stack):
+    def y_numbers():
+        stack.viewer.canvas.draw()
+        axis = stack.viewer.ax.yaxis
+        return [t.get_text() for t in axis.get_ticklabels() if t.get_visible()]
+
+    assert y_numbers() and stack.viewer.ax.get_ylabel()
+    stack.show_all()
+    assert not y_numbers() and not stack.viewer.ax.get_ylabel()
+    stack.click_tab(0)
+    stack.wait()
+    assert y_numbers() and stack.viewer.ax.get_ylabel()

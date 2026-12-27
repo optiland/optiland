@@ -153,6 +153,8 @@ def _decorate_2d_axes(viewer, data):
     viewer.ax.set_title(f"{data['name']}" if data.get("name") else "")
     viewer.ax.set_xlabel("Z-axis (mm)")
     viewer.ax.set_ylabel("Y-axis (mm)")
+    # "All" hides these, and ``clear`` keeps that.
+    viewer.ax.tick_params(axis="y", left=True, labelleft=True)
     viewer.ax.grid(True, linestyle="--", alpha=0.7)
     viewer.ax.autoscale_view()
 
