@@ -20,7 +20,12 @@ from optiland.raytrace import _resume
 from optiland.raytrace.base import BaseRayTracer
 from optiland.raytrace.partial_trace import partial_trace_start
 from optiland.raytrace.snapshot import TraceSnapshot, capture_rays
-from optiland.surfaces._trace_paths import RESUMED_TRACE, trace_along
+from optiland.surfaces._trace_paths import (
+    RESUMED_TRACE,
+    capture_records,
+    restore_records,
+    trace_along,
+)
 from optiland.surfaces._trace_plan import FinalPropagation
 
 if TYPE_CHECKING:
@@ -348,6 +353,24 @@ class RealRayTracer(BaseRayTracer):
             final.finish(rays)
 
         return rays
+
+    def _trace_range(self, rays: RealRays, start: int, stop: int) -> None:
+        """Trace through surfaces ``start`` to ``stop`` and keep all records.
+
+        Private, for ray aiming. The surfaces keep the records of the last
+        regular trace, also if this trace raises an error.
+
+        Args:
+            rays: The rays to trace. They are changed in place.
+            start: The index of the first surface.
+            stop: The index of the last surface, which is included.
+        """
+        surfaces = self.optic.surfaces[start : stop + 1]
+        records = capture_records(surfaces)
+        try:
+            trace_along(RESUMED_TRACE, surfaces, rays, False, None)
+        finally:
+            restore_records(surfaces, records)
 
     def _validate_normalized_coordinates(self, x, y, coord_type="field"):
         """Validate that normalized coordinates are within the range (-1, 1).

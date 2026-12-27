@@ -15,6 +15,8 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
+from optiland_gui.configurations.active import active_goals
+
 from .job_records import OpticSnapshot
 from .materials_model import PreviewRequest, PreviewResult
 
@@ -143,7 +145,7 @@ class MaterialPreviews(QObject):
             return
         try:
             snapshot = OpticSnapshot.capture(optic)
-            operands = self.connector.get_optimization_operands()
+            operands = active_goals(self.connector)
             metadata = (
                 self.connector.optimization_service.OPERAND_METADATA if operands else {}
             )

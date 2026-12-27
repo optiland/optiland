@@ -282,7 +282,9 @@ class Document(QObject):
         try:
             settle(self.optic)
         except LinkError as error:
-            if category == "replacement" or not can_settle(before):
+            if category == "replacement" or not can_settle(
+                split_history_state(before)[0]
+            ):
                 # A lens can arrive with links that do not work. It has to stay
                 # editable, or nobody could repair it.
                 logger.warning("Links that do not work: %s", error)
