@@ -1,0 +1,384 @@
+"""The "All" view: the stacked layouts in the 2D viewer, driven by mouse and keys."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QComboBox
+
+from optiland.samples.objectives import CookeTriplet
+from optiland_gui.configuration_stack import MAX_SHOWN, StackView, shown_ids
+from optiland_gui.widgets.configuration_strip import ConfigurationStrip
+from tests.gui.test_calculation_jobs import wait_for
+from tests.gui.test_configurations_dock import window  # noqa: F401
+
+
+@pytest.fixture()
+def stack(qapp, window):  # noqa: F811
+    """A triplet with three positions and the viewer in front; "All" is off."""
+    window.connector.load_optic_from_object(CookeTriplet())
+    service = window.connector.configurations
+    service.add()
+    service.add()
+    manager = window.panel_manager
+    manager.activate_workspace("configurations")
+    panel = manager.viewer_panel
+    panel.tabWidget.setCurrentIndex(0)
+    window.resize(1400, 900)
+    qapp.processEvents()
+    strip = manager.viewer_dock.titleBarWidget().findChild(ConfigurationStrip)
+    view = panel.findChild(StackView)
+    stack = Stack(qapp, window, service, panel, strip, view)
+    stack.wait()  # A cancelled job restarts the worker, which takes seconds.
+    yield stack
+    strip.set_stacked(False)
+    while not service.configurations.is_single:
+        service.remove(service.configurations.configurations[-1].id)
+
+
+class Stack:
+    def __init__(self, qapp, window, service, panel, strip, view):
+        self.qapp, self.window, self.service = qapp, window, service
+        self.panel, self.strip, self.view = panel, strip, view
+        self.viewer = panel.viewer2D
+        self.job = panel.viewer2D.layout_job
+
+    def click_tab(self, index):
+        QTest.mouseClick(
+            self.strip,
+            Qt.MouseButton.LeftButton,
+            pos=self.strip.tabRect(index).center(),
+        )
+
+    def show_all(self):
+        self.click_tab(self.strip.count() - 1)
+        self.wait()
+
+    def wait(self):
+        """Wait until the canvas shows the present lens and table."""
+        self.qapp.processEvents()
+        wait_for(
+            self.qapp,
+            lambda: (
+                self.job.label.text() == "Layout is up to date."
+                and self.job.data is not None
+                and ("layouts" in self.job.data) == self.strip.stacked
+            ),
+            60,
+        )
+        self.qapp.processEvents()
+
+    def shown(self):
+        return [layout["label"] for layout in self.job.data["layouts"]]
+
+    def point_in(self, configuration_id):
+        """A canvas position on the axis of one layout."""
+        layout = next(
+            x for x in self.job.data["layouts"] if x["id"] == configuration_id
+        )
+        self.viewer.canvas.draw()
+        z = (layout["bounds"][0] + layout["bounds"][1]) / 2
+        x, y = self.viewer.ax.transData.transform((z, layout["y"]))
+        ratio = self.viewer.canvas.device_pixel_ratio
+        height = self.viewer.canvas.height()
+        return QPoint(round(x / ratio), round(height - y / ratio))
+
+    def click_layout(self, configuration_id):
+        QTest.mouseClick(
+            self.viewer.canvas,
+            Qt.MouseButton.LeftButton,
+            pos=self.point_in(configuration_id),
+        )
+        self.qapp.processEvents()
+
+    def names(self):
+        return [t.get_text() for t in self.viewer.ax.texts if t.get_text()]
+
+    def ids(self):
+        return [c.id for c in self.service.configurations.configurations]
+
+    def active(self):
+        return self.service.configurations.active_id
+
+
+def test_all_is_the_last_tab_and_changes_nothing_in_the_document(stack):
+    active, token = stack.active(), stack.window.connector.document_state.token
+    assert stack.strip.tabText(stack.strip.count() - 1) == "All"
+    stack.show_all()
+    assert stack.active() == active
+    assert stack.window.connector.document_state.token == token
+    assert len(stack.job.data["layouts"]) == 3
+    assert stack.names() == stack.shown()
+    ys = [layout["y"] for layout in stack.job.data["layouts"]]
+    assert ys == sorted(ys, reverse=True)
+
+
+def test_the_stack_is_prepared_in_the_worker(stack, monkeypatch):
+    from optiland_gui.services import configuration_tasks
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("traced on the GUI thread")
+
+    monkeypatch.setattr(configuration_tasks, "prepare_stack", refuse)
+    stack.show_all()
+    assert stack.job.handler.endswith("configuration_tasks:prepare_stack")
+
+
+def test_a_click_on_a_layout_opens_it_and_keeps_all(stack):
+    stack.show_all()
+    target = stack.ids()[2]
+    stack.click_layout(target)
+    assert stack.active() == target
+    assert stack.strip.stacked and stack.strip.currentIndex() == 3
+    stack.wait()
+    bold = [t.get_text() for t in stack.viewer.ax.texts if t.get_fontweight() == "bold"]
+    assert bold == [stack.shown()[2]]
+
+
+def test_a_drag_opens_nothing(stack):
+    stack.show_all()
+    active = stack.active()
+    start = stack.point_in(stack.ids()[2])
+    canvas = stack.viewer.canvas
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=start + QPoint(40, 0))
+    stack.qapp.processEvents()
+    assert stack.active() == active
+
+
+def test_a_click_opens_nothing_without_all(stack):
+    stack.show_all()
+    target = stack.point_in(stack.ids()[2])
+    stack.click_tab(0)
+    stack.wait()
+    active = stack.active()
+    QTest.mouseClick(stack.viewer.canvas, Qt.MouseButton.LeftButton, pos=target)
+    stack.qapp.processEvents()
+    assert stack.active() == active and stack.names() == []
+
+
+def test_a_tab_of_the_strip_ends_all(stack):
+    stack.show_all()
+    single = stack.strip.tabRect(stack.strip.currentIndex())
+    assert not single.isNull()
+    for index in (0, 1):  # the open configuration, then another one
+        stack.show_all()
+        stack.click_tab(index)
+        stack.wait()
+        assert not stack.strip.stacked and "layouts" not in stack.job.data
+        assert stack.active() == stack.ids()[index]
+
+
+def test_the_arrow_keys_reach_all(stack):
+    stack.strip.setFocus()
+    QTest.keyClick(stack.strip, Qt.Key.Key_Right)
+    QTest.keyClick(stack.strip, Qt.Key.Key_Right)
+    QTest.keyClick(stack.strip, Qt.Key.Key_Right)
+    assert stack.strip.stacked
+
+
+def test_all_in_3d_shows_the_2d_tab_and_3d_ends_all(stack):
+    if stack.panel.tabWidget.count() < 3:
+        pytest.skip("VTK is not installed")
+    stack.panel.tabWidget.setCurrentIndex(2)
+    stack.show_all()
+    assert stack.panel.tabWidget.currentIndex() == 0
+    stack.panel.tabWidget.setCurrentIndex(2)
+    assert not stack.strip.stacked
+    assert stack.strip.currentIndex() == stack.ids().index(stack.active())
+
+
+def test_alignment_can_move_to_the_image(stack):
+    thickness = next(
+        k for k in _parameters(stack) if k.name == "thickness" and k.surface == 2
+    )
+    stack.service.cells.add_row(thickness)
+    other = stack.ids()[1]
+    stack.service.cells.set_values({(thickness, other): 30.0})
+    stack.show_all()
+    first = [x["z"] for x in stack.job.data["layouts"]]
+    assert first == pytest.approx([0.0, 0.0, 0.0])
+    combo = stack.viewer.findChild(QComboBox, "stack_alignment")
+    combo.setFocus()
+    QTest.keyClick(combo, Qt.Key.Key_Down)
+    wait_for(stack.qapp, lambda: stack.job.data["layouts"][1]["z"] != 0.0)
+
+
+def _parameters(stack):
+    from optiland_gui.configurations.parameters import list_parameters
+
+    optic = stack.window.connector.get_optic()
+    return [entry.key for entry in list_parameters(optic)]
+
+
+def test_the_alignment_choice_exists_only_with_all(stack):
+    form = stack.viewer.settings_form_layout
+    assert not form.isRowVisible(stack.view.align)
+    stack.show_all()
+    assert form.isRowVisible(stack.view.align)
+    stack.click_tab(0)
+    assert not form.isRowVisible(stack.view.align)
+
+
+def test_a_highlighted_surface_is_highlighted_in_every_layout(stack):
+    stack.show_all()
+    state = stack.viewer.interaction_state
+    state.set_selected_indices([2])
+    drawn = [
+        b
+        for b in stack.viewer.highlight_controller.bindings
+        if state.surface_at(2) in b.surfaces
+    ]
+    bodies = [b for b in drawn if b.body]
+    assert len(bodies) >= 3
+    for binding in bodies:
+        assert binding.artist.get_linewidth() == 1.5
+
+
+def test_undo_and_redo_redraw_the_stack(stack):
+    stack.show_all()
+    stack.service.add()
+    stack.wait()
+    wait_for(stack.qapp, lambda: len(stack.job.data["layouts"]) == 4)
+    stack.window.connector.undo()
+    wait_for(stack.qapp, lambda: len(stack.job.data["layouts"]) == 3)
+    assert stack.strip.stacked and stack.strip.currentIndex() == 3
+    stack.window.connector.redo()
+    wait_for(stack.qapp, lambda: len(stack.job.data["layouts"]) == 4)
+    assert stack.strip.currentIndex() == 4
+
+
+def test_a_rename_reaches_the_drawing(stack):
+    stack.show_all()
+    stack.service.update(stack.ids()[1], name="Tele")
+    wait_for(stack.qapp, lambda: "Tele" in stack.names())
+
+
+def test_deleting_the_active_and_a_shown_configuration(stack):
+    stack.show_all()
+    stack.service.remove(stack.active())
+    wait_for(stack.qapp, lambda: len(stack.job.data["layouts"]) == 2)
+    assert stack.strip.stacked
+    stack.service.remove(stack.ids()[1])
+    stack.wait()
+    assert not stack.strip.stacked and stack.strip.isHidden()
+    assert stack.names() == []
+
+
+def test_switching_while_the_stack_is_being_drawn(stack):
+    stack.click_tab(3)
+    stack.qapp.processEvents()
+    target = stack.ids()[2]
+    stack.service.activate(target)
+    stack.wait()
+    bold = [t.get_text() for t in stack.viewer.ax.texts if t.get_fontweight() == "bold"]
+    assert stack.active() == target and bold == [stack.shown()[2]]
+
+
+def test_opening_another_lens_leaves_all(stack):
+    connector = stack.window.connector
+    stack.show_all()
+    connector.new_system()
+    stack.qapp.processEvents()
+    assert not stack.strip.stacked and stack.strip.isHidden()
+    stack.wait()
+    assert stack.names() == []
+
+
+def test_opening_another_lens_with_configurations_leaves_all(stack, tmp_path):
+    connector = stack.window.connector
+    path = str(tmp_path / "other.json")
+    connector.save_optic_to_file(path)
+    stack.show_all()
+    connector.load_optic_from_file(path)
+    wait_for(stack.qapp, lambda: not stack.strip.stacked)
+    assert not stack.service.configurations.is_single
+
+
+def test_a_hidden_viewer_prepares_nothing(stack):
+    stack.show_all()
+    jobs = []
+    stack.window.connector.calculation_jobs.state_changed.connect(
+        lambda request, state: jobs.append(request.target)
+    )
+    stack.panel.parentWidget().hide()
+    stack.service.update(stack.ids()[1], name="Hidden")
+    QTest.qWait(200)
+    assert stack.job.target not in jobs
+    stack.panel.parentWidget().show()
+    wait_for(stack.qapp, lambda: stack.job.target in jobs)
+
+
+def test_a_configuration_that_cannot_be_drawn_does_not_hide_the_others(stack):
+    radius = next(
+        k for k in _parameters(stack) if k.name == "radius" and k.surface == 1
+    )
+    stack.service.cells.add_row(radius)
+    bad = stack.ids()[1]
+    table = stack.service.configurations
+    cell = replace(table.column(bad)[radius], value=0.0)  # cannot be built
+    stack.service.edit("Break", table.set_cell(radius, bad, cell))
+    stack.show_all()
+    assert [x["id"] for x in stack.job.data["layouts"]] == stack.ids()[::2]
+    name = stack.service.configurations.configurations[1].name
+    assert f"{name} cannot be drawn: " in stack.viewer.ax.get_title()
+    assert stack.names() == stack.shown()
+
+
+def test_one_configuration_looks_and_behaves_as_before(qapp, window):  # noqa: F811
+    window.connector.load_optic_from_object(CookeTriplet())
+    panel = window.panel_manager.viewer_panel
+    viewer = panel.viewer2D
+    window.panel_manager.activate_workspace("design")
+    panel.tabWidget.setCurrentIndex(0)
+    job = viewer.layout_job
+    wait_for(qapp, lambda: job.label.text() == "Layout is up to date.", 60)
+    strip = window.panel_manager.viewer_dock.titleBarWidget().findChild(
+        ConfigurationStrip
+    )
+    assert strip.isHidden() and not strip.stacked
+    assert job.handler.endswith("layout_tasks:prepare_2d")
+    assert set(job.context["parameters"]) == {
+        "num_rays",
+        "distribution",
+        "color_mode",
+    }
+    view = panel.findChild(StackView)
+    assert not viewer.settings_form_layout.isRowVisible(view.align)
+    assert "layouts" not in job.data and not [
+        t for t in viewer.ax.texts if t.get_text()
+    ]
+    assert viewer.ax.get_title() == (job.data["name"] or "")
+    point = QPoint(viewer.canvas.width() // 2, viewer.canvas.height() // 2)
+    token = window.connector.document_state.token
+    QTest.mouseClick(viewer.canvas, Qt.MouseButton.LeftButton, pos=point)
+    assert window.connector.document_state.token == token
+
+
+@pytest.mark.parametrize("active, first", [(0, 0), (2, 0), (4, 2), (7, 3), (8, 3)])
+def test_six_neighbours_of_the_active_configuration_are_shown(active, first):
+    ids = [str(i) for i in range(9)]
+    assert shown_ids(ids, ids[active]) == ids[first : first + MAX_SHOWN]
+
+
+def test_nine_configurations_say_how_many_are_shown(stack):
+    for _ in range(6):
+        stack.service.add()
+    stack.show_all()
+    assert len(stack.job.data["layouts"]) == MAX_SHOWN
+    assert "6 of 9 shown" in stack.viewer.ax.get_title()
+
+
+def test_a_stack_is_no_ghost_for_an_inspected_system(stack):
+    stack.show_all()
+    stack.viewer.show_inspection(CookeTriplet(), "Trial 1")
+    wait_for(stack.qapp, lambda: stack.viewer.scene.preview is not None, 60)
+    ghosts = stack.viewer.scene.preview.ghost
+    assert ghosts and len(ghosts) < len(stack.job.data["primitives"])
+    assert "layouts" not in stack.viewer._preview_ghost
+    stack.viewer.end_inspection()
+    stack.wait()
+    assert stack.names() == stack.shown()

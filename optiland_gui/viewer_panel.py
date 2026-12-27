@@ -530,6 +530,7 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
         self.connect_limit_callbacks()
 
         self.preserve_zoom = False
+        self.decorate = None  # called with the data of every layout drawn
         self._init_live_preview()
         self.layout_job = LayoutJobView(
             self, "2d", self.layout, self._layout_parameters, self._present_layout
@@ -721,6 +722,8 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
             return
         present_2d(self, data, context, restyle, reset=reset)
         style_chief_rays(self)
+        if self.decorate is not None:
+            self.decorate(data)
 
     # ------------------------------------------------------------------
     # Live optimization preview
@@ -920,7 +923,8 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
             "surface_identities": tuple(identities),
         }
         design = self.layout_job.data
-        self._preview_ghost = result.data if design is None else design
+        single = design is not None and "layouts" not in design  # not a stack
+        self._preview_ghost = design if single else result.data
         self._preview_scene = result.data
         self._preview_active = True
         self._preview_paused = False

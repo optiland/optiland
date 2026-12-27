@@ -24,6 +24,8 @@ class LayoutJobView(QObject):
         self.connector = viewer.connector
         self.jobs = self.connector.calculation_jobs
         self.kind = kind
+        #: The worker function, which takes ``parameters``.
+        self.handler = f"optiland_gui.services.layout_tasks:prepare_{kind}"
         self.target = f"layout-{kind}-{uuid.uuid4().hex}"
         self.parameters = parameters
         self.present = present
@@ -114,7 +116,7 @@ class LayoutJobView(QObject):
             }
             request = self.jobs.submit(
                 self.target,
-                f"optiland_gui.services.layout_tasks:prepare_{self.kind}",
+                self.handler,
                 snapshot,
                 parameters,
                 context=context,

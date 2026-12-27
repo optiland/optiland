@@ -115,7 +115,7 @@ def test_the_strip_is_in_the_viewer_header_only_with_configurations(
 ):
     manager = window.panel_manager
     strip = manager.viewer_dock.titleBarWidget().findChild(ConfigurationStrip)
-    assert strip.count() == 3 and not strip.isHidden()
+    assert strip.count() == 4 and not strip.isHidden()
     for item in service.configurations.configurations[1:]:
         service.remove(item.id)
     assert strip.isHidden()

@@ -220,7 +220,7 @@ def stack_layouts(layouts: list[dict]) -> dict:
         Each primitive also has the ``configuration`` that it belongs to. The
         outlines of a surface, which highlight it, cover all layouts and are
         separated by NaN. ``layouts`` lists for each configuration ``id``,
-        ``label``, the ``y`` of its axis, and its ``bounds`` as
+        ``label``, the shift ``z`` and ``y`` of its axis, and its ``bounds`` as
         ``(z min, z max, y min, y max)`` in the scene.
     """
     boxes = [_bounds(layout) for layout in layouts]
@@ -248,6 +248,7 @@ def stack_layouts(layouts: list[dict]) -> dict:
             {
                 "id": layout["id"],
                 "label": layout["label"],
+                "z": z,
                 "y": y,
                 "bounds": (box[0] + z, box[1] + z, box[2] + y, box[3] + y),
             }
