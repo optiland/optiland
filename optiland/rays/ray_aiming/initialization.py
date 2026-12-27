@@ -287,7 +287,7 @@ class RealReferenceStrategy(StopSizeStrategy):
         from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 
         wavelength = self.optic.primary_wavelength
-        EPL = float(self.optic.paraxial.entrance_pupil_axial_position())
+        EPL = to_float(self.optic.paraxial.entrance_pupil_axial_position())
 
         if frame is None:
             # First-order seed: the pupil is the image of the stop, so the
