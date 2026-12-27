@@ -852,8 +852,9 @@ class _Builder:
 def _ray_count(rays: RealRays) -> int | None:
     """Return the number of rays, or None outside the domain.
 
-    The arrays of the ray state and ``rays.w`` must be 1-D float64
-    ``np.ndarray`` (exact type) of one length of at least one ray.
+    The arrays of the ray state must be 1-D float64 ``np.ndarray`` (exact
+    type) of one length of at least one ray. So must ``rays.w``, which can
+    also hold one wavelength for all rays.
     """
     count = None
     for name in (*_RAY_STATE, "w"):
@@ -864,7 +865,7 @@ def _ray_count(rays: RealRays) -> int | None:
             return None
         if count is None:
             count = value.shape[0]
-        elif value.shape[0] != count:
+        elif value.shape[0] != count and (name, value.shape[0]) != ("w", 1):
             return None
     return count or None
 
