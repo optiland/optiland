@@ -479,3 +479,39 @@ def test_curved_tilted_groove_grating_opd(set_test_backend, order):
         * (-x_hit * be.sin(groove_angle) + y_hit * be.cos(groove_angle))
     )
     assert_allclose(grat.opd[1][0] - base.opd[1][0], expected)
+
+
+@pytest.mark.parametrize("material", ["mirror", IdealMaterial(n=1.5)])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("groove_angle", [0.0, 0.5, 1.2, 2.2])
+@pytest.mark.parametrize("radius", [be.inf, 100.0, -60.0])
+def test_grating_direction_is_the_slope_of_the_optical_path(
+    set_test_backend, radius, groove_angle, order, material
+):
+    """Along the surface, the optical path of a collimated beam must change at the
+    rate n * (direction . step) for neighbouring rays (Malus-Dupin)."""
+    lam, step = 0.55, 1e-3
+    l_in, m_in = 0.08, 0.05
+    n_in = (1.0 - l_in**2 - m_in**2) ** 0.5
+    n_out = 1.0 if material == "mirror" else 1.5
+
+    for x0, y0 in [(3.0, 5.0), (-7.0, 4.0), (0.0, 9.0)]:
+        # The center ray, then a pair along x and a pair along y.
+        x = be.array([x0, x0 + step, x0 - step, x0, x0])
+        y = be.array([y0, y0, y0, y0 + step, y0 - step])
+        ones = be.ones_like(x)
+        rays = RealRays(
+            x, y, -10 * ones, l_in * ones, m_in * ones, n_in * ones, ones, lam * ones
+        )
+        optic = _grating_opd_optic(order, groove_angle, material, radius=radius)
+        optic.surfaces.trace(rays)
+        s = optic.surfaces
+        # Optical path measured from an incident plane wavefront.
+        path = s.opd[1] + l_in * x + m_in * y
+
+        for i, j in [(1, 2), (3, 4)]:
+            dx, dy, dz = (c[1][i] - c[1][j] for c in (s.x, s.y, s.z))
+            slope = s.L[1][0] * dx + s.M[1][0] * dy + s.N[1][0] * dz
+            assert_allclose(
+                (path[i] - path[j]) / step, n_out * slope / step, rtol=0, atol=1e-8
+            )
