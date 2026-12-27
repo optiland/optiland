@@ -48,7 +48,7 @@ def _reachable(optic, chief, pupil):
 
 @pytest.mark.parametrize(
     "build, num_solved, order",
-    [(PetzvalLens, 118, 5), (tma_with_stop_on_m3, 123, 5), (_high_na_singlet, 110, 3)],
+    [(PetzvalLens, 118, 3), (tma_with_stop_on_m3, 123, 5), (_high_na_singlet, 110, 3)],
 )
 def test_vignetted_pupils(set_test_backend, build, num_solved, order):
     """Calibration rays are missing here, and the map alone loses rays."""
@@ -93,6 +93,15 @@ def test_ray_near_the_edge_is_the_same_alone(set_test_backend, build):
         if alone.status[0] == RayStatus.SOLVED:
             difference = np.abs(single[:, 0] - launch[:, ray]).max()
             assert difference < 2e-10 * robust_stop_radius(optic)
+
+
+def test_dense_bundle_goes_around_a_fold():
+    """Some rays take many short steps along the fold."""
+    optic = list(random_retrofocus_lenses(71))[70]
+    pupil = _pupil(32)
+    result, launch = _aim(AimingEngine(optic), FIELD, pupil)
+    solved, _ = _check_solved(optic, result, launch, pupil)
+    assert solved.all()
 
 
 def _start_with_poor_maps(monkeypatch):

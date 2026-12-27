@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,10 +29,7 @@ from optiland.distribution import HexagonalDistribution
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop
 from optiland.rays.ray_aiming._calibration import BatchCalibration
-from optiland.rays.ray_aiming._fallback import (
-    solve_from_chief,
-    solve_from_neighbours,
-)
+from optiland.rays.ray_aiming._fallback import solve_lost
 from optiland.rays.ray_aiming._pupil_poly import (
     PUPIL_MAP,
     PupilMapStore,
@@ -247,10 +245,13 @@ class AimingEngine:
     def _fit(
         self, maps: np.ndarray, solver: StopSolver, limits: AimingLimits
     ) -> np.ndarray:
-        """Fit linear maps again, to exact rays all over the stop."""
+        """Fit linear maps again, to exact rays all over the stop.
+
+        A point that the linear map does not lead to is left out. The fallback would
+        find some more, but costs more than a better map saves.
+        """
         rays = self._rays_at_fit_points(np.arange(len(maps)), maps, solver, limits)
         rays.start()
-        solve_from_neighbours(rays, solve_from_chief(rays))
         offset = rays.offset().reshape(2, len(maps), -1).swapaxes(0, 1)
         maps["coefficients"], maps["order"] = fit_coefficients(
             self._fit_points, offset, maps["coefficients"]
@@ -285,24 +286,7 @@ class AimingEngine:
         Returns:
             np.ndarray: The :class:`RayStatus` of each ray.
         """
-        blocked = solve_from_chief(rays)
-        if blocked.any():
-            num_groups = len(rays.maps)
-            lost = np.bincount(rays.group[blocked], minlength=num_groups)
-            solved = np.bincount(rays.group[rays.solved], minlength=num_groups)
-            # A small group has few solved rays to start from. It gets those at the
-            # calibration points too, so that a ray does not depend on the others
-            # of the request.
-            few = solved < self._fit_points.shape[1]
-            groups = np.flatnonzero((lost > 0) & few)
-            helpers = None
-            if len(groups):
-                helpers = self._rays_at_fit_points(
-                    groups, rays.maps, rays.solver, rays.limits
-                )
-                helpers.start()
-                solve_from_neighbours(helpers, solve_from_chief(helpers))
-            blocked = solve_from_neighbours(rays, blocked, helpers)
+        blocked = solve_lost(rays, partial(self._helpers, rays))
         # Without a chief ray: something on the way to the field stopped it, unless
         # the field is not even a number.
         maps = rays.maps
@@ -312,6 +296,31 @@ class AimingEngine:
         blocked |= (no_chief & (reach < 1.0))[rays.group]
         status = np.where(blocked, RayStatus.UNREACHABLE, RayStatus.NOT_CONVERGED)
         return np.where(rays.solved, RayStatus.SOLVED, status)
+
+    def _helpers(self, rays: RayBundle, blocked: np.ndarray) -> RayBundle | None:
+        """Solved rays at the calibration points, for small groups.
+
+        A small group has few solved rays to start from. With these, a ray does not
+        depend on the others of the request.
+
+        Args:
+            rays: The rays of the call.
+            blocked: Which of them need another place to start from.
+
+        Returns:
+            RayBundle | None: The rays, or nothing if all groups are large enough.
+        """
+        num_groups = len(rays.maps)
+        lost = np.bincount(rays.group[blocked], minlength=num_groups)
+        solved = np.bincount(rays.group[rays.solved], minlength=num_groups)
+        few = solved < self._fit_points.shape[1]
+        groups = np.flatnonzero((lost > 0) & few)
+        if not len(groups):
+            return None
+        helpers = self._rays_at_fit_points(groups, rays.maps, rays.solver, rays.limits)
+        helpers.start()
+        solve_lost(helpers)
+        return helpers
 
 
 def _group_rays(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
