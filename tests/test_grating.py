@@ -518,7 +518,6 @@ def test_grating_direction_is_the_slope_of_the_optical_path(
                 (path[i] - path[j]) / step, n_out * slope / step, rtol=0, atol=1e-8
             )
 
-
 @pytest.mark.parametrize("folds", [0, 1, 2])
 @pytest.mark.parametrize("material", ["mirror", IdealMaterial(n=1.5)])
 @pytest.mark.parametrize("order", [1, -1])
