@@ -152,8 +152,8 @@ def _march(rays: RayBundle, rows: np.ndarray, launch: np.ndarray) -> np.ndarray:
     """
     solver, num_trials = rays.solver, len(_FRACTIONS)
     target, wavelength = rays.target[:, rows], rays.wavelength[rows]
-    error = solver.stop_point(launch, wavelength) - target
-    jacobian, determinant = solver.jacobian(launch, wavelength, target)
+    point, jacobian, determinant = solver.measure(launch, wavelength, target)
+    error = point - target
     blocked = ~rays.regular(rows, determinant)
     on = np.flatnonzero(~blocked)
     for _ in range(_MAX_STEPS):
@@ -182,7 +182,7 @@ def _march(rays: RayBundle, rows: np.ndarray, launch: np.ndarray) -> np.ndarray:
             break
         launch[:, on] = trial[:, longest, column]
         error[:, on] = new_error[:, longest, column]
-        jacobian[:, on], determinant[on] = solver.jacobian(
+        _, jacobian[:, on], determinant[on] = solver.measure(
             launch[:, on], wavelength[on], target[:, on]
         )
         regular = rays.regular(rows[on], determinant[on])
