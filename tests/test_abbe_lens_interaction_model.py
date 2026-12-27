@@ -918,9 +918,16 @@ class TestAbbeLensOptimization:
         # The merit function should not reach zero in this case
         assert merit_history[-1] > 0.1
 
-        # The merit value oscillates around a value above zero, indicating
-        # that total internal reflection is occurring
-        assert be.std(be.array(merit_history[-10:]), axis=0) > 0.2
+        # The optimum lies on the edge of total internal reflection, where the
+        # merit jumps. The merit is evaluated on both sides, because the values
+        # of the last line search depend on the platform and the SciPy version.
+        distance = float(be.to_numpy(system.surfaces.surfaces[0].thickness).item())
+        merits = []
+        for shift in (-0.01, 0.01):
+            system.updater.set_thickness(distance + shift, 0)
+            merits.append(float(_compute_perp_ray_directions(system, True)))
+        assert merits[0] < 0.25
+        assert merits[1] > 0.95
 
 
 def _single_abbe_lens(n1: float, n2: float, f: float = 20.0) -> optic.Optic:
