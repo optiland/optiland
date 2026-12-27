@@ -13,7 +13,6 @@ import optiland.backend as be
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.paraxial_path import paraxial_seed_scope
-from optiland.rays import RealRays
 from optiland.rays.ray_aiming._calibration import BatchCalibration, StopSolver
 from optiland.rays.ray_aiming.robust import RobustRayAimer
 from optiland.samples.objectives import (
@@ -23,6 +22,7 @@ from optiland.samples.objectives import (
     WideAngle100FOV,
     WideAngle170FOV,
 )
+from tests.rays.ray_aiming.aiming_checks import trace_to_stop
 from tests.test_ray_aiming_finite_wide_angle import fisheye_projection_lens
 from tests.utils import assert_allclose
 
@@ -43,17 +43,8 @@ def _calibrate(optic, Hx, Hy, wavelengths=None, earlier_offset=None):
 
 
 def _hits(optic, launch, wavelengths):
-    """Trace launches of shape ``(6, n)`` to the stop. Returns local x and y."""
-    rays = RealRays(
-        *(be.array(v.copy()) for v in launch),
-        intensity=be.ones(launch.shape[1]),
-        wavelength=be.array(np.array(wavelengths)),
-    )
-    stop = optic.surfaces.stop_index
-    for index in range(1 if optic.object_surface.is_infinite else 0, stop + 1):
-        optic.surfaces[index].trace(rays)
-    optic.surfaces[stop].geometry.cs.localize(rays)
-    return np.stack([be.to_numpy(rays.x), be.to_numpy(rays.y)])
+    """Local x and y on the stop of launches of shape ``(6, n)``."""
+    return np.stack(trace_to_stop(optic, launch, np.array(wavelengths)))
 
 
 def _check_rays(optic, calibration, radius, wavelengths=None):
