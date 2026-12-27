@@ -23,6 +23,7 @@ class ConfigurationSection:
 
     name = "configurations"
     schema = 1
+    optional = True
 
     def __init__(self, on_restored: Callable[[], None] | None = None) -> None:
         self.configurations = ConfigurationSet.single()

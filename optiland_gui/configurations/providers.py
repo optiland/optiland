@@ -68,6 +68,19 @@ def _write_thickness(optic: Optic, row: int, value: float) -> None:
     optic.updater.set_thickness(value, row)
 
 
+def _exact_thickness(optic: Optic, row: int, gap: float) -> float:
+    """Return the stored thickness that a gap between positions stands for.
+
+    The lens table shows the difference of two positions, which has a rounding
+    error. Writing that back would change the lens a little at every switch.
+    """
+    stored = getattr(optic.surfaces[row], "thickness", None)
+    if stored is None:
+        return gap
+    stored = _as_float(stored)
+    return stored if math.isclose(stored, gap, rel_tol=1e-9, abs_tol=1e-12) else gap
+
+
 def _write_semi_diameter(optic: Optic, row: int, value: float) -> None:
     _require_positive(value)
     optic.surfaces[row].aperture.r_max = value
@@ -172,6 +185,8 @@ class SurfaceParameter:
         value = self.descriptor.value(optic)
         if value is None:
             raise ValueError(f"{self.label} has no value.")
+        if self.descriptor.lde_column == "thickness":
+            return _exact_thickness(optic, self.descriptor.surface_index, value)
         return value
 
     def write(self, optic: Optic, value: float) -> None:

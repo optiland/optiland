@@ -441,12 +441,21 @@ class OptimizationService(QObject):
             len(self._variables) - len(variables),
             len(self._operands) - len(operands),
         )
-        self._variables, self._operands = variables, operands
         if changed or removals:
-            # Listeners reapply the optimizer choice: hand them the current one.
-            self._optimizer = self.optimizer_state()
-            self.definitionsRestored.emit()
+            self.replace_definitions(variables, operands)
         return removals
+
+    def replace_definitions(
+        self, variables: list[dict] | None = None, operands: list[dict] | None = None
+    ) -> None:
+        """Replace all variables or operands as part of another edit."""
+        if variables is not None:
+            self._variables = variables
+        if operands is not None:
+            self._operands = operands
+        # Listeners reapply the optimizer choice: hand them the current one.
+        self._optimizer = self.optimizer_state()
+        self.definitionsRestored.emit()
 
     def _resolve_wavelength(self, wave_val: str | float) -> float | str:
         """Resolve 'primary' to the actual wavelength float."""
