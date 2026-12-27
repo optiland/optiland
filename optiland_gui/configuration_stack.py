@@ -7,8 +7,10 @@ single layout does not have: names, clicks and the reasons of failures.
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
+from matplotlib.lines import Line2D
 from PySide6.QtCore import QObject, Slot
 from PySide6.QtWidgets import QComboBox
 
@@ -26,6 +28,8 @@ _HANDLER = "optiland_gui.services.configuration_tasks:prepare_stack"
 _CLICK_SLOP = 4
 _MAX_NAME = 16
 _MAX_REASON = 70
+#: Marks the artists of the lines between neighbouring layouts.
+GUIDE = "stack-guide"
 
 
 def shown_ids(ids: list[str], active_id: str) -> list[str]:
@@ -150,9 +154,30 @@ class StackView(QObject):
                 color=tokens["text-secondary"],
             )
         self._mark_active()
+        self._join_layouts(tokens["text-muted"])
         axes.set_title("\n".join(self._title_lines(data)))
         if not viewer.scene.user_changed_view:
             self._fit(z0, z1)
+
+    def _join_layouts(self, color: str) -> None:
+        """Join the surfaces beside each gap that differs, to show how they move."""
+        beside = {
+            surface
+            for key in self._service.configurations.keys
+            if key.name == "thickness" and key.surface is not None
+            for surface in (key.surface, key.surface + 1)
+        }
+        for upper, lower in itertools.pairwise(self._shown):
+            for surface in beside & upper["edges"].keys() & lower["edges"].keys():
+                (z0, y0), (z1, y1) = (
+                    upper["edges"][surface][0],
+                    lower["edges"][surface][1],
+                )
+                line = Line2D(
+                    (z0, z1), (y0, y1), color=color, linewidth=0.7, linestyle=":"
+                )
+                line.set_gid(GUIDE)
+                self._viewer.ax.add_artist(line)
 
     def _title_lines(self, data: dict) -> list[str]:
         table = self._service.configurations

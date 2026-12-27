@@ -221,7 +221,8 @@ def stack_layouts(layouts: list[dict]) -> dict:
         outlines of a surface, which highlight it, cover all layouts and are
         separated by NaN. ``layouts`` lists for each configuration ``id``,
         ``label``, the shift ``z`` and ``y`` of its axis, and its ``bounds`` as
-        ``(z min, z max, y min, y max)`` in the scene.
+        ``(z min, z max, y min, y max)`` in the scene. ``edges`` gives the lowest
+        and highest point of each surface outline by surface number.
     """
     boxes = [_bounds(layout) for layout in layouts]
     gap = STACK_GAP * max(box[3] - box[2] for box in boxes)
@@ -234,6 +235,7 @@ def stack_layouts(layouts: list[dict]) -> dict:
         y = 0.0 if bottom is None else bottom - gap - box[3]
         bottom = box[2] + y
         shift = np.array([z, y])
+        edges: dict[int, tuple] = {}
         primitives += [
             {**item, "xy": item["xy"] + shift, "configuration": layout["id"]}
             for item in layout["primitives"]
@@ -241,9 +243,11 @@ def stack_layouts(layouts: list[dict]) -> dict:
         annotations += [_move_arrow(item, shift) for item in layout["annotations"]]
         for outlines, name in ((boundaries, "boundaries"), (references, "references")):
             for surface, (oz, oy) in layout[name].items():
-                outlines.setdefault(surface, []).append(
-                    np.column_stack([np.ravel(oz), np.ravel(oy)]) + shift
-                )
+                points = np.column_stack([np.ravel(oz), np.ravel(oy)]) + shift
+                outlines.setdefault(surface, []).append(points)
+                if np.isfinite(points[:, 1]).any():
+                    lowest, highest = np.nanargmin(points, 0), np.nanargmax(points, 0)
+                    edges[surface] = (points[lowest[1]], points[highest[1]])
         placed.append(
             {
                 "id": layout["id"],
@@ -251,6 +255,7 @@ def stack_layouts(layouts: list[dict]) -> dict:
                 "z": z,
                 "y": y,
                 "bounds": (box[0] + z, box[1] + z, box[2] + y, box[3] + y),
+                "edges": edges,
             }
         )
     return {

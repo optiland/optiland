@@ -10,7 +10,12 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox
 
 from optiland.samples.objectives import CookeTriplet
-from optiland_gui.configuration_stack import MAX_SHOWN, StackView, shown_ids
+from optiland_gui.configuration_stack import (
+    GUIDE,
+    MAX_SHOWN,
+    StackView,
+    shown_ids,
+)
 from optiland_gui.widgets.configuration_strip import ConfigurationStrip
 from tests.gui.test_calculation_jobs import wait_for
 from tests.gui.test_configurations_dock import window  # noqa: F401
@@ -382,3 +387,28 @@ def test_a_stack_is_no_ghost_for_an_inspected_system(stack):
     stack.viewer.end_inspection()
     stack.wait()
     assert stack.names() == stack.shown()
+
+
+def _guides(stack):
+    return [a for a in stack.viewer.ax.get_children() if a.get_gid() == GUIDE]
+
+
+def test_guide_lines_join_only_the_surfaces_beside_a_gap_that_differs(stack):
+    stack.show_all()
+    assert _guides(stack) == []
+    gap = next(
+        k for k in _parameters(stack) if k.name == "thickness" and k.surface == 2
+    )
+    stack.service.cells.add_row(gap)
+    stack.service.cells.set_values({(gap, stack.ids()[1]): 12.0})
+
+    def shifts():
+        return sorted(
+            abs(line.get_xdata()[1] - line.get_xdata()[0]) for line in _guides(stack)
+        )
+
+    wait_for(stack.qapp, lambda: len(shifts()) == 4 and shifts()[-1] > 1.0)
+    # Surface 2 stays, apart from the sag at its automatic semi-diameter.
+    assert shifts()[0] < 0.5
+    stack.service.cells.remove_row(gap)
+    wait_for(stack.qapp, lambda: _guides(stack) == [])
