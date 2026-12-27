@@ -15,16 +15,13 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
 
 import numpy as np
 from numba import njit, prange
 
 import optiland.backend as be
 from optiland.backend._torch import loaded_torch
-
-if TYPE_CHECKING:
-    from optiland.wavefront.wavefront_data import WavefrontData
+from optiland.wavefront.wavefront_data import WavefrontData, _BeyondImageWavefrontData
 
 
 def _require_sphere(data: WavefrontData) -> WavefrontData:
@@ -37,6 +34,19 @@ def _require_sphere(data: WavefrontData) -> WavefrontData:
             "wavelength instead."
         )
     return data
+
+
+def _forward_inputs(data: WavefrontData, amplitude, opd) -> tuple:
+    """Return the pupil amplitude and OPD for a sum that runs toward the image.
+
+    Light reaches samples beyond the image only after it, so their sum has the
+    kernel ``exp(-ikR)``. Its complex conjugate has the usual ``exp(+ikR)`` and
+    the same intensity.
+    """
+    if isinstance(data, _BeyondImageWavefrontData):
+        # The factor makes PyTorch compute the conjugate now, not only mark it.
+        return 1.0 * be.conj(amplitude), -opd
+    return amplitude, opd
 
 
 class HuygensFresnelSummation(ABC):

@@ -28,6 +28,7 @@ from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
+    _forward_inputs,
     _require_sphere,
 )
 from optiland.wavefront import Wavefront
@@ -470,9 +471,8 @@ class ScalarHuygensPSF(BasePSF):
             data.pupil_x,
             data.pupil_y,
             data.pupil_z,
-            be.sqrt(data.intensity),
             # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
-            data.opd * wavelength_mm,
+            *_forward_inputs(data, be.sqrt(data.intensity), data.opd * wavelength_mm),
             wavelength_mm,
             data.radius,
             data.reference_center,

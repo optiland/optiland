@@ -163,6 +163,31 @@ class SphericalReference(ReferenceGeometry):
         return self._radius
 
 
+class _BeyondImageSphericalReference(SphericalReference):
+    """Reference sphere of an exit pupil that lies beyond the image.
+
+    A ray line meets the sphere before and after the center. The exit pupil is on
+    the second crossing, which the ray reaches only after the image, so the path
+    back to it is negative.
+    """
+
+    def path_length(self, rays: RealRaysT, n_medium: float) -> BEArrayT:
+        """Return ``n_medium * t`` for the crossing after the center (``t < 0``)."""
+        h, q = _closest_approach(rays, self.center)
+        return n_medium * (h - be.sqrt(be.maximum(self._radius**2 - q, 0)))
+
+    def _relative_path_length(self, rays: RealRaysT, n_medium: float) -> BEArrayT:
+        """Return the path length plus ``n_medium * abs(radius)``.
+
+        Rationalized and clamped like the crossing before the center.
+        """
+        R = abs(self._radius)
+        h, q = _closest_approach(rays, self.center)
+        q_over_R = q / R
+        root = be.sqrt(be.maximum(1 - q_over_R / R, 0))
+        return n_medium * (h + be.minimum(q_over_R, R) / (1 + root))
+
+
 class TelecentricSphericalReference(SphericalReference):
     """Reference sphere of infinite radius (exit pupil at infinity).
 

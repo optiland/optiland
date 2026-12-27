@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland.psf.huygens_fresnel import ScalarHuygensPSF, image_vertex_grid
-from optiland.psf.huygens_fresnel_strategies import _require_sphere
+from optiland.psf.huygens_fresnel_strategies import _forward_inputs, _require_sphere
 from optiland.wavefront import Wavefront
 
 
@@ -90,13 +90,14 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 amplitude = be.where(
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
+                amplitude, opd = _forward_inputs(data, amplitude, pupil_opd)
                 component_psf = self._summation_strategy.compute(
                     *image,
                     pupil_x,
                     pupil_y,
                     pupil_z,
                     amplitude,
-                    pupil_opd,
+                    opd,
                     wavelength_mm,
                     Rp,
                     data.reference_center,
@@ -155,6 +156,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 amplitude = be.where(
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
+                amplitude, opd = _forward_inputs(data, amplitude, pupil_opd_ideal)
                 component_norm = self._summation_strategy.compute(
                     image_x,
                     image_y,
@@ -163,7 +165,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                     data.pupil_y,
                     data.pupil_z,
                     amplitude,
-                    pupil_opd_ideal,
+                    opd,
                     self._medium_wavelength_mm(wavelength_um),
                     data.radius,
                     data.reference_center,
