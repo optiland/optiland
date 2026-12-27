@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .configurations_dock import register_configuration_commands
 from .tune_dock import show_live_tune
 from .widgets.command_palette import PaletteCommand
 
@@ -77,6 +78,7 @@ def register_palette_commands(window: MainWindow) -> None:
 
     register_workspace_commands(window)
     _register_tolerancing_commands(window)
+    register_configuration_commands(window)
     reg.register(
         PaletteCommand(
             "Live Tune",

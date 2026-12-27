@@ -6,6 +6,7 @@ import pytest
 
 import optiland.backend as be
 from optiland.optic import Optic
+from optiland.pickup import Pickup
 from optiland.samples.objectives import CookeTriplet
 from optiland_gui.services.link_remap import capture_links, renumber_links
 from optiland_gui.services.link_solver import (
@@ -25,6 +26,7 @@ from optiland_gui.services.surface_links import (
     is_linked,
     linkable_sources,
     read_value,
+    value_link,
 )
 
 
@@ -303,3 +305,23 @@ def test_solve_never_moves_to_the_object_distance(triplet):
     captured = capture_links(triplet)
     mapping = {1: None, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6}
     assert renumber_links(triplet, captured, mapping) == [(1, "thickness")]
+
+
+def test_a_link_is_found_by_the_name_of_the_value_it_sets(triplet):
+    triplet.pickups.add(1, "surfaces.surfaces[i].geometry.radius", 2)
+    triplet.pickups.add(1, "surfaces.surfaces[i].geometry.cs.rx", 3)
+    triplet.solves.add("quick_focus")
+    assert is_linked(triplet, 2, "radius") and not is_linked(triplet, 2, "coeff:0")
+    # A tilt leaves the shape alone.
+    assert value_link(triplet, 3, "tilt_x").source_row == 1
+    assert not is_linked(triplet, 3, "coeff:0")
+    assert not is_linked(triplet, 3, "tilt_y")
+    assert is_linked(triplet, 6, "thickness")
+
+
+def test_a_pickup_of_coefficients_sets_all_of_them(triplet):
+    triplet.pickups.pickups.append(
+        Pickup(triplet, 1, "surfaces.surfaces[i].geometry.coefficients", 2)
+    )
+    assert is_linked(triplet, 2, "coeff:0") and is_linked(triplet, 2, "coeff:7")
+    assert not is_linked(triplet, 2, "radius")

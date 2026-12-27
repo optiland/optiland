@@ -117,11 +117,17 @@ class FileController:
             self.connector.file_operations.request_load(filepath, "codev")
             self._show_file_name()
 
+    def _export_title(self, program: str) -> str:
+        """Say in the title which configuration the file will contain."""
+        name = self.connector.configurations.active_view.name
+        note = f" · Exports the configuration {name} only." if name else ""
+        return f"Export to {program}{note}"
+
     def export_zemax(self) -> None:
         """Show a file dialog and export the current system as a Zemax .zmx file."""
         filepath, _ = QFileDialog.getSaveFileName(
             self._window,
-            "Export to Zemax",
+            self._export_title("Zemax"),
             "",
             "Zemax Files (*.zmx);;All Files (*)",
         )
@@ -134,7 +140,7 @@ class FileController:
         """Show a file dialog and export the current system as a CODE V .seq file."""
         filepath, _ = QFileDialog.getSaveFileName(
             self._window,
-            "Export to CODE V",
+            self._export_title("CODE V"),
             "",
             "CODE V Files (*.seq);;All Files (*)",
         )

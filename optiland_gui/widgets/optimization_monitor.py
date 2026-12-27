@@ -269,6 +269,11 @@ class OptimizationMonitor(QWidget):
         """``True`` once a run has started (the empty state is gone)."""
         return self._stack.currentWidget() is self._scroll
 
+    def add_header_row(self, widget: QWidget) -> None:
+        """Add a widget below the merit, across the full width."""
+        grid = self.lblMerit.parentWidget().layout()
+        grid.addWidget(widget, grid.rowCount(), 0, 1, 2)
+
     def begin_run(
         self,
         labels: list[str],

@@ -9,6 +9,8 @@ from collections import defaultdict, deque
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
+from optiland_gui.configurations.active import active_goals
+
 from .job_records import BackendConfig, OpticSnapshot
 from .operand_preview_worker import MAX_OPERAND_ROWS
 
@@ -63,7 +65,7 @@ class OperandPreviews(QObject):
         return definition_key(definitions) == self._key
 
     def refresh(self, *, explicit=False):
-        definitions = self.connector.get_optimization_operands()
+        definitions = active_goals(self.connector)
         key = definition_key(definitions)
         if key != self._key:
             previous = defaultdict(deque)
@@ -164,7 +166,7 @@ class OperandPreviews(QObject):
     def _submit(self):
         if not (self._visible or self._explicit) or not self._dirty:
             return
-        if definition_key(self.connector.get_optimization_operands()) != self._key:
+        if definition_key(active_goals(self.connector)) != self._key:
             self.refresh()
             return
         optic = self.connector.get_optic()
@@ -214,7 +216,7 @@ class OperandPreviews(QObject):
         """Whether the job and the operand definitions are still current."""
         return (
             self.jobs.is_current(request)
-            and definition_key(self.connector.get_optimization_operands()) == self._key
+            and definition_key(active_goals(self.connector)) == self._key
         )
 
     def _install(self, updates):

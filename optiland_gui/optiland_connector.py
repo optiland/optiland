@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
+from optiland_gui.configurations.service import ConfigurationService
 from optiland_gui.services.analysis_runner import AnalysisRunner
 from optiland_gui.services.calculation_jobs import CalculationJobs
 from optiland_gui.services.document import Document
@@ -121,6 +122,9 @@ class OptilandConnector(QObject):
         self._system_service = SystemService(self.document)
         self._analysis_runner = AnalysisRunner(self)
         self.gui_state.register(self._optimization_service)
+        self.configurations = ConfigurationService(
+            self.document, self._optimization_service, self.history, self._toast
+        )
         # The algorithm and its settings are preferences, not edits.
         self.document.kept_on_undo["optimization"] = (
             self._optimization_service.optimizer_state

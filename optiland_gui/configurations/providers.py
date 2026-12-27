@@ -16,12 +16,12 @@ from optiland.geometries import Plane
 from optiland.materials import IdealMaterial
 from optiland.optimization.variable import Variable
 from optiland_gui.services.shape_columns import write_shape_role
+from optiland_gui.services.surface_links import value_link
 from optiland_gui.services.surface_parameters import (
     ParameterDescriptor,
     describe_surface,
 )
 
-from ._links import linked_reason
 from .model import ParameterKey
 
 if TYPE_CHECKING:
@@ -46,6 +46,17 @@ def _require_positive(value: float) -> None:
         raise ValueError("The value must be positive and finite.")
 
 
+def _link_reason(optic: Optic, surface: int, name: str) -> str | None:
+    """Say which link sets a value, so that a value written to it is lost."""
+    link = value_link(optic, surface, name)
+    if link is None:
+        return None
+    if not link.follows:
+        return "A solve sets this value."
+    source = "another lens" if link.source_row is None else f"surface {link.source_row}"
+    return f"A pickup from {source} sets this value."
+
+
 # ----------------------------------------------------------------------
 # Surface values
 # ----------------------------------------------------------------------
@@ -55,6 +66,19 @@ def _write_thickness(optic: Optic, row: int, value: float) -> None:
     if row > 0:  # only the object can be at infinity
         _require_finite(value)
     optic.updater.set_thickness(value, row)
+
+
+def _exact_thickness(optic: Optic, row: int, gap: float) -> float:
+    """Return the stored thickness that a gap between positions stands for.
+
+    The lens table shows the difference of two positions, which has a rounding
+    error. Writing that back would change the lens a little at every switch.
+    """
+    stored = getattr(optic.surfaces[row], "thickness", None)
+    if stored is None:
+        return gap
+    stored = _as_float(stored)
+    return stored if math.isclose(stored, gap, rel_tol=1e-9, abs_tol=1e-12) else gap
 
 
 def _write_semi_diameter(optic: Optic, row: int, value: float) -> None:
@@ -161,6 +185,8 @@ class SurfaceParameter:
         value = self.descriptor.value(optic)
         if value is None:
             raise ValueError(f"{self.label} has no value.")
+        if self.descriptor.lde_column == "thickness":
+            return _exact_thickness(optic, self.descriptor.surface_index, value)
         return value
 
     def write(self, optic: Optic, value: float) -> None:
@@ -188,7 +214,7 @@ class SurfaceParameter:
         row = self.descriptor.surface_index
         obstacle = _OBSTACLES.get(name)
         reason = None if obstacle is None else obstacle(optic.surfaces[row])
-        return reason or linked_reason(optic, row, name)
+        return reason or _link_reason(optic, row, name)
 
 
 def _require_finite_term(descriptor: ParameterDescriptor, value: float) -> None:
@@ -266,7 +292,7 @@ class PoseParameter:
 
     def blocked_by(self, optic: Optic) -> str | None:
         """Say why the parameter cannot be a row, or return None."""
-        return linked_reason(optic, self.key.surface, self.key.name)
+        return _link_reason(optic, self.key.surface, self.key.name)
 
     def _bind(self, optic: Optic) -> Any:
         definition = self.variable()
