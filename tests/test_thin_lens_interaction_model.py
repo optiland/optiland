@@ -11,6 +11,7 @@ from optiland.geometries import Plane
 from optiland.interactions import ThinLensInteractionModel
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
+from optiland.phase import RadialPhaseProfile
 from optiland.rays import ParaxialRays, RealRays
 from optiland.surfaces import Surface
 from optiland.wavefront import Wavefront
@@ -642,3 +643,51 @@ class TestRefractedPath:
         )
         vergence = second.interaction_model._incident_vergence(WAVELENGTH)
         assert_allclose(vergence, -1 / 15.0)
+
+
+@pytest.mark.parametrize("turn", [{}, {"rx": math.pi}, {"ry": math.pi}])
+@pytest.mark.parametrize("reflective", [False, True])
+@pytest.mark.parametrize("folds", [0, 1, 2])
+def test_incident_vergence_after_a_phase_surface(
+    set_test_backend, folds, reflective, turn
+):
+    """The vergence at an ideal lens behind a phase surface must be that of real
+    rays, for each direction of travel and orientation of the phase surface."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    z, direction = 0.0, 1
+    for k in range(folds):
+        lens.surfaces.add(index=1 + k, z=z, material="mirror")
+        direction = -direction
+        z += 30.0 * direction
+    # A phase profile that focuses a collimated beam at 200 mm.
+    profile = RadialPhaseProfile([-math.pi / (WAVELENGTH * 1e-3 * 200.0)])
+    k = folds + 1
+    lens.surfaces.add(
+        index=k,
+        z=z,
+        phase_profile=profile,
+        is_stop=True,
+        material="mirror" if reflective else "air",
+        **turn,
+    )
+    direction = -direction if reflective else direction
+    lens.surfaces.add(
+        index=k + 1, z=z + 20.0 * direction, surface_type="paraxial", f=50.0
+    )
+    lens.surfaces.add(index=k + 2, z=z + 70.0 * direction)
+    lens.set_aperture(aperture_type="EPD", value=1.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(value=WAVELENGTH, is_primary=True)
+
+    y = 0.01
+    rays = RealRays(0.0, y, -10.0, 0.0, 0.0, 1.0, 1.0, WAVELENGTH)
+    for surface in lens.surfaces[1 : k + 1]:
+        surface.trace(rays)
+    # Slope per distance travelled, over the height at the lens 20 mm further.
+    slope = rays.M / be.abs(rays.N)
+    expected = slope / (rays.y + 20.0 * slope)
+
+    model = lens.surfaces[k + 1].interaction_model
+    assert_allclose(model._incident_vergence(WAVELENGTH), expected, rtol=1e-6)

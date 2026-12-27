@@ -161,8 +161,11 @@ class PhaseInteractionModel(BaseInteractionModel):
         # Get paraxial gradient from the strategy
         paraxial_gradient = self.phase_profile.get_paraxial_gradient(y, rays.w)
 
-        # Apply geometric + gradient deflection
-        grad_deflection = paraxial_gradient / k0
+        # Apply geometric + gradient deflection. The gradient adds to the y
+        # component of the wavevector. The slope is that component divided by the
+        # z component, so the term changes sign with the direction of travel
+        # after the surface.
+        grad_deflection = rays.travel_sign * paraxial_gradient / k0
 
         geometry = self.parent_surface.geometry
         R = getattr(geometry, "paraxial_radius", geometry.radius)
@@ -171,13 +174,11 @@ class PhaseInteractionModel(BaseInteractionModel):
             n = n1
             power = -2 * n / R  # Will be zero for Plane
             u_geom = -rays.u + y * power / n
-            rays.u = u_geom + grad_deflection / n
+            rays.u = u_geom - grad_deflection / n
         else:
-            # The sign of grad_deflection is flipped to match the convention
-            # in the legacy DiffractiveInteractionModel.
             power = (n2 - n1) / R
             u_geom = (n1 / n2) * rays.u - y * power / n2
-            rays.u = u_geom - grad_deflection / n2
+            rays.u = u_geom + grad_deflection / n2
 
         return rays
 
