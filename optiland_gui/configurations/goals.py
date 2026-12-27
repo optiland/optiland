@@ -96,6 +96,25 @@ def clear_overrides(goal: dict, configuration_ids: Iterable[str] | None = None) 
     return {**plain, KEY: kept} if kept else plain
 
 
+def overrides_for(goal: dict, kind: str) -> dict:
+    """Return the ``"per_configuration"`` entry of a goal that is edited.
+
+    Args:
+        goal: The goal before the edit.
+        kind: Its type after the edit. The targets and limits of another type
+            have another meaning, so only weight and on/off are kept.
+
+    Returns:
+        A dict with the entry, empty if nothing differs.
+    """
+    entry = goal.get(KEY, {})
+    if kind != goal.get("type"):
+        kept = ("enabled", "weight")
+        entry = {i: {k: v[k] for k in kept if k in v} for i, v in entry.items()}
+        entry = {i: values for i, values in entry.items() if values}
+    return {KEY: entry} if entry else {}
+
+
 def remove_configuration(goals: list[dict], configuration_id: str) -> list[dict]:
     """Drop the overrides of a deleted configuration from every goal."""
     return [clear_overrides(goal, (configuration_id,)) for goal in goals]

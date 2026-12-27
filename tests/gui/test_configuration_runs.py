@@ -273,3 +273,23 @@ def test_the_goal_dialog_keeps_the_values_of_configurations(bench):
     assert edited[goals.KEY] == operand[goals.KEY]
     plain = AddOperandDialog(bench.connector, initial_od=goal())
     assert goals.KEY not in plain.get_operand_dict()
+
+
+def test_another_kind_of_goal_drops_the_targets_of_configurations(bench):
+    """A focal length is no target for a Seidel sum; weight and on/off stay."""
+    ids = _zoom(bench)
+    bench.cells.set_goal(0, ids[2], weight=3.0, enabled=False)
+    [operand] = bench.optimization.get_operands()
+    assert operand[goals.KEY][ids[1]] == {"target": 51.0}
+    dialog = AddOperandDialog(bench.connector, initial_od=operand)
+    dialog.select_operand("Aberration", "seidel")
+    edited = dialog.get_operand_dict()
+    assert edited["type"] == "seidel"
+    assert edited[goals.KEY] == {ids[2]: {"weight": 3.0, "enabled": False}}
+    dialog.select_operand(operand["category"], "f2")
+    assert dialog.get_operand_dict()[goals.KEY] == operand[goals.KEY]
+
+    limits = goals.set_override(goal(), ids[1], min_val=1.0, max_val=2.0)
+    dialog = AddOperandDialog(bench.connector, initial_od=limits)
+    dialog.select_operand("Aberration", "seidel")
+    assert goals.KEY not in dialog.get_operand_dict()

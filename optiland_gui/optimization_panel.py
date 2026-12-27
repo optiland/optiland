@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.configurations.active import active_goals
-from optiland_gui.configurations.goals import KEY as GOAL_KEY
+from optiland_gui.configurations.goals import overrides_for
 from optiland_gui.services.operand_previews import OperandPreviews
 from optiland_gui.services.preferences import preferences
 from optiland_gui.theme.engine import current_theme
@@ -608,9 +608,8 @@ class AddOperandDialog(QDialog):
                 input_data[name] = widget.text()
 
         # The dialog does not show the values of single configurations.
-        kept = {k: self._initial[k] for k in (GOAL_KEY,) if k in self._initial}
         return {
-            **kept,
+            **overrides_for(self._initial, self.cmbType.currentText()),
             "type": self.cmbType.currentText(),
             "category": self.cmbCategory.currentText(),
             "target": self.spnTarget.value(),

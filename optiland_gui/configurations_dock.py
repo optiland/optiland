@@ -58,6 +58,9 @@ def create_configurations_panel(
     for key in _NAMED_DOCKS & docks.keys():
         docks[key].titleBarWidget().add_widget(ActiveConfigurationLabel(service))
     panel = manager.configurations_panel = ConfigurationsPanel(manager.connector)
+    # A shortcut works only while its action belongs to a visible widget.
+    for name in ("configuration_next", "configuration_previous"):
+        manager.main_window.addAction(panel.commands[name])
     dock = create_dock(panel, "ConfigurationsDock", "Configurations")
     # Not the panel's show event: Qt also shows the docks of hidden tabs.
     dock.visibilityChanged.connect(panel.evaluator.set_active)

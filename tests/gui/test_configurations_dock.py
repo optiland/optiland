@@ -2,8 +2,23 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings
+from PySide6 import QtCore
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt
+
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractItemView,
+    QAbstractSpinBox,
+    QComboBox,
+    QLineEdit,
+    QPlainTextEdit,
+    QTabBar,
+    QTextEdit,
+)
 
 from optiland_gui.main_window import MainWindow
 from optiland_gui.widgets.configuration_strip import ConfigurationStrip
@@ -12,10 +27,20 @@ from tests.gui.test_calculation_jobs import wait_for
 
 @pytest.fixture(scope="module")
 def window(qapp, tmp_path_factory):
+    # Nothing that the window saves may reach the settings of the user.
+    path = str(tmp_path_factory.mktemp("settings") / "gui.ini")
+    ini = QSettings.Format.IniFormat
+
+    class Settings(QSettings):
+        def __init__(self, *args):
+            super().__init__(*(args if ini in args else (path, ini)))
+
+    patch = pytest.MonkeyPatch()
+    modules = [m for n, m in sys.modules.items() if n.startswith("optiland_gui")]
+    for module in (QtCore, *modules):
+        if getattr(module, "QSettings", None) is QSettings:
+            patch.setattr(module, "QSettings", Settings)
     window = MainWindow()
-    # Layouts that the tests save must not reach the settings of the user.
-    path = tmp_path_factory.mktemp("settings") / "gui.ini"
-    window.settings = QSettings(str(path), QSettings.Format.IniFormat)
     window.show()
     qapp.processEvents()
     yield window
@@ -27,6 +52,7 @@ def window(qapp, tmp_path_factory):
     window.close()
     window.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    patch.undo()
 
 
 @pytest.fixture()
@@ -113,3 +139,41 @@ def test_an_older_saved_layout_keeps_the_table_hidden(qapp, window):
     qapp.processEvents()
     assert dock.isHidden()
     assert not manager.dock_registry()["lens"].isHidden()
+
+
+def test_the_keys_switch_in_every_workspace(qapp, window, service):
+    """No focused widget keeps the keys for itself."""
+    ids = [c.id for c in service.configurations.configurations]
+    kinds = (QTabBar, QAbstractItemView, QLineEdit, QAbstractSpinBox, QComboBox)
+    kinds += (QPlainTextEdit, QTextEdit, QAbstractButton)
+    refused, tried = [], set()
+    for name in window.panel_manager.workspaces:
+        window.panel_manager.activate_workspace(name)
+        qapp.processEvents()
+        # The first glass map makes Qt replace the native window, without focus.
+        window.activateWindow()
+        qapp.processEvents()
+        for kind in kinds:
+            widget = next(
+                (
+                    w
+                    for w in window.findChildren(kind)
+                    if w.isVisible() and w.isEnabled() and w.focusPolicy()
+                ),
+                None,
+            )
+            if widget is None:
+                continue
+            tried.add(kind)
+            service.activate(ids[0])
+            qapp.processEvents()
+            seen = []
+            for key in (Qt.Key.Key_PageDown, Qt.Key.Key_PageUp):
+                widget.setFocus()
+                QTest.keyClick(widget, key, Qt.KeyboardModifier.ControlModifier)
+                qapp.processEvents()
+                seen.append(service.configurations.active_id)
+            if seen != [ids[1], ids[0]]:
+                refused.append((name, kind.__name__, widget.objectName()))
+    assert refused == []
+    assert {QTabBar, QAbstractItemView, QLineEdit} <= tried

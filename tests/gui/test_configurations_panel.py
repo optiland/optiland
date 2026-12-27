@@ -6,9 +6,10 @@ import math
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QPixmap
-from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from optiland_gui.configurations.model import Freedom
 from optiland_gui.configurations.parameters import list_parameters
@@ -170,6 +171,54 @@ def test_a_click_on_a_name_opens_it_and_a_double_click_renames(bench, filled):
     filled.table.names._editor.setText("Long")
     filled.table.names._editor.editingFinished.emit()
     assert bench.names == ["Wide", "Mid", "Long"]
+
+
+def _open_name(qapp, panel, column):
+    """Double-click a name and return the editor that has the focus."""
+    names = panel.table.names
+    x = names.sectionViewportPosition(column) + names.sectionSize(column) // 2
+    place = QPoint(x, names.height() // 2)
+    QTest.mouseDClick(names.viewport(), Qt.MouseButton.LeftButton, pos=place)
+    qapp.processEvents()
+    editor = QApplication.focusWidget()
+    assert isinstance(editor, QLineEdit)
+    assert editor.geometry().center().x() == pytest.approx(x, abs=2)
+    return editor
+
+
+@pytest.fixture()
+def shown(qapp, filled):
+    filled.resize(700, 400)
+    filled.show()
+    filled.activateWindow()
+    qapp.processEvents()
+    return filled
+
+
+def test_a_second_name_editor_keeps_what_was_typed_in_the_first(qapp, bench, shown):
+    QTest.keyClicks(_open_name(qapp, shown, 0), "Typed")
+    # The menu, unlike a click, leaves the focus in the first editor.
+    _actions(shown.header_menu(1))["Rename"].trigger()
+    qapp.processEvents()
+    second = QApplication.focusWidget()
+    assert bench.names == ["Typed", "Mid", "Tele"]
+    assert isinstance(second, QLineEdit) and second.text() == "Mid"
+    QTest.keyClicks(second, "Middle")
+    QTest.keyClick(second, Qt.Key.Key_Return)
+    assert bench.names == ["Typed", "Middle", "Tele"]
+
+
+def test_escape_leaves_the_name_unchanged(qapp, bench, shown):
+    editor = _open_name(qapp, shown, 0)
+    depth = bench.document.undo_stack.depth
+    QTest.keyClicks(editor, "Typed")
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    shown.table.setFocus()
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+    assert bench.names == ["Wide", "Mid", "Tele"]
+    assert bench.document.undo_stack.depth == depth
+    assert not shown.table.names.viewport().findChildren(QLineEdit)
 
 
 def test_menus_edit_rows_goals_and_configurations(bench, filled):

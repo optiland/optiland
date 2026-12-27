@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QEvent, QModelIndex, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -61,6 +61,7 @@ class ConfigurationHeader(QHeaderView):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.sectionDoubleClicked.connect(self.edit)
         self._editor: QLineEdit | None = None
+        self._edited = (-1, "")
 
     def paintSection(self, painter: QPainter, rect: QRect, logical: int) -> None:
         """Draw one name, muted if the configuration is not optimized."""
@@ -103,8 +104,17 @@ class ConfigurationHeader(QHeaderView):
         painter.restore()
 
     def edit(self, section: int) -> None:
-        """Edit the name of a configuration in place."""
+        """Edit the name of a configuration in place.
+
+        A name that is still being edited is accepted first.
+        """
+        if self._editor is not None:
+            if section == self._edited[0]:
+                self._editor.setFocus()
+                return
+            self._finish(self._editor)
         configuration = self.model().configuration(section)
+        self._edited = (section, configuration.name)
         editor = self._editor = QLineEdit(configuration.name, self.viewport())
         editor.setObjectName("ConfigurationNameEdit")
         editor.setAccessibleName("Name of the configuration")
@@ -115,18 +125,36 @@ class ConfigurationHeader(QHeaderView):
             self.height(),
         )
         editor.selectAll()
-        editor.editingFinished.connect(lambda: self._finish(section, configuration))
+        editor.installEventFilter(self)
+        editor.editingFinished.connect(lambda: self._finish(editor))
         editor.show()
         editor.setFocus()
 
-    def _finish(self, section: int, configuration: Any) -> None:
-        editor, self._editor = self._editor, None
-        if editor is None:
+    def _finish(self, editor: QLineEdit, accept: bool = True) -> None:
+        """Close an editor; one that is closed already is left alone."""
+        if editor is not self._editor:
             return
+        self._editor = None
+        section, before = self._edited
         name = editor.text().strip()
         editor.deleteLater()
-        if name and name != configuration.name:
+        if accept and name and name != before:
             self.renamed.emit(section, name)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Close the name editor on Escape without a change."""
+        keys = (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+        if (
+            watched is not self._editor
+            or event.type() not in keys
+            or event.key() != Qt.Key.Key_Escape
+        ):
+            return super().eventFilter(watched, event)
+        # Accepting the override keeps Escape from the shortcuts of the window.
+        event.accept()
+        if event.type() == QEvent.Type.KeyPress:
+            self._finish(watched, accept=False)
+        return True
 
 
 class RowLabels(QHeaderView):
