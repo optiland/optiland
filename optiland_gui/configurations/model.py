@@ -112,6 +112,12 @@ class ParameterRow:
     key: ParameterKey
     label: str = ""
 
+    @property
+    def place(self) -> str:
+        """The name with the surface, such as ``"Thickness, S5"``."""
+        label = self.label or self.key.name
+        return label if self.key.surface is None else f"{label}, S{self.key.surface}"
+
 
 @dataclass(frozen=True)
 class Configuration:

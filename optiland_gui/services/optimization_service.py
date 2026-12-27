@@ -24,12 +24,12 @@ from ._optimization_definitions import (
     removal_messages,
     run_summary,
 )
+from ._optimization_scope import ProblemScope, bounds_problem, run_details
 from .job_records import JobRequest, JobResult, OpticSnapshot
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
-    from optiland.optic import Optic
     from optiland_gui.services.calculation_jobs import CalculationJobs
     from optiland_gui.services.document import Document
 
@@ -51,14 +51,22 @@ class CandidatePreview:
     Args:
         snapshot: The run's starting design.
         variables: The run's variable definitions.
+        positions: Where ``x`` holds each variable, see
+            :meth:`ProblemScope.positions`.
     """
 
-    def __init__(self, snapshot: OpticSnapshot, variables: list[dict]) -> None:
+    def __init__(
+        self,
+        snapshot: OpticSnapshot,
+        variables: list[dict],
+        positions: Sequence[int | None] | None = None,
+    ) -> None:
         from optiland.optimization.variable.variable import Variable
 
         from .optimization_jobs import variable_arguments
 
         self.optic = snapshot.restore()
+        self._positions = positions
         self._variables = [
             Variable(
                 self.optic,
@@ -72,13 +80,16 @@ class CandidatePreview:
         """Write a scaled variable vector to the copy.
 
         Args:
-            x: Scaled values, one per variable, in definition order.
+            x: Scaled values, one per variable of the run.
 
         Returns:
-            The resulting physical variable values.
+            The resulting physical variable values, in definition order.
         """
+        if self._positions is not None:
+            x = [None if i is None else x[i] for i in self._positions]
         for variable, value in zip(self._variables, x, strict=True):
-            variable.update(value)
+            if value is not None:
+                variable.update(value)
         return [float(variable.variable.get_value()) for variable in self._variables]
 
 
@@ -146,6 +157,8 @@ class OptimizationService(QObject):
         self._candidate_edit_token = None
         self._applied_edit_token = None
         self._preview: CandidatePreview | None = None
+        #: What a run covers. Replaced when the lens can have configurations.
+        self.scope = ProblemScope(document)
         self._callbacks = (None, None, None)
         #: ``frequency`` is the live-layout refresh rate in frames per second.
         self.preview_options = {"enabled": False, "frequency": 3}
@@ -441,12 +454,21 @@ class OptimizationService(QObject):
             len(self._variables) - len(variables),
             len(self._operands) - len(operands),
         )
-        self._variables, self._operands = variables, operands
         if changed or removals:
-            # Listeners reapply the optimizer choice: hand them the current one.
-            self._optimizer = self.optimizer_state()
-            self.definitionsRestored.emit()
+            self.replace_definitions(variables, operands)
         return removals
+
+    def replace_definitions(
+        self, variables: list[dict] | None = None, operands: list[dict] | None = None
+    ) -> None:
+        """Replace all variables or operands as part of another edit."""
+        if variables is not None:
+            self._variables = variables
+        if operands is not None:
+            self._operands = operands
+        # Listeners reapply the optimizer choice: hand them the current one.
+        self._optimizer = self.optimizer_state()
+        self.definitionsRestored.emit()
 
     def _resolve_wavelength(self, wave_val: str | float) -> float | str:
         """Resolve 'primary' to the actual wavelength float."""
@@ -707,29 +729,8 @@ class OptimizationService(QObject):
                     bounds_mode = mode
                     break
 
-        if bounds_mode == "none":
-            return None
-
-        has_all_bounds = all(
-            v.get("min_val") is not None and v.get("max_val") is not None
-            for v in self._variables
-        )
-        has_any_bounds = any(
-            v.get("min_val") is not None or v.get("max_val") is not None
-            for v in self._variables
-        )
-
-        if bounds_mode == "required" and not has_all_bounds:
-            return (
-                f"{optimizer_cls.__name__} requires bounds on all variables. "
-                "Set Min/Max for each variable."
-            )
-        if bounds_mode == "rejected" and has_any_bounds:
-            return (
-                f"{optimizer_cls.__name__} does not accept bounds. "
-                "Remove Min/Max from all variables."
-            )
-        return None
+        planned = self.scope.planned_variables(self._variables)
+        return bounds_problem(optimizer_cls.__name__, bounds_mode, planned)
 
     # ------------------------------------------------------------------
     # Owned process execution
@@ -779,7 +780,9 @@ class OptimizationService(QObject):
             snapshot = OpticSnapshot.capture(optic)
             self._preview = None
             try:
-                self._preview = CandidatePreview(snapshot, self._variables)
+                self._preview = CandidatePreview(
+                    snapshot, self._variables, self.scope.positions(self._variables)
+                )
             except Exception as exc:
                 # The run validates the same definitions and reports the error.
                 logger.debug(
@@ -798,6 +801,7 @@ class OptimizationService(QObject):
                     ),
                     "optimizer_kwargs": optimizer_kwargs,
                     "preview": self._preview_parameters(),
+                    **self.scope.parameters(),
                 },
                 cancel_on_document_change=False,
                 context={"edit_token": self._document.state.edit_token},
@@ -911,7 +915,7 @@ class OptimizationService(QObject):
                 )
                 self._emit_error(f"Could not restore the optimized candidate: {exc}")
                 return None
-            self._commit(candidate, pickle.loads(request.snapshot.data))
+            self.scope.adopt(candidate, pickle.loads(request.snapshot.data), data)
             self._applied_edit_token = self._document.state.edit_token
             self.outcomeChanged.emit(self._outcome("applied", data))
             return "Optimization converged and was applied."
@@ -928,16 +932,13 @@ class OptimizationService(QObject):
             "Optimization stopped without convergence; candidate retained for review."
         )
 
-    def _commit(self, candidate: Optic, previous: dict) -> None:
-        self._document.optic = candidate
-        self._document.commit(previous, "replacement")
-
     def _outcome(self, state: str, data: dict) -> dict:
         return {
             "state": state,
             "initial_merit": data["initial_merit"],
             "final_merit": data["final_merit"],
             "stale": self.candidate_is_stale,
+            **run_details(data),
         }
 
     def _definitions_match(self, request: JobRequest) -> bool:
@@ -987,7 +988,7 @@ class OptimizationService(QObject):
             return False
         self._candidate = None
         self.candidateAvailable.emit(False)
-        self._commit(candidate, previous)
+        self.scope.adopt(candidate, previous, data)
         self._applied_edit_token = self._document.state.edit_token
         self.outcomeChanged.emit(self._outcome("applied", data))
         return True

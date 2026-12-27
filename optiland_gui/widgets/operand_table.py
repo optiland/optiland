@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.configurations.active import active_goals, goal_note
 from optiland_gui.theme.engine import current_theme
 
 from .merit_table import (
@@ -192,13 +193,14 @@ class OperandTable(QTableWidget):
     @Slot()
     def reload(self) -> None:
         """Rebuild changed definitions without calculating any operand on Qt."""
-        operands = self.connector.get_optimization_operands()
+        operands = active_goals(self.connector)
         self._previews.refresh()
         self._order = self._compute_order(len(operands))
         self._row_of = {index: row for row, index in enumerate(self._order)}
         self.setRowCount(len(operands))
         for row, index in enumerate(self._order):
             self._decorate_row(row, operands[index])
+            self._mark_row(row, goal_note(self.connector, index))
         self.queue_rows(list(range(len(operands))))
         self.summaryChanged.emit()
 
@@ -247,6 +249,16 @@ class OperandTable(QTableWidget):
         share_item.setFlags(share_item.flags() & ~Qt.ItemIsEditable)
         table.setItem(row, 6, share_item)
 
+    def _mark_row(self, row: int, note: str) -> None:
+        """Say that a goal is not the same in every configuration."""
+        if not note:
+            return
+        detail = int(Qt.UserRole) + 1
+        kind, target = self.item(row, 1), self.item(row, 3)
+        kind.setData(detail, f"{note} {kind.data(detail)}")
+        kind.setToolTip(f"{note}\n{kind.toolTip()}")
+        target.setToolTip(f"{note} {target.toolTip()}")
+
     @Slot(list)
     def queue_rows(self, indices: list[int]) -> None:
         """Show the previews of these operands with the next paint updates."""
@@ -257,7 +269,7 @@ class OperandTable(QTableWidget):
     def install_rows(self) -> None:
         """Bound each paint update and preserve selection, scroll and definitions."""
         previews = self._previews
-        operands = self.connector.get_optimization_operands()
+        operands = active_goals(self.connector)
         if not previews.matches(operands):
             self._pending_rows.clear()
             self.reload()

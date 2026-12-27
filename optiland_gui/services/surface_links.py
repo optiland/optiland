@@ -53,6 +53,19 @@ _WRITABLE_ATTRIBUTES = {"radius": {"radius", "R_yz"}, "conic": {"k"}}
 
 #: Generic pickup paths that end at a value of the lens table.
 _PATH_PARAMETERS = {"geometry.radius": "radius", "geometry.k": "conic"}
+#: Value names of the other generic paths, by the last part of the path.
+_VALUE_NAMES = {
+    "radius": "radius",
+    "conic": "conic",
+    "thickness": "thickness",
+    "k": "conic",
+    "rx": "tilt_x",
+    "ry": "tilt_y",
+    "x": "decenter_x",
+    "y": "decenter_y",
+    "material_post": "index",
+    "r_max": "semi_diameter",
+}
 _SURFACE_PATH = re.compile(r"^(?:surface_group|surfaces)(?:\.surfaces)?\[i\]\.(.+)$")
 
 
@@ -343,7 +356,7 @@ def find_links(optic: Optic) -> dict[tuple[int, str], Link]:
 
 
 def controlling_link(optic: Optic, surface: int, parameter: str) -> Link | None:
-    """Return the link that sets a value, or None if the value is free to change.
+    """Return the link of a lens table cell, or None if it has none.
 
     Args:
         optic: The lens.
@@ -354,15 +367,43 @@ def controlling_link(optic: Optic, surface: int, parameter: str) -> Link | None:
     return find_links(optic).get((surface, parameter))
 
 
-def is_linked(optic: Optic, surface: int, parameter: str) -> bool:
+def value_link(optic: Optic, surface: int, name: str) -> Link | None:
+    """Return the link that sets a value, or None if edits to the value last.
+
+    Unlike :func:`controlling_link`, this also finds the generic pickups that
+    set a value without a column in the lens table.
+
+    Args:
+        optic: The lens.
+        surface: Surface index, see :func:`controlling_link`.
+        name: One of :data:`PARAMETERS`, ``"coeff:<index>"``, ``"tilt_x"``,
+            ``"decenter_x"``, ``"index"``, ``"semi_diameter"`` and so on.
+    """
+    links = find_links(optic).items()
+    return next(
+        (link for (row, _), link in links if row == surface and _sets(link, name)),
+        None,
+    )
+
+
+def _sets(link: Link, name: str) -> bool:
+    """Whether a link sets the value ``name`` of its surface."""
+    last = link.parameter.rsplit(".", 1)[-1].split("[", 1)[0]
+    if link.follows and name.startswith("coeff:"):
+        # Each surface type has another name for its coefficients.
+        return last not in _VALUE_NAMES
+    return _VALUE_NAMES.get(last, last) == name
+
+
+def is_linked(optic: Optic, surface: int, name: str) -> bool:
     """Whether a pickup or solve sets a value, so that edits to it do not last.
 
     Args:
         optic: The lens.
         surface: Surface index, see :func:`controlling_link`.
-        parameter: ``"radius"``, ``"conic"`` or ``"thickness"``.
+        name: See :func:`value_link`.
     """
-    return controlling_link(optic, surface, parameter) is not None
+    return value_link(optic, surface, name) is not None
 
 
 # ----------------------------------------------------------------------

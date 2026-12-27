@@ -17,10 +17,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import optiland.backend as be
-from optiland.solves.curvature import CurvatureSolve
-from optiland.solves.quick_focus import QuickFocusSolve
-from optiland.solves.thickness import ThicknessSolve
 from optiland_gui.services.shape_columns import write_shape_role
+from optiland_gui.services.surface_links import is_linked
 from optiland_gui.services.surface_parameters import (
     KIND_COEFFICIENT,
     ParameterDescriptor,
@@ -162,31 +160,6 @@ def _number(value: Any) -> float:
 # -- which parameters can be tuned ------------------------------------------
 
 
-def controlled_parameters(optic: Optic) -> set[Key]:
-    """Return the parameters that a pickup or solve sets.
-
-    A key of ``"coeff:"`` stands for all coefficients of the surface.
-
-    Args:
-        optic: The lens.
-    """
-    locked: set[Key] = set()
-    last = optic.surfaces.num_surfaces - 1
-    for solve in optic.solves.solves:
-        if isinstance(solve, CurvatureSolve):
-            locked.add((int(solve.surface_idx), "radius"))
-        elif isinstance(solve, ThicknessSolve):
-            # It moves its surface, which changes the gap in front of it.
-            locked.add((int(solve.surface_idx) - 1, "thickness"))
-        elif isinstance(solve, QuickFocusSolve):
-            locked.add((last - 1, "thickness"))
-    for pickup in optic.pickups.pickups:
-        kind = pickup.attr_type
-        key = kind if kind in _ROLES else "coeff:"
-        locked.add((int(pickup.target_surface_idx), key))
-    return locked
-
-
 def tunable_parameters(optic: Optic, row: int) -> list[ParameterDescriptor]:
     """Return the parameters of a surface that a slider can move.
 
@@ -194,15 +167,14 @@ def tunable_parameters(optic: Optic, row: int) -> list[ParameterDescriptor]:
         optic: The lens.
         row: Surface index.
     """
-    locked = controlled_parameters(optic)
     found = []
     for item in describe_surface(optic, row):
         if item.kind == KIND_COEFFICIENT:
-            usable = item.setter is not None and (row, "coeff:") not in locked
+            usable = item.setter is not None
         else:
             usable = item.lde_column in _ROLES
         value = item.value(optic)
-        if not usable or value is None or (row, item.key) in locked:
+        if not usable or value is None or is_linked(optic, row, item.key):
             continue
         if math.isfinite(value) or item.lde_column == "radius":
             found.append(item)
@@ -217,13 +189,13 @@ def efl_rows(optic: Optic, tuned: Collection[Key] = ()) -> list[int]:
         tuned: Parameters that are being tuned and must not be changed.
     """
     index = np.ravel(be.to_numpy(optic.surfaces.n(optic.primary_wavelength)))
-    locked = controlled_parameters(optic) | set(tuned)
     rows = []
     for row in range(1, optic.surfaces.num_surfaces - 1):
         reflective = optic.surfaces[row].interaction_model.is_reflective
         bends = reflective or abs(index[row] - index[row - 1]) > 1e-6
         item = get_descriptor(optic, row, "radius")
-        if bends and item is not None and (row, "radius") not in locked:
+        taken = (row, "radius") in tuned or is_linked(optic, row, "radius")
+        if bends and item is not None and not taken:
             rows.append(row)
     return rows
 
@@ -345,7 +317,7 @@ def _focus_blocker(optic: Optic, tuned: Collection[Key]) -> str:
     gap = (optic.surfaces.num_surfaces - 2, "thickness")
     if gap in tuned:
         return "The image distance is being tuned."
-    if gap in controlled_parameters(optic):
+    if is_linked(optic, *gap):
         return "A solve or pickup sets the image distance."
     return ""
 

@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.configurations.active import active_goals
 from optiland_gui.services.job_records import OpticSnapshot
 from optiland_gui.theme.motion import is_reduce_motion, motion_duration
 from optiland_gui.theme.tokens import MODES, resolve_tokens
@@ -821,7 +822,7 @@ class DashPanel(QWidget):
 
     def _operands(self) -> list[dict]:
         try:
-            return list(self.connector.get_optimization_operands())
+            return list(active_goals(self.connector))
         except Exception:
             logger.debug("No operands for the Dash.", exc_info=True)
             return []

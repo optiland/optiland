@@ -14,6 +14,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QComboBox, QProgressBar, QPushButton, QWidgetAction
 
 from .config import THEME_DARK_PATH, THEME_LIGHT_PATH
+from .configurations_dock import configuration_actions
 from .theme.icons import icon
 from .widgets.context_bar import ButtonMirror, proxy_action
 
@@ -452,6 +453,8 @@ class ActionManager:
         self._register("optimization_stop", optimization.stop_action, "stop")
         self._register("optimization_reset", optimization.reset_action, "undo-2")
 
+        for name, action, glyph in configuration_actions(panels):
+            self._register(name, action, glyph)
         self._create_materials_actions()
         self._create_tolerancing_actions()
         self._create_script_actions()

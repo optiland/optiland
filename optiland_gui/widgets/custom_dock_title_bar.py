@@ -75,6 +75,10 @@ class CustomDockTitleBar(QWidget):
         self._update_features(parent_dock.features())
         self._update_theme_icons()
 
+    def add_widget(self, widget: QWidget) -> None:
+        """Show a control between the title and the buttons."""
+        self.layout().insertWidget(1, widget)
+
     def _update_title(self, title: str) -> None:
         """Keep the full panel title available when the header clips its label."""
         self.title_label.setText(title)

@@ -144,6 +144,7 @@ class SidebarWidget(QWidget):
         ("home", "Home", "home", False),
         ("dash", "Dash", "dash", True),
         ("design", "Design", "design", True),
+        ("configurations", "Configs", "configurations", True),
         ("analysis", "Analysis", "analysis", True),
         ("optimization", "Optimize", "optimization", True),
         ("materials", "Materials", "materials", True),
@@ -153,6 +154,7 @@ class SidebarWidget(QWidget):
 
     #: Full names for tooltips where the rail label is abbreviated.
     TITLES: dict[str, str] = {
+        "configurations": "Configurations",
         "optimization": "Optimization",
     }
 
@@ -222,7 +224,7 @@ class SidebarWidget(QWidget):
         button.setIconSize(QSize(ICON_PX, ICON_PX))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        button.setFixedHeight(47)
+        button.setFixedHeight(45)
 
     def _bottom_button(
         self, key: str, text: str, glyph: str, tooltip: str

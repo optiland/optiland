@@ -297,6 +297,10 @@ _ENTRIES: dict[str, HelpEntry] = {
     "rail.design": _e(
         "Design", "Edit surfaces and system properties, and see the layout."
     ),
+    "rail.configurations": _e(
+        "Configurations",
+        "Zoom positions, scan angles or conjugates of one lens, in one table.",
+    ),
     "rail.analysis": _e(
         "Analysis", "Run spot, wavefront, PSF, MTF and aberration analyses."
     ),
@@ -321,6 +325,33 @@ _ENTRIES: dict[str, HelpEntry] = {
     "action.dash_reset_baseline": _e(
         "Reset baseline",
         "Uses the current system as the reference for change indicators.",
+    ),
+    "action.configuration_add": _e(
+        "Add configuration", "Adds a copy of the open configuration at the end."
+    ),
+    "action.configuration_duplicate": _e(
+        "Duplicate", "Copies the open configuration and puts the copy beside it."
+    ),
+    "action.configuration_delete": _e(
+        "Delete", "Deletes the open configuration and opens its neighbour."
+    ),
+    "action.configuration_parameter": _e(
+        "Add parameter", "Lets one more value differ between the configurations."
+    ),
+    "action.configuration_next": _e(
+        "Next configuration", "Opens the next configuration in the editor."
+    ),
+    "action.configuration_previous": _e(
+        "Previous configuration", "Opens the previous configuration in the editor."
+    ),
+    "configurations.bounds": _e(
+        "Bounds",
+        "Limits of a free value in one configuration. An empty field is no limit.",
+    ),
+    "configurations.weight": _e(
+        "Weight",
+        "Multiplies the weight of the goals. Weight 2 counts four times in the "
+        "merit, because the merit adds squares.",
     ),
     "action.surface_add": _e("Add surface", "Appends a surface after the last one."),
     "action.surface_insert_before": _e(
