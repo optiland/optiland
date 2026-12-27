@@ -89,6 +89,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
+    from optiland.optimization import OptimizationProblem
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -280,6 +281,63 @@ def scenario_robust_aiming() -> Operation:
     return op
 
 
+def _warm_robust_bundle(name: str, rings: int, traces: int) -> Operation:
+    """Trace the outer field of a sample lens with stored robust pupil maps.
+
+    The warmup call solves the pupil map of the field, and the timed traces use it.
+    The trace counts keep a timed call above 40 ms if a trace becomes twice as fast.
+
+    Args:
+        name: Class name in ``optiland.samples.objectives``.
+        rings: Rings of the hexapolar pupil: 6 give 127 rays, 32 give 3169.
+        traces: Traces per timed call.
+    """
+    from optiland.samples import objectives
+
+    optic = getattr(objectives, name)()
+    optic.ray_tracer.set_aiming("robust")
+
+    def op():
+        for _ in range(traces):
+            optic.trace(0.0, 1.0, optic.primary_wavelength, rings, "hexapolar")
+
+    return op
+
+
+def _cold_robust_aim(name: str, hx: int, hy: int, rays: int) -> Operation:
+    """Aim at fields of a sample lens with a new robust aimer each time.
+
+    A new aimer has no stored pupil maps, so each call solves every field cold.
+    Each field costs up to 0.3 s, and the gate runs each scenario 20 times, so the
+    field counts are small. When the calls get faster than 40 ms, add fields.
+
+    Args:
+        name: Class name in ``optiland.samples.objectives``.
+        hx: Number of x fields from -1 to 1; 1 gives x = 0.
+        hy: Number of y fields from 0 to 1; 1 gives y = 1.
+        rays: Rays per field: 1 is the chief ray, more are a pupil fan in x.
+    """
+    import numpy as np
+
+    from optiland.rays.ray_aiming import create_ray_aimer
+    from optiland.samples import objectives
+
+    optic = getattr(objectives, name)()
+    axes = (
+        np.linspace(-1.0, 1.0, hx) if hx > 1 else np.zeros(1),
+        np.linspace(0.0, 1.0, hy) if hy > 1 else np.ones(1),
+        np.linspace(-1.0, 1.0, rays) if rays > 1 else np.zeros(1),
+    )
+    Hx, Hy, Px = (grid.ravel() for grid in np.meshgrid(*axes))
+    wavelengths = np.full(Px.size, optic.primary_wavelength)
+
+    def op():
+        aimer = create_ray_aimer("robust", optic, max_iter=10, tol=1e-6)
+        aimer.aim_rays((Hx, Hy), wavelengths, (Px, np.zeros_like(Px)))
+
+    return op
+
+
 def scenario_first_order_ops() -> Operation:
     """Repeated scalar first-order queries (path construction cost)."""
     optic = _lens_stack("bench-spherical")
@@ -293,14 +351,8 @@ def scenario_first_order_ops() -> Operation:
     return op
 
 
-def scenario_optimization_merit() -> Operation:
-    """Merit evaluations of a small optimization problem (issue #934).
-
-    One evaluation runs one first-order operand and nine spot-size operands
-    (3 fields x 3 wavelengths), as an optimizer does for each function
-    evaluation. Per-call costs that are small alone add up here. The design
-    does not change between the evaluations.
-    """
+def _cooke_merit() -> tuple[Optic, OptimizationProblem]:
+    """A Cooke triplet and a small merit function: f2 and nine spot sizes."""
     from optiland.optimization import OptimizationProblem
     from optiland.samples.objectives import CookeTriplet
 
@@ -323,9 +375,39 @@ def scenario_optimization_merit() -> Operation:
                     "distribution": "hexapolar",
                 },
             )
+    return optic, problem
+
+
+def scenario_optimization_merit() -> Operation:
+    """Merit evaluations of a small optimization problem (issue #934).
+
+    One evaluation runs one first-order operand and nine spot-size operands
+    (3 fields x 3 wavelengths), as an optimizer does for each function
+    evaluation. Per-call costs that are small alone add up here. The design
+    does not change between the evaluations.
+    """
+    _, problem = _cooke_merit()
 
     def op():
         for _ in range(4):
+            problem.sum_squared()
+
+    return op
+
+
+def scenario_optimization_merit_robust() -> Operation:
+    """Merit evaluations with robust ray aiming, each for a changed design.
+
+    The first radius alternates between two values. The stored pupil maps are
+    stale at each evaluation, as they are in an optimizer.
+    """
+    optic, problem = _cooke_merit()
+    optic.ray_tracer.set_aiming("robust")
+    radius = float(optic.surfaces.radii[1])
+
+    def op():
+        for change in (1e-6, 0.0):
+            optic.updater.set_radius(radius * (1.0 + change), 1)
             problem.sum_squared()
 
     return op
@@ -886,6 +968,16 @@ SCENARIOS = {
     "robust_aiming": scenario_robust_aiming,
     "first_order_ops": scenario_first_order_ops,
     "optimization_merit": scenario_optimization_merit,
+    # Robust ray aiming of sample lenses.
+    "robust_cooke_127_warm": partial(_warm_robust_bundle, "CookeTriplet", 6, 10),
+    "robust_cooke_3169_warm": partial(_warm_robust_bundle, "CookeTriplet", 32, 5),
+    "robust_wide170_3169_warm": partial(_warm_robust_bundle, "WideAngle170FOV", 32, 2),
+    "robust_cooke_chiefs_cold": partial(_cold_robust_aim, "CookeTriplet", 5, 5, 1),
+    "robust_wide170_chiefs_cold": partial(_cold_robust_aim, "WideAngle170FOV", 1, 5, 1),
+    "robust_wide170_bundle_cold": partial(
+        _cold_robust_aim, "WideAngle170FOV", 1, 1, 127
+    ),
+    "optimization_merit_robust": scenario_optimization_merit_robust,
     "surfaces_trace_large": scenario_surfaces_trace_large,
     "surfaces_trace_asphere": scenario_surfaces_trace_asphere,
     "surfaces_trace_small": scenario_surfaces_trace_small,
