@@ -376,10 +376,14 @@ class OptimizeRun:
         return evaluate
 
     def callback(self, *args: Any, **kwargs: Any) -> None:
-        """Count a SciPy iteration and adopt the solver's own iterate."""
+        """Count a SciPy iteration and adopt the solver's own iterate.
+
+        The iterate is not marked as accepted: ``_wrap_objective`` already
+        did that when it was evaluated, and the latest merit here belongs to
+        a later trial, such as a finite-difference step.
+        """
         check_cancelled(self._cancelled)
         self._counters["callbacks"] += 1
-        accepted = False
         if args:
             try:
                 x = [float(v) for v in be.to_numpy(be.array(args[0])).ravel()]
@@ -389,8 +393,7 @@ class OptimizeRun:
                 # The solver's own iterate, not the last trial it evaluated.
                 for variable, value in zip(self._problem.variables, x, strict=True):
                     variable.update(value)
-                accepted = True
-        self.report(accepted=accepted)
+        self.report()
 
     def step(
         self, iteration: int, evaluations: int, merit: float, x: list[float]

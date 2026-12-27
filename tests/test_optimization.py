@@ -8,6 +8,7 @@ import pytest
 
 import optiland.backend as be
 from optiland.optimization import glass_expert, optimization
+from optiland.optimization.optimizer.scipy import least_squares as scipy_least_squares
 from optiland.samples.microscopes import (
     Microscope20x,
     Objective60x,
@@ -354,13 +355,62 @@ class TestLeastSquares:
             input_data=input_data,
         )
         optimizer = optimization.LeastSquares(problem)
-        with pytest.warns(UserWarning, match="bounds will be ignored") as record:
+        with pytest.warns(UserWarning, match="does not support bounds") as record:
             optimizer.optimize(method_choice="lm", maxiter=5)
         # normcase: Windows may report the drive letter in either case
         assert any(
             os.path.normcase(w.filename) == os.path.normcase(__file__) for w in record
         )
-        assert "bounds will be ignored" not in capsys.readouterr().out
+        assert "does not support bounds" not in capsys.readouterr().out
+
+    @staticmethod
+    def _cooke_with_radius_bounds(min_val, max_val):
+        lens = CookeTriplet()
+        problem = optimization.OptimizationProblem()
+        problem.add_variable(
+            lens, "radius", surface_number=1, min_val=min_val, max_val=max_val
+        )
+        # two residuals for one variable, so 'lm' is not rejected for m < n
+        for _ in range(2):
+            problem.add_operand(
+                operand_type="f2",
+                target=80,
+                weight=1.0,
+                input_data={"optic": lens},
+            )
+        return lens, optimization.LeastSquares(problem)
+
+    @pytest.mark.parametrize(
+        "min_val, max_val", [(21.5, 22.5), (None, 22.5), (21.5, None)]
+    )
+    def test_default_method_respects_bounds(self, set_test_backend, min_val, max_val):
+        lens, optimizer = self._cooke_with_radius_bounds(min_val, max_val)
+        with pytest.warns(UserWarning, match="Switching to 'trf' method"):
+            result = optimizer.optimize()
+        assert result.success
+        radius = float(be.to_numpy(lens.surfaces[1].geometry.radius))
+        if min_val is not None:
+            assert radius >= min_val - 1e-6
+        if max_val is not None:
+            assert radius <= max_val + 1e-6
+
+    def test_default_method_without_bounds_stays_lm(
+        self, set_test_backend, monkeypatch
+    ):
+        _, optimizer = self._cooke_with_radius_bounds(None, None)
+        methods = []
+        solve = scipy_least_squares.optimize.least_squares
+
+        def spy(*args, **kwargs):
+            methods.append(kwargs["method"])
+            return solve(*args, **kwargs)
+
+        monkeypatch.setattr(scipy_least_squares.optimize, "least_squares", spy)
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            optimizer.optimize()
+        assert methods == ["lm"]
+        assert not any("trf" in str(w.message) for w in record)
 
     def test_lm_too_few_residuals_warning(self, capsys):
         lens = Microscope20x()
