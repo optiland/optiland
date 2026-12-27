@@ -50,32 +50,43 @@ class BaseFieldDefinition(ABC):
         )
 
     def _reject_non_z_entry(self, optic: Optic) -> None:
-        """Reject use when the beam does not enter along global +z.
+        """Reject object heights for a beam that does not enter along global +z.
 
-        Object-height coordinates are global (x, y) heights on the object
-        surface, and the object sits on the entry leg. They coincide with
-        the entry-frame transverse coordinates exactly when the entry
-        direction is global +z, so folds downstream of a +z entry leave
-        their meaning intact and stay supported. Entry along any other
-        direction is rejected: the heights would then be z-bound in a frame
-        the beam does not follow.
+        Object-height coordinates are (x, y) heights in the local frame of the
+        object surface, and the object sits on the entry leg. Folds downstream
+        of a +z entry leave their meaning intact and stay supported.
+
+        Entry along any other direction is supported only for a telecentric
+        object space. There the launch direction does not depend on the field
+        point, so any point of the object surface is a valid launch point. The
+        exception is an object plane that contains the entry direction: some
+        heights would then move the ray along itself.
 
         Raises:
             UnsupportedParaxialGeometryError: If the beam enters the system
-                off the global +z axis.
+                off the global +z axis and the object space is not telecentric,
+                or the entry direction lies in the object plane.
         """
-        from optiland.paraxial_path import UnsupportedParaxialGeometryError
+        from optiland.paraxial_path import (
+            UnsupportedParaxialGeometryError,
+            angular_tolerance,
+        )
 
         path = optic.surfaces.build_paraxial_path()
         if path.entry_is_positive_z:
             return
+        edge_on = abs(path.axis_alignments[0]) <= angular_tolerance()
+        if optic.obj_space_telecentric and not edge_on:
+            return
         raise UnsupportedParaxialGeometryError(
             f"The field type {type(self).__name__!r} is not supported for "
-            "systems entered off the global +z axis: its heights are global "
+            "systems entered off the global +z axis: its heights are "
             "(x, y) coordinates on the object surface, which match the "
             "entry frame only for +z entry. Systems folded downstream of a "
-            '+z entry remain supported. Use the "angle" field type, or real '
-            "ray tracing with explicit launch geometry."
+            "+z entry remain supported, and so do telecentric object spaces "
+            "whose entry direction does not lie in the object plane. Use the "
+            '"angle" field type, or real ray tracing with explicit launch '
+            "geometry."
         )
 
     @staticmethod
