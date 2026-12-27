@@ -19,6 +19,7 @@ from . import goals
 from .edits import CellEdits
 from .model import Cell, Configuration
 from .parameters import apply_column, read_column
+from .scope import ConfigurationScope
 from .section import ConfigurationSection
 from .variables import freedom_of, row_variables, switch_variables
 
@@ -55,6 +56,7 @@ class ConfigurationService(QObject):
 
     Attributes:
         cells: Edits the rows, the values and the goals of the table.
+        scope: What the next optimization run covers.
     """
 
     #: The table changed. The values of the active configuration are in the lens
@@ -80,6 +82,8 @@ class ConfigurationService(QObject):
         self._warned_many = False
         self._section = ConfigurationSection(self.changed.emit)
         self.cells = CellEdits(self, document, optimization)
+        self.scope = ConfigurationScope(self, document, optimization)
+        optimization.scope = self.scope
         document.gui_state.register(self._section)
         for signal in (
             optimization.stateChanged,
@@ -123,7 +127,7 @@ class ConfigurationService(QObject):
             for key, value in read_column(optic, now.keys).items()
         }
 
-    def _complete_column(self, configuration_id: str) -> dict[ParameterKey, Cell]:
+    def complete_column(self, configuration_id: str) -> dict[ParameterKey, Cell]:
         """Return :meth:`column` with a cell for every row.
 
         The lens has no value for a row that it cannot use now, so the
@@ -183,7 +187,7 @@ class ConfigurationService(QObject):
         """
         now, optic = self.configurations, self._document.optic
         entering = now.column(configuration_id)
-        leaving = self._complete_column(now.active_id)
+        leaving = self.complete_column(now.active_id)
         rows = row_variables(optic, now.keys)
         before = self._document.capture()
         try:
@@ -235,7 +239,7 @@ class ConfigurationService(QObject):
             )
             index = now.configurations.index(source) + 1
         new = replace(source, id=Configuration.new(name).id, name=name)
-        column = self._complete_column(source.id)
+        column = self.complete_column(source.id)
         operands = self._optimization.get_operands()
         self.edit(
             "Add configuration",

@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.configurations.goals import KEY as GOAL_KEY
 from optiland_gui.services.operand_previews import OperandPreviews
 from optiland_gui.services.preferences import preferences
 from optiland_gui.theme.engine import current_theme
@@ -62,6 +63,7 @@ from .widgets.merit_table import (
 from .widgets.operand_table import OperandTable, set_number_item, style_setup_table
 from .widgets.optimization_monitor import OptimizationMonitor, OptimizationResultBar
 from .widgets.optimizer_settings_form import OptimizerSettingsForm
+from .widgets.run_options import ConfigurationMerits, RunOptions
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
@@ -284,6 +286,7 @@ class AddOperandDialog(QDialog):
         )
         self.setMinimumWidth(440)
         self._connector = connector
+        self._initial = initial_od or {}
         self._param_widgets: dict[str, QWidget] = {}
 
         layout = QVBoxLayout(self)
@@ -603,7 +606,10 @@ class AddOperandDialog(QDialog):
             elif isinstance(widget, QLineEdit):
                 input_data[name] = widget.text()
 
+        # The dialog does not show the values of single configurations.
+        kept = {k: self._initial[k] for k in (GOAL_KEY,) if k in self._initial}
         return {
+            **kept,
             "type": self.cmbType.currentText(),
             "category": self.cmbCategory.currentText(),
             "target": self.spnTarget.value(),
@@ -835,11 +841,17 @@ class OptimizationPanel(QWidget):
         top_layout.addWidget(self._tabs, 1)
 
         top_layout.addWidget(self._build_live_updates_widget())
+        self.runOptions = RunOptions(self.connector, self.run_action)
+        top_layout.addWidget(self.runOptions)
 
         splitter.addWidget(top_widget)
 
         # Middle: live monitor (merit, layout, variables)
         self.monitor = OptimizationMonitor()
+        self.configurationMerits = ConfigurationMerits(
+            self.connector.configurations, self.connector.optimization_service
+        )
+        self.monitor.add_header_row(self.configurationMerits)
         splitter.addWidget(self.monitor)
 
         # Bottom half: log
