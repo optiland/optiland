@@ -17,6 +17,15 @@ if TYPE_CHECKING:
 DOCK_SCROLL_NAME = "DockScrollArea"
 
 
+#: Docks that saved layouts may not know, the dock to put each one behind, and
+#: whether it stays hidden there.
+NEWER_DOCKS = {
+    "requirements": ("dash", False),
+    "tune": ("properties", False),
+    "configurations": ("lens", True),
+}
+
+
 def scroll_wrapped(widget: QWidget) -> QScrollArea:
     """Return a frameless scroll area that resizes ``widget`` to fill it.
 
@@ -41,6 +50,7 @@ def tab_if_unknown(
     state: QByteArray | bytes | bytearray,
     dock: QDockWidget | None,
     partner: QDockWidget | None,
+    hide: bool = False,
 ) -> None:
     """Tab a dock behind its partner if a restored state does not contain it.
 
@@ -53,6 +63,7 @@ def tab_if_unknown(
         dock: The dock that may be missing from it.
         partner: The dock to share an area with; its visibility is copied.
             Nothing happens if the window does not have both.
+        hide: Keep the new dock hidden even if the partner is visible.
     """
     if dock is None or partner is None:
         return
@@ -61,7 +72,7 @@ def tab_if_unknown(
         return
     hidden = partner.isHidden()
     window.tabifyDockWidget(partner, dock)
-    dock.setHidden(hidden)
+    dock.setHidden(hidden or hide)
     if not hidden:
         partner.raise_()
 

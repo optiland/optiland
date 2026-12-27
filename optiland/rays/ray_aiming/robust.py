@@ -24,10 +24,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.backend._torch import loaded_torch
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop, FieldGroup
 from optiland.rays.ray_aiming.base import BaseRayAimer
-from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.rays.ray_aiming.parameterization import (
     LaunchParameterization,
@@ -433,11 +433,7 @@ class RobustRayAimer(BaseRayAimer):
 
     def _stop(self) -> AimingStop:
         """The aperture stop of the system in its present state."""
-        stop_idx = self.optic.surfaces.stop_index
-        is_inf = getattr(self.optic.object_surface, "is_infinite", False)
-        radius = get_stop_radius_strategy(self.optic, "robust").calculate_stop_radius()
-        param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
-        return AimingStop(stop_idx, is_inf, radius, param)
+        return AimingStop.for_optic(self.optic)
 
     def _field_map(
         self, call: AimingCall, group: FieldGroup, stop: AimingStop
@@ -493,6 +489,25 @@ class RobustRayAimer(BaseRayAimer):
         self._cache.put(*key, pmap)
         return pmap, calibration
 
+    def _seed(self, call: AimingCall, group: FieldGroup, pmap: PupilMap) -> tuple:
+        """Launch states of the map for the rays of one field.
+
+        The map holds plain numbers. The solve supplies the derivative of what it
+        can change, but not of the fixed part of a launch, such as the position of
+        a finite object. If PyTorch records a graph, the paraxial chief ray of the
+        field supplies that derivative. The values do not change.
+        """
+        rays = group.rays
+        launch = pmap.seed(call.Px[rays], call.Py[rays])
+        torch = loaded_torch()
+        if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
+            return launch
+        zero = be.zeros(len(rays))
+        chief = self._paraxial.aim_rays(
+            (call.Hx[rays], call.Hy[rays]), call.wavelengths[rays], (zero, zero)
+        )
+        return tuple(v + (c - c.detach()) for v, c in zip(launch, chief, strict=True))
+
     def _polish_field(
         self,
         call: AimingCall,
@@ -509,7 +524,7 @@ class RobustRayAimer(BaseRayAimer):
         """
         Px, Py = call.Px[group.rays], call.Py[group.rays]
         x, y, z, L, M, N, converged, _, polish = self._iterative._solve_core(
-            *pmap.seed(Px, Py),
+            *self._seed(call, group, pmap),
             call.wavelengths[group.rays],
             stop.stop_idx,
             stop.is_inf,

@@ -521,6 +521,14 @@ NumPy), and an iterative solve takes less time in each case. The tests are in
 ``tests/test_trace_plan.py`` and
 ``tests/rays/ray_aiming/test_stop_trace.py``.
 
+The ``"robust"`` aimer takes the stop radius from the real marginal ray, and
+traces a fan of 33 rays to check that the height on the stop rises up to that
+ray. The fan takes about 0.9 ms on NumPy (Cooke triplet). A lens whose center
+ray, marginal ray and stop radius have not changed since its fan was found
+regular does not trace it again (``_RegularReferenceStrategy`` in
+``optiland/rays/ray_aiming/initialization.py``). The tests are in
+``tests/rays/ray_aiming/test_stop_radius.py``.
+
 Two kernels
 ~~~~~~~~~~~
 

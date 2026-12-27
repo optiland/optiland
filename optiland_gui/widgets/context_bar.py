@@ -70,6 +70,16 @@ CONTEXT_LAYOUTS: dict[str, tuple[ContextItem, ...]] = {
         ("undo", "", ICON_ONLY),
         ("redo", "", ICON_ONLY),
     ),
+    "configurations": _items(
+        "configuration_add",
+        "configuration_duplicate",
+        "configuration_delete",
+        SEPARATOR,
+        "configuration_parameter",
+        SEPARATOR,
+        ("undo", "", ICON_ONLY),
+        ("redo", "", ICON_ONLY),
+    ),
     "analysis": _items(
         "analysis_picker",
         ("analysis_run", PRIMARY),

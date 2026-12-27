@@ -43,6 +43,10 @@ class GuiStateSection(Protocol):
     Attributes:
         name: Key of the section, e.g. ``"tolerancing"``.
         schema: Version of the data ``capture`` returns.
+
+    A section may set ``optional = True``. Nothing is saved for it while
+    ``capture`` returns an empty dict, so lenses that do not use it keep their
+    files unchanged.
     """
 
     name: str
@@ -86,7 +90,9 @@ class GuiStateRegistry:
         """Return ``{"schema": 1, "<name>": {...}, ...}``."""
         data: dict = {"schema": self.SCHEMA}
         for name, section in self._sections.items():
-            data[name] = {**section.capture(), "schema": section.schema}
+            captured = section.capture()
+            if captured or not getattr(section, "optional", False):
+                data[name] = {**captured, "schema": section.schema}
         return data
 
     def restore(self, data: dict | None) -> list[str]:

@@ -43,6 +43,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.configurations.active import active_goals
+from optiland_gui.configurations.goals import overrides_for
 from optiland_gui.services.operand_previews import OperandPreviews
 from optiland_gui.services.preferences import preferences
 from optiland_gui.theme.engine import current_theme
@@ -62,6 +64,7 @@ from .widgets.merit_table import (
 from .widgets.operand_table import OperandTable, set_number_item, style_setup_table
 from .widgets.optimization_monitor import OptimizationMonitor, OptimizationResultBar
 from .widgets.optimizer_settings_form import OptimizerSettingsForm
+from .widgets.run_options import ConfigurationMerits, RunOptions
 from .widgets.spinbox_hit_areas import DoubleSpinBox, SpinBox
 
 if TYPE_CHECKING:
@@ -284,6 +287,7 @@ class AddOperandDialog(QDialog):
         )
         self.setMinimumWidth(440)
         self._connector = connector
+        self._initial = initial_od or {}
         self._param_widgets: dict[str, QWidget] = {}
 
         layout = QVBoxLayout(self)
@@ -603,7 +607,9 @@ class AddOperandDialog(QDialog):
             elif isinstance(widget, QLineEdit):
                 input_data[name] = widget.text()
 
+        # The dialog does not show the values of single configurations.
         return {
+            **overrides_for(self._initial, self.cmbType.currentText()),
             "type": self.cmbType.currentText(),
             "category": self.cmbCategory.currentText(),
             "target": self.spnTarget.value(),
@@ -835,11 +841,17 @@ class OptimizationPanel(QWidget):
         top_layout.addWidget(self._tabs, 1)
 
         top_layout.addWidget(self._build_live_updates_widget())
+        self.runOptions = RunOptions(self.connector, self.run_action)
+        top_layout.addWidget(self.runOptions)
 
         splitter.addWidget(top_widget)
 
         # Middle: live monitor (merit, layout, variables)
         self.monitor = OptimizationMonitor()
+        self.configurationMerits = ConfigurationMerits(
+            self.connector.configurations, self.connector.optimization_service
+        )
+        self.monitor.add_header_row(self.configurationMerits)
         splitter.addWidget(self.monitor)
 
         # Bottom half: log
@@ -1072,6 +1084,8 @@ class OptimizationPanel(QWidget):
         service.stateChanged.connect(self._on_optimization_state)
         service.outcomeChanged.connect(self._on_outcome)
         service.definitionsRestored.connect(self._on_definitions_restored)
+        for refresh in (self._refresh_variables_table, self.tblOperands.reload):
+            self.connector.configurations.changed.connect(refresh)
         service.optimizer_state_provider = self.optimizer_form.state
         self.resultBar.applyClicked.connect(self._on_apply_clicked)
         self.resultBar.applyConfirmed.connect(service.apply_candidate)
@@ -1143,6 +1157,7 @@ class OptimizationPanel(QWidget):
         """Reload the Variables table from the connector."""
         variables = self.connector.get_optimization_variables()
         self.tblVariables.setRowCount(len(variables))
+        owners = self.connector.configurations.active_view.variable_notes(variables)
         for i, vd in enumerate(variables):
             cur_val = self.connector.get_variable_current_value(vd)
             cur_str = f"{cur_val:.4f}" if cur_val is not None else "N/A"
@@ -1152,7 +1167,8 @@ class OptimizationPanel(QWidget):
             surf = QTableWidgetItem(str(vd.get("surface_number", "")))
             surf.setTextAlignment(Qt.AlignCenter)
             self.tblVariables.setItem(i, 0, surf)
-            type_item = QTableWidgetItem(vd.get("type", "") + coeff_str)
+            owner = f" · {owners[i]}" if owners[i] else ""
+            type_item = QTableWidgetItem(vd.get("type", "") + coeff_str + owner)
             type_item.setToolTip(f"Surface {vd.get('surface_number', '?')}")
             self.tblVariables.setItem(i, 1, type_item)
             set_number_item(self.tblVariables, i, 2, cur_str)
@@ -1283,13 +1299,15 @@ class OptimizationPanel(QWidget):
     def _on_operand_cell_edited(self, row: int, column: int, value: float) -> None:
         """Commit an inline Target (column 3) or Weight (column 4) edit."""
         index = self.tblOperands.operand_at(row)
-        operands = self.connector.get_optimization_operands()
+        operands = active_goals(self.connector)
         if not 0 <= index < len(operands):
             return
         key = "target" if column == 3 else "weight"
         if operands[index].get(key) == value:
             return
-        self.connector.set_optimization_operand(index, {**operands[index], key: value})
+        if not self.connector.configurations.active_view.set_goal(index, key, value):
+            shared = self.connector.get_optimization_operands()[index]
+            self.connector.set_optimization_operand(index, {**shared, key: value})
         self.tblOperands.reload()
 
     @Slot(bool)
@@ -1309,7 +1327,7 @@ class OptimizationPanel(QWidget):
 
     def _update_merit_summary(self) -> None:
         """Refresh the header above the operand table from the preview rows."""
-        operands = self.connector.get_optimization_operands()
+        operands = active_goals(self.connector)
         self.meritSummary.set_summary(
             summarize_operands(operands, self._operand_previews.rows)
         )

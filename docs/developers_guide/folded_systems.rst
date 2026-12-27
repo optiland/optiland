@@ -246,15 +246,17 @@ Explicitly unsupported (rejected, not approximated)
 - transversely decentered vertex chains on folded paths
   (``NONCOLLINEAR_VERTEX_CHAIN``);
 - non-object surfaces at infinity on a folded arm (``NONOBJECT_INFINITY``);
-- object-space telecentric aiming for non-``+z`` entry;
 - ``paraxial_image_height`` and ``real_image_height`` field types on
   folded/off-axis paths: their defining coordinate lives on the image-side
   leg, which a fold moves off the global z axis;
 - ``object_height`` field types on systems entered off global ``+z``: the
-  heights are global (x, y) coordinates on the object surface and match the
+  heights are (x, y) coordinates on the object surface and match the
   entry frame only for ``+z`` entry. A ``+z``-entered system folded
   downstream of the object keeps ``object_height`` support (subject to the
-  usual scalar-domain diagnostics for any first-order quantity involved);
+  usual scalar-domain diagnostics for any first-order quantity involved). So
+  does an object-space telecentric system, for any entry direction that does
+  not lie in the object plane: its heights are local (x, y) coordinates on the
+  object surface, and its launch cones follow the entry direction;
 - ambiguous two-dimensional angle fields with ``|fx| + |fy|`` at or above
   180 degrees (``AMBIGUOUS_WIDE_ANGLE_FIELD``): different fields share one
   direction there. One-dimensional wide-angle fields keep working. See
