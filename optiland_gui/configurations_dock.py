@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from .configurations_panel import ConfigurationsPanel
 from .widgets.command_palette import PaletteCommand
-from .widgets.configuration_strip import ConfigurationStrip
+from .widgets.configuration_strip import ActiveConfigurationLabel, ConfigurationStrip
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -20,6 +20,15 @@ if TYPE_CHECKING:
 
 WORKSPACE = "configurations"
 
+#: Docks that show results of the open configuration only.
+_NAMED_DOCKS = {
+    "analysis",
+    "dash",
+    "optimization",
+    "requirements",
+    "tolerancing",
+    "tolerancing_results",
+}
 #: Icon of each command that the context bar shows.
 _GLYPHS = {
     "configuration_add": "plus",
@@ -34,17 +43,20 @@ def create_configurations_panel(
     create_dock: Callable[..., QDockWidget],
     variants: dict[SizeClass, WorkspaceSpec],
 ) -> None:
-    """Create the panel with its workspace, and the strip in the viewer header.
+    """Create the panel with its workspace, and name the open configuration in headers.
 
     The panel becomes ``manager.configurations_panel``.
 
     Args:
-        manager: Panel manager that already has the viewer.
+        manager: Panel manager that already has the other docks.
         create_dock: Makes a dock from a widget, an object name and a title.
         variants: The workspace of the panel for every window size.
     """
-    strip = ConfigurationStrip(manager.connector.configurations)
-    manager.viewer_dock.titleBarWidget().add_widget(strip)
+    service = manager.connector.configurations
+    manager.viewer_dock.titleBarWidget().add_widget(ConfigurationStrip(service))
+    docks = manager.dock_registry()
+    for key in _NAMED_DOCKS & docks.keys():
+        docks[key].titleBarWidget().add_widget(ActiveConfigurationLabel(service))
     panel = manager.configurations_panel = ConfigurationsPanel(manager.connector)
     dock = create_dock(panel, "ConfigurationsDock", "Configurations")
     # Not the panel's show event: Qt also shows the docks of hidden tabs.

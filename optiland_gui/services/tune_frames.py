@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from optiland_gui.configurations.active import active_goals
 from optiland_gui.services.tune_model import TuneEdit
 
 if TYPE_CHECKING:
@@ -130,7 +131,7 @@ class TuneFrames(QObject):
         }
         if complete:
             optimizer = self._connector.optimization_service
-            parameters["operands"] = optimizer.get_operands()
+            parameters["operands"] = active_goals(self._connector)
             parameters["operand_metadata"] = optimizer.OPERAND_METADATA
             parameters["spec"] = self._spec()
         if not first:

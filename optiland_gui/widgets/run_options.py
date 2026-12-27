@@ -146,7 +146,7 @@ class ConfigurationMerits(QLabel):
     def show_merits(self, merits: Mapping[str, float | None]) -> None:
         """Show merits by configuration id; None stands for a failed one."""
         names = {c.id: c.name for c in self._service.configurations.configurations}
-        known = {i: merit for i, merit in merits.items() if i in names}
+        known = {i: merits[i] for i in names if i in merits}
         worst = max(
             known, key=lambda i: math.inf if known[i] is None else known[i], default=""
         )

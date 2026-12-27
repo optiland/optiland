@@ -254,7 +254,7 @@ def test_run_is_disabled_with_the_reason_if_nothing_is_free(qapp, bench, panel):
 
 def test_the_monitor_names_the_configuration_that_limits(qapp, bench, panel):
     ids = _zoom(bench)
-    panel.configurationMerits.show_merits({ids[0]: 0.1, ids[1]: None, ids[2]: 0.3})
+    panel.configurationMerits.show_merits({ids[2]: 0.3, ids[0]: 0.1, ids[1]: None})
     text = panel.configurationMerits.text()
     assert "Wide&nbsp;0.1" in text and "<b>Mid&nbsp;no result</b>" in text
     _run(qapp, bench, maxiter=60)

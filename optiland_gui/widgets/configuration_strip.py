@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QTabBar
+from PySide6.QtWidgets import QLabel, QSizePolicy, QTabBar
 
 if TYPE_CHECKING:
     from optiland_gui.configurations.service import ConfigurationService
@@ -66,3 +66,27 @@ class ConfigurationStrip(QTabBar):
     def _activate(self, index: int) -> None:
         if 0 <= index < len(self._ids) and not self._service.activate(self._ids[index]):
             self.refresh()
+
+
+class ActiveConfigurationLabel(QLabel):
+    """Names the configuration that a panel shows; hidden if there is one only.
+
+    Args:
+        service: Owns the configurations.
+    """
+
+    def __init__(self, service: ConfigurationService) -> None:
+        super().__init__()
+        self.setObjectName("ActiveConfigurationLabel")
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+        self._service = service
+        service.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Show the present name."""
+        name = self._service.active_view.name
+        self.setText(name)
+        self.setToolTip(f"This panel shows the configuration {name}." if name else "")
+        self.setVisible(bool(name))

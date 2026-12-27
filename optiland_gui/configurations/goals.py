@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 KEY = "per_configuration"
 #: What an override can change.
 FIELDS = ("enabled", "target", "min_val", "max_val", "weight")
-_LIMITS = ("min_val", "max_val")
+LIMITS = ("min_val", "max_val")
 
 
 def resolve(goal: dict, configuration: Configuration) -> dict | None:
@@ -58,8 +58,8 @@ def goal_in(goal: dict, configuration_id: str) -> dict | None:
     # An operand takes a target or limits, not both. An override of one kind
     # therefore replaces a goal of the other kind.
     if override.get("target") is not None:
-        plain.update(dict.fromkeys(_LIMITS))
-    elif any(override.get(name) is not None for name in _LIMITS):
+        plain.update(dict.fromkeys(LIMITS))
+    elif any(override.get(name) is not None for name in LIMITS):
         plain["target"] = None
     return {**plain, **override}
 

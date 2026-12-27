@@ -371,10 +371,10 @@ class PanelManager:
         dock.visibilityChanged.connect(panel.service.set_active)
         self.register_dock("tune", dock)
 
-        create_configurations_panel(self, self._create_dock, _CONFIGURATION_VARIANTS)
         self._create_home_panel()
         self._create_tolerancing_panels()
         self._create_materials_panels()
+        create_configurations_panel(self, self._create_dock, _CONFIGURATION_VARIANTS)
 
     def _create_home_panel(self) -> None:
         """Create the Home page dock and workspace and show its rail item."""

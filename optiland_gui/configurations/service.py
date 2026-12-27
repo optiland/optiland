@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject, Signal
 from optiland_gui.services.link_solver import settle
 
 from . import goals
+from .active import ActiveView
 from .edits import CellEdits
 from .model import Cell, Configuration
 from .parameters import apply_column, read_column
@@ -57,6 +58,7 @@ class ConfigurationService(QObject):
     Attributes:
         cells: Edits the rows, the values and the goals of the table.
         scope: What the next optimization run covers.
+        active_view: Goals and variables as the active configuration sees them.
         last_switch: The edit tokens of the document before and after the last
             switch. No result of any configuration changes between these two.
     """
@@ -86,6 +88,7 @@ class ConfigurationService(QObject):
         self._section = ConfigurationSection(self.changed.emit)
         self.cells = CellEdits(self, document, optimization)
         self.scope = ConfigurationScope(self, document, optimization)
+        self.active_view = ActiveView(self, document, optimization)
         optimization.scope = self.scope
         document.gui_state.register(self._section)
         for signal in (
