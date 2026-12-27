@@ -18,6 +18,7 @@ import optiland.backend as be
 from optiland.aperture import FloatByStopAperture
 from optiland.geometries._derivatives import derivative_requested
 from optiland.rays import RealRays
+from optiland.rays.ray_aiming._stop_trace import trace_to_stop
 from optiland.rays.ray_aiming.pupil_map import to_float
 
 if TYPE_CHECKING:
@@ -217,10 +218,9 @@ class RealReferenceStrategy(StopSizeStrategy):
         )
 
         # Trace from the first surface up to the stop surface
-        for i in range(1, stop_index + 1):
-            self.optic.surfaces[i].trace(rays)
-            if be.any(be.isnan(rays.x)):
-                raise ValueError("Ray trace resulted in NaNs (TIR or missed surface).")
+        trace_to_stop(self.optic, rays, 1, stop_index)
+        if be.any(be.isnan(rays.x)):
+            raise ValueError("Ray trace resulted in NaNs (TIR or missed surface).")
 
         # Localize rays to the stop surface's local frame so the radial height
         # is measured from the stop center, not the global origin. The pupil

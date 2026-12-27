@@ -48,8 +48,8 @@ Overview
 ``optiland/surfaces/_trace_paths.py`` chooses how rays go through the surfaces.
 It holds two lists of paths, in the order they are tried. ``FULL_TRACE`` has
 the compiled trace plan, the trace in parts, the loop with host copies and the
-loop. ``RESUMED_TRACE``, for resumed partial traces, has the compiled trace
-plan and the loop. A path returns True if it has traced the rays. If it returns
+loop. ``RESUMED_TRACE``, for resumed partial traces and for the traces of ray
+aiming to the stop, has the compiled trace plan and the loop. A path returns True if it has traced the rays. If it returns
 False, the rays are unchanged and the next path runs. The loop over
 ``Surface.trace`` is last and traces everything. The tests of the order are in
 ``tests/test_trace_paths.py``.
@@ -95,8 +95,8 @@ False, the rays are unchanged and the next path runs. The loop over
        ``optiland/backend/numpy_backend/_trace_kernel.py``
      - ``SurfaceGroup.trace`` of real rays with the NumPy backend, in the
        domain listed below, the propagation past the image surface in
-       ``RealRayTracer``, and the resumed partial traces of finite-difference
-       Jacobians
+       ``RealRayTracer``, the resumed partial traces of finite-difference
+       Jacobians, and the traces of ray aiming to the stop
      - Spy on ``optiland.surfaces._trace_plan.trace_with_plan`` (see
        below). Set its private switch ``_ENABLED`` to False to switch it
        off.
@@ -358,7 +358,9 @@ Each limit has its reason:
   ``L``, ``M``, ``N``, ``i``, ``opd`` and ``w`` are 1-D float64
   ``np.ndarray`` (exact type) of one length, with at least one ray: the
   kernel reads float64 arrays, and the bit-identity argument is made for
-  float64. ``is_normalized`` is True: otherwise
+  float64. ``w`` can also have one element, the wavelength of all rays, as in
+  ray aiming: only the materials read ``w``, and their values then have one
+  element too. ``is_normalized`` is True: otherwise
   ``HomogeneousPropagation`` normalizes the directions after each
   propagation.
 - At least one surface: an empty list gives no tables.
@@ -497,6 +499,27 @@ records of the surfaces before k. Outside the domain of the plan, or when the
 tolerance floor of an even asphere applies, the loop over the surfaces runs.
 The loop resets the records that the plan has released. The tests are in
 ``tests/test_resume_plan.py``.
+
+Traces of ray aiming to the stop
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``"iterative"`` and ``"robust"`` aimers trace trial rays from the object
+to the stop many times for each bundle. ``trace_to_stop``
+(``optiland/rays/ray_aiming/_stop_trace.py``) runs these traces through
+``RealRayTracer._trace_range``, on the paths of ``RESUMED_TRACE`` without
+records. For an object at infinity, the trace starts at surface 1.
+
+A trace without records clears the records of its surfaces, in the plan and in
+the loop. ``_trace_range`` therefore puts the previous records back after the
+trace, also after an error, so aiming does not change what
+``optic.surfaces.x`` and the other records show.
+
+There is no size limit: the plan is faster than the loop for a single ray too.
+For 1, 5, 127 and 3169 rays, a trace to the stop takes between 0.25 and 0.6
+of the time of the loop (Cooke triplet, double Gauss and a 170 degree lens on
+NumPy), and an iterative solve takes less time in each case. The tests are in
+``tests/test_trace_plan.py`` and
+``tests/rays/ray_aiming/test_stop_trace.py``.
 
 Two kernels
 ~~~~~~~~~~~

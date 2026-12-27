@@ -21,6 +21,7 @@ from optiland.rays.ray_aiming._solve_state import (
     SolveState,
     StopTarget,
 )
+from optiland.rays.ray_aiming._stop_trace import trace_to_stop
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.parameterization import (
     BoundLaunch,
@@ -728,7 +729,5 @@ class IterativeRayAimer(BaseRayAimer):
             RealRays: The traced rays at the stop surface.
         """
         rays = RealRays(x, y, z, L, M, N, intensity=be.ones_like(x), wavelength=wl)
-        start = 1 if is_inf else 0
-        for i in range(start, stop + 1):
-            self.optic.surfaces[i].trace(rays)
+        trace_to_stop(self.optic, rays, 1 if is_inf else 0, stop)
         return rays

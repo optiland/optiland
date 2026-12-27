@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import optiland.backend as be
+from optiland.surfaces._trace_paths import capture_records, restore_records
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterator
@@ -38,9 +39,6 @@ if TYPE_CHECKING:
     from optiland.rays import RealRays
     from optiland.raytrace.real_ray_tracer import RealRayTracer
     from optiland.raytrace.snapshot import TraceSnapshot
-
-# Per-surface attributes written by a trace (see ``Surface.reset``).
-_SURFACE_ATTRS = ("x", "y", "z", "L", "M", "N", "intensity", "aoi", "opd", "u")
 
 
 class TraceStore:
@@ -59,15 +57,7 @@ class TraceStore:
 
     def put(self, key: Hashable, snapshot: TraceSnapshot) -> None:
         """Store a snapshot with the surface data its trace just recorded."""
-        records = [
-            {
-                name: getattr(surface, name)
-                for name in _SURFACE_ATTRS
-                if hasattr(surface, name)
-            }
-            for surface in snapshot.surfaces
-        ]
-        self._entries[key] = (snapshot, records)
+        self._entries[key] = (snapshot, capture_records(snapshot.surfaces))
 
     def get(self, key: Hashable) -> tuple[TraceSnapshot, list[dict]] | None:
         """The snapshot and surface data stored under ``key``, or None."""
@@ -111,9 +101,7 @@ class _Hook:
         surfaces = tracer.optic.surfaces.surfaces
         if not snapshot.matches(surfaces) or self.start >= len(snapshot):
             return None
-        for surface, data in zip(surfaces[: self.start], records, strict=False):
-            for name, value in data.items():
-                setattr(surface, name, value)
+        restore_records(surfaces[: self.start], records)
         self.store.resumed += 1
         return tracer._trace_from(self.start, snapshot, record)
 
