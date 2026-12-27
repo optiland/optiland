@@ -18,10 +18,11 @@ import optiland.backend as be
 from optiland.backend._torch import loaded_torch
 from optiland.rays.ray_aiming._solve_state import StopTarget
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+from optiland.utils import solve_2x2
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
-    from optiland.rays.ray_aiming._aiming_call import AimingStop
+    from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop
 
 
 def _no_graph() -> contextlib.AbstractContextManager:
@@ -100,14 +101,20 @@ class StopSolver(IterativeRayAimer):
             offset = offset + radial * along * (cosine - 1.0)
         return offset
 
-    def stop_miss(self, launch: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
-        """Distance of rays from the stop centre. NaN if a ray does not arrive."""
+    def stop_point(self, launch: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
+        """Where rays land on the stop, in local coordinates, shape ``(2, n)``.
+
+        NaN for a ray that does not arrive.
+        """
         stop = self.stop
         rays = self._trace_subset(
             *_to_backend(launch), be.array(wavelength), stop.stop_idx, stop.is_inf
         )
-        x, y = self._get_local_stop_coords(rays, stop.stop_idx)
-        return np.hypot(*_to_numpy((x, y)))
+        return _to_numpy(self._get_local_stop_coords(rays, stop.stop_idx))
+
+    def stop_miss(self, launch: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
+        """Distance of rays from the stop centre. NaN if a ray does not arrive."""
+        return np.hypot(*self.stop_point(launch, wavelength))
 
     def solve(
         self,
@@ -137,32 +144,101 @@ class StopSolver(IterativeRayAimer):
         return _to_numpy(launch), be.to_numpy(converged).reshape(-1)
 
     def refine(
-        self, launch: np.ndarray, wavelength: np.ndarray
+        self,
+        launch: np.ndarray,
+        wavelength: np.ndarray,
+        target: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Take one more Newton step, with a new Jacobian, toward the stop centre.
+        """Take one more Newton step, with a new Jacobian.
+
+        Args:
+            launch: Launch states, shape ``(6, num_rays)``.
+            wavelength: Wavelength of each ray.
+            target: As for :meth:`solve`.
 
         Returns:
             tuple: The launch states, their miss, the Jacobian
             ``(J11, J12, J21, J22)`` of the stop point with respect to the launch,
             and its determinant, NaN where the Jacobian could not be measured.
         """
-        stop, zero = self.stop, be.zeros(len(wavelength))
-        target = StopTarget(
-            be.array(wavelength), stop.stop_idx, stop.is_inf, zero, zero, stop.param
-        )
-        state = self._start_solve(_to_backend(launch), target)
-        measured = ~be.to_numpy(self._last_jacobian_fallback)
-        step = state.solve_newton(slice(None))
-        refined = _to_numpy(state.bound.launch(-step.x1, -step.x2))
+        if target is None:
+            target = np.zeros((2, len(wavelength)))
+        error = self.stop_point(launch, wavelength) - target
+        jacobian, determinant = self.jacobian(launch, wavelength, target)
+        step = solve_2x2(*_to_backend(jacobian), *_to_backend(error))
+        bound = self.stop.param.bind(*_to_backend(launch))
+        refined = _to_numpy(bound.launch(-step.x1, -step.x2))
 
-        miss = np.hypot(*_to_numpy((state.ex, state.ey)))
-        refined_miss = self.stop_miss(refined, wavelength)
+        miss = np.hypot(*error)
+        refined_miss = np.hypot(*(self.stop_point(refined, wavelength) - target))
         better = refined_miss < miss
-        jacobian = _to_numpy(state.jacobian)
-        J11, J12, J21, J22 = jacobian
         return (
             np.where(better, refined, launch),
             np.where(better, refined_miss, miss),
             jacobian,
-            np.where(measured, J11 * J22 - J12 * J21, np.nan),
+            determinant,
         )
+
+    def jacobian(
+        self, launch: np.ndarray, wavelength: np.ndarray, target: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Jacobian of the stop point of some rays, from one trace.
+
+        Args:
+            launch: Launch states, shape ``(6, num_rays)``.
+            wavelength: Wavelength of each ray.
+            target: Local stop coordinates to hit. Their size sets the step of the
+                finite differences.
+
+        Returns:
+            tuple: The entries ``(J11, J12, J21, J22)`` with respect to the launch,
+            and the determinant, NaN where the Jacobian could not be measured.
+        """
+        stop = self.stop
+        zero = be.zeros(len(wavelength))
+        entries = self._finite_difference_jacobian(
+            stop.param.bind(*_to_backend(launch)),
+            zero,
+            zero,
+            be.array(wavelength),
+            stop.stop_idx,
+            stop.is_inf,
+            None,
+            None,
+            self._fd_step_scale(stop.is_inf, *_to_backend(target)),
+        )
+        J11, J12, J21, J22 = jacobian = _to_numpy(entries)
+        measured = ~be.to_numpy(self._last_jacobian_fallback)
+        return jacobian, np.where(measured, J11 * J22 - J12 * J21, np.nan)
+
+    def with_derivative(
+        self, call: AimingCall, launch: tuple, solved: np.ndarray
+    ) -> tuple:
+        """Give solved launch states the derivative of the exact solution.
+
+        Does nothing unless PyTorch records a graph.
+
+        Args:
+            call: The request, with its graph.
+            launch: Launch states of all rays, as arrays of the active backend.
+            solved: Which rays are solved. The others get no derivative.
+        """
+        torch = loaded_torch()
+        if torch is None or be.get_backend() != "torch" or not torch.is_grad_enabled():
+            return launch
+        # What a launch cannot choose, such as the object point, depends on the
+        # system. The paraxial chief ray of the same field supplies that part.
+        zero = be.zeros(len(solved))
+        seed = self._paraxial_aimer.aim_rays(
+            (call.Hx, call.Hy), call.wavelengths, (zero, zero)
+        )
+        radius = self.stop.radius
+        target = StopTarget(
+            call.wavelengths,
+            self.stop.stop_idx,
+            self.stop.is_inf,
+            call.Px * radius,
+            call.Py * radius,
+            self.stop.param,
+        )
+        return self._implicit_correction(seed, launch, be.array(solved), target)
