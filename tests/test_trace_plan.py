@@ -33,6 +33,9 @@ from optiland.physical_apertures import (
 )
 from optiland.propagation.homogeneous import HomogeneousPropagation
 from optiland.rays import PolarizedRays, RealRays
+from optiland.rays.ray_aiming._stop_trace import trace_to_stop
+from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
 from optiland.samples.objectives import CookeTriplet
 from optiland.samples.simple import CementedAchromat
 from optiland.surfaces import SurfaceGroup
@@ -1341,4 +1344,111 @@ def test_the_caller_propagates_after_the_tolerance_floor(
     assert floor_checks == [True]
     assert final_ranges
     assert propagations[-1] == 2.5
+    _assert_same(with_plan, run(False))
+
+
+# The trace of ray aiming: from the object to the stop, without records.
+
+
+def _launch(n, wavelengths):
+    """The rays of ``_fan(n)``, with one wavelength for all rays or one per ray."""
+    rays = _fan(n, height=12.0, angle=0.25)
+    rays.w = np.asarray(wavelengths, dtype=float)
+    return rays
+
+
+@pytest.mark.parametrize("start", [0, 1])
+@pytest.mark.parametrize("wavelengths", ["one", "per_ray"])
+@pytest.mark.parametrize("name", sorted(SYSTEMS))
+def test_the_trace_to_the_stop_is_identical(
+    calls, monkeypatch, name, wavelengths, start
+):
+    """The surfaces up to the stop, from the object surface or from surface 1.
+
+    The fan is wide enough that some rays miss a surface or are clipped.
+    """
+    n = 60
+    w = [0.55] if wavelengths == "one" else np.resize([0.4861, 0.5876, 0.6563], n)
+
+    def run(enabled):
+        monkeypatch.setattr(plan, "_ENABLED", enabled)
+        optic = SYSTEMS[name]()
+        rays = _launch(n, w)
+        trace_to_stop(optic, rays, start, optic.surfaces.stop_index)
+        return _state(optic, rays)
+
+    with_plan = run(True)
+    assert calls == [True]
+    _assert_same(with_plan, run(False))
+
+
+def test_the_trace_to_the_stop_after_the_tolerance_floor(
+    calls, floor_checks, monkeypatch
+):
+    """The loop traces the rays when the floor of an asphere applies."""
+
+    def run(enabled):
+        monkeypatch.setattr(plan, "_ENABLED", enabled)
+        optic = _asphere_triplet()
+        optic.surfaces.surfaces[1].geometry.tol = 1e-30
+        optic.surfaces.trace(_fan(20))
+        rays = _launch(60, [0.55])
+        calls.clear()
+        trace_to_stop(optic, rays, 1, optic.surfaces.stop_index)
+        return _state(optic, rays)
+
+    with_plan = run(True)
+    assert calls == [False]
+    assert floor_checks[-1] is True
+    _assert_same(with_plan, run(False))
+
+
+@pytest.mark.parametrize("record", [True, False])
+@pytest.mark.parametrize("name", ["cooke", "absorbing", "immersed_image"])
+def test_one_wavelength_for_all_rays_is_identical(calls, monkeypatch, name, record):
+    """A bundle whose ``w`` has one element, in a trace of all surfaces."""
+
+    def rays():
+        return _launch(60, [0.55])
+
+    with_plan = _trace(SYSTEMS[name], rays, record, monkeypatch, True)
+    assert calls == [True]
+    assert with_plan["ray.w"].shape == (1,)
+    _assert_same(with_plan, _trace(SYSTEMS[name], rays, record, monkeypatch, False))
+
+
+@pytest.mark.filterwarnings("ignore:paraxial ray tracing")
+@pytest.mark.parametrize("wavelength", ["scalar", "one", "per_ray"])
+# The paraxial seed does not exist for the off-axis parabola.
+@pytest.mark.parametrize("name", sorted(set(SYSTEMS) - {"oap", "oap_asphere"}))
+def test_iterative_aiming_is_identical(calls, monkeypatch, name, wavelength):
+    """Each trial trace of the solver gives the bits of the generic trace.
+
+    A target 100 mm off is out of reach in most systems, and a NaN launch in all.
+    """
+    Px, Py = np.array([0.0, 0.5, -0.7, 0.0]), np.array([0.0, 0.5, 0.1, -0.9])
+    w = {"scalar": 0.55, "one": np.array([0.55]), "per_ray": np.linspace(0.5, 0.6, 4)}
+
+    def run(enabled):
+        monkeypatch.setattr(plan, "_ENABLED", enabled)
+        optic = SYSTEMS[name]()
+        aimer = IterativeRayAimer(optic)
+        launch = ParaxialRayAimer(optic).aim_rays(
+            (np.zeros(4), np.ones(4)), w[wavelength], (Px, Py)
+        )
+        seed = [value * np.ones(4) for value in launch]
+        seed[0][3] = np.nan
+        target = Px + np.array([0.0, 0.0, 100.0, 0.0]), Py
+        solved = aimer._solve_core(
+            *seed,
+            w[wavelength],
+            optic.surfaces.stop_index,
+            optic.object_surface.is_infinite,
+            *target,
+        )
+        return dict(enumerate(solved[:7]))
+
+    with_plan = run(True)
+    assert calls and all(calls)
+    assert not with_plan[6][3]
     _assert_same(with_plan, run(False))

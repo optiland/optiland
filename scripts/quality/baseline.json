@@ -17,6 +17,12 @@
    "metric": "SLF001",
    "limit": 1,
    "reason": "Moved unchanged from surfaces/surface_group.py, which drops by one: _host_value_scope asks the material whether the epoch memoizes k."
+  },
+  {
+   "path": "optiland/rays/ray_aiming/_stop_trace.py",
+   "metric": "SLF001",
+   "limit": 1,
+   "reason": "rays may not import surfaces, so ray aiming reaches the trace paths through a private method of the ray tracer."
   }
  ],
  "counts": {
