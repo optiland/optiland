@@ -13,7 +13,8 @@ import optiland.backend as be
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.paraxial_path import paraxial_seed_scope
-from optiland.rays.ray_aiming._calibration import BatchCalibration, StopSolver
+from optiland.rays.ray_aiming._calibration import BatchCalibration
+from optiland.rays.ray_aiming._stop_solver import StopSolver
 from optiland.rays.ray_aiming.robust import RobustRayAimer
 from optiland.samples.objectives import (
     CookeTriplet,
