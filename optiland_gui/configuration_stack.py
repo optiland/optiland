@@ -61,6 +61,9 @@ class StackView(QObject):
         self._single = (self._job.handler, self._job.parameters)
         self._names: dict[str, Any] = {}
         self._shown: list[dict] = []
+        #: z range of the layouts and canvas width of the present fit.
+        self._extent = (0.0, 0.0)
+        self._width = 0
         self._press: tuple[float, float] | None = None
 
         self.align = QComboBox()
@@ -196,6 +199,7 @@ class StackView(QObject):
     def _fit(self, z0: float, z1: float) -> None:
         """Make room for the names at the left, without distorting the lens."""
         viewer, axes = self._viewer, self._viewer.ax
+        self._extent, self._width = (z0, z1), viewer.canvas.get_width_height()[0]
         renderer = viewer.canvas.get_renderer()
         widest = max(t.get_window_extent(renderer).width for t in self._names.values())
         # The axes can be at most this wide; the names must fit beside the data.
@@ -220,9 +224,12 @@ class StackView(QObject):
         self._viewer.canvas.draw_idle()
 
     def _on_resize(self, _event: Any) -> None:
-        fitted = not self._viewer.scene.user_changed_view
-        if self._strip.stacked and self._shown and fitted:
-            self._viewer.reset_view()
+        # Only the width decides the room for the names. The canvas height changes
+        # with every status text, which must not draw the stack again.
+        if self._viewer.canvas.get_width_height()[0] == self._width:
+            return
+        if self._drawing() and not self._viewer.scene.user_changed_view:
+            self._fit(*self._extent)
 
     # ------------------------------------------------------------------
     # Pointer

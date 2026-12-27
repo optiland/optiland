@@ -412,3 +412,18 @@ def test_guide_lines_join_only_the_surfaces_beside_a_gap_that_differs(stack):
     assert shifts()[0] < 0.5
     stack.service.cells.remove_row(gap)
     wait_for(stack.qapp, lambda: _guides(stack) == [])
+
+
+def test_a_resize_refits_the_names_without_drawing_the_stack_again(stack, monkeypatch):
+    stack.show_all()
+    drawn = []
+    monkeypatch.setattr(stack.viewer, "reset_view", lambda: drawn.append(True))
+    canvas, axes = stack.viewer.canvas, stack.viewer.ax
+    left = axes.get_xlim()[0]
+    canvas.resize(canvas.width(), canvas.height() - 20)
+    stack.qapp.processEvents()
+    assert axes.get_xlim()[0] == left
+    canvas.resize(canvas.width() // 2, canvas.height())
+    stack.qapp.processEvents()
+    assert axes.get_xlim()[0] < left  # the names need more room, in mm
+    assert not drawn
