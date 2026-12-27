@@ -9,12 +9,13 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 import optiland.backend as be
-from optiland.optimization.failure import ConfigurationError
+from optiland.optimization.failure import FAILED_END, ConfigurationError
 from optiland.optimization.state import OptimizationResult
 
 if TYPE_CHECKING:
@@ -91,11 +92,14 @@ def run_torch_first_order(
         problem.update_optics()
         fun = float(be.to_numpy(problem.sum_squared()))
 
+    success = math.isfinite(fun)
     message = monitor.stop_reason if stopped else f"{n_steps} steps completed"
+    if not success:
+        message = f"{FAILED_END} {message}"
     result = OptimizationResult(
         x=x,
         fun=fun,
-        success=True,
+        success=success,
         status=-4 if stopped else 0,
         message=message,
         nfev=monitor.state.n_evals,

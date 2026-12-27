@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy import optimize
 
+from optiland.optimization.failure import FAILED_END
 from optiland.optimization.managed.base import ProblemEvaluation, RunMonitor
 from optiland.optimization.state import OptimizationResult
 
@@ -85,11 +86,17 @@ def run_scipy_local(
 
     x = np.asarray(res.x, dtype=float)
     evaluation.write_x(x)
+    fun = float(res.fun)
+    success = bool(res.success) or monitor.stop_reason is not None
     message = monitor.stop_reason or str(res.message)
+    # SciPy can return the penalty of a failed trial beside an ``x`` that is good, so
+    # a run that ends with a penalty is evaluated once more at ``x``.
+    if fun in evaluation.penalties and evaluation.merit(x) in evaluation.penalties:
+        success, message = False, f"{FAILED_END} {message}"
     result = OptimizationResult(
         x=x,
-        fun=float(res.fun),
-        success=bool(res.success) or monitor.stop_reason is not None,
+        fun=fun,
+        success=success,
         status=int(res.status),
         message=message,
         nfev=evaluation.nfev,

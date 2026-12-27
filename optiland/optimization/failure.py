@@ -14,7 +14,8 @@ The shared non-finite / trace-failure policy of the optimization evaluators:
 * A non-finite *initial* point raises :class:`ConfigurationError` naming the
   failing operands: an untraceable design cannot be optimized.
 
-SciPy adapters cannot consume ``NaN`` and keep their scale-aware penalty.
+SciPy adapters cannot consume ``NaN`` and keep their scale-aware penalty. A run whose
+final lens has no finite merit is no success, see :data:`FAILED_END`.
 
 Kramer Harrison, 2026
 """
@@ -39,6 +40,14 @@ MACHINE_ERRORS = (MemoryError, OSError, ImportError)
 #: Scale of the stand-in value SciPy adapters use for a failed evaluation,
 #: relative to the last finite residual norm (floored at 1).
 PENALTY_FACTOR = 10.0
+
+#: Begins the message of a run that is no success because its final lens has no
+#: finite merit. The solver's own message follows; a solver that only sees the
+#: stand-in value of the failed evaluation can take it for convergence.
+FAILED_END = (
+    "The merit of the final lens is not finite (its evaluation failed), so the "
+    "returned point is not a solution. The run ended with:"
+)
 
 
 class ConfigurationError(ValueError):

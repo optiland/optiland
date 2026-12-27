@@ -100,7 +100,8 @@ def minimize(
     Returns:
         An :class:`~optiland.optimization.state.OptimizationResult`, a SciPy
         ``OptimizeResult`` with ``x`` (scaled variables), ``fun`` (final
-        merit), ``success``, ``message``, ``nfev``, ``nit``, plus
+        merit), ``success`` (False if the merit of the final lens is not
+        finite), ``message``, ``nfev``, ``nit``, plus
         ``stop_reason``, ``n_evals``, ``history`` (None without a
         ``HistoryObserver``) and ``method`` (the resolved method). ``"dls"``
         also reports ``multipliers``, ``active_set``,
