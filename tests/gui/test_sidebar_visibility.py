@@ -181,6 +181,7 @@ def test_rail_has_fixed_width_visible_labels_and_bottom_buttons(qapp):
     assert [i["name"] for i in items] == [
         "dash",
         "design",
+        "configurations",
         "analysis",
         "optimization",
         "materials",
