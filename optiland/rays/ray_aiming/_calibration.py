@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 # Limits of the continuation, per field.
 _MAX_STEPS = 150
 _MIN_STEP = 1e-4
+_LONGEST_STEPS = (1.0, 0.2, 0.05)
 # A step of the continuation only seeds the next one, so it may be inexact (mm).
 _STEP_TOL = 1e-4
 # How much a failed step shrinks. Not one half: simple fractions of a round field
@@ -262,7 +263,8 @@ class BatchCalibration:
         rows = self._open()
         self._attempt(rows, self._seed[:, rows], "direct_paraxial")
         self._start_from_nearest("warm_map")
-        self._march()
+        for longest in _LONGEST_STEPS:
+            self._march(longest)
         while self._start_from_nearest("marching"):
             pass
         self._scan()
@@ -280,7 +282,7 @@ class BatchCalibration:
         seed = self._solver.launch_at(self._seed[:, rows], self._offset[:, nearest])
         return self._attempt(rows, seed, strategy)
 
-    def _march(self) -> None:
+    def _march(self, longest: float) -> None:
         """Follow the chief rays of the open fields from the axis outward.
 
         Each field keeps its own fraction ``t`` of the way and its own step, and
@@ -289,8 +291,16 @@ class BatchCalibration:
 
         Only a field that arrives is solved. The launch of an earlier step
         belongs to a smaller field and must never be returned for this one.
+
+        A long step can land on another solution, which only shows on arrival.
+        So the fields that did arrive are followed again in shorter steps.
+
+        Args:
+            longest: Longest step, as a fraction of the way.
         """
         rows = self._open()
+        if longest < _LONGEST_STEPS[0]:
+            rows = rows[self._reach[rows] == 1.0]
         rows = rows[self._field[:, rows].any(axis=0)]
         axis = self._num_groups + np.searchsorted(
             self._wavelength[self._num_groups :], self._wavelength[rows]
@@ -299,7 +309,7 @@ class BatchCalibration:
         path = np.zeros((3, 2, len(rows)))
         path[0] = np.nan_to_num(self._offset[:, axis])
         last = np.zeros(len(rows))
-        t, step = np.zeros(len(rows)), np.ones(len(rows))
+        t, step = np.zeros(len(rows)), np.full(len(rows), longest)
         for _ in range(_MAX_STEPS):
             on = np.flatnonzero((t < 1.0) & (step >= _MIN_STEP))
             if not len(on):
@@ -323,7 +333,7 @@ class BatchCalibration:
             last[on] = length
             # Exactly 1 on arrival, whatever the rounding of the sum.
             t[on] = np.where(length < 1.0 - t[on], t[on] + length, 1.0)
-            step[on] = 2.0 * length
+            step[on] = np.minimum(2.0 * length, longest)
         self._reach[rows] = t
         done = rows[t >= 1.0]
         start = self._solver.launch_at(self._seed[:, done], path[0][:, t >= 1.0])

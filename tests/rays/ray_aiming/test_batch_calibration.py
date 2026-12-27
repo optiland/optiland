@@ -23,7 +23,10 @@ from optiland.samples.objectives import (
     WideAngle100FOV,
     WideAngle170FOV,
 )
-from tests.rays.ray_aiming.aiming_checks import trace_to_stop
+from tests.rays.ray_aiming.aiming_checks import (
+    random_retrofocus_lenses,
+    trace_to_stop,
+)
 from tests.test_ray_aiming_finite_wide_angle import fisheye_projection_lens
 from tests.utils import assert_allclose
 
@@ -98,6 +101,15 @@ def test_extreme_field_alone_is_followed_from_the_axis(set_test_backend):
     _check_rays(optic, calibration, radius)
     assert calibration.strategy == ["marching"]
     assert_allclose(calibration.chief[4], np.sin(np.radians(85.0)), atol=1e-12)
+
+
+@pytest.mark.parametrize("Hy", [0.8, 0.95])
+def test_chief_ray_is_followed_again_in_shorter_steps(set_test_backend, Hy):
+    """The first long step lands on a solution from behind a fold of the pupil."""
+    *_, optic = random_retrofocus_lenses(9)
+    calibration, radius = _calibrate(optic, [0.0], [Hy])
+    assert calibration.strategy == ["marching"]
+    _check_rays(optic, calibration, radius)
 
 
 def _fisheye_past_90_degrees():
