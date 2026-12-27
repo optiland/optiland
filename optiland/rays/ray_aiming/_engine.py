@@ -28,6 +28,10 @@ from optiland.distribution import HexagonalDistribution
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop
 from optiland.rays.ray_aiming._calibration import BatchCalibration
+from optiland.rays.ray_aiming._fallback import (
+    solve_from_chief,
+    solve_from_neighbours,
+)
 from optiland.rays.ray_aiming._pupil_poly import (
     PUPIL_MAP,
     PupilMapStore,
@@ -63,12 +67,15 @@ _RADIUS_RANGE = (0.5, 1.05)
 class RayStatus(IntEnum):
     """How the solve of a ray ended.
 
-    ``NOT_CONVERGED``: the solver did not bring the ray to its target. This does not
-    tell whether the target can be reached.
+    ``NOT_CONVERGED``: the solver gave up before it could tell whether the target can
+    be reached. ``UNREACHABLE``: the ray was stopped by the edge of the part of the
+    stop that the field can reach: a fold of the pupil, a total reflection or a missed
+    surface.
     """
 
     SOLVED = 0
     NOT_CONVERGED = 1
+    UNREACHABLE = 2
 
 
 @dataclass(frozen=True)
@@ -110,11 +117,13 @@ class _FoundMaps:
         maps: One map per group.
         chief_strategy: See :class:`AimedRays`.
         edge_probe_fallbacks: See :class:`AimedRays`.
+        reach: Fraction of each field up to which its chief ray could be followed.
     """
 
     maps: np.ndarray
     chief_strategy: np.ndarray
     edge_probe_fallbacks: np.ndarray
+    reach: np.ndarray
 
 
 class AimingEngine:
@@ -162,9 +171,7 @@ class AimingEngine:
                 found = self._find_maps(field, np.bincount(group), solver, limits)
                 bundle = RayBundle(solver, found.maps, limits, group, target)
                 bundle.start()
-                status = np.where(
-                    bundle.solved, RayStatus.SOLVED, RayStatus.NOT_CONVERGED
-                )
+                status = self._solve_lost(bundle, found.reach)
                 launch = _to_backend(np.where(bundle.solved, bundle.launch, np.nan))
             launch = solver.with_derivative(call, launch, bundle.solved)
         return AimedRays(
@@ -215,6 +222,7 @@ class AimingEngine:
         fresh &= (scale >= _RADIUS_RANGE[0]) & (scale <= _RADIUS_RANGE[1])
         strategy = np.full(len(field), "cached_map", dtype=object)
         edge_fallbacks = np.zeros(len(field), dtype=int)
+        reach = np.ones(len(field))
 
         stale = np.flatnonzero(~fresh)
         if len(stale):
@@ -225,6 +233,7 @@ class AimingEngine:
             maps[stale] = _linear_maps(field[stale], calibration, solver)
             strategy[stale] = calibration.strategy
             edge_fallbacks[stale] = (~calibration.edges_converged).sum(axis=1)
+            reach[stale] = calibration.reach
 
         solved = np.isfinite(maps["chief"][:, 0])
         to_fit = solved & (maps["order"] == 0) & (num_rays >= _MIN_RAYS_FOR_FIT)
@@ -233,7 +242,7 @@ class AimingEngine:
         new = solved & (~fresh | to_fit)
         if new.any():
             self._store.put(maps[new])
-        return _FoundMaps(maps, strategy, edge_fallbacks)
+        return _FoundMaps(maps, strategy, edge_fallbacks, reach)
 
     def _fit(
         self, maps: np.ndarray, solver: StopSolver, limits: AimingLimits
@@ -241,6 +250,7 @@ class AimingEngine:
         """Fit linear maps again, to exact rays all over the stop."""
         rays = self._rays_at_fit_points(np.arange(len(maps)), maps, solver, limits)
         rays.start()
+        solve_from_neighbours(rays, solve_from_chief(rays))
         offset = rays.offset().reshape(2, len(maps), -1).swapaxes(0, 1)
         maps["coefficients"], maps["order"] = fit_coefficients(
             self._fit_points, offset, maps["coefficients"]
@@ -264,6 +274,39 @@ class AimingEngine:
             group=np.repeat(groups, num_points),
             target=target.reshape(2, -1),
         )
+
+    def _solve_lost(self, rays: RayBundle, reach: np.ndarray) -> np.ndarray:
+        """Solve the rays that their maps have not solved, from solved ones.
+
+        Args:
+            rays: The rays of the call.
+            reach: Fraction of each field up to which its chief ray was followed.
+
+        Returns:
+            np.ndarray: The :class:`RayStatus` of each ray.
+        """
+        blocked = solve_from_chief(rays)
+        if blocked.any():
+            num_groups = len(rays.maps)
+            lost = np.bincount(rays.group[blocked], minlength=num_groups)
+            solved = np.bincount(rays.group[rays.solved], minlength=num_groups)
+            # A small group has few solved rays to start from. It gets those at the
+            # calibration points too, so that a ray does not depend on the others
+            # of the request.
+            few = solved < self._fit_points.shape[1]
+            groups = np.flatnonzero((lost > 0) & few)
+            helpers = None
+            if len(groups):
+                helpers = self._rays_at_fit_points(
+                    groups, rays.maps, rays.solver, rays.limits
+                )
+                helpers.start()
+                solve_from_neighbours(helpers, solve_from_chief(helpers))
+            blocked = solve_from_neighbours(rays, blocked, helpers)
+        # Without a chief ray: something on the way to the field stopped it.
+        blocked |= (np.isnan(rays.maps["chief"][:, 0]) & (reach < 1.0))[rays.group]
+        status = np.where(blocked, RayStatus.UNREACHABLE, RayStatus.NOT_CONVERGED)
+        return np.where(rays.solved, RayStatus.SOLVED, status)
 
 
 def _group_rays(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
