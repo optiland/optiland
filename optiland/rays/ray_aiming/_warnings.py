@@ -83,7 +83,9 @@ def optimization_run(function: F) -> F:
             result = function(first, *args, **kwargs)
         if not nested:
             problem = getattr(first, "problem", first)
-            for optic in {variable.optic for variable in problem.variables}:
+            # A variable of a user need not refer to a lens.
+            variables = getattr(problem, "variables", ())
+            for optic in {getattr(v, "optic", None) for v in variables}:
                 _warn_if_robust_aiming_loses_rays(optic)
         return result
 

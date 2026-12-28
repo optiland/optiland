@@ -12,7 +12,7 @@ from optiland.analysis import SpotDiagram
 from optiland.mtf import FFTMTF
 from optiland.optimization import OptimizationProblem, OptimizerGeneric
 from optiland.psf import FFTPSF
-from optiland.rays.ray_aiming import RayAimingWarning, _check
+from optiland.rays.ray_aiming import RayAimingWarning, _check, _warnings
 from optiland.rays.ray_aiming._check import (
     PARAXIAL_MISS_LIMIT,
     ParaxialCheck,
@@ -153,6 +153,18 @@ def test_optimization_is_silent():
 
     assert _aiming_warnings(run) == []
     assert len(_aiming_warnings(lambda: SpotDiagram(lens))) == 1
+
+
+def test_lenses_are_checked_for_lost_rays_after_a_run(monkeypatch):
+    checked = []
+    monkeypatch.setattr(
+        _warnings, "_warn_if_robust_aiming_loses_rays", checked.append
+    )
+    lens = CookeTriplet()
+
+    OptimizerGeneric(_problem(lens)).optimize(maxiter=1, disp=False)
+
+    assert checked == [lens]
 
 
 def test_tolerancing_is_silent():
