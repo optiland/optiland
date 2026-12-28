@@ -13,9 +13,11 @@ import optiland.backend as be
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.paraxial_path import paraxial_seed_scope
+from optiland.rays.ray_aiming._aiming_call import AimingStop
 from optiland.rays.ray_aiming._calibration import BatchCalibration
 from optiland.rays.ray_aiming._stop_solver import StopSolver
-from optiland.rays.ray_aiming.robust import RobustRayAimer
+from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
 from optiland.samples.objectives import (
     CookeTriplet,
     DoubleGauss,
@@ -40,7 +42,7 @@ def _calibrate(optic, Hx, Hy, wavelengths=None, earlier_offset=None):
     if wavelengths is None:
         wavelengths = np.full(len(Hx), float(optic.primary_wavelength))
     with paraxial_seed_scope():
-        stop = RobustRayAimer(optic)._stop()
+        stop = AimingStop.for_optic(optic)
     solver = StopSolver(optic, stop, max_iter=20, tol=TOL)
     calibration = BatchCalibration(solver, Hx, Hy, np.array(wavelengths))
     return calibration.run(earlier_offset), float(be.to_numpy(stop.radius))
@@ -76,7 +78,7 @@ def _paraxial(optic, Hx, Hy):
     """Paraxial chief rays, shape ``(6, n)``."""
     zero = be.zeros(len(Hx))
     fields = (be.array(np.array(Hx)), be.array(np.array(Hy)))
-    aimer = RobustRayAimer(optic)._paraxial
+    aimer = ParaxialRayAimer(optic)
     with paraxial_seed_scope():
         launch = aimer.aim_rays(fields, None, (zero, zero))
     return np.stack([be.to_numpy(v) for v in launch])
@@ -178,13 +180,17 @@ def test_linear_map_and_fold_sign(set_test_backend):
         assert np.sign(determinant) == calibration.fold_sign[group]
 
 
-def test_agrees_with_the_robust_aimer(set_test_backend):
+def test_agrees_with_the_iterative_aimer(set_test_backend):
     optic = ProjectionLens160FOV()
     Hy = np.array([0.3, 1.0])
     calibration, _ = _calibrate(optic, np.zeros(2), Hy)
-    aimer = RobustRayAimer(optic, tol=TOL)
-    chief = aimer.aim_rays(
-        (be.zeros(2), be.array(Hy)), optic.primary_wavelength, (be.zeros(2),) * 2
+    # A start 0.02 mm away: the iterative aimer has no way to find it by itself.
+    x, y, *rest = (be.array(v) for v in calibration.chief)
+    chief = IterativeRayAimer(optic, tol=TOL).aim_rays(
+        (be.zeros(2), be.array(Hy)),
+        optic.primary_wavelength,
+        (be.zeros(2),) * 2,
+        initial_guess=(x + 0.02, y - 0.02, *rest),
     )
     chief = np.stack([be.to_numpy(v) for v in chief])
     assert_allclose(calibration.chief, chief, rtol=0.0, atol=10 * TOL)
@@ -265,7 +271,7 @@ def test_stop_points_and_jacobian_from_one_trace(set_test_backend):
     optic = _folded_lens()
     calibration, radius = _calibrate(optic, [0.3], [0.8])
     with paraxial_seed_scope():
-        stop = RobustRayAimer(optic)._stop()
+        stop = AimingStop.for_optic(optic)
     solver = StopSolver(optic, stop, max_iter=20, tol=TOL)
     launch = calibration.edges.reshape(6, -1)
     wavelength = np.full(4, float(optic.primary_wavelength))

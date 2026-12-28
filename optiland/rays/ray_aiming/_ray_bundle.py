@@ -18,16 +18,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from optiland.rays.ray_aiming._pupil_poly import evaluate_maps
-from optiland.rays.ray_aiming._stop_solver import _to_backend, _to_numpy, newton_step
+from optiland.rays.ray_aiming._stop_solver import _to_backend, _to_numpy
 
 if TYPE_CHECKING:
     from optiland.rays.ray_aiming._stop_solver import StopSolver
     from optiland.rays.ray_aiming.parameterization import BoundLaunch
 
-# Corrections with the derivative of the map.
-_MAX_CORRECTIONS = 2
-# Newton steps for a ray that is still not exact.
-_MAX_NEWTON_STEPS = 8
+# Corrections with the derivative of the map. Two are normal.
+_MAX_CORRECTIONS = 3
 # Largest miss of the starting ray, in stop radii. A regular ray starts much
 # closer. One that starts farther away may belong to another part of the pupil,
 # and the determinant of the map says nothing about it.
@@ -35,8 +33,6 @@ _MAX_MAP_MISS = 0.05
 _MAX_LINEAR_MISS = 0.25
 # How far above the refinement limit a corrected ray may stay.
 _ROUGH = 10.0
-# A Newton step helps if it leaves less than this part of the miss.
-_SLOW = 0.25
 
 
 @dataclass(frozen=True)
@@ -69,6 +65,8 @@ class RayBundle:
         solved: Which rays are solved.
         folded: Rays that have hit their target from behind a fold of the pupil.
             Such a hit does not solve a ray.
+        start_miss: Distance to the target at the start of the solve in mm.
+        steps: Corrections and Newton steps of each ray.
     """
 
     def __init__(
@@ -88,6 +86,8 @@ class RayBundle:
         self.miss = np.full(n, np.nan)
         self.solved = np.zeros(n, dtype=bool)
         self.folded = np.zeros(n, dtype=bool)
+        self.start_miss = np.full(n, np.nan)
+        self.steps = np.zeros(n, dtype=int)
 
     def _chief(self, rows: np.ndarray) -> BoundLaunch:
         """The launch parameterization of some rays around their chief rays."""
@@ -163,11 +163,14 @@ class RayBundle:
         error = self.solver.stop_point(launch, wavelength) - target
         miss = np.hypot(*error)
         near = self._is_near(rows, error, _MAX_MAP_MISS)
-        start = offset.copy()
-        for _ in range(_MAX_CORRECTIONS):
-            on = np.flatnonzero(near & (miss > self.limits.refine))
+        start_miss, steps = miss.copy(), np.zeros(len(rows), dtype=int)
+        start, going = offset.copy(), near.copy()
+        for correction in range(_MAX_CORRECTIONS):
+            ready = near if correction < 2 else going
+            on = np.flatnonzero(ready & (miss > self.limits.refine))
             if not len(on):
                 break
+            steps[on] += 1
             step = np.einsum("abn,bn->an", slope[..., on], error[:, on])
             new_offset = offset[:, on] - step
             new_launch = self._launch_at(rows[on], new_offset)
@@ -175,11 +178,14 @@ class RayBundle:
             new_error -= target[:, on]
             new_miss = np.hypot(*new_error)
             better = new_miss < miss[on]
+            # A third correction must finish the ray, if it gains as much as this one.
+            going[on] = new_miss**2 < self.limits.refine * miss[on]
             on = on[better]
             offset[:, on], launch[:, on] = new_offset[:, better], new_launch[:, better]
             error[:, on], miss[on] = new_error[:, better], new_miss[better]
+        self._count(rows, start_miss, steps)
         determinant = _determinant(slope)
-        # Where the map is poor, two corrections leave more of the starting point
+        # Where the map is poor, the corrections leave more of the starting point
         # than a result may depend on. Newton steps with a new Jacobian finish.
         rough = np.flatnonzero(near & (miss > _ROUGH * self.limits.refine))
         if len(rough):
@@ -199,49 +205,25 @@ class RayBundle:
         near = self._is_near(rows, shift, _MAX_LINEAR_MISS)
         self.keep(rows, launch, np.where(near, miss, np.nan), determinant)
 
+    def solve_from(self, rows: np.ndarray, launch: np.ndarray) -> None:
+        """Solve some rays from launch states close to their solution."""
+        self.keep(rows, *self._newton(rows, launch))
+
     def _newton(
         self, rows: np.ndarray, launch: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Newton steps with the Jacobian of each ray, one trace per step.
-
-        A ray that a step hardly helps is close to a fold. It stops here, because
-        the fallback has the better means for it.
-
-        Args:
-            rows: The rays.
-            launch: Launch states to start from.
-
-        Returns:
-            tuple: The launch states, their miss, and the determinant of the
-            Jacobian there.
-        """
-        solver, target, wavelength = (
-            self.solver,
-            self.target[:, rows],
-            self.wavelength[rows],
+        """Launch states, misses and determinants after Newton steps of some rays."""
+        end = self.solver.newton(
+            launch, self.wavelength[rows], self.target[:, rows], self.limits.refine
         )
-        point, jacobian, determinant = solver.measure(launch, wavelength, target)
-        error = point - target
-        miss = np.hypot(*error)
-        on = np.arange(len(rows))
-        for _ in range(_MAX_NEWTON_STEPS):
-            on = on[miss[on] > self.limits.refine]
-            if not len(on):
-                break
-            bound = solver.stop.param.bind(*_to_backend(launch[:, on]))
-            step = newton_step(jacobian[:, on], determinant[on], error[:, on])
-            trial = _to_numpy(bound.launch(*_to_backend(step)))
-            point, *slope = solver.measure(trial, wavelength[on], target[:, on])
-            new_error = point - target[:, on]
-            new_miss = np.hypot(*new_error)
-            helped = new_miss < _SLOW * miss[on]
-            better = new_miss < miss[on]
-            to = on[better]
-            launch[:, to], error[:, to] = trial[:, better], new_error[:, better]
-            jacobian[:, to], determinant[to] = (v[..., better] for v in slope)
-            miss[to] = new_miss[better]
-            on = on[helped]
-        return launch, miss, determinant
+        self._count(rows, end.start_miss, end.steps)
+        return end.launch, end.miss, end.determinant
+
+    def _count(self, rows: np.ndarray, miss: np.ndarray, steps: np.ndarray) -> None:
+        """Note the first miss of some rays and the steps they took."""
+        first = np.isnan(self.start_miss[rows])
+        self.start_miss[rows[first]] = miss[first]
+        self.steps[rows] += steps
 
 
 def _determinant(slope: np.ndarray) -> np.ndarray:

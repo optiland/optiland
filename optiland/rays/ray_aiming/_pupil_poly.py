@@ -194,6 +194,11 @@ class PupilMapStore:
     def __len__(self) -> int:
         return len(self._maps)
 
+    @property
+    def state(self) -> int:
+        """Identifies the present state of the system."""
+        return self._state
+
     def sync(self, optic: Optic) -> None:
         """Start a call: read the present state of the system."""
         self._state = PupilMapCache().fingerprint(optic)

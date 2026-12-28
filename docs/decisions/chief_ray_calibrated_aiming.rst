@@ -14,13 +14,19 @@ Decision
 
 The ``"robust"`` mode works per field, in two stages:
 
-1. **Calibrate.** Solve the chief ray, then four rays at the edge of the stop. A
-   2x2 linear map through these five gives a starting guess for every other ray.
-2. **Polish.** Drive every ray to its exact target with the solver of the
-   ``"iterative"`` mode. The map is only a guess and never the answer.
+1. **Calibrate.** Solve the chief ray, then four rays at the edge of the stop, then
+   37 rays over the stop that start from these five. A polynomial fitted to them,
+   the pupil map, gives a starting guess for every other ray.
+2. **Correct.** Trace every ray from its guess and correct it until it hits its
+   exact target. The map is only a guess and never the answer.
+
+All fields and wavelengths of a call go through both stages together, because the
+time of a solve depends on its number of traces and hardly on its number of rays.
+A small request skips the fit, which would cost more than it saves.
 
 If the chief ray of a field cannot be solved directly, the aimer walks out from
-the axis in field angle, each step starting from the last one that converged.
+the axis in field angle, each step starting from the last ones that converged. A
+ray that its map does not lead to is followed along the stop from solved rays.
 
 Consequences
 ------------
@@ -39,4 +45,4 @@ Consequences
 Reconsider when
 ---------------
 
-A real system needs a starting guess that a linear map cannot give.
+A real system has rays that no path of regular rays connects to the chief ray.

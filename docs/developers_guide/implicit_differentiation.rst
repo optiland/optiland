@@ -12,8 +12,8 @@ differentiable ray-tracing path:
    whose traced chief ray lands on a requested image height
    (:class:`RealImageHeightField`).
 3. **Ray aiming**: finding the launch point or direction of a ray that lands
-   on a requested point of the stop (:class:`IterativeRayAimer`, which the
-   robust aimer also uses for its final solve).
+   on a requested point of the stop (:class:`IterativeRayAimer`, whose
+   derivative the robust aimer also gives to its launches).
 
 All three are root-finding problems. Differentiating them naively (by letting
 autograd record every Newton iteration) makes the graph grow linearly with

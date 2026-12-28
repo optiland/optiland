@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -56,8 +55,13 @@ _RELATIVE_ACCEPT = 1e-7
 _RELATIVE_REFINE = 1e-11
 # Both limits stay above this many rounding errors of the stop radius.
 _MIN_ROUNDINGS = 300.0
+# Requests with lost rays whose outcome is kept.
+_MAX_OUTCOMES = 64
 # A group with fewer rays is solved from its linear map. A fit does not pay off.
 _MIN_RAYS_FOR_FIT = 40
+# Largest miss of the rays that a map is fitted to, in stop radii. The fit leaves a
+# larger error.
+_FIT_ACCURACY = 1e-7
 # Stop radii, relative to that of the fit, for which a stored map is still used.
 _RADIUS_RANGE = (0.5, 1.05)
 
@@ -85,6 +89,9 @@ class AimedRays:
             as arrays of the active backend. NaN for a lost ray.
         status: :class:`RayStatus` of each ray.
         miss: Distance of each ray to its target at the stop in mm.
+        start_miss: The same at the start of the solve.
+        steps: Corrections and Newton steps of each ray.
+        lost_at_first: Rays that their map did not lead to. The fallback took over.
         refolded: Solved rays that first hit their target from behind a fold.
         group: Index of the group of each ray.
         field: ``(Hx, Hy, wavelength)`` of the groups, shape ``(num_groups, 3)``.
@@ -99,6 +106,9 @@ class AimedRays:
     launch: tuple
     status: np.ndarray
     miss: np.ndarray
+    start_miss: np.ndarray
+    steps: np.ndarray
+    lost_at_first: np.ndarray
     refolded: np.ndarray
     group: np.ndarray
     field: np.ndarray
@@ -124,6 +134,50 @@ class _FoundMaps:
     reach: np.ndarray
 
 
+@dataclass(frozen=True)
+class _Outcome:
+    """What the fallback found for the lost rays of a request.
+
+    The same request often comes again, for example with each redraw. Lost rays are
+    the expensive ones, so the fallback runs once for them.
+
+    Attributes:
+        rows: The rays that the fallback solved.
+        launch: Their launch states.
+        blocked: Which rays of the request were stopped, see :func:`solve_lost`.
+    """
+
+    rows: np.ndarray
+    launch: np.ndarray
+    blocked: np.ndarray
+
+    @classmethod
+    def of(cls, rays: RayBundle, lost: np.ndarray, blocked: np.ndarray) -> _Outcome:
+        """The outcome for the rays that were ``lost`` before the fallback."""
+        rows = np.flatnonzero(lost & rays.solved)
+        return cls(rows, rays.launch[:, rows], blocked.copy())
+
+    def repeat(self, rays: RayBundle) -> np.ndarray:
+        """Solve the same rays again, from their launch states.
+
+        Args:
+            rays: A bundle for the same request. Its lost rays are solved in place.
+
+        Returns:
+            np.ndarray: As for :func:`solve_lost`.
+        """
+        open_rows = ~rays.solved[self.rows]
+        if open_rows.any():
+            rays.solve_from(self.rows[open_rows], self.launch[:, open_rows])
+        return self.blocked & ~rays.solved
+
+
+def _request_key(rays: RayBundle, state: int) -> tuple:
+    """Identifies a request, the state of the system and the precision."""
+    request = (rays.maps["field"], rays.group, rays.target)
+    return state, rays.limits, *(values.tobytes() for values in request)
+
+
 class AimingEngine:
     """Aims rays at the stop with fitted pupil maps, for many fields at once.
 
@@ -142,6 +196,7 @@ class AimingEngine:
         self.max_iter = max_iter
         self.tol = tol
         self._store = PupilMapStore()
+        self._outcomes: dict[tuple, _Outcome] = {}
         points = HexagonalDistribution()
         points.generate_points(num_rings=3)
         self._fit_points = _to_numpy((points.x, points.y)).astype(float)
@@ -159,7 +214,7 @@ class AimingEngine:
             solved is NaN there and raises no error.
         """
         with paraxial_seed_scope(), evaluation_epoch((self.optic,)):
-            call = AimingCall.from_request(fields, wavelengths, pupil_coords, False)
+            call = AimingCall.from_request(fields, wavelengths, pupil_coords)
             stop = AimingStop.for_optic(self.optic)
             limits = self._limits(to_float(stop.radius))
             solver = StopSolver(self.optic, stop, self.max_iter, limits.accept)
@@ -169,6 +224,7 @@ class AimingEngine:
                 found = self._find_maps(field, np.bincount(group), solver, limits)
                 bundle = RayBundle(solver, found.maps, limits, group, target)
                 bundle.start()
+                lost_at_first = ~bundle.solved
                 status = self._solve_lost(bundle, found.reach)
                 launch = _to_backend(np.where(bundle.solved, bundle.launch, np.nan))
             launch = solver.with_derivative(call, launch, bundle.solved)
@@ -176,6 +232,9 @@ class AimingEngine:
             launch=launch,
             status=status,
             miss=bundle.miss,
+            start_miss=bundle.start_miss,
+            steps=bundle.steps,
+            lost_at_first=lost_at_first,
             refolded=bundle.folded & bundle.solved,
             group=group,
             field=field,
@@ -250,6 +309,7 @@ class AimingEngine:
         A point that the linear map does not lead to is left out. The fallback would
         find some more, but costs more than a better map saves.
         """
+        limits = _fit_limits(solver, limits)
         rays = self._rays_at_fit_points(np.arange(len(maps)), maps, solver, limits)
         rays.start()
         offset = rays.offset().reshape(2, len(maps), -1).swapaxes(0, 1)
@@ -286,7 +346,17 @@ class AimingEngine:
         Returns:
             np.ndarray: The :class:`RayStatus` of each ray.
         """
-        blocked = solve_lost(rays, partial(self._helpers, rays))
+        blocked = np.zeros(len(rays.group), dtype=bool)
+        if not rays.solved.all():
+            lost = ~rays.solved
+            key = _request_key(rays, self._store.state)
+            if key in self._outcomes:
+                blocked = self._outcomes[key].repeat(rays)
+            else:
+                blocked = solve_lost(rays, self._helpers(rays))
+                self._outcomes[key] = _Outcome.of(rays, lost, blocked)
+                if len(self._outcomes) > _MAX_OUTCOMES:
+                    del self._outcomes[next(iter(self._outcomes))]
         # Without a chief ray: something on the way to the field stopped it, unless
         # the field is not even a number.
         maps = rays.maps
@@ -297,30 +367,35 @@ class AimingEngine:
         status = np.where(blocked, RayStatus.UNREACHABLE, RayStatus.NOT_CONVERGED)
         return np.where(rays.solved, RayStatus.SOLVED, status)
 
-    def _helpers(self, rays: RayBundle, blocked: np.ndarray) -> RayBundle | None:
-        """Solved rays at the calibration points, for small groups.
+    def _helpers(self, rays: RayBundle) -> RayBundle | None:
+        """Solved rays at the calibration points, for small groups with lost rays.
 
         A small group has few solved rays to start from. With these, a ray does not
         depend on the others of the request.
 
         Args:
             rays: The rays of the call.
-            blocked: Which of them need another place to start from.
 
         Returns:
-            RayBundle | None: The rays, or nothing if all groups are large enough.
+            RayBundle | None: The rays, or nothing if no group needs them.
         """
         num_groups = len(rays.maps)
-        lost = np.bincount(rays.group[blocked], minlength=num_groups)
-        solved = np.bincount(rays.group[rays.solved], minlength=num_groups)
-        few = solved < self._fit_points.shape[1]
-        groups = np.flatnonzero((lost > 0) & few)
+        num_rays = np.bincount(rays.group, minlength=num_groups)
+        lost = np.bincount(rays.group[~rays.solved], minlength=num_groups) > 0
+        lost &= np.isfinite(rays.maps["chief"][:, 0])
+        groups = np.flatnonzero(lost & (num_rays < self._fit_points.shape[1]))
         if not len(groups):
             return None
-        helpers = self._rays_at_fit_points(groups, rays.maps, rays.solver, rays.limits)
+        limits = _fit_limits(rays.solver, rays.limits)
+        helpers = self._rays_at_fit_points(groups, rays.maps, rays.solver, limits)
         helpers.start()
-        solve_lost(helpers)
         return helpers
+
+
+def _fit_limits(solver: StopSolver, limits: AimingLimits) -> AimingLimits:
+    """Limits for rays that only supply starting values for others."""
+    enough = max(_FIT_ACCURACY * to_float(solver.stop.radius), limits.refine)
+    return AimingLimits(accept=enough, refine=enough)
 
 
 def _group_rays(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

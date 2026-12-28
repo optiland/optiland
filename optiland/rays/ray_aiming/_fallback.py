@@ -20,17 +20,15 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 from scipy.spatial import cKDTree
 
-from optiland.rays.ray_aiming._stop_solver import _to_backend, _to_numpy, newton_step
+from optiland.rays.ray_aiming._stop_solver import newton_step
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from optiland.rays.ray_aiming._ray_bundle import RayBundle
 
 _MAX_SWEEPS = 8
-# Sweeps for the rays of a small group even if one finds nothing: the solved rays
-# are far apart there, so that one starting point proves little.
-_MIN_SWEEPS_SMALL_GROUP = 4
+# Starting points that a ray of a small group tries at once. The solved rays are far
+# apart there, so that one starting point proves little.
+_STARTS_SMALL_GROUP = 4
 _MAX_STEPS = 20
 # Fractions of the remaining way that one trace tries at once. Next to a fold, a
 # step can be about as long as the distance to the fold. So a ray that needs less
@@ -85,10 +83,7 @@ class _SolvedRays:
         return self._number[found]
 
 
-def solve_lost(
-    rays: RayBundle,
-    get_helpers: Callable[[np.ndarray], RayBundle | None] | None = None,
-) -> np.ndarray:
+def solve_lost(rays: RayBundle, helpers: RayBundle | None = None) -> np.ndarray:
     """Move the open rays of a bundle along the stop to their targets.
 
     Each ray starts from its chief ray and, in the same traces, from the nearest
@@ -97,8 +92,7 @@ def solve_lost(
 
     Args:
         rays: The bundle. Its open rays are solved in place.
-        get_helpers: Supplies more solved rays of the same groups to start from,
-            given the rays that are still blocked. Asked once, if there are any.
+        helpers: More solved rays to start from, for groups with few of their own.
 
     Returns:
         np.ndarray: Rays that were stopped by the edge of the reachable part of the
@@ -110,61 +104,66 @@ def solve_lost(
     rows = np.flatnonzero(~rays.solved & has_chief[rays.group])
     if not len(rows):
         return blocked
-    tried = np.full((len(rays.group), _MAX_SWEEPS), -1)
-    tried[rows, 0] = _start_both_ways(rays, rows, blocked)
-
-    helpers = get_helpers(blocked) if get_helpers and blocked.any() else None
     bundles = [rays] if helpers is None else [rays, helpers]
-    for sweep in range(1, _MAX_SWEEPS):
-        enough = helpers is None or sweep >= _MIN_SWEEPS_SMALL_GROUP
-        if enough and not rays.solved[rows].any():
+    count = np.ones(len(rays.maps), dtype=int)
+    if helpers is not None:
+        count[helpers.group] = _STARTS_SMALL_GROUP
+    # Numbers of the starting points of each ray. The chief rays are numbered first.
+    tried = np.full((len(rays.group), 1 + _MAX_SWEEPS * count.max()), -1)
+    tried[:, 0] = rays.group
+    for sweep in range(_MAX_SWEEPS):
+        column = 1 + sweep * count.max()
+        starts = _SolvedRays(bundles)
+        near = starts.nearest(
+            rays.target[:, rows], rays.group[rows], column + count.max()
+        )
+        new = (near >= 0) & (near[..., None] != tried[rows][:, None]).all(axis=2)
+        rank = np.cumsum(new, axis=1) - 1
+        new &= rank < count[rays.group[rows]][:, None]
+        index, place = np.nonzero(new)
+        number = near[index, place]
+        tried[rows[index], column + rank[index, place]] = number
+        if sweep == 0:
+            index = np.append(np.arange(len(rows)), index)
+            number = np.append(rays.group[rows], number)
+        if not len(index):
+            break
+        _start_from(rays, rows, index, starts.launch[:, number], blocked)
+        # Without a new solved ray there is no better place to start from.
+        if not rays.solved[rows].any():
             break
         rows = np.flatnonzero(blocked)
         if not len(rows):
             break
-        starts = _SolvedRays(bundles)
-        near = starts.nearest(rays.target[:, rows], rays.group[rows], sweep + 1)
-        new = (near >= 0) & (near[..., None] != tried[rows][:, None]).all(axis=2)
-        first = near[np.arange(len(rows)), new.argmax(axis=1)]
-        rows, first = rows[new.any(axis=1)], first[new.any(axis=1)]
-        if not len(rows):
-            break
-        tried[rows, sweep] = first
-        end = _march(rays, rows, starts.launch[:, first])
-        rays.keep(rows, end.launch, end.miss, end.determinant)
-        blocked[rows] = end.blocked & ~rays.solved[rows]
     return blocked
 
 
-def _start_both_ways(
-    rays: RayBundle, rows: np.ndarray, blocked: np.ndarray
-) -> np.ndarray:
-    """Move rays from the chief ray and from the nearest solved ray at once.
+def _start_from(
+    rays: RayBundle,
+    rows: np.ndarray,
+    index: np.ndarray,
+    launch: np.ndarray,
+    blocked: np.ndarray,
+) -> None:
+    """Move rays from one or more starting points each, all in the same traces.
 
     Args:
         rays: The bundle.
         rows: The rays to move.
-        blocked: Set for the rays that no way was left open for.
-
-    Returns:
-        np.ndarray: Numbers of the nearest rays in :class:`_SolvedRays`.
+        index: Position in ``rows`` of the ray of each starting point. The first
+            starting point of a ray that arrives counts.
+        launch: The starting points.
+        blocked: Set or cleared for the rays that moved.
     """
-    starts, group = _SolvedRays([rays]), rays.group[rows]
-    near = starts.nearest(rays.target[:, rows], group, 1)[:, 0]
-    # The chief rays come first in the numbering, and may be the nearest too.
-    second = np.flatnonzero(near >= len(rays.maps))
-    end = _march(
-        rays,
-        np.append(rows, rows[second]),
-        starts.launch[:, np.append(group, near[second])],
-    )
-    chosen = np.arange(len(rows))
-    missed = ~(end.miss[second] < rays.limits.accept)
-    chosen[second[missed]] = len(rows) + np.flatnonzero(missed)
+    end = _march(rays, rows[index], launch)
+    arrived = end.miss < rays.limits.accept
+    order = np.lexsort((~arrived, index))
+    moved, first = np.unique(index[order], return_index=True)
+    chosen = order[first]
+    rows = rows[moved]
     rays.keep(rows, end.launch[:, chosen], end.miss[chosen], end.determinant[chosen])
-    both = end.blocked[: len(rows)] & end.blocked[chosen]
-    blocked[rows] = both & ~rays.solved[rows]
-    return near
+    open_ways = np.bincount(index, ~end.blocked)[moved] > 0
+    blocked[rows] = ~open_ways & ~rays.solved[rows]
 
 
 class _MarchEnd(NamedTuple):
@@ -201,8 +200,7 @@ def _march(rays: RayBundle, rows: np.ndarray, launch: np.ndarray) -> _MarchEnd:
         num_on = len(on)
         full_step = newton_step(jacobian[:, on], determinant[on], error[:, on])
         steps = full_step[:, None] * _FRACTIONS[:, None]
-        bound = solver.stop.param.bind(*_to_backend(np.tile(launch[:, on], num_trials)))
-        trial = _to_numpy(bound.launch(*_to_backend(steps.reshape(2, -1))))
+        trial = solver.moved(launch[:, on], steps)
         point, slope, area = solver.measure(
             trial, np.tile(wavelength[on], num_trials), target
         )
