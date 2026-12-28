@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The aiming mode without real ray aiming.
+PARAXIAL_MODE = "paraxial"
 #: Number of hexapolar rings traced per field to count lost rays.
 STATUS_RINGS = 6
 
@@ -31,7 +33,7 @@ def _paraxial_status(optic: Optic) -> dict:
     if check is None:
         return {"state": "unavailable"}
     return {
-        "state": "paraxial",
+        "state": "unaimed",
         "good": bool(check.is_good),
         "miss": float(check.miss),
         "lost": int(check.lost),
@@ -78,14 +80,14 @@ def aiming_status(optic: Optic, cancelled: Event | None = None) -> dict:
         cancelled: Set when the result is no longer wanted.
 
     Returns:
-        A dict whose ``state`` is ``"paraxial"``, ``"traced"`` or
+        A dict whose ``state`` is ``"unaimed"``, ``"traced"`` or
         ``"unavailable"``. A lens that cannot be evaluated never raises.
     """
     try:
         # The status line is the only place these warnings are shown.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            if optic.ray_tracer.ray_aiming_config.get("mode") == "paraxial":
+            if optic.ray_tracer.ray_aiming_config.get("mode") == PARAXIAL_MODE:
                 return _paraxial_status(optic)
             return _traced_status(optic, cancelled)
     except CalculationCancelled:

@@ -152,8 +152,6 @@ class FileService:
         self._document.undo_stack.clear_stacks()
         self._document.optic = Optic("New Untitled System")
         self._document.initialize(self._document.optic, blank=True)
-        # New lenses fill the real stop. Opened files keep their own setting.
-        self._document.optic.ray_tracer.set_aiming("robust")
         self._current_filepath = None
         self.pending_embedded = []
         self._document.set_modified(False)

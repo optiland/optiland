@@ -35,7 +35,7 @@ def status_text(status: dict) -> str:
         One or two short sentences.
     """
     state = status.get("state")
-    if state == "paraxial":
+    if state == "unaimed":
         if status["good"]:
             return "Paraxial aiming fills the stop."
         where = f"at field {status['field']}"

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..services._aiming_report import PARAXIAL_MODE
 from ..services.aiming_status import (
     CHECKING_TEXT,
     AimingStatusService,
@@ -147,8 +148,8 @@ class RayAimingSection(QWidget):
             return
         self._burst_timer.stop()
         self.is_loading = True
-        mode = config.get("mode", "paraxial")
-        self.chkAiming.setChecked(mode != "paraxial")
+        mode = config.get("mode", PARAXIAL_MODE)
+        self.chkAiming.setChecked(mode != PARAXIAL_MODE)
         self.lblLegacy.setVisible(mode == "iterative")
         tol = config.get("tol", RELATIVE_TOL)
         self.edtTolerance.setText("" if tol == RELATIVE_TOL else f"{tol:g}")
@@ -166,7 +167,7 @@ class RayAimingSection(QWidget):
         self.lblStatus.setText(CHECKING_TEXT if status is None else status_text(status))
         self.btnTurnOn.setVisible(
             status is not None
-            and status.get("state") == "paraxial"
+            and status.get("state") == "unaimed"
             and not status["good"]
         )
 
@@ -181,7 +182,7 @@ class RayAimingSection(QWidget):
     @Slot(bool)
     def _on_switched(self, checked: bool) -> None:
         if not self.is_loading:
-            self._write(mode="robust" if checked else "paraxial")
+            self._write(mode="robust" if checked else PARAXIAL_MODE)
 
     @Slot(bool)
     def _on_advanced_toggled(self, open_: bool) -> None:

@@ -20,7 +20,7 @@ from optiland_gui.services.job_records import JobResult, OpticSnapshot
 from optiland_gui.system_properties_panel import SystemPropertiesPanel
 
 MISS = {
-    "state": "paraxial",
+    "state": "unaimed",
     "good": False,
     "miss": 0.75,
     "lost": 0,
@@ -78,6 +78,10 @@ def test_iterative_shows_on_and_is_unchanged_until_touched(panel):
     section.chkAiming.setChecked(False)
     assert config(connector)["mode"] == "paraxial"
     assert section.lblLegacy.isHidden()
+
+
+def test_lens_at_startup_starts_on(qapp):
+    assert config(OptilandConnector())["mode"] == "robust"
 
 
 def test_new_lens_starts_on_and_opened_file_keeps_its_setting(panel, tmp_path):
@@ -178,7 +182,7 @@ def test_worker_status_of_a_good_lens(mode):
     )
 
     if mode == "paraxial":
-        assert status["state"] == "paraxial"
+        assert status["state"] == "unaimed"
         assert status["good"]
     else:
         assert status["lost"] == 0

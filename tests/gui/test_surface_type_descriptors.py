@@ -199,6 +199,8 @@ def test_gui_does_not_name_surface_types():
     # A biconic surface with infinite radii is stored as a plane, and the
     # properties box turns it into a biconic geometry.
     allowed = {("surface_service.py", n) for n in ("biconic", "BiconicGeometry")}
+    # This is the ray aiming mode of the same name.
+    allowed.add(("_aiming_report.py", "paraxial"))
 
     found = set()
     for path in Path(optiland_gui.__file__).parent.rglob("*.py"):
