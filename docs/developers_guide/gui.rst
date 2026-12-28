@@ -273,6 +273,23 @@ To add a workspace, create its dock and register both:
 Name the workspace after the sidebar button that opens it, then remove that
 name from ``SidebarWidget._wip_buttons`` and call ``refresh_wip_state()``.
 
+Configurations
+~~~~~~~~~~~~~~
+
+The document is one ``Optic``, the open configuration, plus a table of the values
+that differ (``optiland_gui/configurations/``). Every change goes through
+``connector.configurations``, which makes it one undo step and announces it with
+``changed``. Panels do not write the table themselves.
+
+*   ``configurations_panel.py`` and ``widgets/configuration_table.py`` are the
+    table, ``configurations/zoom.py`` is **Set up zoom**.
+*   ``configuration_marks.py`` marks the values that differ in the Lens Editor,
+    the Surface Inspector and Live Tune, and adds their menu entries.
+*   ``configuration_stack.py`` draws **All** in the 2D viewer. It only swaps the
+    handler of the viewer's layout job for
+    ``services.configuration_tasks:prepare_stack``, so the layouts are traced in
+    the worker and drawn by the same presenter as a single layout.
+
 Key Widgets
 ~~~~~~~~~~~~~~
 

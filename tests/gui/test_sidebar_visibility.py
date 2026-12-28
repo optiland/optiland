@@ -391,6 +391,7 @@ def test_production_sidebar_enables_native_visibility_action(
         "PythonTerminalWidget",
     ):
         monkeypatch.setattr(panels, name, content)
+    monkeypatch.setattr("optiland_gui.configurations_dock.StackView", MagicMock())
     window = QMainWindow()
     window.iface = object()
     manager = PanelManager(window, workspace.connector)

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
+from .configuration_marks import mark_parameter_table
 from .services.surface_links import controlling_link
 from .services.surface_parameters import (
     SECTION_APERTURE,
@@ -356,11 +357,8 @@ class ParameterTable(QTableWidget):
             toggle.setToolTip("Fixed · click to free for optimization")
         else:
             toggle.setToolTip(state.tooltip + " · click to fix")
-        toggle.toggled.connect(lambda checked, d=descriptor: self._toggle(d, checked))
+        toggle.toggled.connect(lambda on, d=descriptor: set_free(self.connector, d, on))
         self.setCellWidget(row, _COL_FREE, toggle)
-
-    def _toggle(self, descriptor: ParameterDescriptor, free: bool) -> None:
-        set_free(self.connector, descriptor, free)
 
     @Slot(QTableWidgetItem)
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
@@ -573,7 +571,7 @@ class SurfaceInspector(QWidget):
                 self.connector, self.tracker, show_header=not self.tables
             )
             table.set_descriptors(members, optic, variables)
-            self.tables[section] = table
+            self.tables[section] = mark_parameter_table(table)
             layout.addWidget(table)
         layout.addStretch(1)
 

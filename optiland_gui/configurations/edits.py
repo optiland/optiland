@@ -182,14 +182,14 @@ class CellEdits:
         operands[index] = goals.set_override(
             operands[index], configuration_id, **values
         )
-        self._edit_goals("Edit goal", operands)
+        self._edit_goals("Edit operand target", operands)
 
     def share_goal(self, index: int, configuration_id: str) -> None:
         """Make a goal the same everywhere, as one configuration has it."""
         operands = self._optimization.get_operands()
         shared = goals.collapse([operands[index]], configuration_id)
         operands[index] = (shared or [goals.clear_overrides(operands[index])])[0]
-        self._edit_goals("Same goal in all configurations", operands)
+        self._edit_goals("Same target in all configurations", operands)
 
     def _edit_goals(self, label: str, operands: list[dict]) -> None:
         table = self._service.configurations

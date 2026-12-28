@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
-from PySide6.QtWidgets import QMainWindow, QTabBar
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar
 
 from optiland_gui.dock_adoption import show_tab_bars
 from optiland_gui.main_window import MainWindow
@@ -66,18 +66,53 @@ def test_an_older_saved_layout_gets_the_new_tab(qapp, window):
     assert dock in window.tabifiedDockWidgets(manager.dock_registry()["properties"])
 
 
+def _two_docks(window):
+    """Tab two docks together and return them."""
+    docks = []
+    for title in ("System Properties", "Live Tune"):
+        dock = QDockWidget(title, window)
+        window.addDockWidget(Qt.LeftDockWidgetArea, dock)
+        docks.append(dock)
+    window.tabifyDockWidget(*docks)
+    return docks
+
+
+def _leftover_bar(window):
+    """Return a hidden tab bar like the one Qt keeps after a rearrangement."""
+    bar = QTabBar(window)
+    bar.addTab("System Properties")
+    bar.addTab("Live Tune")
+    bar.hide()
+    return bar
+
+
 def test_only_the_newest_bar_of_a_tab_group_is_shown(qapp):
     """Showing the bar that a restored layout left behind crashes Qt."""
     window = QMainWindow()
     window.show()
-    bars = [QTabBar(window) for _ in range(2)]
-    for bar in bars:
-        bar.addTab("System Properties")
-        bar.addTab("Live Tune")
-        bar.hide()
+    _two_docks(window)
+    qapp.processEvents()
+    bars = [_leftover_bar(window) for _ in range(2)]
     try:
         show_tab_bars(window)
         assert [bar.isHidden() for bar in bars] == [True, False]
+    finally:
+        window.close()
+        window.deleteLater()
+
+
+def test_the_bar_of_a_group_that_is_gone_stays_hidden(qapp):
+    """A workspace that parks one dock of a pair leaves their bar behind."""
+    window = QMainWindow()
+    window.show()
+    _, parked = _two_docks(window)
+    qapp.processEvents()
+    parked.hide()
+    qapp.processEvents()
+    bar = _leftover_bar(window)
+    try:
+        show_tab_bars(window)
+        assert bar.isHidden()
     finally:
         window.close()
         window.deleteLater()

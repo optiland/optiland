@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .configuration_stack import StackView
 from .configurations_panel import ConfigurationsPanel
 from .widgets.command_palette import PaletteCommand
 from .widgets.configuration_strip import ActiveConfigurationLabel, ConfigurationStrip
@@ -53,7 +54,9 @@ def create_configurations_panel(
         variants: The workspace of the panel for every window size.
     """
     service = manager.connector.configurations
-    manager.viewer_dock.titleBarWidget().add_widget(ConfigurationStrip(service))
+    strip = ConfigurationStrip(service)
+    manager.viewer_dock.titleBarWidget().add_widget(strip)
+    StackView(manager.viewer_panel, strip)
     docks = manager.dock_registry()
     for key in _NAMED_DOCKS & docks.keys():
         docks[key].titleBarWidget().add_widget(ActiveConfigurationLabel(service))

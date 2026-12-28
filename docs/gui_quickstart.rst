@@ -428,19 +428,17 @@ displayed limits. Click **Apply** to use count or distribution changes. Each
 field receives its own bundle, and blocked rays can stop before reaching the
 image.
 
-**Show chief ray** is off by default, so 3 rays per field appear as the two edge
-rays. Check it to draw the chief as well. A bundle of **1** ray is always drawn.
-**Highlight chief ray** then draws each chief in the text color with a slightly
+The chief is always drawn. **Highlight chief ray**, off by default, draws each chief in the text color with a slightly
 thicker stroke above the other 2D rays, distinct from surface selection and hover
-in both themes. Unchecking it restores ordinary ray styling. Both checkboxes take
+in both themes. Unchecking it restores ordinary ray styling. It takes
 effect immediately, without recalculating the layout, changing the count or moving
 the view. Highlighting does not extend a blocked ray.
 
 **Settings > Viewer** holds the starting values of the ray count, distribution,
-color mode and both chief ray options. A change there updates the layout at once.
+color mode and the chief ray highlight. A change there updates the layout at once.
 
 In **3D Layout**, the chief uses ordinary ray styling and normal depth/occlusion.
-The 2D chief ray checkboxes do not hide it or place it in front of 3D geometry. These GUI
+The 2D highlight does not place it in front of 3D geometry. These GUI
 count conventions do not change scientific analyses or the public Python
 pupil-distribution APIs.
 
@@ -460,6 +458,78 @@ Let's modify a surface and see the update:
 *   Switch to the **Analysis** workspace in the navigation rail and select **RMS Spot Size vs Field** from the **Analysis Type** dropdown.
 *   The analysis runs automatically for valid systems, or you can click the **Run** button in the toolbar to re-execute it.
 *   The results will be displayed in the Analysis Panel, showing a plot of RMS spot size against field coordinate. If you edit the lens afterward, click the **Out of date · Rerun** chip to refresh.
+
+Lens Configurations
+-------------------
+
+A configuration is one state of the same lens: a zoom position, a scan angle or a
+conjugate. Open the **Configurations** workspace from the navigation rail. The
+editor, the views and the analyses always show one configuration, the open one.
+Its name stands in the strip above the viewer and in the headers of the panels
+that show results.
+
+Making configurations
+~~~~~~~~~~~~~~~~~~~~~
+
+*   **Add configuration** copies the open configuration. Then use **Add
+    parameter** to choose the values that may differ, such as one thickness.
+*   **Set up zoom…** asks for the number of positions and the gaps that move. It
+    makes those gaps differ and free in every position, and adds one focal length
+    operand if the lens has none, listed as **Back focal length** (the operand
+    ``f2``). Set its target in each position. The whole setup is one undo step.
+
+Editing the table
+~~~~~~~~~~~~~~~~~
+
+The table has one column per configuration and three groups of rows: parameters,
+operand targets and results.
+
+*   Click a column header to open that configuration, or press **Ctrl+PgDown**
+    and **Ctrl+PgUp**. Double-click a header to rename it.
+*   Right-click a header for its weight, whether optimization includes it, its
+    position, **Duplicate** and **Delete**.
+*   Click the marker of a value to free or fix it. Right-click a cell for its
+    bounds, and a row label to copy one value to all configurations or to make
+    the value the same everywhere again.
+*   The operand targets are the operands of the **Optimization** workspace, with
+    a target per configuration. Type a target in a cell, or add an operand with
+    **Add operand…** in the title of that group. Right-click a cell to change its
+    weight or switch it off there.
+*   Copy and paste work on tab-separated cells. A paste that has one value the
+    table cannot take changes nothing.
+
+In the Lens Editor, the Surface Inspector and Live Tune, a small violet mark shows
+a value that differs per configuration. An edit there changes the open
+configuration only. Their context menus have **Vary per configuration** and
+**Same in all configurations**.
+
+Seeing all configurations
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**All**, the last entry of the strip above the viewer, draws the 2D layouts
+stacked with one z scale. It does not change the open configuration.
+
+*   Choose **Align at** in the viewer settings to line up the first surface or
+    the image.
+*   Click a layout to open that configuration.
+*   Dotted lines join neighbouring layouts at the gaps that differ.
+*   With more than six configurations, the open one and its nearest neighbours
+    are shown.
+
+There is no stacked 3D view.
+
+Optimizing and saving
+~~~~~~~~~~~~~~~~~~~~~
+
+An optimization run covers all configurations that are included. In the
+**Optimization** workspace, **Optimize** can limit it to the open one, and
+**Move** can keep shared values as they are. Configurations are saved in the lens
+file. Exports to other formats contain the open configuration only.
+
+Not supported: a temperature or pressure per configuration, operands that compare
+configurations, tolerancing over configurations, import or export of
+configurations from other programs, and glass variables while the lens has more
+than one configuration. A value set by a pickup or a solve cannot differ.
 
 Explore Further
 ---------------

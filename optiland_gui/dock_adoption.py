@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QScrollArea, QTabBar
+from PySide6.QtWidgets import QDockWidget, QFrame, QScrollArea, QTabBar
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QByteArray
-    from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
+    from PySide6.QtWidgets import QMainWindow, QWidget
 
 
 #: Object name of the scroll area that wraps tall or wide dock content, so a
@@ -77,6 +77,18 @@ def tab_if_unknown(
         partner.raise_()
 
 
+def _tab_groups(window: QMainWindow) -> set[frozenset[str]]:
+    """Return the titles of every group of docks that are tabbed together now."""
+    direct = Qt.FindChildOption.FindDirectChildrenOnly
+    docks = window.findChildren(QDockWidget, options=direct)
+    shown = [d for d in docks if not d.isHidden() and not d.isFloating()]
+    groups = set()
+    for dock in shown:
+        tabbed = [dock, *window.tabifiedDockWidgets(dock)]
+        groups.add(frozenset(d.windowTitle() for d in tabbed if d in shown))
+    return {group for group in groups if len(group) > 1}
+
+
 def show_tab_bars(window: QMainWindow) -> None:
     """Show the tab bar of every tab group.
 
@@ -87,12 +99,15 @@ def show_tab_bars(window: QMainWindow) -> None:
         window: The main window, after its docks are arranged.
     """
     direct = Qt.FindChildOption.FindDirectChildrenOnly
+    groups = _tab_groups(window)
     newest = {}
     for bar in window.findChildren(QTabBar, options=direct):
-        if bar.count() > 1:
-            newest[frozenset(bar.tabText(i) for i in range(bar.count()))] = bar
-    # After a restored layout, Qt can still hold the group's old bar, also hidden
-    # and with the same tabs. Showing that one crashes.
+        titles = frozenset(bar.tabText(i) for i in range(bar.count()))
+        if titles in groups:
+            newest[titles] = bar
+    # Qt keeps the bars it no longer uses, hidden and with their old tabs, and
+    # showing one crashes. That is a bar of a group that is gone, or an older
+    # bar of a group that a restored layout rebuilt.
     for bar in newest.values():
         if bar.isHidden():
             bar.show()

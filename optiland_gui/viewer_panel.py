@@ -71,7 +71,6 @@ from .viewer_prefs import (
     PREF_NUM_RAYS,
     PREF_QUALITY_3D,
     PREF_RAY_COLOR_MODE,
-    PREF_SHOW_CHIEF,
 )
 from .widgets.layout_job_view import LayoutJobView
 from .widgets.ray_count import RayCountSpinBox
@@ -482,23 +481,12 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
         self.color_by_combo.currentIndexChanged.connect(self.plot_optic)
         self.settings_form_layout.addRow("Color by:", self.color_by_combo)
 
-        self.show_chief_checkbox = QCheckBox("Show chief ray")
-        self.show_chief_checkbox.setObjectName("show_chief_ray")
-        self.show_chief_checkbox.setChecked(bool(prefs.get(PREF_SHOW_CHIEF.key)))
-        self.show_chief_checkbox.setToolTip(
-            "Draw each field's pupil-center ray. It is part of Num Rays, so one "
-            "ray fewer is drawn without it. A single ray is always drawn."
-        )
-        self.settings_form_layout.addRow(self.show_chief_checkbox)
         self.chief_ray_checkbox = QCheckBox("Highlight chief ray")
-        self.chief_ray_checkbox.setEnabled(self.show_chief_checkbox.isChecked())
-        self.show_chief_checkbox.toggled.connect(self.chief_ray_checkbox.setEnabled)
-        self.show_chief_checkbox.toggled.connect(lambda: style_chief_rays(self))
         self.chief_ray_checkbox.setObjectName("highlight_chief_ray")
         self.chief_ray_checkbox.setChecked(bool(prefs.get(PREF_HIGHLIGHT_CHIEF.key)))
         self.chief_ray_checkbox.setToolTip(
-            "Draw each field's pupil-center ray in blue above the other 2D rays. "
-            "The chief is included in Num Rays; unchecking restores its normal style."
+            "Draw each field's pupil-center ray in the text color above the other "
+            "2D rays. The chief is included in Num Rays."
         )
         self.chief_ray_checkbox.toggled.connect(lambda: style_chief_rays(self))
         self.settings_form_layout.addRow(self.chief_ray_checkbox)
@@ -596,10 +584,14 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
         if not self.scene.drawing:
             self._user_initiated_view_change = True
 
-    def reset_view(self):
-        """Fit retained geometry without launching another optical calculation."""
+    def forget_view_change(self) -> None:
+        """Let the next drawing be fitted, whatever the user zoomed before."""
         self._user_initiated_view_change = False
         self.scene.preserve_next = False
+
+    def reset_view(self):
+        """Fit retained geometry without launching another optical calculation."""
+        self.forget_view_change()
         if self.layout_job.data is not None:
             self._present_layout(
                 self.layout_job.data, self.layout_job.context, reset=True
@@ -704,8 +696,6 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
             if prefs.get(key) != self.dist_combo.currentText():
                 self.dist_combo.setCurrentText(prefs.get(key))
                 self.plot_optic()
-        elif key == PREF_SHOW_CHIEF.key:
-            self.show_chief_checkbox.setChecked(bool(prefs.get(key)))
         elif key == PREF_HIGHLIGHT_CHIEF.key:
             self.chief_ray_checkbox.setChecked(bool(prefs.get(key)))
 
@@ -919,8 +909,8 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
             "document_id": self.connector.document_state.token.document_id,
             "surface_identities": tuple(identities),
         }
-        design = self.layout_job.data
-        self._preview_ghost = result.data if design is None else design
+        old = self.layout_job.data  # a stack cannot be the ghost
+        self._preview_ghost = old if old and "layouts" not in old else result.data
         self._preview_scene = result.data
         self._preview_active = True
         self._preview_paused = False

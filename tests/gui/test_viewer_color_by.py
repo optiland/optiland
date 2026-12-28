@@ -20,7 +20,6 @@ from optiland_gui.viewer_prefs import (
     PREF_NUM_RAYS,
     PREF_QUALITY_3D,
     PREF_RAY_COLOR_MODE,
-    PREF_SHOW_CHIEF,
 )
 
 
@@ -88,7 +87,6 @@ def test_viewer_prefs_registered_and_synced(qapp) -> None:
         PREF_RAY_COLOR_MODE,
         PREF_NUM_RAYS,
         PREF_DISTRIBUTION,
-        PREF_SHOW_CHIEF,
         PREF_HIGHLIGHT_CHIEF,
         PREF_QUALITY_3D,
     ):
@@ -132,14 +130,10 @@ def test_ray_settings_reach_an_open_viewer(qapp) -> None:
         prefs.set(PREF_DISTRIBUTION.key, "hexapolar")
         prefs.set(PREF_NUM_RAYS.key, 19)
         assert plots[-1]["distribution"] == "hexapolar" and plots[-1]["num_rays"] == 19
-        count = len(plots)
-        prefs.set(PREF_SHOW_CHIEF.key, True)
-        assert viewer.show_chief_checkbox.isChecked() and len(plots) == count
         second = MatplotlibViewer(connector)
         assert second._layout_parameters()["num_rays"] == 19
-        assert second.show_chief_checkbox.isChecked()
         second.deleteLater()
     finally:
         viewer.deleteLater()
-        for pref in (PREF_DISTRIBUTION, PREF_NUM_RAYS, PREF_SHOW_CHIEF):
+        for pref in (PREF_DISTRIBUTION, PREF_NUM_RAYS):
             prefs.reset(pref.key)

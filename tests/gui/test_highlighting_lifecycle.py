@@ -109,6 +109,8 @@ def test_panel_manager_connects_actual_editor_and_views_to_one_state(
     ):
         monkeypatch.setattr(panel_manager, name, PassivePanel)
     monkeypatch.setattr(panel_manager, "ViewerPanel", TwoDimensionalPanel)
+    # That stand-in has no 2D tab to stack the configurations in.
+    monkeypatch.setattr("optiland_gui.configurations_dock.StackView", MagicMock())
     connector = highlighting_connector
     window = QMainWindow()
     window.iface = SimpleNamespace()

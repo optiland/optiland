@@ -37,23 +37,14 @@ PREF_DISTRIBUTION = Pref(
         ("random", "Random"),
     ),
 )
-PREF_SHOW_CHIEF = Pref(
-    "viewer/show_chief_ray",
-    bool,
-    False,
-    "Show chief ray",
-    "",
-    "Viewer",
-    description="Draw the ray through the pupil center of each field in 2D.",
-)
 PREF_HIGHLIGHT_CHIEF = Pref(
     "viewer/highlight_chief_ray",
     bool,
-    True,
+    False,
     "Highlight chief ray",
     "",
     "Viewer",
-    enabled_by=PREF_SHOW_CHIEF.key,
+    description="Draw the ray through the pupil center of each field on top in 2D.",
 )
 PREF_QUALITY_3D = Pref(
     "viewer/quality_3d",
@@ -72,7 +63,6 @@ def _register_viewer_prefs() -> None:
         PREF_RAY_COLOR_MODE,
         PREF_NUM_RAYS,
         PREF_DISTRIBUTION,
-        PREF_SHOW_CHIEF,
         PREF_HIGHLIGHT_CHIEF,
         PREF_QUALITY_3D,
     ):
