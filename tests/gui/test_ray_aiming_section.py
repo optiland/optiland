@@ -98,6 +98,14 @@ def test_new_lens_starts_on_and_opened_file_keeps_its_setting(panel, tmp_path):
     assert not section.chkAiming.isChecked()
 
 
+def test_a_precise_tolerance_is_not_rounded(panel):
+    section, connector = panel
+    connector.get_optic().ray_tracer.set_aiming("robust", tol=1.23456789e-5)
+    section.load()
+    section.apply_advanced()
+    assert config(connector)["tol"] == 1.23456789e-5
+
+
 def test_tolerance_and_iteration_limit(panel):
     section, connector = panel
     assert section.advanced.isHidden()

@@ -152,7 +152,7 @@ class RayAimingSection(QWidget):
         self.chkAiming.setChecked(mode != PARAXIAL_MODE)
         self.lblLegacy.setVisible(mode == "iterative")
         tol = config.get("tol", RELATIVE_TOL)
-        self.edtTolerance.setText("" if tol == RELATIVE_TOL else f"{tol:g}")
+        self.edtTolerance.setText("" if tol == RELATIVE_TOL else repr(float(tol)))
         self.spnIterations.setValue(int(config.get("max_iter", 10)))
         self.is_loading = False
         self._mark_tolerance(None)
