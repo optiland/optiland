@@ -86,11 +86,13 @@ def calculate_axis_limits(
     Returns:
         A float representing the symmetric axis limit (+/- limit).
     """
-    max_radii = [
-        be.to_numpy(be.max(be.sqrt(sd.x**2 + sd.y**2)))
+    radii = (
+        be.to_numpy(be.sqrt(sd.x**2 + sd.y**2))
         for field in centered_data
         for sd in field
-    ]
+    )
+    # Fields without rays and failed references have no finite radius
+    max_radii = [np.max(r[np.isfinite(r)]) for r in radii if np.isfinite(r).any()]
     max_geom_radius = max(max_radii) if max_radii else 0.01
 
     if not airy_disk_data:
@@ -102,8 +104,10 @@ def calculate_axis_limits(
 
     max_extent = 0
     for i in range(len(fields)):
-        offset = np.max(np.abs(centroids[i]))
-        radius = max(rad_x[i], rad_y[i], max_geom_radius)
+        offsets = np.abs(centroids[i])
+        offset = np.max(offsets[np.isfinite(offsets)], initial=0)
+        airy_radii = [r for r in (rad_x[i], rad_y[i]) if np.isfinite(r)]
+        radius = max([*airy_radii, max_geom_radius])
         max_extent = max(max_extent, offset + radius)
 
     return max_extent * buffer if max_extent > 0 else max_geom_radius * buffer
@@ -155,16 +159,17 @@ def plot_field(
         cx, cy = airy_disk_data["airy_centers"][field_index]
         width = 2 * airy_disk_data["radii_y"][field_index]
         height = 2 * airy_disk_data["radii_x"][field_index]
-        ellipse = patches.Ellipse(
-            (cx, cy),
-            width,
-            height,
-            linestyle="--",
-            edgecolor="black",
-            fill=False,
-            lw=2,
-        )
-        ax.add_patch(ellipse)
+        if np.isfinite([cx, cy, width, height]).all():
+            ellipse = patches.Ellipse(
+                (cx, cy),
+                width,
+                height,
+                linestyle="--",
+                edgecolor="black",
+                fill=False,
+                lw=2,
+            )
+            ax.add_patch(ellipse)
 
     # Determine axis labels based on image surface orientation
     cs = image_surface.geometry.cs

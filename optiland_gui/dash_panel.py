@@ -318,7 +318,10 @@ class SpotPlot(_MiniPlot):
             )
             self._text(painter, box.center().x(), box.bottom() + 9, f"H {label}")
             size = field["rms"]
-            size = f"{size:.1f} µm" if math.isfinite(size) else "no rays"
+            if math.isfinite(size):
+                size = f"{size:.1f} µm"
+            else:
+                size = "rays lost" if np.isfinite(field["x"]).any() else "no rays"
             self._text(painter, box.center().x(), box.bottom() + 21, size)
         self._text(
             painter,
