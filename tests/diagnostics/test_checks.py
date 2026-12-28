@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+import optiland.backend as be
 from optiland.diagnostics import check_system
 from optiland.materials import Material
 from optiland.materials.ideal import IdealMaterial
@@ -256,6 +257,23 @@ class TestOPT012NoRaysReachImage:
         optic.fields.add(y=89)
         optic.set_aperture("EPD", 500.0)
         optic.wavelengths.add(0.55)
+        report = check_system(optic)
+        assert "OPT012" in _codes(report)
+
+    def test_fires_when_all_rays_fail_with_nan(self, set_test_backend):
+        # Total internal reflection leaves intensity untouched but yields NaN
+        # coordinates, so intensity alone does not prove a ray arrived.
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1, z=0.0, material=Material("N-BK7", catalog="schott"), is_stop=True
+        )
+        optic.surfaces.add(index=2, z=20.0, rx=be.radians(50.0))
+        optic.surfaces.add(index=3, z=60.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0)
+        optic.set_aperture("EPD", 4.0)
+        optic.wavelengths.add(0.55, is_primary=True)
         report = check_system(optic)
         assert "OPT012" in _codes(report)
 

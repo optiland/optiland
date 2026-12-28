@@ -14,7 +14,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -312,20 +312,41 @@ def _wavelength_range_diagnostic(
     )
 
 
-def check_wavelength_outside_material_range(lens: Optic) -> list[Diagnostic]:
-    """OPT009: a wavelength falls outside a material's dispersion data range."""
-    findings: list[Diagnostic] = []
+def _materials_outside_range(
+    lens: Optic, wavelengths: Iterable[float]
+) -> list[tuple[int, str, float, float, float]]:
+    """Find materials without dispersion data at some of the wavelengths.
+
+    Args:
+        lens: The optical system.
+        wavelengths: The wavelengths in um.
+
+    Returns:
+        ``(surface index, material name, min_wl, max_wl, wavelength)`` of each
+        combination that is outside the range.
+    """
+    wavelengths = list(wavelengths)
+    findings: list[tuple[int, str, float, float, float]] = []
     for index, surf in enumerate(lens.surfaces.surfaces):
         dispersion_range = _material_dispersion_range(surf)
         if dispersion_range is None:
             continue
         min_wl, max_wl, name = dispersion_range
         findings.extend(
-            _wavelength_range_diagnostic(index, name, min_wl, max_wl, w.value)
-            for w in lens.wavelengths
-            if w.value < min_wl or w.value > max_wl
+            (index, name, min_wl, max_wl, value)
+            for value in wavelengths
+            if value < min_wl or value > max_wl
         )
     return findings
+
+
+def check_wavelength_outside_material_range(lens: Optic) -> list[Diagnostic]:
+    """OPT009: a wavelength falls outside a material's dispersion data range."""
+    values = [w.value for w in lens.wavelengths]
+    return [
+        _wavelength_range_diagnostic(*finding)
+        for finding in _materials_outside_range(lens, values)
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -415,8 +436,13 @@ def _probe_trace_reaches_image(lens: Optic) -> bool:
         # trace that raises is not this check's concern to report.
         return True
 
-    intensity = lens.surfaces.intensity[-1, :]
-    return bool(be.any(intensity != 0))
+    surfaces = lens.surfaces
+    # Total internal reflection or a missed surface leaves the intensity as it
+    # was and shows up only as non-finite coordinates.
+    arrived = surfaces.intensity[-1, :] != 0
+    for coordinate in (surfaces.x, surfaces.y, surfaces.z):
+        arrived = arrived & be.isfinite(coordinate[-1, :])
+    return bool(be.any(arrived))
 
 
 def check_no_rays_reach_image(lens: Optic) -> list[Diagnostic]:
@@ -438,7 +464,8 @@ def check_no_rays_reach_image(lens: Optic) -> list[Diagnostic]:
             message="No rays from a probe trace reached the image surface.",
             fix=(
                 "Check ray aiming and aperture sizing; the pupil or field may "
-                "be too large for this system."
+                "be too large for this system. Also check for total internal "
+                "reflection and for rays that miss a surface."
             ),
             doc_url=_doc_url("OPT012"),
         )
