@@ -88,3 +88,40 @@ def test_cancelled_older_preview_does_not_clear_latest_busy_state(qapp, preview)
     wait_for(qapp, lambda: not jobs.running)
     assert not helper._active
     assert helper.label.text() == "Layout is up to date."
+
+
+@pytest.mark.parametrize("running", [False, True])
+@pytest.mark.parametrize("what", ["parameters", "handler"])
+def test_going_back_before_the_new_job_ends_keeps_the_drawing(
+    qapp, preview, running, what
+):
+    helper, jobs, parameters = preview
+    shown, progress = [], []
+    helper.present = lambda _data, context, _restyle: shown.append(
+        context["parameters"]["num_rays"]
+    )
+    jobs.progress.connect(lambda request, _message: progress.append(request.job_id))
+    helper.request()
+    wait_for(qapp, lambda: not jobs.running and shown == [3])
+    handler = helper.handler
+    if what == "parameters":
+        parameters["num_rays"] = 5
+    else:
+        helper.handler = "another:handler"
+    helper.request()
+    assert jobs._serial == 2 and helper._active  # the change is a new job
+    if running:
+        wait_for(qapp, lambda: helper._job_id in progress)
+
+    parameters["num_rays"], helper.handler = 3, handler
+    helper.request()
+
+    def settled():
+        assert not helper._active and not helper.cancel_button.isVisible()
+        assert helper.label.text() == "Layout is up to date."
+
+    settled()
+    wait_for(qapp, lambda: not jobs.running)
+    qapp.processEvents()
+    assert shown == [3]
+    settled()

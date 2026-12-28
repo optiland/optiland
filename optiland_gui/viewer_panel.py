@@ -530,7 +530,6 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
         self.connect_limit_callbacks()
 
         self.preserve_zoom = False
-        self.decorate = None  # called with the data of every layout drawn
         self._init_live_preview()
         self.layout_job = LayoutJobView(
             self, "2d", self.layout, self._layout_parameters, self._present_layout
@@ -597,10 +596,14 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
         if not self.scene.drawing:
             self._user_initiated_view_change = True
 
-    def reset_view(self):
-        """Fit retained geometry without launching another optical calculation."""
+    def forget_view_change(self) -> None:
+        """Let the next drawing be fitted, whatever the user zoomed before."""
         self._user_initiated_view_change = False
         self.scene.preserve_next = False
+
+    def reset_view(self):
+        """Fit retained geometry without launching another optical calculation."""
+        self.forget_view_change()
         if self.layout_job.data is not None:
             self._present_layout(
                 self.layout_job.data, self.layout_job.context, reset=True
@@ -722,8 +725,6 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
             return
         present_2d(self, data, context, restyle, reset=reset)
         style_chief_rays(self)
-        if self.decorate is not None:
-            self.decorate(data)
 
     # ------------------------------------------------------------------
     # Live optimization preview
@@ -922,9 +923,8 @@ class MatplotlibViewer(TunePreviewMixin, QWidget):
             "document_id": self.connector.document_state.token.document_id,
             "surface_identities": tuple(identities),
         }
-        design = self.layout_job.data
-        single = design is not None and "layouts" not in design  # not a stack
-        self._preview_ghost = design if single else result.data
+        old = self.layout_job.data  # a stack cannot be the ghost
+        self._preview_ghost = old if old and "layouts" not in old else result.data
         self._preview_scene = result.data
         self._preview_active = True
         self._preview_paused = False

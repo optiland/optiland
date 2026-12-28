@@ -56,7 +56,7 @@ class StackView(QObject):
         self._panel = panel
         self._viewer = panel.viewer2D
         self._strip = strip
-        self._service = panel.connector.configurations
+        self._service = self._viewer.connector.configurations
         self._job = self._viewer.layout_job
         self._single = (self._job.handler, self._job.parameters)
         self._names: dict[str, Any] = {}
@@ -76,10 +76,10 @@ class StackView(QObject):
         self._viewer.settings_form_layout.addRow("Align at:", self.align)
         self._viewer.settings_form_layout.setRowVisible(self.align, False)
 
-        self._viewer.decorate = self._decorate
+        self._viewer.scene.decorate = self._decorate
         strip.stackedChanged.connect(self._set_stacked)
         self._service.changed.connect(self._on_table_changed)
-        panel.connector.opticLoaded.connect(self._leave)
+        self._viewer.connector.opticLoaded.connect(self._leave)
         panel.tabWidget.currentChanged.connect(self._leave_2d)
         canvas = self._viewer.canvas
         canvas.mpl_connect("button_press_event", self._on_press)
@@ -100,8 +100,7 @@ class StackView(QObject):
             self._job.handler, self._job.parameters = self._single
         self._viewer.settings_form_layout.setRowVisible(self.align, stacked)
         # A zoom into one layout means nothing for the other view.
-        self._viewer.scene.user_changed_view = False
-        self._viewer.scene.preserve_next = False
+        self._viewer.forget_view_change()
         self._job.request()
 
     @Slot()
@@ -155,11 +154,12 @@ class StackView(QObject):
                 ha="right",
                 va="center",
                 annotation_clip=False,
+                parse_math=False,  # a "$" in a name is a "$"
                 color=tokens["text-secondary"],
             )
         self._mark_active()
         self._join_layouts(tokens["text-muted"])
-        axes.set_title("\n".join(self._title_lines(data)))
+        axes.set_title("\n".join(self._title_lines(data)), parse_math=False)
         # A y position in the stack means nothing, and its numbers would run
         # into the names.
         axes.set_ylabel("")
@@ -239,6 +239,24 @@ class StackView(QObject):
     # Pointer
     # ------------------------------------------------------------------
 
+    def name_extent(self, configuration_id: str) -> Any:
+        """Return the canvas box of the name of a shown layout."""
+        return self._names[configuration_id].get_window_extent()
+
+    def _clicked(self, x: float, y: float) -> str | None:
+        """Return the layout under a canvas point: its drawing or its name."""
+        for configuration_id in self._names:
+            if self.name_extent(configuration_id).contains(x, y):
+                return configuration_id
+        if not self._viewer.ax.bbox.contains(x, y):
+            return None
+        z, y = self._viewer.ax.transData.inverted().transform((x, y))
+        for layout in self._shown:
+            z0, z1, low, high = layout["bounds"]
+            if z0 <= z <= z1 and low <= y <= high:
+                return layout["id"]
+        return None
+
     def _layout_at(self, y: float) -> dict:
         def distance(layout: dict) -> float:
             _z0, _z1, low, high = layout["bounds"]
@@ -264,8 +282,9 @@ class StackView(QObject):
             return
         if max(abs(event.x - press[0]), abs(event.y - press[1])) > _CLICK_SLOP:
             return
-        y = self._viewer.ax.transData.inverted().transform((event.x, event.y))[1]
-        self._service.activate(self._layout_at(y)["id"])
+        configuration_id = self._clicked(event.x, event.y)
+        if configuration_id is not None:
+            self._service.activate(configuration_id)
 
     def _on_motion(self, event: Any) -> None:
         label = self._viewer.cursor_coord_label

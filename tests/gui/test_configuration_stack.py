@@ -462,3 +462,95 @@ def test_the_lens_bodies_set_the_same_limits_as_patches(stack):
     for body in bodies:
         z, y = body.get_xy().T
         assert z0 <= z.min() and z.max() <= z1 and y0 <= y.min() and y.max() <= y1
+
+
+def _finish_jobs(stack):
+    """Wait for every job, also one whose drawing must not appear."""
+    wait_for(stack.qapp, lambda: not stack.viewer.connector.calculation_jobs.running, 60)
+    stack.wait()
+
+
+@pytest.mark.parametrize("start", ["one", "all"])
+def test_a_quick_return_keeps_the_view_that_was_asked_for(stack, start):
+    if start == "all":
+        stack.show_all()
+    here = stack.strip.currentIndex()
+    there = stack.ids().index(stack.active()) if start == "all" else 3
+    stack.click_tab(there)
+    stack.click_tab(here)
+    _finish_jobs(stack)
+    assert stack.strip.stacked == (start == "all")
+    assert ("layouts" in stack.job.data) == stack.strip.stacked
+    assert bool(stack.names()) == stack.strip.stacked
+
+
+@pytest.mark.parametrize("setting", ["align", "rays"])
+def test_a_setting_changed_back_keeps_its_drawing(stack, setting):
+    stack.show_all()
+    rays = stack.viewer.num_rays_spinbox
+    before = stack.job.context["parameters"]
+    if setting == "align":
+        chosen = stack.view.align.currentIndex()
+        stack.view.align.setCurrentIndex(1 - chosen)
+        stack.view.align.setCurrentIndex(chosen)
+    else:
+        value = rays.value()
+        for number in (value + 2, value):
+            rays.setValue(number)
+            stack.job.request()
+    _finish_jobs(stack)
+    assert stack.job.context["parameters"] == before
+
+
+def test_all_hides_the_fit_view_pill_of_a_zoomed_layout(stack):
+    stack.viewer.ax.set_xlim(0, 10)
+    assert not stack.viewer.fit_view_pill.isHidden()
+    stack.show_all()
+    assert stack.viewer.fit_view_pill.isHidden()
+
+
+def _click(stack, x, y):
+    """Click a matplotlib canvas point with the mouse."""
+    canvas = stack.viewer.canvas
+    ratio = canvas.device_pixel_ratio
+    point = QPoint(round(x / ratio), round(canvas.height() - y / ratio))
+    QTest.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=point)
+    stack.qapp.processEvents()
+
+
+def test_only_a_layout_or_its_name_switches(stack):
+    stack.show_all()
+    active = stack.active()
+
+    def between_two_layouts():
+        low, high = (stack.job.data["layouts"][i] for i in (2, 1))
+        z = sum(low["bounds"][:2]) / 2
+        gap = (low["bounds"][3] + high["bounds"][2]) / 2
+        return stack.viewer.ax.transData.transform((z, gap))
+
+    # Each point is taken just before its click: the canvas height follows the
+    # status text below it.
+    for point in (
+        lambda: (stack.viewer.ax.bbox.x0 + stack.viewer.ax.bbox.width / 2, 3),
+        lambda: (stack.viewer.figure.bbox.width - 3, stack.viewer.ax.bbox.y0 + 40),
+        between_two_layouts,
+    ):
+        stack.qapp.processEvents()
+        stack.viewer.canvas.draw()
+        _click(stack, *point())
+        assert stack.active() == active
+    other = stack.ids()[2]
+    stack.viewer.canvas.draw()
+    name = stack.view.name_extent(other)
+    _click(stack, name.x0 + name.width / 2, name.y0 + name.height / 2)
+    assert stack.active() == other
+
+
+def test_a_name_with_dollar_signs_is_drawn_as_it_is(stack):
+    first, second = stack.ids()[:2]
+    stack.service.update(first, name="cost $5 to $6")
+    stack.service.update(second, name="$\\foo$")
+    stack.show_all()
+    stack.viewer.canvas.draw()  # invalid math would raise here
+    assert "cost $5 to $6" in stack.names() and "$\\foo$" in stack.names()
+    assert not stack.viewer.ax.title.get_parse_math()

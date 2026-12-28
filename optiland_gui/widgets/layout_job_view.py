@@ -34,6 +34,8 @@ class LayoutJobView(QObject):
         self._requested_key = None
         self._completed_key = None
         self._job_id = None
+        #: Jobs up to this one are outdated, and nothing of them is shown.
+        self._dropped_id = 0
         self._active = False
         self._restyle_pending = False
         self._refresh_timer = QTimer(self)
@@ -96,13 +98,17 @@ class LayoutJobView(QObject):
             return
         parameters = self.parameters()
         key = (
+            self.handler,
             self.connector.document_state.token,
             BackendConfig.capture(),
             pickle.dumps(parameters, protocol=5),
         )
-        if key in (self._requested_key, self._completed_key):
-            if key == self._completed_key and self._restyle_pending:
+        if key == self._completed_key:
+            self._drop_job()  # asked for something else, and then for this again
+            if self._restyle_pending:
                 self.redraw()
+            return
+        if key == self._requested_key:
             return
         try:
             optic = self.connector.get_optic()
@@ -131,6 +137,17 @@ class LayoutJobView(QObject):
             self._set_busy(False)
             self.label.setText(f"Unable to update layout: {exc}")
 
+    def _drop_job(self):
+        """Ignore the pending job: the view shows what is asked for.
+
+        It is not cancelled, which would restart the worker.
+        """
+        self._dropped_id = self._job_id or 0
+        self._requested_key = None
+        self._set_busy(False)
+        self.label.setToolTip("")
+        self.label.setText("Layout is up to date.")
+
     @Slot()
     def cancel(self):
         self._refresh_timer.stop()
@@ -147,8 +164,10 @@ class LayoutJobView(QObject):
 
     @Slot(object, str)
     def _state_changed(self, request, state):
-        if request.target != self.target or (
-            self._job_id is not None and request.job_id < self._job_id
+        if (
+            request.target != self.target
+            or request.job_id <= self._dropped_id
+            or (self._job_id is not None and request.job_id < self._job_id)
         ):
             return
         if state in ("queued", "running", "cancelling"):
@@ -181,7 +200,9 @@ class LayoutJobView(QObject):
 
     @Slot(object, dict)
     def _progress(self, request, message):
-        if request.target != self.target or not self.jobs.is_current(request):
+        if request.target != self.target or request.job_id <= self._dropped_id:
+            return
+        if not self.jobs.is_current(request):
             return
         text = message["stage"]
         if message.get("completed") is not None and message.get("total") is not None:
@@ -192,6 +213,8 @@ class LayoutJobView(QObject):
     def _finished(self, result):
         request = result.request
         if request.target != self.target or request.job_id != self._job_id:
+            return
+        if request.job_id <= self._dropped_id:
             return
         self._set_busy(False)
         self._requested_key = None

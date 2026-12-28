@@ -38,6 +38,8 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
         viewer.scene.document_id = context["document_id"]
     finally:
         viewer.scene.drawing = False
+    if viewer.scene.decorate is not None:
+        viewer.scene.decorate(data)
 
 
 def _view_change_requested(viewer, restyle):
