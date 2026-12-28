@@ -28,6 +28,7 @@ from optiland.materials import (
     get_neighbour_glasses,
     plot_glass_map,
 )
+from optiland.rays.ray_aiming._warnings import optimization_run
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
@@ -266,6 +267,7 @@ class GlassExpert(OptimizerGeneric):
         # Ensure optics reflect the final selection
         self.problem.update_optics()
 
+    @optimization_run
     def run(
         self,
         num_neighbours: int = 7,

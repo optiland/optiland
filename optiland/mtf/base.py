@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 
 import optiland.backend as be
 from optiland.psf._polychromatic import reference_index, resolve_spectrum
+from optiland.rays.ray_aiming._check import warn_if_paraxial_aiming_fails
 from optiland.utils import get_working_FNO, resolve_fields
 
 from ._polychromatic import polychromatic_diffraction_limit
@@ -77,6 +78,7 @@ class BaseMTF(abc.ABC):
         self.strategy = strategy
         self.remove_tilt = remove_tilt
         self.strategy_kwargs = kwargs
+        warn_if_paraxial_aiming_fails(optic)
 
         resolved = resolve_fields(optic, fields)
         self.resolved_fields = [fp.coord for fp in resolved]  # plain (x, y) coords

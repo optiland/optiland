@@ -254,7 +254,7 @@ class LeastSquares(OptimizerGeneric):
                     f"chosen, but number of residuals ({num_residuals}) is less "
                     f"than number of variables ({num_variables}). "
                     "This is not supported by 'lm'. Switching to 'trf' method.",
-                    stacklevel=3,
+                    stacklevel=4,
                 )
                 return "trf"
             if be.any(lower_bounds_np != -be.inf) or be.any(upper_bounds_np != be.inf):
@@ -263,14 +263,14 @@ class LeastSquares(OptimizerGeneric):
                     "but variable bounds are set. "
                     "SciPy's 'lm' method does not support bounds. "
                     "Switching to 'trf' method.",
-                    stacklevel=3,
+                    stacklevel=4,
                 )
                 return "trf"
             return method_choice
         if method_choice not in ["trf", "dogbox"]:
             warnings.warn(
                 f"Unknown method_choice '{method_choice}'. Defaulting to 'trf' method.",
-                stacklevel=3,
+                stacklevel=4,
             )
             return "trf"
         return method_choice

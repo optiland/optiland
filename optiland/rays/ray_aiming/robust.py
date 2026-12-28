@@ -19,6 +19,7 @@ import numpy as np
 
 import optiland.backend as be
 from optiland.rays.ray_aiming._engine import AimingEngine, RayStatus
+from optiland.rays.ray_aiming._warnings import warn_lost_rays
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.rays.ray_aiming.parameterization import SolveReport
@@ -58,6 +59,11 @@ class RobustFieldReport:
             field: a failed caller-supplied guess, chief marching or scan,
             edge-probe fallbacks, or rays that were not solved from the
             pupil map.
+        num_unreachable: Number of rays that cannot reach their target.
+        num_not_converged: Number of rays on which the solver gave up.
+        num_refolded: Number of solved rays that first hit their target from
+            behind a fold of the pupil.
+        map_order: Order of the pupil map. Zero for a linear map.
     """
 
     Hx: float
@@ -69,6 +75,10 @@ class RobustFieldReport:
     edge_probe_fallbacks: int
     calibration_used: bool
     fallback_used: bool
+    num_unreachable: int = 0
+    num_not_converged: int = 0
+    num_refolded: int = 0
+    map_order: int = 0
 
 
 @dataclass(frozen=True)
@@ -92,6 +102,11 @@ class RobustSolveReport:
             field polishes.
         fallback_used: Whether any field used a substitute strategy (see
             :attr:`RobustFieldReport.fallback_used`).
+        num_unreachable: Number of rays that cannot reach their target.
+        num_not_converged: Number of rays on which the solver gave up.
+        num_refolded: Number of solved rays that first hit their target from
+            behind a fold of the pupil.
+        map_order: Highest order of the pupil maps.
     """
 
     field_reports: tuple
@@ -102,6 +117,22 @@ class RobustSolveReport:
     final_residual: float
     final_polish_iterations: int
     fallback_used: bool
+    num_unreachable: int = 0
+    num_not_converged: int = 0
+    num_refolded: int = 0
+    map_order: int = 0
+
+    def __str__(self) -> str:
+        """A short text about the call."""
+        fields = len(self.field_reports)
+        return (
+            f"Robust ray aiming: {self.num_converged} of {self.num_rays} rays "
+            f"solved over {fields} field group{'' if fields == 1 else 's'}, "
+            f"{self.num_unreachable} unreachable, "
+            f"{self.num_not_converged} not converged, "
+            f"{self.num_refolded} refolded, map order {self.map_order}, "
+            f"worst residual {self.final_residual:.2g} mm."
+        )
 
 
 @register_aimer("robust")
@@ -196,6 +227,8 @@ class RobustRayAimer(BaseRayAimer):
         for field in self.last_report.field_reports:
             if field.final_polish.num_converged == 0:
                 raise ValueError(_failure_message(field))
+        if not self.last_report.converged:
+            warn_lost_rays(self.optic, _losses(self.last_report))
         return aimed.launch
 
     def _report_for_initial_guess(
@@ -240,6 +273,17 @@ class RobustRayAimer(BaseRayAimer):
             final_polish_iterations=polish.iterations,
             fallback_used=polish.fallback_used,
         )
+
+
+def _losses(report: RobustSolveReport) -> list[tuple]:
+    """The ray counts of each field, over all wavelengths."""
+    counts: dict[tuple[float, float], list[int]] = {}
+    for field in report.field_reports:
+        entry = counts.setdefault((field.Hx, field.Hy), [0, 0, 0])
+        entry[0] += field.final_polish.num_rays
+        entry[1] += field.num_unreachable
+        entry[2] += field.num_not_converged
+    return [(*field, *entry) for field, entry in counts.items()]
 
 
 def _failure_message(field: RobustFieldReport) -> str:
@@ -295,6 +339,14 @@ def _report(aimed: AimedRays, guess_failed: bool) -> RobustSolveReport:
                 used_cached_map=strategy == "cached_map",
                 edge_probe_fallbacks=edges_lost,
                 calibration_used=strategy != "cached_map",
+                num_unreachable=int(
+                    (aimed.status[rays] == RayStatus.UNREACHABLE).sum()
+                ),
+                num_not_converged=int(
+                    (aimed.status[rays] == RayStatus.NOT_CONVERGED).sum()
+                ),
+                num_refolded=int(aimed.refolded[rays].sum()),
+                map_order=int(aimed.map_order[group]),
                 fallback_used=guess_failed
                 or strategy in ("marching", "scan", "failed")
                 or edges_lost > 0
@@ -311,6 +363,10 @@ def _report(aimed: AimedRays, guess_failed: bool) -> RobustSolveReport:
         final_residual=max(p.final_residual for p in polishes),
         final_polish_iterations=max(p.iterations for p in polishes),
         fallback_used=any(report.fallback_used for report in reports),
+        num_unreachable=sum(report.num_unreachable for report in reports),
+        num_not_converged=sum(report.num_not_converged for report in reports),
+        num_refolded=sum(report.num_refolded for report in reports),
+        map_order=max(report.map_order for report in reports),
     )
 
 

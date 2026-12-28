@@ -21,6 +21,7 @@ from optiland.optimization import (
     minimize,
 )
 from optiland.optimization.failure import ConfigurationError
+from optiland.rays.ray_aiming._warnings import silent_aiming
 from optiland.solves import QuickFocusSolve
 
 if TYPE_CHECKING:
@@ -72,6 +73,7 @@ class CompensatorOptimizer(OptimizationProblem):
         """
         return bool(self.variables)
 
+    @silent_aiming
     def run(self):
         """Run the optimizer for compensation.
 

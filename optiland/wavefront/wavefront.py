@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.distribution import BaseDistribution, create_distribution
+from optiland.rays.ray_aiming._check import warn_if_paraxial_aiming_fails
 from optiland.utils import resolve_fields, resolve_wavelengths
 
 from .strategy import create_strategy
@@ -96,6 +97,7 @@ class Wavefront:
             **kwargs,
         )
         self.remove_tilt = remove_tilt
+        warn_if_paraxial_aiming_fails(optic)
 
         self.data: dict[tuple[tuple[float, float], float], WavefrontData] = {}
         self._generate_data()
