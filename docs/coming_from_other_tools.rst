@@ -64,8 +64,8 @@ System setup
        :class:`~wavelength.WavelengthGroup`
    * - Ray Aiming
      -
-     - ``lens.ray_tracer.set_aiming(mode)`` with ``"paraxial"``, ``"iterative"`` or
-       ``"robust"``
+     - ``lens.ray_tracer.set_aiming("robust")`` turns real ray aiming on. The default
+       is ``"paraxial"``. See :doc:`ray_aiming`
 
 ----
 
