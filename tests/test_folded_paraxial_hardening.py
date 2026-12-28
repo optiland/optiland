@@ -1146,7 +1146,7 @@ class TestGatedOperations:
 
     def test_ambiguous_wide_angle_field_raises(self, set_test_backend):
         optic = straight()
-        optic.fields.add(x=70.0, y=70.0)
+        optic.fields.add(x=100.0, y=100.0)
         Hx, Hy = optic.fields.get_field_coords()[-1]
         with pytest.raises(
             UnsupportedParaxialGeometryError, match="AMBIGUOUS_WIDE_ANGLE_FIELD"
@@ -1155,7 +1155,7 @@ class TestGatedOperations:
                 Hx=Hx, Hy=Hy, wavelength=0.55, num_rays=3, distribution="line_y"
             )
         # The error reports the actual field components.
-        assert "70" in str(excinfo.value)
+        assert "100" in str(excinfo.value)
 
     def test_one_dimensional_wide_angle_field_still_works(self, set_test_backend):
         """The ambiguity gate must not reject the supported 1-D wide-angle

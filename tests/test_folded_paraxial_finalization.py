@@ -842,10 +842,10 @@ class TestTangentSingularityRejection:
         assert rays is not None
 
     def test_two_dimensional_ambiguity_still_raises(self, set_test_backend):
-        """(70, 70) stays rejected with the ambiguity code, not the
+        """(100, 100) stays rejected with the ambiguity code, not the
         singularity code."""
         optic = straight()
-        optic.fields.add(x=70.0, y=70.0)
+        optic.fields.add(x=100.0, y=100.0)
         Hx, Hy = optic.fields.get_field_coords()[-1]
         with pytest.raises(
             UnsupportedParaxialGeometryError, match="AMBIGUOUS_WIDE_ANGLE_FIELD"

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland.aperture import ObjectNAAperture
 from optiland.fields.field_types import AngleField
+from optiland.fields.field_types.angle import _travels_backward
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.registry import register_aimer
@@ -343,10 +344,10 @@ class ParaxialRayAimer(BaseRayAimer):
             )
         # A field beyond 90 degrees travels against the axis by design.
         fields = self.optic.fields
-        if isinstance(fields.field_definition, AngleField):
-            angle = fields.max_field * be.sqrt(Hx[0] ** 2 + Hy[0] ** 2)
-            if be.cos(be.radians(angle)) < 0:
-                along = -along
+        if isinstance(fields.field_definition, AngleField) and _travels_backward(
+            fields.max_field * Hx[0], fields.max_field * Hy[0]
+        ):
+            along = -along
         return bool(along < -_MIN_AIM_DISTANCE)
 
     def _check_telecentric_compatibility(self) -> None:
