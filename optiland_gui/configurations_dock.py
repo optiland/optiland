@@ -56,8 +56,7 @@ def create_configurations_panel(
     service = manager.connector.configurations
     strip = ConfigurationStrip(service)
     manager.viewer_dock.titleBarWidget().add_widget(strip)
-    if hasattr(manager.viewer_panel, "tabWidget"):  # there is a 2D tab to use
-        StackView(manager.viewer_panel, strip)
+    StackView(manager.viewer_panel, strip)
     docks = manager.dock_registry()
     for key in _NAMED_DOCKS & docks.keys():
         docks[key].titleBarWidget().add_widget(ActiveConfigurationLabel(service))

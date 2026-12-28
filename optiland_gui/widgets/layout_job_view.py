@@ -98,10 +98,10 @@ class LayoutJobView(QObject):
             return
         parameters = self.parameters()
         key = (
-            self.handler,
             self.connector.document_state.token,
             BackendConfig.capture(),
             pickle.dumps(parameters, protocol=5),
+            self.handler,
         )
         if key == self._completed_key:
             self._drop_job()  # asked for something else, and then for this again
@@ -162,12 +162,14 @@ class LayoutJobView(QObject):
         else:
             self._restyle_pending = True
 
+    def _follows(self, request):
+        """Whether a job is one of this view that still matters."""
+        return request.target == self.target and request.job_id > self._dropped_id
+
     @Slot(object, str)
     def _state_changed(self, request, state):
-        if (
-            request.target != self.target
-            or request.job_id <= self._dropped_id
-            or (self._job_id is not None and request.job_id < self._job_id)
+        if not self._follows(request) or (
+            self._job_id is not None and request.job_id < self._job_id
         ):
             return
         if state in ("queued", "running", "cancelling"):
@@ -200,9 +202,7 @@ class LayoutJobView(QObject):
 
     @Slot(object, dict)
     def _progress(self, request, message):
-        if request.target != self.target or request.job_id <= self._dropped_id:
-            return
-        if not self.jobs.is_current(request):
+        if not self._follows(request) or not self.jobs.is_current(request):
             return
         text = message["stage"]
         if message.get("completed") is not None and message.get("total") is not None:
@@ -212,9 +212,7 @@ class LayoutJobView(QObject):
     @Slot(object)
     def _finished(self, result):
         request = result.request
-        if request.target != self.target or request.job_id != self._job_id:
-            return
-        if request.job_id <= self._dropped_id:
+        if not self._follows(request) or request.job_id != self._job_id:
             return
         self._set_busy(False)
         self._requested_key = None
