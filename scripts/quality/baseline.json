@@ -785,15 +785,6 @@
   "optiland/rays/ray_aiming/registry.py": {
    "PLC0415": 1
   },
-  "optiland/rays/ray_aiming/robust.py": {
-   "PLR0913": 6,
-   "PLR0915": 1,
-   "SLF001": 12,
-   "lines": 1198
-  },
-  "optiland/rays/ray_aiming/robust.py::RobustRayAimer": {
-   "lines": 900
-  },
   "optiland/rays/ray_generator.py": {
    "PLR0913": 1,
    "SLF001": 1

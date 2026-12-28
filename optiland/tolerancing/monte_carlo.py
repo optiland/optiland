@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 import optiland.backend as be
+from optiland.rays.ray_aiming._warnings import silent_aiming
 from optiland.tolerancing._plotting import plot_correlation_heatmap, plot_distributions
 from optiland.tolerancing.tolerance import Tolerance
 
@@ -66,6 +67,7 @@ class MonteCarlo:
         self._results = pd.DataFrame()
         self._validate()
 
+    @silent_aiming
     def run(
         self,
         num_iterations: int,

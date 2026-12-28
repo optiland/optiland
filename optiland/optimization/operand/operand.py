@@ -27,6 +27,7 @@ from optiland.optimization.operand.image_quality import ImageQualityOperand
 from optiland.optimization.operand.lens import LensOperand
 from optiland.optimization.operand.paraxial import ParaxialOperand
 from optiland.optimization.operand.ray import RayOperand
+from optiland.rays.ray_aiming._warnings import silence_aiming_warnings
 
 # Dictionary of operands and their associated functions
 METRIC_DICT = {
@@ -225,6 +226,12 @@ class Operand:
     @property
     def value(self):
         """Get current value of the operand"""
+        # Merit evaluations repeat for many designs, so ray aiming is silent.
+        with silence_aiming_warnings():
+            return self._evaluate()
+
+    def _evaluate(self):
+        """Compute the value of the operand with its registered metric."""
         metric_function = operand_registry.get(self.operand_type)
         if metric_function:
             return metric_function(**self.input_data)

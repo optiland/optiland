@@ -156,6 +156,7 @@ most.
    :caption: Guides
 
    design_spec_guide
+   ray_aiming
    optimization_guide
    optimization_merit_constraints
    tolerancing_guide

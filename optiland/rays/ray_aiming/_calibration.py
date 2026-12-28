@@ -22,36 +22,38 @@ import numpy as np
 import optiland.backend as be
 from optiland._epoch import evaluation_epoch
 from optiland.paraxial_path import paraxial_seed_scope
+from optiland.rays.ray_aiming._chief_scan import scan_chief
 from optiland.rays.ray_aiming._stop_solver import (
     StopSolver,
     _no_graph,
     _to_backend,
     _to_numpy,
+    newton_step,
 )
 from optiland.rays.ray_aiming.pupil_map import to_float
-from optiland.rays.ray_aiming.robust import (
-    _EDGE_PROBES,
-    RobustRayAimer,
-    _relaxed_tolerance,
-)
 from optiland.utils import solve_2x2
 
 if TYPE_CHECKING:
-    from optiland.rays.ray_aiming._aiming_call import AimingStop
+    from collections.abc import Sequence
 
+# Normalized pupil coordinates of the edge rays: east, west, north, south.
+_EDGE_PROBES = ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0))
 # Limits of the continuation, per field.
 _MAX_STEPS = 150
 _MIN_STEP = 1e-4
 _LONGEST_STEPS = (1.0, 0.2, 0.05)
 # A step of the continuation only seeds the next one, so it may be inexact (mm).
 _STEP_TOL = 1e-4
+# A chief ray with a smaller miss, in stop radii, takes no further step.
+_EXACT = 1e-11
 # How much a failed step shrinks. Not one half: simple fractions of a round field
 # angle can hit 90 degrees, where the paraxial launch is singular.
 _STEP_CUT = 0.7
 # Step lengths that one trace tries at once, relative to the longest allowed.
-_STEP_TRIALS = _STEP_CUT ** np.arange(12)
-# Largest factor between the pupil areas of a field and of the axis. Real pupils
-# stay within a factor of about 5, up to 210 degrees.
+_STEP_TRIALS = tuple(_STEP_CUT**k for k in range(12))
+# Largest factor between the pupil areas of a field and of the axis, apart from the
+# foreshortening of the stop. Real pupils stay within a factor of about 5, up to 210
+# degrees.
 _MAX_AREA_RATIO = 100.0
 
 
@@ -92,30 +94,6 @@ class Calibration:
     strategy: list[str]
     chief_miss: np.ndarray
     reach: np.ndarray
-
-
-class ChiefScan(RobustRayAimer):
-    """The wide scan of the robust aimer, for one chief ray."""
-
-    def scan(
-        self, stop: AimingStop, seed: np.ndarray, wavelength: float, field: np.ndarray
-    ) -> np.ndarray | None:
-        """Search a wide line of launches through ``seed``.
-
-        Returns:
-            np.ndarray | None: The launch, shape ``(6, 1)``, if one was found.
-        """
-        zero = be.zeros(1)
-        found = self._scan_chief(
-            *_to_backend(seed[:, None]),
-            be.array([wavelength]),
-            stop.stop_idx,
-            zero,
-            zero,
-            stop.param,
-            *field,
-        )
-        return None if found is None else np.array(found[0])[:, None]
 
 
 class BatchCalibration:
@@ -194,14 +172,22 @@ class BatchCalibration:
         """Solve some chief rays and keep the good ones. True if there are any."""
         if not len(rows):
             return False
-        # The solver cannot move a seed that does not reach the stop, but it
-        # would spend a full line search on it.
-        alive = np.isfinite(self._solver.stop_miss(seed, self._wavelength[rows]))
-        rows, seed = rows[alive], seed[:, alive]
+        end = self._solver.newton(
+            seed,
+            self._wavelength[rows],
+            np.zeros((2, len(rows))),
+            _EXACT * to_float(self._solver.stop.radius),
+        )
+        hit = end.miss < self._solver.tol
+        found = self._keep(rows[hit], [v[..., hit] for v in end[:4]], strategy)
+        # The rest gets a line search. It cannot move a seed that does not reach the
+        # stop, but would spend much time on it.
+        rest = np.isfinite(end.miss) & (self._strategy[rows] == "failed")
+        rows, seed = rows[rest], seed[:, rest]
         if not len(rows):
-            return False
+            return found
         launch, converged = self._solver.solve(seed, self._wavelength[rows])
-        return self._accept(rows[converged], launch[:, converged], strategy)
+        return self._accept(rows[converged], launch[:, converged], strategy) or found
 
     def _accept(self, rows: np.ndarray, launch: np.ndarray, strategy: str) -> bool:
         """Refine converged chief rays and keep the regular ones.
@@ -212,9 +198,25 @@ class BatchCalibration:
         """
         if not len(rows):
             return False
-        launch, miss, jacobian, determinant = self._solver.refine(
-            launch, self._wavelength[rows]
-        )
+        refined = self._solver.refine(launch, self._wavelength[rows])
+        return self._keep(rows, refined, strategy)
+
+    def _keep(
+        self,
+        rows: np.ndarray,
+        exact: Sequence[np.ndarray],
+        strategy: str,
+    ) -> bool:
+        """Record the regular ones of some exact chief rays. True if there are any.
+
+        Args:
+            rows: Indices of the chief rays.
+            exact: What ``StopSolver.refine`` returns for them.
+            strategy: How they were found.
+        """
+        if not len(rows):
+            return False
+        launch, miss, jacobian, determinant = exact
         regular = self._regular(rows, determinant)
         rows = rows[regular]
         self._launch[:, rows] = launch[:, regular]
@@ -236,15 +238,19 @@ class BatchCalibration:
         that nearly grazes a surface, where the whole stop is filled from a tiny
         spot. A determinant that could not be measured (NaN) rejects nothing.
         """
+        most = _MAX_AREA_RATIO
         if self._solver.stop.is_inf:
             # Per area across the beam. The launch points move in a fixed plane,
             # which a beam past 90 degrees crosses from the other side.
-            determinant = determinant / self._solver.across_beam(self._seed[:, rows])[1]
+            cosine = self._solver.across_beam(self._seed[:, rows])[1]
+            determinant = determinant / cosine
+            # A stop in front of the lens sees a narrower beam at a wide field.
+            most = most / np.abs(cosine)
         on_axis = determinant[(rows >= self._num_groups) & (determinant != 0.0)]
         if np.isfinite(on_axis).any():
             self._axis_determinant = on_axis[np.isfinite(on_axis)][0]
         ratio = determinant / self._axis_determinant
-        return ~((ratio < 1.0 / _MAX_AREA_RATIO) | (ratio > _MAX_AREA_RATIO))
+        return ~((ratio < 1.0 / _MAX_AREA_RATIO) | (ratio > most))
 
     def _open(self) -> np.ndarray:
         """Indices of the chief rays that are not solved yet."""
@@ -298,6 +304,10 @@ class BatchCalibration:
         Args:
             longest: Longest step, as a fraction of the way.
         """
+        solver = self._solver
+        stepper = StopSolver(
+            solver.optic, solver.stop, solver.max_iter, max(_STEP_TOL, solver.tol)
+        )
         rows = self._open()
         if longest < _LONGEST_STEPS[0]:
             rows = rows[self._reach[rows] == 1.0]
@@ -323,8 +333,7 @@ class BatchCalibration:
             start, seed = start[:, alive], seed[:, alive]
             if not len(on):
                 continue
-            with _relaxed_tolerance(self._solver, _STEP_TOL):
-                launch, ok = self._solver.solve(start, self._wavelength[rows[on]])
+            launch, ok = stepper.solve(start, self._wavelength[rows[on]])
             on, length = on[ok], length[ok]
             new = self._solver.offset_of(seed[:, ok], launch[:, ok])
             slope = (new - path[0][:, on]) / length
@@ -385,13 +394,12 @@ class BatchCalibration:
 
     def _scan(self) -> None:
         """Search a wide line of launches for each field that is still open."""
-        scanner = ChiefScan(self._solver.optic, self._solver.max_iter, self._solver.tol)
         rows = self._open()
         for row in rows[rows < self._num_groups]:
             if self._strategy[row] != "failed":
                 continue
-            launch = scanner.scan(
-                self._solver.stop,
+            launch = scan_chief(
+                self._solver,
                 self._seed[:, row],
                 self._wavelength[row],
                 self._field[:, row],
@@ -409,14 +417,26 @@ class BatchCalibration:
         edges_converged = np.zeros((n, num_edges), dtype=bool)
         linear_map = np.full((2, 2, n), np.nan)
         if len(rows):
-            chief = np.repeat(self._launch[:, rows], num_edges, axis=1)
-            found, ok = self._solver.solve(
-                chief,
-                np.repeat(self._wavelength[rows], num_edges),
-                np.tile(np.transpose(_EDGE_PROBES) * radius, len(rows)),
+            chief, jacobian = (
+                np.repeat(v[:, rows], num_edges, axis=1)
+                for v in (self._launch, self._jacobian)
             )
-            found[:, ~ok] = np.nan
+            sign = np.repeat(self._fold_sign[rows], num_edges)
+            target = np.tile(np.transpose(_EDGE_PROBES) * radius, len(rows))
             bound = self._solver.stop.param.bind(*_to_backend(chief))
+            J11, J12, J21, J22 = jacobian
+            start = newton_step(jacobian, J11 * J22 - J12 * J21, -target)
+            # Without a slope at the chief ray, start from the chief ray itself.
+            start = np.where(np.isfinite(start), start, 0.0)
+            end = self._solver.newton(
+                _to_numpy(bound.launch(*_to_backend(start))),
+                np.repeat(self._wavelength[rows], num_edges),
+                target,
+                self._solver.tol,
+            )
+            # A ray from behind a fold would tilt the map.
+            ok = (end.miss < self._solver.tol) & (end.determinant * sign >= 0.0)
+            found = np.where(ok, end.launch, np.nan)
             free = _to_numpy(bound.project(*_to_backend(found)))
             edges[:, rows] = found.reshape(6, -1, num_edges)
             edges_converged[rows] = ok.reshape(-1, num_edges)
