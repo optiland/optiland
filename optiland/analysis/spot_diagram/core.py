@@ -415,8 +415,9 @@ class SpotDiagram(BaseAnalysis):
             ``centers``, the [x, y] reference point of each field, and
             ``spots``, ordered [field][wavelength]. Each spot holds the ray
             intersections ``x`` and ``y`` (not centered), their
-            ``intensity``, and the ``rms_radius`` and ``geometric_radius``
-            about the reference point.
+            ``intensity``, the ``rms_radius`` and ``geometric_radius`` about
+            the reference point, and ``lost_rays``, the number of rays that
+            failed to trace and are left out.
         """
         centers = self._get_reference_centers(self.data)
         rms = self.rms_spot_radius()
@@ -432,6 +433,7 @@ class SpotDiagram(BaseAnalysis):
                         "intensity": _to_list(spot.intensity),
                         "rms_radius": _to_list(rms[i][j]),
                         "geometric_radius": _to_list(geometric[i][j]),
+                        "lost_rays": self.lost_rays[i][j],
                     }
                     for j, spot in enumerate(field_data)
                 ]

@@ -14,6 +14,7 @@ from optiland.analysis.field_map.metrics import RmsSpotMetric
 from optiland.mtf import GeometricMTF
 from optiland.optic import Optic
 from optiland.rays.ray_aiming._warnings import silence_aiming_warnings
+from optiland.samples.objectives import CookeTriplet
 from tests.utils import assert_allclose
 
 LOST = "rays failed"
@@ -77,6 +78,18 @@ def test_partial_loss_uses_surviving_rays(set_test_backend):
     assert len(messages) == 1
     assert "36 of 127" in messages[0]
     assert "total internal reflection or missed surface" in messages[0]
+
+
+def test_failed_rays_with_nan_intensity_are_counted(set_test_backend):
+    # Absorption along an undefined path makes the intensity NaN as well.
+    lens = CookeTriplet()
+    lens.updater.set_radius(2.0, 1)
+    spot, record = _catch(lambda: SpotDiagram(lens, fields=[(0, 0)], num_rings=5))
+
+    for lost, data in zip(spot.lost_rays[0], spot.data[0], strict=True):
+        assert lost > 0
+        assert lost + be.size(data.x) == 91
+    assert len(_lost_messages(record)) == 1
 
 
 def test_lost_rays_is_read_only(set_test_backend):
@@ -215,3 +228,14 @@ def test_rms_spot_metric_stays_nan_and_silent(set_test_backend):
 
     assert np.isnan(value.magnitude)
     assert not _lost_messages(record)
+
+
+def test_lost_rays_reach_readers_that_see_no_warning(set_test_backend):
+    pytest.importorskip("PySide6")
+    from optiland_gui.services.dash_tasks import spot_summary
+
+    lens = _partial_loss()
+    result, _ = _catch(lambda: SpotDiagram(lens).to_dict())
+    assert result["results"]["spots"][0][0]["lost_rays"] == 36
+    summary, _ = _catch(lambda: spot_summary(lens))
+    assert np.isnan(summary["fields"][0]["rms"])

@@ -1,7 +1,8 @@
 """Counts the rays that fail to trace and warns about them.
 
 A ray fails by total internal reflection or by missing a surface. Its image
-coordinates are not finite, while its intensity stays positive.
+coordinates are not finite. Its intensity stays positive, or is NaN after a
+material that absorbs.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ class RayLossLog:
         """
         finite = be.isfinite(x) & be.isfinite(y) & be.isfinite(z)
         # A blocked ray is ordinary vignetting, so it does not count as lost
-        lost = be.sum((intensity > 0) & ~finite)
+        lost = be.sum((intensity != 0) & ~finite)
         self._counts.append((be.size(x), int(lost)))
         return finite
 
