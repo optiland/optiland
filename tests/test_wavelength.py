@@ -170,6 +170,17 @@ class TestWavelengthGroups:
         wg.add(700, unit="nm", weight=2.5)
         assert wg.weights == (0.5, 1.5, 2.5)
 
+    def test_add_wavelengths_replaces_existing_primary(self, set_test_backend):
+        wg = WavelengthGroup()
+        wg.add(0.45)
+        add_wavelengths(wg, 0.5, 0.7, 3, sampling="uniform", scale="wavelength")
+
+        assert sum(w.is_primary for w in wg) == 1
+        assert_allclose(wg.primary_wavelength.value, 0.6)
+
+        restored = WavelengthGroup.from_dict(wg.to_dict())
+        assert restored.primary_wavelength.value == wg.primary_wavelength.value
+
     def test_add_wavelengths(self, set_test_backend):
         # exp-Chebyshev
         wg = WavelengthGroup()
