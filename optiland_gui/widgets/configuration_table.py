@@ -352,7 +352,6 @@ class ConfigurationTable(QTableView):
         if model.columnCount() > 1:
             self.setSpan(row, 0, 1, model.columnCount())
         self.add_operand = QPushButton("Add operand…")
-        self.add_operand.setFixedHeight(ROW_HEIGHT - 2)
         self.add_operand.clicked.connect(self.addOperandRequested)
         holder = QWidget()
         box = QHBoxLayout(holder)
@@ -360,6 +359,8 @@ class ConfigurationTable(QTableView):
         box.addWidget(self.add_operand)
         box.addStretch(1)
         self.setIndexWidget(model.index(row, 0), holder)
+        # The styled button is taller than a row of numbers.
+        self.setRowHeight(row, holder.sizeHint().height())
 
     def keyPressEvent(self, event: Any) -> None:
         """Copy and paste cells with the usual keys."""

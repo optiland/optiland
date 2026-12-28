@@ -61,6 +61,28 @@ _WEIGHT_NOTE = (
 )
 
 
+def _table_page(table: ConfigurationTable) -> tuple[QWidget, QLabel, QLabel]:
+    """Return the page of the table, with its two hints above it."""
+    page = QWidget()
+    column = QVBoxLayout(page)
+    column.setContentsMargins(4, 4, 4, 4)
+    column.setSpacing(6)
+    hints = [QLabel(_NO_ROWS), QLabel(_NO_OPERANDS)]
+    for hint in hints:
+        hint.setObjectName("OptMonitorMuted")
+        hint.setWordWrap(True)
+        column.addWidget(hint)
+    column.addWidget(table, 1)
+    return page, *hints
+
+
+def _ask_operand(connector: OptilandConnector, parent: QWidget) -> None:
+    """Add the operand that the user describes, unless they cancel."""
+    dialog = AddOperandDialog(connector, parent=parent)
+    if dialog.exec() == QDialog.DialogCode.Accepted:
+        connector.add_optimization_operand(dialog.get_operand_dict())
+
+
 class ConfigurationsPanel(QWidget):
     """Edits the configurations of the open lens.
 
@@ -96,7 +118,9 @@ class ConfigurationsPanel(QWidget):
         self.table.values.markerClicked.connect(self._toggle_free)
         self.table.copyRequested.connect(self.copy)
         self.table.pasteRequested.connect(self.paste)
-        self.table.addOperandRequested.connect(self._add_operand)
+        self.table.addOperandRequested.connect(
+            lambda: _ask_operand(self._connector, self)
+        )
 
         # An undo step restores lens, table and variables one after the other,
         # so the table is read once after all of them.
@@ -133,19 +157,7 @@ class ConfigurationsPanel(QWidget):
         column.addLayout(buttons)
         column.addStretch(1)
 
-        content = QWidget()
-        self.hint = QLabel(_NO_ROWS)
-        self.hint.setObjectName("OptMonitorMuted")
-        self.hint.setWordWrap(True)
-        rows = QVBoxLayout(content)
-        rows.setContentsMargins(4, 4, 4, 4)
-        rows.setSpacing(6)
-        rows.addWidget(self.hint)
-        self.operand_hint = QLabel(_NO_OPERANDS)
-        self.operand_hint.setObjectName("OptMonitorMuted")
-        self.operand_hint.setWordWrap(True)
-        rows.addWidget(self.operand_hint)
-        rows.addWidget(self.table, 1)
+        content, self.hint, self.operand_hint = _table_page(self.table)
         self._pages = QStackedLayout(self)
         self._pages.addWidget(empty)
         self._pages.addWidget(content)
@@ -207,11 +219,6 @@ class ConfigurationsPanel(QWidget):
 
     def _delete(self) -> None:
         self.service.remove(self.service.configurations.active_id)
-
-    def _add_operand(self) -> None:
-        dialog = AddOperandDialog(self._connector, parent=self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._connector.add_optimization_operand(dialog.get_operand_dict())
 
     def _next(self) -> None:
         self.service.activate_neighbour(1)
