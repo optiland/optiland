@@ -428,19 +428,17 @@ displayed limits. Click **Apply** to use count or distribution changes. Each
 field receives its own bundle, and blocked rays can stop before reaching the
 image.
 
-**Show chief ray** is off by default, so 3 rays per field appear as the two edge
-rays. Check it to draw the chief as well. A bundle of **1** ray is always drawn.
-**Highlight chief ray** then draws each chief in the text color with a slightly
+The chief is always drawn. **Highlight chief ray**, off by default, draws each chief in the text color with a slightly
 thicker stroke above the other 2D rays, distinct from surface selection and hover
-in both themes. Unchecking it restores ordinary ray styling. Both checkboxes take
+in both themes. Unchecking it restores ordinary ray styling. It takes
 effect immediately, without recalculating the layout, changing the count or moving
 the view. Highlighting does not extend a blocked ray.
 
 **Settings > Viewer** holds the starting values of the ray count, distribution,
-color mode and both chief ray options. A change there updates the layout at once.
+color mode and the chief ray highlight. A change there updates the layout at once.
 
 In **3D Layout**, the chief uses ordinary ray styling and normal depth/occlusion.
-The 2D chief ray checkboxes do not hide it or place it in front of 3D geometry. These GUI
+The 2D highlight does not place it in front of 3D geometry. These GUI
 count conventions do not change scientific analyses or the public Python
 pupil-distribution APIs.
 
