@@ -23,14 +23,11 @@ import optiland.backend as be
 from optiland.materials import AbbeMaterial
 from optiland.optic import Optic
 from optiland.rays import RealRays
-from optiland.rays.ray_aiming.parameterization import LaunchParameterization
+from optiland.rays.ray_aiming._aiming_call import AimingStop
+from optiland.rays.ray_aiming._stop_solver import StopSolver
 from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
-from optiland.rays.ray_aiming.robust import (
-    RobustRayAimer,
-    _carry_to_seed,
-    _launch_from_seed,
-    _offset_from_seed,
-)
+from optiland.rays.ray_aiming.robust import RobustRayAimer
+from optiland.samples.objectives import CookeTriplet
 
 from .test_ray_aiming_numerics import _scan_only
 
@@ -175,9 +172,9 @@ def test_cold_chief_ray_is_found_where_the_paraxial_seed_fails(
 def test_all_fields_in_one_call_warm_start_from_the_previous_field(
     set_test_backend,
 ):
-    """Each field warm-starts from the one before it, and that suffices up
-    to 80 degrees: what carries over is the previous chief's rotation away
-    from its own paraxial seed, not its absolute direction."""
+    """Fields that the paraxial seed does not solve start from a solved field, and
+    that suffices up to 80 degrees: what carries over is the rotation of that chief
+    ray away from its own paraxial seed, not its absolute direction."""
     optic = fisheye_projection_lens()
     aimer = RobustRayAimer(optic)
     Hy = be.array([0.0, 0.25, 0.5, 0.75, 1.0])
@@ -187,7 +184,7 @@ def test_all_fields_in_one_call_warm_start_from_the_previous_field(
     report = aimer.last_report
     assert report.converged
     strategies = [field.chief_seed_strategy for field in report.field_reports]
-    assert strategies == ["direct_paraxial"] + ["warm_map"] * 4
+    assert strategies == ["direct_paraxial"] * 3 + ["warm_map"] * 2
 
     rays = RealRays(x, y, z, L, M, N, be.ones(5), be.full_like(x, 0.588))
     optic.surfaces.trace(rays)
@@ -222,44 +219,41 @@ def test_direction_scan_finds_the_chief_for_a_finite_conjugate(set_test_backend)
     assert _launch_angle(M, N) == pytest.approx(reference, abs=1e-6)
 
 
-def _seed(y, angle_deg, z=-300.0):
-    angle = math.radians(angle_deg)
-    state = (0.0, y, z, 0.0, math.sin(angle), math.cos(angle))
-    return tuple(be.array([v]) for v in state)
+def _seeds(y, angle_deg, z):
+    """Launch states ``(6, n)`` in the meridional plane."""
+    angle, zero = np.radians(angle_deg), np.zeros(len(y))
+    return np.stack([zero, y, zero + z, zero, np.sin(angle), np.cos(angle)])
 
 
 def test_finite_carry_transports_the_offset_not_the_direction(set_test_backend):
-    param = LaunchParameterization(
-        is_infinite=False, u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0)
-    )
-    seed_a = _seed(-250.0, 40.0)
-    seed_b = _seed(-1700.0, 80.0)
-    offset = (0.0, 1e-3)
-    launch_a = tuple(_f(v) for v in _launch_from_seed(param, seed_a, offset))
-    assert _offset_from_seed(param, seed_a, launch_a) == pytest.approx(
-        offset, abs=1e-12
-    )
-
-    carried = _carry_to_seed(param, seed_b, launch_a, offset)
-    carried_state = tuple(_f(v) for v in carried)
+    optic = fisheye_projection_lens()
+    solver = StopSolver(optic, AimingStop.for_optic(optic), max_iter=20, tol=1e-6)
+    seed = _seeds(np.array([-250.0, -1700.0]), [40.0, 80.0], z=-300.0)
+    offset = np.array([[0.0], [1e-3]])
+    launch_a = solver.launch_at(seed[:, :1], offset)
+    carried = solver.launch_at(seed[:, 1:], solver.offset_of(seed[:, :1], launch_a))
     # The same rotation away from B's own seed, from B's object point...
-    assert _offset_from_seed(param, seed_b, carried_state) == pytest.approx(
-        offset, abs=1e-12
+    np.testing.assert_allclose(
+        solver.offset_of(seed[:, 1:], carried), offset, atol=1e-12
     )
-    assert carried_state[1] == pytest.approx(-1700.0)
+    assert carried[1, 0] == pytest.approx(-1700.0)
     # ...not A's direction, which runs 40 degrees off B's field.
-    assert abs(carried_state[4] - launch_a[4]) > 0.3
+    assert abs(carried[4, 0] - launch_a[4, 0]) > 0.3
 
 
-def test_infinite_carry_keeps_the_launch_point(set_test_backend):
-    param = LaunchParameterization(
-        is_infinite=True, u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0)
+def test_infinite_carry_keeps_the_offset_across_the_beam(set_test_backend):
+    optic = CookeTriplet()
+    solver = StopSolver(optic, AimingStop.for_optic(optic), max_iter=20, tol=1e-6)
+    seed = _seeds(np.array([-5.0, -20.0]), [40.0, 80.0], z=-10.0)
+    offset = np.array([[0.5], [0.2]])
+    carried = solver.launch_at(seed, np.repeat(offset, 2, axis=1))
+    # The direction is that of each field.
+    np.testing.assert_allclose(carried[3:], seed[3:], atol=1e-12)
+    # Both beams are displaced by the same distance across their direction.
+    shift = carried[:3] - seed[:3]
+    along = (shift * seed[3:]).sum(axis=0)
+    across = np.linalg.norm(shift - along * seed[3:], axis=0)
+    np.testing.assert_allclose(across, np.hypot(0.5, 0.2), rtol=1e-12)
+    np.testing.assert_allclose(
+        solver.offset_of(seed, carried), np.repeat(offset, 2, axis=1), atol=1e-12
     )
-    seed_a = _seed(-5.0, 40.0, z=-10.0)
-    seed_b = _seed(-20.0, 80.0, z=-10.0)
-    launch_a = tuple(_f(v) for v in _launch_from_seed(param, seed_a, (0.5, 0.2)))
-
-    carried = tuple(_f(v) for v in _carry_to_seed(param, seed_b, launch_a, None))
-    # Launch point from A, direction from B's field.
-    assert carried[:3] == pytest.approx(launch_a[:3], abs=1e-12)
-    assert carried[3:] == pytest.approx(tuple(_f(v) for v in seed_b[3:]), abs=1e-12)

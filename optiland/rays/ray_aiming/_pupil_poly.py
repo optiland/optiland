@@ -14,6 +14,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -64,9 +65,8 @@ PUPIL_MAP = np.dtype(
 # along one of n + 1 directions. These terms are orthogonal on the unit disk like
 # the Zernike polynomials, and their derivatives have no special case at the
 # centre (Logan and Shepp, Duke Math. J. 42, 1975).
-_DEGREE = np.repeat(np.arange(_MAX_ORDER + 1), np.arange(1, _MAX_ORDER + 2))
-_ANGLE = np.pi * (np.arange(_NUM_TERMS) - _DEGREE * (_DEGREE + 1) // 2) / (_DEGREE + 1)
-_DIRECTION = np.stack([np.cos(_ANGLE), np.sin(_ANGLE)])
+_ANGLES = [math.pi * k / (n + 1) for n in range(_MAX_ORDER + 1) for k in range(n + 1)]
+_DIRECTION = np.array([[f(angle) for angle in _ANGLES] for f in (math.cos, math.sin)])
 
 
 def pupil_basis(point: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -193,6 +193,11 @@ class PupilMapStore:
 
     def __len__(self) -> int:
         return len(self._maps)
+
+    @property
+    def state(self) -> int:
+        """Identifies the present state of the system."""
+        return self._state
 
     def sync(self, optic: Optic) -> None:
         """Start a call: read the present state of the system."""

@@ -10,19 +10,27 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
 import optiland.backend as be
 from optiland.backend._torch import loaded_torch
+from optiland.rays import RealRays
 from optiland.rays.ray_aiming._solve_state import StopTarget
+from optiland.rays.ray_aiming._stop_trace import trace_to_stop
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.utils import machine_eps, solve_2x2
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
     from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop
+
+
+# Newton steps of one ray, with a new Jacobian each.
+_MAX_NEWTON_STEPS = 8
+# A Newton step helps if it leaves less than this part of the miss.
+_SLOW = 0.25
 
 
 def _no_graph() -> contextlib.AbstractContextManager:
@@ -52,6 +60,26 @@ def newton_step(
         return np.stack([J12 * y - J22 * x, J21 * x - J11 * y]) / determinant
 
 
+class NewtonResult(NamedTuple):
+    """Rays after :meth:`StopSolver.newton`, one entry per ray in the last axis.
+
+    Attributes:
+        launch: Launch states.
+        miss: Distance to the target in mm. NaN for a ray that does not arrive.
+        jacobian: See :meth:`StopSolver.measure`.
+        determinant: See :meth:`StopSolver.measure`.
+        start_miss: Distance to the target before the first step.
+        steps: Number of steps tried.
+    """
+
+    launch: np.ndarray
+    miss: np.ndarray
+    jacobian: np.ndarray
+    determinant: np.ndarray
+    start_miss: np.ndarray
+    steps: np.ndarray
+
+
 class StopSolver(IterativeRayAimer):
     """The solver of the iterative aimer, for launches held as NumPy arrays.
 
@@ -69,6 +97,7 @@ class StopSolver(IterativeRayAimer):
         """
         super().__init__(optic, max_iter=max_iter, tol=tol)
         self.stop = stop
+        self._wavelengths: dict[tuple[int, float], Any] = {}
 
     def paraxial_seed(self, field: np.ndarray) -> np.ndarray:
         """Paraxial chief rays of some fields."""
@@ -111,16 +140,49 @@ class StopSolver(IterativeRayAimer):
             offset = offset + radial * along * (cosine - 1.0)
         return offset
 
+    def moved(self, launch: np.ndarray, offset: np.ndarray) -> np.ndarray:
+        """Launch states at some launch parameters around ``launch``.
+
+        Args:
+            launch: Launch states, shape ``(6, num_rays)``.
+            offset: Launch parameters ``(xi, eta)``, shape ``(2, num_rays)``, or
+                ``(2, k, num_rays)`` for ``k`` positions around each launch.
+
+        Returns:
+            np.ndarray: Shape ``(6, num_rays)`` or ``(6, k * num_rays)``, with all
+            rays of the first position first.
+        """
+        bound = self.stop.param.bind(*_to_backend(launch))
+        new = np.empty((6, *offset.shape[1:]))
+        for entry, value in zip(new, bound.launch(*_to_backend(offset)), strict=True):
+            entry[...] = be.to_numpy(value)
+        return new.reshape(6, -1)
+
     def stop_point(self, launch: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
         """Where rays land on the stop, in local coordinates, shape ``(2, n)``.
 
         NaN for a ray that does not arrive.
         """
         stop = self.stop
-        rays = self._trace_subset(
-            *_to_backend(launch), be.array(wavelength), stop.stop_idx, stop.is_inf
-        )
+        wavelength = self._shared_wavelength(wavelength)
+        launch = _to_backend(launch)
+        rays = RealRays(*launch, be.ones_like(launch[0]), wavelength)
+        rays.w = wavelength  # The constructor makes a copy.
+        trace_to_stop(self.optic, rays, 1 if stop.is_inf else 0, stop.stop_idx)
         return _to_numpy(self._get_local_stop_coords(rays, stop.stop_idx))
+
+    def _shared_wavelength(self, wavelength: np.ndarray) -> Any:
+        """The wavelengths as a backend array, the same one for equal values.
+
+        In an evaluation epoch, a material looks up the index for each new array. For
+        small traces these lookups take as long as the trace itself.
+        """
+        key = len(wavelength), wavelength[0]
+        if not (wavelength == wavelength[0]).all():
+            return be.array(wavelength)
+        if key not in self._wavelengths:
+            self._wavelengths[key] = be.array(wavelength)
+        return self._wavelengths[key]
 
     def stop_miss(self, launch: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
         """Distance of rays from the stop centre. NaN if a ray does not arrive."""
@@ -152,6 +214,52 @@ class StopSolver(IterativeRayAimer):
             param=stop.param,
         )
         return _to_numpy(launch), be.to_numpy(converged).reshape(-1)
+
+    def newton(
+        self,
+        launch: np.ndarray,
+        wavelength: np.ndarray,
+        target: np.ndarray,
+        enough: float,
+    ) -> NewtonResult:
+        """Newton steps with the Jacobian of each ray, one trace per step.
+
+        This is faster than :meth:`solve`, but has no line search. A ray that a step
+        hardly helps, for example close to a fold, stops there.
+
+        Args:
+            launch: Launch states to start from, shape ``(6, num_rays)``.
+            wavelength: Wavelength of each ray.
+            target: Local stop coordinates to hit, shape ``(2, num_rays)``.
+            enough: A ray with a smaller miss takes no further step, in mm.
+
+        Returns:
+            NewtonResult: The best launch states.
+        """
+        launch = launch.copy()
+        point, jacobian, determinant = self.measure(launch, wavelength, target)
+        error = point - target
+        miss = np.hypot(*error)
+        start_miss, steps = miss.copy(), np.zeros(len(miss), dtype=int)
+        on = np.arange(len(wavelength))
+        for _ in range(_MAX_NEWTON_STEPS):
+            on = on[(miss[on] > enough) & np.isfinite(determinant[on])]
+            if not len(on):
+                break
+            step = newton_step(jacobian[:, on], determinant[on], error[:, on])
+            trial = self.moved(launch[:, on], step)
+            point, *slope = self.measure(trial, wavelength[on], target[:, on])
+            new_error = point - target[:, on]
+            new_miss = np.hypot(*new_error)
+            steps[on] += 1
+            helped = new_miss < _SLOW * miss[on]
+            better = new_miss < miss[on]
+            to = on[better]
+            launch[:, to], error[:, to] = trial[:, better], new_error[:, better]
+            jacobian[:, to], determinant[to] = (v[..., better] for v in slope)
+            miss[to] = new_miss[better]
+            on = on[helped]
+        return NewtonResult(launch, miss, jacobian, determinant, start_miss, steps)
 
     def refine(
         self,
@@ -220,9 +328,8 @@ class StopSolver(IterativeRayAimer):
         step = machine_eps(be.zeros(1)) ** (1.0 / 3.0) * scale
         num_rays = launch.shape[1]
         offset = step * np.array([[0, 1, -1, 0, 0], [0, 0, 0, 1, -1]])
-        bound = self.stop.param.bind(*_to_backend(np.tile(launch, 5)))
-        probes = bound.launch(*_to_backend(np.repeat(offset, num_rays, axis=1)))
-        points = self.stop_point(_to_numpy(probes), np.tile(wavelength, 5))
+        probes = self.moved(launch, np.repeat(offset[..., None], num_rays, axis=2))
+        points = self.stop_point(probes, np.tile(wavelength, 5))
         points = points.reshape(2, 5, num_rays)
         slope = (points[:, [1, 3]] - points[:, [2, 4]]) / (2.0 * step)
         jacobian = slope.reshape(4, num_rays)

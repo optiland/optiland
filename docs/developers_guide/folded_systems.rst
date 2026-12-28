@@ -198,16 +198,18 @@ Robust aiming reports
 :class:`~optiland.rays.ray_aiming.robust.RobustSolveReport` for the most
 recent call: per-field
 :class:`~optiland.rays.ray_aiming.robust.RobustFieldReport` entries (the
-final polish :class:`SolveReport`, the chief seed strategy --
+:class:`SolveReport` of the solve of the rays, the chief seed strategy --
 ``initial_guess`` / ``cached_map`` / ``warm_map`` / ``direct_paraxial`` /
 ``marching`` / ``scan`` -- cached-map reuse, the edge-probe fallback
 count, and a per-field fallback flag) plus aggregate ray counts, worst
-seed/final residuals, and the largest polish iteration count. Robust
+seed/final residuals (distances on the stop in mm), and the largest number
+of steps of a ray. There is one entry per field and wavelength, from the axis
+outward. Robust
 aiming may return NaN for individual vignetted/unreachable rays;
 ``converged`` is defined as ``num_converged == num_rays`` with exact
 counts retained. On a total field failure, ``last_report`` is published
-*before* the ``ValueError`` propagates. A cached map reused as a normal
-warm start is reported via ``used_cached_map``/``chief_seed_strategy``,
+*before* the ``ValueError`` propagates. A cached or earlier map used as a
+normal start is reported via ``used_cached_map``/``chief_seed_strategy``,
 not as a fallback. Reading the report::
 
     aimer = RobustRayAimer(optic)
@@ -219,8 +221,7 @@ not as a fallback. Reading the report::
         print(field.chief_seed_strategy, field.final_polish.final_residual)
 
 The last-resort chief **scan** (used when the warm/direct solves and field
-marching all fail, e.g. one-dimensional fields beyond 90 degrees) sweeps
-candidates along the transverse line **through the fresh paraxial seed**:
+marching all fail) sweeps candidates along the transverse line **through the fresh paraxial seed**:
 the zero-offset candidate is exactly the seed, every displacement is
 transverse to the entry direction, the sweep direction follows the field
 coordinates, and the candidate set is invariant under rigid translation of

@@ -529,6 +529,31 @@ regular does not trace it again (``_RegularReferenceStrategy`` in
 ``optiland/rays/ray_aiming/initialization.py``). The tests are in
 ``tests/rays/ray_aiming/test_stop_radius.py``.
 
+Robust ray aiming
+~~~~~~~~~~~~~~~~~
+
+The time of an aiming call depends on its number of traces and hardly on its
+number of rays: up to a few hundred rays, a trace to the stop takes about
+0.25 ms, and the Python code around it more than that. ``AimingEngine``
+(``optiland/rays/ray_aiming/_engine.py``) therefore
+
+- solves all fields and wavelengths of a call in the same traces;
+- gets the stop point and its Jacobian from one trace of the ray and its
+  neighbors, so that a Newton step is one trace;
+- keeps the pupil maps of a state of the system. An unchanged system needs no
+  calibration, and a changed one starts from the earlier chief rays;
+- fits a map only for groups with at least 37 rays. Smaller groups start from the
+  chief ray and the edge rays;
+- keeps the result of the fallback, the slow way for rays that the map does not
+  lead to, for an identical request in the same state of the system.
+
+A stored value is only a starting point: each returned launch has been traced to
+its target in the same call. The reference is ``IterativeRayAimer`` and, for which
+targets can be reached at all, the dense scan in
+``tests/rays/ray_aiming/aiming_checks.py``. The tests are in
+``tests/rays/ray_aiming/test_aiming_engine.py``,
+``test_batch_calibration.py`` and ``test_aiming_fallback.py``.
+
 Two kernels
 ~~~~~~~~~~~
 

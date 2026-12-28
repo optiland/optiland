@@ -11,9 +11,11 @@ import pytest
 
 import optiland.backend as be
 from optiland.distribution import create_distribution
-from optiland.rays.ray_aiming import create_ray_aimer
+from optiland.optic import Optic
 from optiland.rays.ray_aiming._engine import AimingEngine, RayStatus
 from optiland.rays.ray_aiming._pupil_poly import evaluate_maps
+from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+from optiland.rays.ray_aiming.robust import RobustRayAimer
 from optiland.samples.objectives import (
     CookeTriplet,
     DoubleGauss,
@@ -113,15 +115,105 @@ def test_special_systems(set_test_backend, build, field):
 
 @pytest.mark.parametrize("build", [CookeTriplet, ProjectionLens160FOV, _folded_lens])
 @pytest.mark.filterwarnings("ignore")
-def test_agrees_with_the_robust_aimer(set_test_backend, build):
+def test_agrees_with_the_iterative_aimer(set_test_backend, build):
     optic, pupil, tol = build(), _pupil(4), 1e-6
     _, launch = _aim(AimingEngine(optic), (0.3, 0.8), pupil)
-    robust = create_ray_aimer("robust", optic, max_iter=20, tol=tol).aim_rays(
-        (0.3, 0.8), optic.primary_wavelength, tuple(be.array(p) for p in pupil)
+    # A start 0.01 mm away: the iterative aimer has no way to find it by itself.
+    x, y, *rest = (be.array(v) for v in launch)
+    iterative = IterativeRayAimer(optic, max_iter=20, tol=tol).aim_rays(
+        (0.3, 0.8),
+        optic.primary_wavelength,
+        tuple(be.array(p) for p in pupil),
+        initial_guess=(x + 0.01, y - 0.01, *rest),
     )
-    robust = np.stack([be.to_numpy(v) for v in robust])
+    iterative = np.stack([be.to_numpy(v) for v in iterative])
     # The tolerance holds at the stop. The pupil is up to about 5 times larger.
-    assert_allclose(launch, robust, rtol=0.0, atol=10 * tol)
+    assert_allclose(launch, iterative, rtol=0.0, atol=10 * tol)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_wide_field_in_two_dimensions(set_test_backend):
+    """The field (100, 30) is a turned field in y, with the same rays turned."""
+    pupil = np.array([[0.0, 0.0, 0.4, -0.6], [0.0, 0.5, -0.3, 0.1]])
+
+    def solve(field, points):
+        optic = WideAngle170FOV()
+        optic.fields.fields.clear()
+        optic.fields.add(x=field[0], y=field[1])
+        return _check(optic, optic.fields.get_field_coords()[0], points)
+
+    # The direction of the field, and the turn about the axis that it needs.
+    slope = np.tan(np.radians([100.0, 30.0]))
+    polar = 180.0 - np.degrees(np.arctan(np.hypot(*slope)))
+    turn = np.arctan2(abs(slope[1]), abs(slope[0])) - np.pi / 2
+    turn = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
+
+    along_y, both = solve((0.0, polar), pupil), solve((100.0, 30.0), turn @ pupil)
+    assert_allclose(both[3:5], turn @ along_y[3:5], atol=1e-12)
+    assert_allclose(both[5], along_y[5], atol=1e-12)
+    # The launch points may differ along the beam.
+    apart = np.vstack([turn @ along_y[:2], along_y[2]]) - both[:3]
+    assert np.linalg.norm(np.cross(apart.T, both[3:].T), axis=1).max() < 1e-9
+
+
+def test_stop_in_front_near_90_degrees(set_test_backend):
+    """The beam is 600 times narrower than the stop, which is no wrong solution."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(index=1, radius=100.0, thickness=10.0, is_stop=True)
+    optic.surfaces.add(index=2)
+    optic.set_aperture("EPD", 1.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=89.9)
+    optic.wavelengths.add(0.55, is_primary=True)
+    result, _ = _aim(AimingEngine(optic), (0.0, 1.0), np.zeros((2, 1)))
+    assert result.status[0] == RayStatus.SOLVED
+    assert result.chief_strategy.tolist() == ["direct_paraxial"]
+
+
+def test_repeated_request_gives_the_same_rays(set_test_backend, monkeypatch):
+    """The fallback runs once for the lost rays of a request, until the system or
+    the request changes."""
+    from optiland.rays.ray_aiming import _engine
+
+    runs, solve_lost = [], _engine.solve_lost
+    monkeypatch.setattr(
+        _engine, "solve_lost", lambda *a: runs.append(1) or solve_lost(*a)
+    )
+    optic, pupil = PetzvalLens(), _pupil()
+    engine = AimingEngine(optic)
+    first, launch = _aim(engine, (0.0, 1.0), pupil)
+    assert (first.status != RayStatus.SOLVED).any()
+    again, repeated = _aim(engine, (0.0, 1.0), pupil)
+    assert len(runs) == 1
+    np.testing.assert_array_equal(first.status, again.status)
+    radius, solved = robust_stop_radius(optic), first.status == RayStatus.SOLVED
+    assert np.isnan(repeated[:, ~solved]).all()
+    assert_allclose(
+        repeated[:, solved], launch[:, solved], rtol=0.0, atol=1e-10 * radius
+    )
+    miss = stop_miss(
+        optic, repeated[:, solved], optic.primary_wavelength, pupil[:, solved] * radius
+    )
+    assert miss.max() < 2e-10 * radius
+
+    _aim(engine, (0.0, 1.0), -pupil)
+    assert len(runs) == 2
+    optic.updater.set_radius(optic.surfaces[1].geometry.radius * 1.001, 1)
+    _aim(engine, (0.0, 1.0), -pupil)
+    assert len(runs) == 3
+
+
+def test_field_where_the_paraxial_start_leads_to_a_wrong_chief_ray(set_test_backend):
+    """All rays of the full pupil are solved. A chief ray behind a pupil fold loses
+    most of them."""
+    optic, pupil = ProjectionLens160FOV(), _pupil(4)
+    aimer = RobustRayAimer(optic)
+    aimer.aim_rays(
+        (0.0, 139 / 224), optic.primary_wavelength, tuple(be.array(p) for p in pupil)
+    )
+    assert aimer.last_report.converged
+    _check(optic, (0.0, 139 / 224), pupil)
 
 
 def test_fields_and_wavelengths_in_one_call(set_test_backend):

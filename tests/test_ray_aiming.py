@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -14,6 +15,8 @@ from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures.radial import RadialAperture
 from optiland.rays import RealRays
+from optiland.rays.ray_aiming._calibration import BatchCalibration
+from optiland.rays.ray_aiming._stop_solver import StopSolver
 from optiland.rays.ray_aiming.initialization import (
     ParaxialReferenceStrategy,
     RealReferenceStrategy,
@@ -114,7 +117,7 @@ def test_robust_aimer_initialization(set_test_backend):
     assert aimer._iterative.max_iter == 30
     assert aimer._iterative.tol == 1e-7
     assert aimer.scale_fields is False
-    assert isinstance(aimer._paraxial, type(aimer._iterative._paraxial_aimer))
+    assert aimer.last_report is None
 
 
 def test_integration_via_optic(set_test_backend):
@@ -503,7 +506,7 @@ from optiland.rays.ray_aiming.initialization import (  # noqa: E402
 from optiland.rays.ray_aiming.parameterization import (  # noqa: E402
     LaunchParameterization,
 )
-from optiland.rays.ray_aiming.pupil_map import PupilMap  # noqa: E402
+from optiland.rays.ray_aiming.pupil_map import PupilMap, PupilMapCache  # noqa: E402
 from optiland.samples.lithography import UVProjectionLens  # noqa: E402
 
 _WIDE_ANGLE_SAMPLES = [
@@ -552,8 +555,7 @@ def test_robust_aimer_chief_ray_matches_field_angle_per_field():
     # and this check is backend-independent logic that costs ~10 s on torch.
     optic = WideAngle170FOV()
     aimer = RobustRayAimer(optic)
-    stop_idx = optic.surfaces.stop_index
-    is_inf = True
+    zero = be.array([0.0])
 
     raw_degrees = [f.y for f in optic.fields.fields]
     coords = optic.fields.get_field_coords()
@@ -564,10 +566,10 @@ def test_robust_aimer_chief_ray_matches_field_angle_per_field():
         # Fresh aimer per field: no cross-field warm start available, so
         # this also exercises the cold chief-ray marching fallback.
         aimer_fresh = RobustRayAimer(WideAngle170FOV())
-        chief, _strategy, _report = aimer_fresh._solve_chief(
-            Hx, Hy, optic.primary_wavelength, stop_idx, is_inf, None
+        _, _, _, L, M, N = aimer_fresh.aim_rays(
+            (Hx, Hy), optic.primary_wavelength, (zero, zero)
         )
-        _, _, _, L, M, N = chief
+        M, N = M[0], N[0]
         assert_allclose(M, math.sin(math.radians(deg)), atol=1e-6)
         assert_allclose(N, math.cos(math.radians(deg)), atol=1e-6)
         seen_M.append(M)
@@ -736,47 +738,46 @@ def test_robust_aimer_raises_when_every_ray_fails(set_test_backend):
 
 def test_robust_aimer_warm_start_after_perturbation(set_test_backend):
     """G6: after the first (cold) call, a small system perturbation must
-    recalibrate the chief ray in very few Newton iterations, since the
-    warm-started seed is already close to the new solution."""
+    recalibrate the chief ray from the earlier one, in very few steps."""
     optic = CookeTriplet()
     aimer = RobustRayAimer(optic)
-    Hx, Hy = 0.0, 0.7
-    wl = optic.primary_wavelength
-    stop_idx = optic.surfaces.stop_index
-    is_inf = getattr(optic.object_surface, "is_infinite", False)
-
-    aimer._solve_chief(Hx, Hy, wl, stop_idx, is_inf, None)
-    cold_iters = aimer._iterative.last_iterations
-
-    aimer.aim_rays((Hx, Hy), wl, (be.array([0.0]), be.array([0.0])))
-    seed_map = aimer._cache.get_stale(Hx, Hy, wl)
-
-    # Small perturbation -- warm-started calibration should now need only a
-    # couple of Newton iterations for the chief ray, not a cold re-solve.
+    call = ((0.0, 0.7), optic.primary_wavelength, (be.array([0.0]), be.array([0.0])))
+    aimer.aim_rays(*call)
     optic.updater.set_radius(optic.surfaces.radii[1] * 1.001, 1)
-    aimer._solve_chief(Hx, Hy, wl, stop_idx, is_inf, seed_map)
 
-    assert aimer._iterative.last_iterations <= 2
-    assert aimer._iterative.last_iterations <= cold_iters
+    steps = []
+    newton = StopSolver.newton
+
+    def counted(self, *args):
+        end = newton(self, *args)
+        steps.append(int(end.steps.max()))
+        return end
+
+    with patch.object(StopSolver, "newton", counted):
+        aimer.aim_rays(*call)
+        warm = steps[0]  # The chief rays are solved first.
+        steps.clear()
+        RobustRayAimer(optic).aim_rays(*call)
+    assert aimer.last_report.field_reports[0].chief_seed_strategy == "warm_map"
+    assert warm <= steps[0]
+    assert warm <= 3
 
 
 def test_robust_aimer_reuses_pupil_map_across_pupil_distributions(set_test_backend):
     """D3: the same field/wavelength with two different pupil distributions
-    (and no intervening system change) must reuse the cached PupilMap
-    instance rather than recalibrating."""
+    (and no intervening system change) must reuse the stored pupil map rather
+    than recalibrating."""
     optic = CookeTriplet()
     aimer = RobustRayAimer(optic)
-    Hx, Hy = 0.0, 0.7
-    wl = optic.primary_wavelength
+    call = (0.0, 0.7), optic.primary_wavelength
 
-    aimer.aim_rays((Hx, Hy), wl, (be.array([0.0]), be.array([0.0])))
-    pmap_first = aimer._cache.get_fresh(Hx, Hy, wl)
-    assert isinstance(pmap_first, PupilMap)
+    aimer.aim_rays(*call, (be.array([0.0]), be.array([0.0])))
+    assert aimer.last_report.field_reports[0].calibration_used
 
-    aimer.aim_rays((Hx, Hy), wl, (be.array([0.3, -0.3]), be.array([0.2, -0.2])))
-    pmap_second = aimer._cache.get_fresh(Hx, Hy, wl)
-
-    assert pmap_second is pmap_first
+    with patch.object(BatchCalibration, "run", side_effect=AssertionError):
+        aimer.aim_rays(*call, (be.array([0.3, -0.3]), be.array([0.2, -0.2])))
+    assert aimer.last_report.field_reports[0].used_cached_map
+    assert len(aimer._engine._store) == 1
 
 
 def _robust_cooke_triplet():
@@ -797,25 +798,38 @@ def test_pupil_map_cache_fresh_only_for_the_stored_field(set_test_backend):
     """A map stored for one field is not fresh for another field in the same
     6-decimal bin, but it is still returned as a warm-start seed."""
     optic = CookeTriplet()
-    aimer = RobustRayAimer(optic)
+    cache = PupilMapCache()
     wl = optic.primary_wavelength
     Hx, Hy = 0.0, 0.5
     near_Hy = Hy + 1e-7  # same bin: round(near_Hy, 6) == round(Hy, 6)
     assert round(near_Hy, 6) == round(Hy, 6)
 
-    aimer.aim_rays((Hx, Hy), wl, (be.array([0.0]), be.array([0.0])))
-    pmap = aimer._cache.get_fresh(Hx, Hy, wl)
-    assert isinstance(pmap, PupilMap)
+    param = LaunchParameterization.for_optic(optic, True)
+    pmap = PupilMap((0.0, 0.0, -1.0, 0.0, 0.0, 1.0), ((1.0, 0.0), (0.0, 1.0)), param)
+    cache.sync(optic)
+    cache.put(Hx, Hy, wl, pmap)
 
-    assert aimer._cache.get_fresh(Hx, near_Hy, wl) is None
-    assert aimer._cache.get_stale(Hx, near_Hy, wl) is pmap
-    assert aimer._cache.get_fresh(Hx, Hy, wl) is pmap
+    assert cache.get_fresh(Hx, near_Hy, wl) is None
+    assert cache.get_stale(Hx, near_Hy, wl) is pmap
+    assert cache.get_fresh(Hx, Hy, wl) is pmap
 
     # Same field, wavelength in the same bin: the field is what is compared,
     # so the map is still fresh.
     near_wl = wl + 1e-7
     assert round(near_wl, 6) == round(wl, 6)
-    assert aimer._cache.get_fresh(Hx, Hy, near_wl) is pmap
+    assert cache.get_fresh(Hx, Hy, near_wl) is pmap
+
+
+def test_stored_pupil_map_is_fresh_only_for_its_own_field(set_test_backend):
+    """The aimer calibrates a field again unless it is exactly the stored one."""
+    optic = CookeTriplet()
+    aimer = RobustRayAimer(optic)
+    wl, chief = optic.primary_wavelength, (be.array([0.0]), be.array([0.0]))
+    fresh = []
+    for Hy, wavelength in ((0.5, wl), (0.5 + 1e-7, wl), (0.5, wl), (0.5, wl + 1e-7)):
+        aimer.aim_rays((0.0, Hy), wavelength, chief)
+        fresh.append(aimer.last_report.field_reports[0].used_cached_map)
+    assert fresh == [False, False, True, False]
 
 
 def test_robust_aimer_nearby_fields_get_their_own_rays(set_test_backend):

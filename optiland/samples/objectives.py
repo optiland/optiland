@@ -632,7 +632,7 @@ class ProjectionLens120FOV(optic.Optic):
         self.wavelengths.add(value=0.5876, is_primary=True)
         self.wavelengths.add(value=0.6563)
 
-        self.ray_tracer.set_aiming("robust", cache=True)
+        self.ray_tracer.set_aiming("robust")
 
 
 class ProjectionLens160FOV(optic.Optic):
@@ -677,7 +677,7 @@ class ProjectionLens160FOV(optic.Optic):
         self.wavelengths.add(value=0.5876, is_primary=True)
         self.wavelengths.add(value=0.6563)
 
-        self.ray_tracer.set_aiming("robust", cache=True)
+        self.ray_tracer.set_aiming("robust")
 
 
 class WideAngle170FOV(optic.Optic):
@@ -720,4 +720,4 @@ class WideAngle170FOV(optic.Optic):
         self.wavelengths.add(value=0.5876, is_primary=True)
         self.wavelengths.add(value=0.6563)
 
-        self.ray_tracer.set_aiming("robust", cache=True)
+        self.ray_tracer.set_aiming("robust")
