@@ -33,7 +33,7 @@ _MAX_STEPS = 20
 # Fractions of the remaining way that one trace tries at once. Next to a fold, a
 # step can be about as long as the distance to the fold. So a ray that needs less
 # than the shortest fraction is headed for a target well behind the edge.
-_FRACTIONS = 0.5 ** np.arange(3)
+_FRACTIONS = np.array([1.0, 0.5, 0.25])
 # Largest error of a step on the stop, relative to its length.
 _MAX_STEP_ERROR = 0.25
 # Distance between groups in the neighbour search. Targets are a few radii apart.

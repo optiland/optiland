@@ -50,7 +50,7 @@ _EXACT = 1e-11
 # angle can hit 90 degrees, where the paraxial launch is singular.
 _STEP_CUT = 0.7
 # Step lengths that one trace tries at once, relative to the longest allowed.
-_STEP_TRIALS = _STEP_CUT ** np.arange(12)
+_STEP_TRIALS = tuple(_STEP_CUT**k for k in range(12))
 # Largest factor between the pupil areas of a field and of the axis, apart from the
 # foreshortening of the stop. Real pupils stay within a factor of about 5, up to 210
 # degrees.
