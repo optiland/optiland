@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from optiland.rays.ray_aiming._pupil_poly import evaluate_maps
-from optiland.rays.ray_aiming._stop_solver import _to_backend, _to_numpy
+from optiland.rays.ray_aiming._stop_solver import _to_backend, _to_numpy, newton_step
 
 if TYPE_CHECKING:
     from optiland.rays.ray_aiming._stop_solver import StopSolver
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 # Corrections with the derivative of the map.
 _MAX_CORRECTIONS = 2
 # Newton steps for a ray that is still not exact.
-_MAX_REFINEMENTS = 3
+_MAX_NEWTON_STEPS = 8
 # Largest miss of the starting ray, in stop radii. A regular ray starts much
 # closer. One that starts farther away may belong to another part of the pupil,
 # and the determinant of the map says nothing about it.
@@ -180,46 +180,68 @@ class RayBundle:
             error[:, on], miss[on] = new_error[:, better], new_miss[better]
         determinant = _determinant(slope)
         # Where the map is poor, two corrections leave more of the starting point
-        # than a result may depend on. Newton steps with a new Jacobian finish. A
-        # ray that they hardly help is close to a fold and needs the fallback.
-        last_miss = np.full(len(rows), np.inf)
-        for _ in range(_MAX_REFINEMENTS):
-            slow = miss > _SLOW * last_miss
-            rough = np.flatnonzero(near & ~slow & (miss > _ROUGH * self.limits.refine))
-            if not len(rough):
-                break
-            last_miss[rough] = miss[rough]
-            launch[:, rough], miss[rough], _, determinant[rough] = self.solver.refine(
-                launch[:, rough], wavelength[rough], target[:, rough]
+        # than a result may depend on. Newton steps with a new Jacobian finish.
+        rough = np.flatnonzero(near & (miss > _ROUGH * self.limits.refine))
+        if len(rough):
+            launch[:, rough], miss[rough], determinant[rough] = self._newton(
+                rows[rough], launch[:, rough]
             )
             offset[:, rough] = self._offset_of(rows[rough], launch[:, rough])
         near &= self._is_near(rows, _stop_shift(slope, offset - start), _MAX_MAP_MISS)
         self.keep(rows, launch, np.where(near, miss, np.nan), determinant)
 
     def _solve(self, rows: np.ndarray) -> None:
-        """Start rays from their linear maps and solve them one by one, batched."""
-        target, wavelength = self.target[:, rows], self.wavelength[rows]
-        offset, slope = evaluate_maps(self.maps, self.group[rows], target)
-        launch = self._launch_at(rows, offset)
-        error = self.solver.stop_point(launch, wavelength) - target
-        miss, determinant = np.hypot(*error), _determinant(slope)
-        # The solver cannot move a ray that does not reach the stop, but would
-        # spend a full line search on it.
-        near = self._is_near(rows, error, _MAX_LINEAR_MISS)
-        on = np.flatnonzero(near & (miss > self.limits.refine))
-        if len(on):
-            found, converged = self.solver.solve(
-                launch[:, on], wavelength[on], target[:, on]
-            )
-            on, found = on[converged], found[:, converged]
-        if len(on):
-            launch[:, on], miss[on], _, determinant[on] = self.solver.refine(
-                found, wavelength[on], target[:, on]
-            )
-            shift = self._offset_of(rows[on], launch[:, on]) - offset[:, on]
-            shift = _stop_shift(slope[..., on], shift)
-            near[on] = self._is_near(rows[on], shift, _MAX_LINEAR_MISS)
+        """Start rays from their linear maps and solve them, all together."""
+        target = self.target[:, rows]
+        start, slope = evaluate_maps(self.maps, self.group[rows], target)
+        launch, miss, determinant = self._newton(rows, self._launch_at(rows, start))
+        shift = _stop_shift(slope, self._offset_of(rows, launch) - start)
+        near = self._is_near(rows, shift, _MAX_LINEAR_MISS)
         self.keep(rows, launch, np.where(near, miss, np.nan), determinant)
+
+    def _newton(
+        self, rows: np.ndarray, launch: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Newton steps with the Jacobian of each ray, one trace per step.
+
+        A ray that a step hardly helps is close to a fold. It stops here, because
+        the fallback has the better means for it.
+
+        Args:
+            rows: The rays.
+            launch: Launch states to start from.
+
+        Returns:
+            tuple: The launch states, their miss, and the determinant of the
+            Jacobian there.
+        """
+        solver, target, wavelength = (
+            self.solver,
+            self.target[:, rows],
+            self.wavelength[rows],
+        )
+        point, jacobian, determinant = solver.measure(launch, wavelength, target)
+        error = point - target
+        miss = np.hypot(*error)
+        on = np.arange(len(rows))
+        for _ in range(_MAX_NEWTON_STEPS):
+            on = on[miss[on] > self.limits.refine]
+            if not len(on):
+                break
+            bound = solver.stop.param.bind(*_to_backend(launch[:, on]))
+            step = newton_step(jacobian[:, on], determinant[on], error[:, on])
+            trial = _to_numpy(bound.launch(*_to_backend(step)))
+            point, *slope = solver.measure(trial, wavelength[on], target[:, on])
+            new_error = point - target[:, on]
+            new_miss = np.hypot(*new_error)
+            helped = new_miss < _SLOW * miss[on]
+            better = new_miss < miss[on]
+            to = on[better]
+            launch[:, to], error[:, to] = trial[:, better], new_error[:, better]
+            jacobian[:, to], determinant[to] = (v[..., better] for v in slope)
+            miss[to] = new_miss[better]
+            on = on[helped]
+        return launch, miss, determinant
 
 
 def _determinant(slope: np.ndarray) -> np.ndarray:

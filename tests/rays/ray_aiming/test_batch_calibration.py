@@ -258,3 +258,34 @@ def test_starts_from_an_earlier_calibration(set_test_backend):
     assert warm.strategy == ["warm_map"] * 3
     cold, _ = _calibrate(optic, *fields)
     assert_allclose(warm.chief, cold.chief, rtol=0.0, atol=1e-9)
+
+
+def test_stop_points_and_jacobian_from_one_trace(set_test_backend):
+    """Equal to a trace of the rays alone and differences of larger steps."""
+    optic = _folded_lens()
+    calibration, radius = _calibrate(optic, [0.3], [0.8])
+    with paraxial_seed_scope():
+        stop = RobustRayAimer(optic)._stop()
+    solver = StopSolver(optic, stop, max_iter=20, tol=TOL)
+    launch = calibration.edges.reshape(6, -1)
+    wavelength = np.full(4, float(optic.primary_wavelength))
+    point, jacobian, determinant = solver.measure(launch, wavelength, EDGES * radius)
+    assert_allclose(point, _hits(optic, launch, wavelength), atol=1e-12)
+    bound = solver.stop.param.bind(*(be.array(v) for v in launch))
+    step, columns = 1e-3, []
+    for axis in np.eye(2):
+        ends = [
+            np.stack(
+                [
+                    be.to_numpy(v)
+                    for v in bound.launch(*(be.array(np.full(4, a)) for a in s * axis))
+                ]
+            )
+            for s in (step, -step)
+        ]
+        high, low = (_hits(optic, end, wavelength) for end in ends)
+        columns.append((high - low) / (2 * step))
+    expected = np.stack(columns, axis=1)
+    assert_allclose(jacobian.reshape(2, 2, 4), expected, rtol=1e-4, atol=1e-6)
+    expected = np.linalg.det(expected.transpose(2, 0, 1))
+    assert_allclose(determinant, expected, rtol=1e-4)

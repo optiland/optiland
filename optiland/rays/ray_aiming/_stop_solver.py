@@ -18,7 +18,7 @@ import optiland.backend as be
 from optiland.backend._torch import loaded_torch
 from optiland.rays.ray_aiming._solve_state import StopTarget
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
-from optiland.utils import solve_2x2
+from optiland.utils import machine_eps, solve_2x2
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
@@ -40,6 +40,16 @@ def _to_numpy(values: tuple) -> np.ndarray:
 def _to_backend(values: np.ndarray) -> tuple:
     """Inverse of :func:`_to_numpy`."""
     return tuple(be.array(v) for v in values)
+
+
+def newton_step(
+    jacobian: np.ndarray, determinant: np.ndarray, error: np.ndarray
+) -> np.ndarray:
+    """Change of the launch parameters that takes away ``error`` on the stop."""
+    J11, J12, J21, J22 = jacobian
+    x, y = error
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.stack([J12 * y - J22 * x, J21 * x - J11 * y]) / determinant
 
 
 class StopSolver(IterativeRayAimer):
@@ -163,8 +173,15 @@ class StopSolver(IterativeRayAimer):
         """
         if target is None:
             target = np.zeros((2, len(wavelength)))
-        error = self.stop_point(launch, wavelength) - target
-        jacobian, determinant = self.jacobian(launch, wavelength, target)
+        point, jacobian, determinant = self.measure(launch, wavelength, target)
+        error = point - target
+        lost = np.isnan(determinant)
+        if lost.any():
+            stop = self.stop
+            paraxial = self._mean_paraxial_jacobian(
+                be.array(wavelength), stop.stop_idx, stop.is_inf
+            )
+            jacobian[:, lost] = paraxial * np.array([[1.0], [0.0], [0.0], [1.0]])
         step = solve_2x2(*_to_backend(jacobian), *_to_backend(error))
         bound = self.stop.param.bind(*_to_backend(launch))
         refined = _to_numpy(bound.launch(-step.x1, -step.x2))
@@ -179,10 +196,14 @@ class StopSolver(IterativeRayAimer):
             determinant,
         )
 
-    def jacobian(
+    def measure(
         self, launch: np.ndarray, wavelength: np.ndarray, target: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Jacobian of the stop point of some rays, from one trace.
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Stop points of some rays and their Jacobian, all from one trace.
+
+        The Jacobian is that of the iterative aimer: central differences with its
+        step. Most of the time of a small trace does not depend on the number of
+        rays, so the ray itself goes in the same trace as its four neighbours.
 
         Args:
             launch: Launch states, shape ``(6, num_rays)``.
@@ -191,25 +212,22 @@ class StopSolver(IterativeRayAimer):
                 finite differences.
 
         Returns:
-            tuple: The entries ``(J11, J12, J21, J22)`` with respect to the launch,
-            and the determinant, NaN where the Jacobian could not be measured.
+            tuple: The stop points, NaN for a ray that does not arrive, the entries
+            ``(J11, J12, J21, J22)`` with respect to the launch, and the
+            determinant. The last two are NaN where a neighbour does not arrive.
         """
-        stop = self.stop
-        zero = be.zeros(len(wavelength))
-        entries = self._finite_difference_jacobian(
-            stop.param.bind(*_to_backend(launch)),
-            zero,
-            zero,
-            be.array(wavelength),
-            stop.stop_idx,
-            stop.is_inf,
-            None,
-            None,
-            self._fd_step_scale(stop.is_inf, *_to_backend(target)),
-        )
-        J11, J12, J21, J22 = jacobian = _to_numpy(entries)
-        measured = ~be.to_numpy(self._last_jacobian_fallback)
-        return jacobian, np.where(measured, J11 * J22 - J12 * J21, np.nan)
+        scale = self._fd_step_scale(self.stop.is_inf, *_to_backend(target))
+        step = machine_eps(be.zeros(1)) ** (1.0 / 3.0) * scale
+        num_rays = launch.shape[1]
+        offset = step * np.array([[0, 1, -1, 0, 0], [0, 0, 0, 1, -1]])
+        bound = self.stop.param.bind(*_to_backend(np.tile(launch, 5)))
+        probes = bound.launch(*_to_backend(np.repeat(offset, num_rays, axis=1)))
+        points = self.stop_point(_to_numpy(probes), np.tile(wavelength, 5))
+        points = points.reshape(2, 5, num_rays)
+        slope = (points[:, [1, 3]] - points[:, [2, 4]]) / (2.0 * step)
+        jacobian = slope.reshape(4, num_rays)
+        J11, J12, J21, J22 = jacobian
+        return points[:, 0], jacobian, J11 * J22 - J12 * J21
 
     def with_derivative(
         self, call: AimingCall, launch: tuple, solved: np.ndarray

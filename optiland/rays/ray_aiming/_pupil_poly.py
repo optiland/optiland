@@ -218,7 +218,9 @@ class PupilMapStore:
             maps = np.zeros(len(field), dtype=PUPIL_MAP)
             maps["chief_offset"] = maps["radius"] = np.nan
             return maps, np.zeros(len(field), dtype=bool)
-        _, index = self._tree.query(self._key(field))
+        # The search rejects NaN. Any map will do for a field that has no solution.
+        key = np.nan_to_num(self._key(field), posinf=0.0, neginf=0.0)
+        _, index = self._tree.query(key)
         maps = self._maps[index]
         same = (maps["field"] == field).all(axis=1)
         self._maps["last_use"][index[same]] = self._clock
