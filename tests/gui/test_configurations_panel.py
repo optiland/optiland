@@ -26,6 +26,8 @@ from optiland_gui.widgets.configuration_forms import (
 from optiland_gui.widgets.configuration_cells import GOAL, PARAMETER, RESULT
 from optiland_gui.widgets.configuration_strip import ConfigurationStrip
 from optiland_gui.widgets.free_gauge import GAUGE_ROLE
+from optiland_gui.services.history_service import same_state
+from optiland_gui.optimization_panel import AddOperandDialog, OptimizationPanel
 from tests.gui.configurations_bench import GAP2, GAP4, RADIUS, goal, open_bench
 from tests.gui.test_calculation_jobs import wait_for
 
@@ -448,3 +450,61 @@ def test_the_strip_is_blocked_while_the_optimizer_runs(bench):
         bench.optimization._request = None
         bench.service.blockerChanged.emit()
     assert strip.isEnabled()
+
+
+# ---------------------------------------------------------- operand targets
+
+
+def _show(qapp, panel):
+    panel.resize(700, 400)
+    panel.show()
+    qapp.processEvents()
+
+
+def test_an_operand_is_added_from_the_table(qapp, bench, panel, monkeypatch):
+    bench.add_two(GAP2)
+    panel.refresh()
+    _show(qapp, panel)
+    model = panel.model
+    assert not panel.operand_hint.isHidden()
+    monkeypatch.setattr(AddOperandDialog, "exec", lambda _: QDialog.Accepted)
+    monkeypatch.setattr(
+        AddOperandDialog, "get_operand_dict", lambda _: goal("f2", 50.0)
+    )
+    QTest.mouseClick(panel.table.add_operand, Qt.MouseButton.LeftButton)
+    panel.refresh()
+    assert len(bench.connector.get_optimization_operands()) == 1
+    assert model.data(_index(panel, GOAL, 2)) == "50"
+    assert panel.operand_hint.isHidden()
+    # The button survives the reset that the new row caused.
+    rows = [model.row(r).label for r in range(model.rowCount())]
+    holder = panel.table.indexWidget(model.index(rows.index("Operand targets"), 0))
+    assert panel.table.add_operand.parent() is holder
+    bench.connector.undo()
+    panel.refresh()
+    assert not bench.connector.get_optimization_operands()
+    assert not panel.operand_hint.isHidden()
+
+
+def test_a_cancelled_operand_dialog_changes_nothing(qapp, bench, panel, monkeypatch):
+    bench.add_two(GAP2)
+    panel.refresh()
+    _show(qapp, panel)
+    asked = []
+    monkeypatch.setattr(
+        AddOperandDialog, "exec", lambda _: asked.append(1) or QDialog.Rejected
+    )
+    before = bench.everything()
+    QTest.mouseClick(panel.table.add_operand, Qt.MouseButton.LeftButton)
+    assert asked and same_state(bench.everything(), before)
+
+
+def test_an_operand_added_from_the_table_shows_in_optimize(qapp, bench, panel):
+    bench.add_two(GAP2)
+    panel.refresh()
+    optimize = OptimizationPanel(bench.connector)
+    try:
+        bench.connector.add_optimization_operand(goal("f2", 50.0))
+        wait_for(qapp, lambda: optimize.tblOperands.rowCount() == 1, timeout=5)
+    finally:
+        optimize.close()

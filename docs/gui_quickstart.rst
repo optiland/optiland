@@ -475,14 +475,14 @@ Making configurations
     parameter** to choose the values that may differ, such as one thickness.
 *   **Set up zoom…** asks for the number of positions and the gaps that move. It
     makes those gaps differ and free in every position, and adds one focal length
-    goal if the lens has none, listed as **Back focal length** (the operand
+    operand if the lens has none, listed as **Back focal length** (the operand
     ``f2``). Set its target in each position. The whole setup is one undo step.
 
 Editing the table
 ~~~~~~~~~~~~~~~~~
 
 The table has one column per configuration and three groups of rows: parameters,
-goals and results.
+operand targets and results.
 
 *   Click a column header to open that configuration, or press **Ctrl+PgDown**
     and **Ctrl+PgUp**. Double-click a header to rename it.
@@ -491,7 +491,10 @@ goals and results.
 *   Click the marker of a value to free or fix it. Right-click a cell for its
     bounds, and a row label to copy one value to all configurations or to make
     the value the same everywhere again.
-*   Right-click a goal cell to change its weight or switch it off there.
+*   The operand targets are the operands of the **Optimization** workspace, with
+    a target per configuration. Type a target in a cell, or add an operand with
+    **Add operand…** in the title of that group. Right-click a cell to change its
+    weight or switch it off there.
 *   Copy and paste work on tab-separated cells. A paste that has one value the
     table cannot take changes nothing.
 
@@ -523,7 +526,7 @@ An optimization run covers all configurations that are included. In the
 **Move** can keep shared values as they are. Configurations are saved in the lens
 file. Exports to other formats contain the open configuration only.
 
-Not supported: a temperature or pressure per configuration, goals that compare
+Not supported: a temperature or pressure per configuration, operands that compare
 configurations, tolerancing over configurations, import or export of
 configurations from other programs, and glass variables while the lens has more
 than one configuration. A value set by a pickup or a solve cannot differ.

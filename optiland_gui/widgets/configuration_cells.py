@@ -100,7 +100,7 @@ def goal_look(goal: dict | None, own: bool) -> Look:
     if goal is None:
         return {_TEXT: _OFF, _COLOR: _muted(True)}
     target = goal.get("target")
-    source = "Set for this configuration" if own else "Same as the shared goal"
+    source = "Set for this configuration" if own else "Same as the shared operand"
     return {
         _TEXT: _goal_text(goal),
         _EXACT: "" if target is None else repr(float(target)),
@@ -117,7 +117,7 @@ def result_look(name: str, result: dict | None, stale: bool) -> Look:
     if "error" in result:
         hint = result["error"]
     elif result and value is None:
-        hint = "There is no goal in this configuration."
+        hint = "There is no operand in this configuration."
     text = _NONE if value is None else format(value, _FORMATS[name])
     return {_TEXT: text, _EXACT: text, _HINT: hint, _COLOR: _muted(stale)}
 

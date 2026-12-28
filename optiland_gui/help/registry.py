@@ -361,7 +361,7 @@ _ENTRIES: dict[str, HelpEntry] = {
     "configurations.zoom": _e(
         "Set up zoom",
         "Makes positions in which the checked gaps can differ and be optimized, "
-        "with one focal length goal to set per position.",
+        "with one focal length target to set per position.",
     ),
     "configurations.bounds": _e(
         "Bounds",
@@ -369,7 +369,7 @@ _ENTRIES: dict[str, HelpEntry] = {
     ),
     "configurations.weight": _e(
         "Weight",
-        "Multiplies the weight of the goals. Weight 2 counts four times in the "
+        "Multiplies the weight of the operands. Weight 2 counts four times in the "
         "merit, because the merit adds squares.",
     ),
     "action.surface_add": _e("Add surface", "Appends a surface after the last one."),

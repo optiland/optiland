@@ -111,7 +111,7 @@ class ConfigurationTableModel(QAbstractTableModel):
             unit = "" if found is None else found.unit
             freeable = found is not None and found.variable() is not None
             rows.append(TableRow(PARAMETER, row.place, row.key, reason, unit, freeable))
-        rows.append(TableRow(TITLE, "Goals"))
+        rows.append(TableRow(TITLE, "Operand targets", GOAL))
         operands = self._connector.optimization_service.get_operands()
         rows += [TableRow(GOAL, operand_label(o), i) for i, o in enumerate(operands)]
         rows.append(TableRow(TITLE, "Results"))

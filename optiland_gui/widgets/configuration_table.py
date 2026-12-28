@@ -8,8 +8,10 @@ from PySide6.QtCore import QEvent, QModelIndex, QObject, QRect, QRectF, Qt, Sign
 from PySide6.QtGui import QFontMetrics, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QHBoxLayout,
     QHeaderView,
     QLineEdit,
+    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -19,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from optiland_gui.theme.engine import current_theme
 
-from .configuration_cells import FREEABLE_ROLE, TITLE
+from .configuration_cells import FREEABLE_ROLE, GOAL, TITLE
 from .free_gauge import (
     GAUGE_ROLE,
     PILL_INSET,
@@ -299,10 +301,15 @@ class ConfigurationTable(QTableView):
     Signals:
         copyRequested: Copy the selected cells.
         pasteRequested: Paste into the cells from the current one on.
+        addOperandRequested: Add an operand to the optimization setup.
+
+    Attributes:
+        add_operand: The button in the title row of the operand targets.
     """
 
     copyRequested = Signal()
     pasteRequested = Signal()
+    addOperandRequested = Signal()
 
     def __init__(self, model: ConfigurationTableModel) -> None:
         super().__init__()
@@ -330,6 +337,29 @@ class ConfigurationTable(QTableView):
         self.setMinimumHeight(4 * ROW_HEIGHT)
         model.modelReset.connect(self.labels.fit)
         self.labels.fit()
+        # Connected after setModel: a reset first drops the spans and widgets.
+        model.modelReset.connect(self._place_add_operand)
+        self._place_add_operand()
+
+    def _place_add_operand(self) -> None:
+        model = self.model()
+        self.clearSpans()
+        rows = (model.row(r) for r in range(model.rowCount()))
+        found = (i for i, r in enumerate(rows) if r.kind == TITLE and r.key == GOAL)
+        row = next(found, None)
+        if row is None or not model.columnCount():
+            return
+        if model.columnCount() > 1:
+            self.setSpan(row, 0, 1, model.columnCount())
+        self.add_operand = QPushButton("Add operand…")
+        self.add_operand.setFixedHeight(ROW_HEIGHT - 2)
+        self.add_operand.clicked.connect(self.addOperandRequested)
+        holder = QWidget()
+        box = QHBoxLayout(holder)
+        box.setContentsMargins(4, 1, 4, 1)
+        box.addWidget(self.add_operand)
+        box.addStretch(1)
+        self.setIndexWidget(model.index(row, 0), holder)
 
     def keyPressEvent(self, event: Any) -> None:
         """Copy and paste cells with the usual keys."""
