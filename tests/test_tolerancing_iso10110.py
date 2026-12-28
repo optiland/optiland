@@ -297,7 +297,6 @@ def test_reverse_common_wavelength(set_test_backend):
 
 def test_sensitivity_analysis_runs(triplet):
     optic, _, tolerancing = triplet
-    # sensitivity analysis is limited to 6 perturbations
     drawing = DrawingSpec(optic)
     drawing.set_surface(3, r_tolerance=0.05, sag_tolerance=2.0, irregularity=0.5)
     drawing.set_surface(4, centration=2.0)

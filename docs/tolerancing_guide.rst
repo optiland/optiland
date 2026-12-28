@@ -350,9 +350,8 @@ reference for the summaries:
   every tolerance, sorted with the largest on top.
 - ``view()`` plots each operand against each perturbation value.
 
-A sensitivity analysis takes at most six operands and six perturbations or
-tolerances, a limit of its plot grid. For a full tolerance set, split it over
-several runs, or use inverse sensitivity or Monte Carlo, which have no limit.
+``view()`` draws one subplot per operand and tolerance, so it grows large for a
+full tolerance set; ``rss_estimate()`` and ``view_tornado()`` summarize it.
 
 Inverse sensitivity
 ~~~~~~~~~~~~~~~~~~~
@@ -376,7 +375,9 @@ alone and compensated, and the search finds the largest deviation that keeps
 every listed operand within its change (bracketing from the current limit,
 then Brent's method). A side that still meets the budget at ``max_factor``
 (default 100) times the current limit is reported as ``capped``. Only
-tolerances are searched; perturbations stay at nominal.
+tolerances are searched; perturbations stay at nominal. A side is limited by
+``"ray failure"`` when larger deviations cannot be evaluated before any operand
+exceeds its change.
 
 Monte Carlo
 ~~~~~~~~~~~
@@ -408,6 +409,16 @@ each drawn from its distribution, compensates and evaluates, for
   serial run with the same seed. It needs the NumPy backend and tolerances
   only (no ``add_perturbation``), and on Windows and macOS the call must sit
   under ``if __name__ == "__main__":``, as for any Python multiprocessing.
+
+Trials with failed rays
+~~~~~~~~~~~~~~~~~~~~~~~
+
+A large perturbation can make rays fail. In a sensitivity or Monte Carlo run, a
+trial whose compensation or evaluation raises a ``ValueError`` gets NaN for
+every operand, and the run continues. One ``UserWarning`` reports how many
+trials have non-finite operand values. A failing nominal evaluation of a
+sensitivity analysis, or a Monte Carlo run in which every trial raises, still
+raises. Inverse sensitivity counts a failed trial as over the limit.
 
 Progress and cancellation
 ~~~~~~~~~~~~~~~~~~~~~~~~~
