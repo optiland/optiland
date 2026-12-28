@@ -118,9 +118,10 @@ Things worth knowing:
   raises ``ConfigurationError`` listing the valid names, instead of being
   silently ignored.
 * The result is a SciPy ``OptimizeResult`` with extra fields: ``stop_reason``,
-  ``n_evals``, ``history`` (with a ``HistoryObserver``), ``method``, and for
-  ``"dls"`` also ``multipliers``, ``active_set``, ``max_constraint_violation``
-  and ``constraint_report``. ``result.fun`` is the final merit.
+  ``n_evals``, ``n_failed``, ``history`` (with a ``HistoryObserver``),
+  ``method``, and for ``"dls"`` also ``multipliers``, ``active_set``,
+  ``max_constraint_violation`` and ``constraint_report``. ``result.fun`` is the
+  final merit.
 
 Options of ``"dls"``:
 
@@ -298,6 +299,9 @@ treats this the same way everywhere:
   They are raised, and the run stops.
 * **A run whose final lens could not be evaluated is no success.** The result
   has ``success=False``, and ``message`` gives this reason.
+* ``result.n_failed`` says how many evaluations failed. A few are normal in a
+  good run. Many can mean that the bounds are too wide, or that the start is
+  close to a limit.
 
 If a run keeps rejecting steps and ends with ``success=False``: loosen
 variable bounds that allow impossible geometry, check the starting design with

@@ -54,6 +54,7 @@ class OptimizerGeneric(BaseOptimizer):
     def __init__(self, problem: OptimizationProblem):
         super().__init__(problem)
         self._x = []
+        self._n_failed = 0
 
         assert not any(isinstance(var.value, str) for var in self.problem.variables), (
             "Glass material(s) have been declared as variable(s). "
@@ -89,7 +90,8 @@ class OptimizerGeneric(BaseOptimizer):
 
         Returns:
             result (OptimizeResult): The optimization result. ``success`` is
-                False if the merit of the final lens is NaN.
+                False if the merit of the final lens is NaN. ``n_failed`` is
+                the number of failed evaluations SciPy asked for.
 
         """
         reject_hard_constraints(self.problem, type(self).__name__)
@@ -116,6 +118,7 @@ class OptimizerGeneric(BaseOptimizer):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", category=RuntimeWarning)
+            self._n_failed = 0
             result = optimize.minimize(
                 self._fun,
                 x0,
@@ -125,6 +128,7 @@ class OptimizerGeneric(BaseOptimizer):
                 tol=tol,
                 callback=_wrapped_callback,
             )
+            result.n_failed = self._n_failed
 
         # The last function evaluation is not necessarily the lowest.
         # Update all lens variables to their optimized values
@@ -181,8 +185,10 @@ class OptimizerGeneric(BaseOptimizer):
         try:
             rss = self.problem.sum_squared()
             if be.isnan(rss):
+                self._n_failed += 1
                 return _FAILED_EVALUATION_MERIT
             # --- Convert result back to float for SciPy ---
             return be.to_numpy(rss).item()
         except ValueError:
+            self._n_failed += 1
             return _FAILED_EVALUATION_MERIT

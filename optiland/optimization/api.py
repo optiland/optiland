@@ -104,10 +104,10 @@ def minimize(
         ``OptimizeResult`` with ``x`` (scaled variables), ``fun`` (final
         merit), ``success`` (False if the merit of the final lens is not
         finite), ``message``, ``nfev``, ``nit``, plus
-        ``stop_reason``, ``n_evals``, ``history`` (None without a
-        ``HistoryObserver``) and ``method`` (the resolved method). ``"dls"``
-        also reports ``multipliers``, ``active_set``,
-        ``max_constraint_violation`` and ``constraint_report``.
+        ``stop_reason``, ``n_evals``, ``n_failed`` (how many of them failed),
+        ``history`` (None without a ``HistoryObserver``) and ``method`` (the
+        resolved method). ``"dls"`` also reports ``multipliers``,
+        ``active_set``, ``max_constraint_violation`` and ``constraint_report``.
 
     Raises:
         ConfigurationError: For an unknown method or option, a problem

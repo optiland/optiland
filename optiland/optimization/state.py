@@ -58,6 +58,7 @@ class OptimizationResult(OptimizeResult):
     Attributes:
         stop_reason: Human-readable reason the run ended. Equals ``message``.
         n_evals: Residual/merit evaluations, Jacobian columns included.
+        n_failed: Those with a row that is not finite, or an exception.
         history: Per-step records of the attached ``HistoryObserver``, or None.
         multipliers: Native DLS only. Multiplier of each hard row, and of each
             active bound, by label; ``d(sum r^2)/dx + A^T mu = 0`` at a solution,
