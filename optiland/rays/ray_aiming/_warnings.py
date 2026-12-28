@@ -77,11 +77,12 @@ def optimization_run(function: F) -> F:
     """
 
     @functools.wraps(function)
-    def wrapper(first: Any, *args: Any, **kwargs: Any) -> Any:
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
         nested = _SILENT.get()
         with silence_aiming_warnings():
-            result = function(first, *args, **kwargs)
+            result = function(*args, **kwargs)
         if not nested:
+            first = args[0] if args else kwargs.get("problem")
             problem = getattr(first, "problem", first)
             # A variable of a user need not refer to a lens.
             variables = getattr(problem, "variables", ())

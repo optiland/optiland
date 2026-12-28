@@ -10,7 +10,7 @@ import pytest
 import optiland.backend as be
 from optiland.analysis import SpotDiagram
 from optiland.mtf import FFTMTF
-from optiland.optimization import OptimizationProblem, OptimizerGeneric
+from optiland.optimization import OptimizationProblem, OptimizerGeneric, minimize
 from optiland.psf import FFTPSF
 from optiland.rays.ray_aiming import RayAimingWarning, _check, _warnings
 from optiland.rays.ray_aiming._check import (
@@ -153,6 +153,13 @@ def test_optimization_is_silent():
 
     assert _aiming_warnings(run) == []
     assert len(_aiming_warnings(lambda: SpotDiagram(lens))) == 1
+
+
+def test_minimize_accepts_the_problem_by_keyword():
+    lens, problem = CookeTriplet(), OptimizationProblem()
+    problem.add_operand("f2", 50.0, weight=1, input_data={"optic": lens})
+    problem.add_variable(lens, "radius", surface_number=1)
+    assert minimize(problem=problem) is not None
 
 
 def test_lenses_are_checked_for_lost_rays_after_a_run(monkeypatch):
