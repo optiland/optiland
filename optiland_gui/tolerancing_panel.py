@@ -659,6 +659,15 @@ class TolerancingPanel(QWidget):
                     f"{label}: {' and '.join(capped)} side capped at the search "
                     "limit (the budget was not reached)"
                 )
+            failed = [
+                side
+                for side in ("minus", "plus")
+                if limits.get(f"limiting_{side}") == "ray failure"
+            ]
+            if failed:
+                notes.append(
+                    f"{label}: {' and '.join(failed)} side limited by ray failure"
+                )
             rows.append(
                 replace(
                     row,

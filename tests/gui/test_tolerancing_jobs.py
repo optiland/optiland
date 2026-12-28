@@ -187,6 +187,18 @@ def test_inverse_returns_limits_per_row():
     assert any(m["stage"] == "Searching limits" for m in recorder.messages)
 
 
+def test_inverse_reports_ray_failure(monkeypatch):
+    monkeypatch.setattr(
+        tolerancing_jobs.InverseSensitivity,
+        "_search",
+        lambda *args: (0.5, "ray failure", False),
+    )
+    result, _ = run(tolerancing_jobs.inverse, {"setup": setup().to_dict()})
+    limit = result["limits"]["t1"]
+    assert limit["plus"] == 0.5
+    assert limit["limiting_plus"] == "ray failure"
+
+
 def test_expand_table_places_values_in_core_units():
     table = {
         "name": "Test",

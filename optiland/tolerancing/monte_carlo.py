@@ -22,6 +22,10 @@ import pandas as pd
 
 import optiland.backend as be
 from optiland.rays.ray_aiming._warnings import silent_aiming
+from optiland.tolerancing._failed_trials import (
+    compensate_and_evaluate,
+    warn_failed_trials,
+)
 from optiland.tolerancing._plotting import plot_correlation_heatmap, plot_distributions
 from optiland.tolerancing.tolerance import Tolerance
 
@@ -123,8 +127,13 @@ class MonteCarlo:
         The final results are converted to a pandas DataFrame and stored in
             the `_results` attribute.
 
+        A trial whose compensation or evaluation raises a ``ValueError``
+        (which includes ``LinAlgError``) gets NaN for every operand and no
+        compensator values, and the run continues. If every trial raises, the
+        first exception propagates.
+
         Registered perturbations and compensators are reset to their nominal
-        values on exit, including when a trial raises an exception or is
+        values on exit, including when a run raises an exception or is
         interrupted. Results retain the trial values. If a run fails before
         publishing its DataFrame, results from the last completed run remain
         available and the exception propagates. Samplers are not rewound.
@@ -132,31 +141,38 @@ class MonteCarlo:
         Raises:
             ValueError: If ``workers`` is less than 1, or if ``workers`` is
                 more than 1 with the PyTorch backend or with perturbations
-                added by ``add_perturbation``.
+                added by ``add_perturbation``. Also if every trial raises it.
+
+        Warns:
+            UserWarning: Once, if any trial has a non-finite operand value.
 
         """
         if workers < 1:
             raise ValueError(f"workers must be at least 1, got {workers}.")
         if workers > 1:
             self._check_parallel()
-            self._results = pd.DataFrame(
-                self._run_parallel(num_iterations, seed, workers, callback)
+            results, raised, first_error = self._run_parallel(
+                num_iterations, seed, workers, callback
             )
-            return
-
-        if seed is None:
-            generators = [None] * num_iterations
         else:
-            children = np.random.SeedSequence(seed).spawn(num_iterations)
-            generators = [np.random.default_rng(child) for child in children]
+            if seed is None:
+                generators = [None] * num_iterations
+            else:
+                children = np.random.SeedSequence(seed).spawn(num_iterations)
+                generators = [np.random.default_rng(child) for child in children]
 
-        try:
-            results = _run_trials(
-                self.tolerancing, self.operand_names, generators, callback
-            )
-            self._results = pd.DataFrame(results)
-        finally:
-            self.tolerancing.reset()
+            try:
+                results, raised, first_error = _run_trials(
+                    self.tolerancing, self.operand_names, generators, callback
+                )
+            finally:
+                self.tolerancing.reset()
+
+        # a misconfigured run must not look like ray failure
+        if first_error is not None and raised == len(results):
+            raise first_error
+        self._results = pd.DataFrame(results)
+        warn_failed_trials(results, self.operand_names, first_error)
 
     def _check_parallel(self) -> None:
         """Raise if the trials cannot run in several processes."""
@@ -175,20 +191,23 @@ class MonteCarlo:
         seed: int | None,
         workers: int,
         callback: Callable[[int, int, dict], None] | None,
-    ) -> list[dict]:
+    ) -> tuple[list[dict], int, ValueError | None]:
         """Run the trials in ``workers`` processes, in contiguous chunks.
 
         The chunks are small (about eight per worker), so that progress is
         reported often and a cancelled run stops soon.
 
         Returns:
-            One result row per trial, in trial order.
+            One result row per trial, in trial order, the number of trials
+            that raised and the exception of the first of them (or None).
         """
         seeds = np.random.SeedSequence(seed).spawn(num_iterations)
         size = max(1, math.ceil(num_iterations / (workers * 8)))
         starts = range(0, num_iterations, size)
         payload = pickle.dumps(self.tolerancing)
         results: list[dict] = [{}] * num_iterations
+        raised = 0
+        errors: dict[int, ValueError] = {}  # first error of each chunk, by start
         executor = ProcessPoolExecutor(max_workers=min(workers, len(starts)))
         try:
             futures = {
@@ -196,7 +215,11 @@ class MonteCarlo:
                 for s in starts
             }
             for future in as_completed(futures):
-                for index, row in enumerate(future.result(), futures[future]):
+                rows, chunk_raised, error = future.result()
+                raised += chunk_raised
+                if error is not None:
+                    errors[futures[future]] = error
+                for index, row in enumerate(rows, futures[future]):
                     results[index] = row
                     if callback is not None:
                         callback(index, num_iterations, dict(row))
@@ -205,7 +228,7 @@ class MonteCarlo:
             executor.shutdown(wait=False, cancel_futures=True)
             raise
         executor.shutdown()
-        return results
+        return results, raised, errors[min(errors)] if errors else None
 
     def get_results(self) -> pd.DataFrame:
         """Return the Monte Carlo analysis results.
@@ -365,7 +388,9 @@ class MonteCarlo:
             raise ValueError("No perturbations found in the tolerancing system.")
 
 
-def _run_chunk(payload: bytes, seeds: list[np.random.SeedSequence]) -> list[dict]:
+def _run_chunk(
+    payload: bytes, seeds: list[np.random.SeedSequence]
+) -> tuple[list[dict], int, ValueError | None]:
     """Run trials on an unpickled copy of a tolerancing system.
 
     Args:
@@ -373,7 +398,7 @@ def _run_chunk(payload: bytes, seeds: list[np.random.SeedSequence]) -> list[dict
         seeds: One seed sequence per trial.
 
     Returns:
-        One result row per trial.
+        The return value of ``_run_trials``.
     """
     tolerancing = pickle.loads(payload)
     names = [f"{i}: {operand}" for i, operand in enumerate(tolerancing.operands)]
@@ -389,7 +414,7 @@ def _run_trials(
     operand_names: list[str],
     generators: list[np.random.Generator | None],
     callback: Callable[[int, int, dict], None] | None = None,
-) -> list[dict]:
+) -> tuple[list[dict], int, ValueError | None]:
     """Run one trial per generator and return one result row per trial.
 
     Args:
@@ -400,9 +425,12 @@ def _run_trials(
         callback: Called as ``callback(index, total, row)`` after each trial.
 
     Returns:
-        The result rows.
+        The result rows, the number of trials that raised a ``ValueError`` and
+        the first of these exceptions (or None).
     """
     results = []
+    raised = 0
+    first_error = None
     for rng in generators:
         # reset the tolerancing system
         tolerancing.reset()
@@ -414,11 +442,11 @@ def _run_trials(
             else:
                 perturbation.apply()
 
-        # apply compensators
-        compensator_result = tolerancing.apply_compensators()
-
-        # evaluate operands
-        operand_values = tolerancing.evaluate()
+        # apply compensators and evaluate operands
+        compensator_result, operand_values, error = compensate_and_evaluate(tolerancing)
+        if error is not None:
+            raised += 1
+            first_error = first_error or error
 
         # save results - perturbation type & value
         result = {p.label: float(p.value) for p in tolerancing.perturbations}
@@ -432,4 +460,4 @@ def _run_trials(
         results.append(result)
         if callback is not None:
             callback(len(results) - 1, len(generators), dict(result))
-    return results
+    return results, raised, first_error
