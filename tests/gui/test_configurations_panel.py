@@ -179,6 +179,9 @@ def _open_name(qapp, panel, column):
     x = names.sectionViewportPosition(column) + names.sectionSize(column) // 2
     place = QPoint(x, names.height() // 2)
     QTest.mouseDClick(names.viewport(), Qt.MouseButton.LeftButton, pos=place)
+    # QTest keeps the button down after a double click, process-wide, and later
+    # tests would then see every pointer move as a drag.
+    QTest.mouseRelease(names.viewport(), Qt.MouseButton.LeftButton, pos=place)
     qapp.processEvents()
     editor = QApplication.focusWidget()
     assert isinstance(editor, QLineEdit)

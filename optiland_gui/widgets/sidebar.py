@@ -26,16 +26,26 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.fonts import load_fonts, make_app_font
 from optiland_gui.theme.icons import icon
+from optiland_gui.theme.tokens import DEFAULT_DENSITY, SIZING
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QHideEvent
+    from PySide6.QtGui import QFont, QHideEvent
 
 #: The rail has one fixed width.
 RAIL_WIDTH = 86
 SIDEBAR_MIN_WIDTH = RAIL_WIDTH
 SIDEBAR_MAX_WIDTH = RAIL_WIDTH
 ICON_PX = 20
+
+
+def _label_font() -> QFont:
+    """The bundled UI font at the size the stylesheet gives rail labels."""
+    load_fonts()
+    font = make_app_font()
+    font.setPixelSize(int(SIZING[DEFAULT_DENSITY]["font-size-sm"].removesuffix("px")))
+    return font
 
 
 class SidebarButton(QToolButton):
@@ -167,6 +177,9 @@ class SidebarWidget(QWidget):
         self._last_checked_button: QToolButton | None = None
         self.setObjectName("SidebarWidget")
         self.setFixedWidth(RAIL_WIDTH)
+        # The labels must fit the fixed width even before the stylesheet is
+        # applied, when an inherited system or fallback font could be wider.
+        self.setFont(_label_font())
 
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(True)
