@@ -132,7 +132,7 @@ Constrain a system
    * - make a system telecentric?
      - :doc:`gallery/specialized_lenses/telecentric_lens`
    * - fix rays that miss the stop in a wide-angle system?
-     - :doc:`gallery/miscellaneous/ray_aiming`
+     - :doc:`ray_aiming`, :doc:`gallery/miscellaneous/ray_aiming`
    * - tie one surface parameter to another (pickups and solves)?
      - :doc:`gallery/optimization/pickups`
 

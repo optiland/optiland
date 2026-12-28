@@ -211,17 +211,26 @@ For a practical example of ray tracing, see :doc:`Tutorial 2a </examples/Tutoria
 
 Ray Aiming
 ----------
-Ray aiming finds the launch coordinates that make the rays fill the stop surface, even in systems with significant pupil aberrations.
+Ray aiming finds the launch coordinates that make the rays fill the stop surface, even in systems with significant pupil aberrations. For users, see :doc:`/ray_aiming`.
 
 Each strategy is a subclass of :class:`~optiland.rays.ray_aiming.base.BaseRayAimer`, registered by name.
 
 Available Strategies
 ^^^^^^^^^^^^^^^^^^^^
 
-- **Paraxial**: Standard aiming using paraxial entrance pupil approximation. Fast but less accurate for wide-angle/aberrated systems.
-- **Iterative**: Uses a Newton-Raphson-like iterative solver to refine ray launch coordinates until they hit the physical stop.
-- **Robust**: Solves a few exact rays per field, starting with the chief ray, and fits a polynomial **pupil map** to them. Each ray starts from the map of its field and is corrected until its own trace hits the target. All fields and wavelengths of a call are solved together. It is the most reliable choice for highly stressed and wide-angle systems, and the maps are kept, so later calls are faster. With ``tol=1e-6``, the default, a ray also has to hit its target within 1e-7 of the stop radius. Any other ``tol`` is a distance in mm. Rays that cannot be aimed (for example, vignetted rays) come back as NaN instead of stopping the trace; ``optic.ray_tracer.ray_generator.aimer.last_report`` gives the counts.
-- **Cached**: A wrapper that caches intermediate results from any other strategy. Retained for backward compatibility (explicit ``cache=True``), but not needed for the ``robust`` aimer, which always keeps its own pupil maps.
+- **Paraxial** (default): Aims at the paraxial entrance pupil. No solve, but it can miss the stop in wide-angle and aberrated systems.
+- **Robust**: The recommended real aiming mode. See below.
+- **Iterative** (legacy): Newton iteration on the launch coordinates until each ray hits its point on the stop. It keeps its exact behaviour for existing scripts.
+- **Cached**: A wrapper that keeps the results of another strategy. It is built by an explicit ``cache=True``, which ``robust`` does not need.
+
+How robust aiming works
+^^^^^^^^^^^^^^^^^^^^^^^
+
+1. A few exact rays per field, starting with the chief ray, are solved together for all fields and wavelengths of the call.
+2. A polynomial **pupil map** from pupil coordinates to launch coordinates is fitted to them.
+3. Each requested ray starts from the map of its field and is corrected until its own trace hits the target. Rays that the map does not lead to are solved from solved neighbours.
+
+The maps are kept for later calls as starting values only, so a later call may skip the calibration, and its results may differ from a first call in the last bits. A map is reused only while everything up to the stop is unchanged. With ``tol=1e-6``, the default, a ray also has to hit its target within 1e-7 of the stop radius. Any other ``tol`` is a distance in mm. A ray that cannot be aimed comes back as NaN; ``optic.ray_tracer.ray_generator.aimer.last_report`` gives the counts.
 
 Configuration
 ^^^^^^^^^^^^^
@@ -229,8 +238,7 @@ Ray aiming is configured via the ray tracer on the `Optic` instance:
 
 .. code-block:: python
 
-    # Enable robust ray aiming
-    optic.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-6)
+    optic.ray_tracer.set_aiming("robust")
 
 Custom Aimers
 ^^^^^^^^^^^^^
