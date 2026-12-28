@@ -16,6 +16,7 @@ from optiland.coordinate_system import transform
 from optiland.utils import resolve_fields
 
 from ..base import BaseAnalysis, _to_list
+from ._lost_rays import RayLossLog
 from .plotting import (
     calculate_axis_limits,
     finalize_plot,
@@ -67,6 +68,7 @@ class SpotDiagram(BaseAnalysis):
         coordinates: The coordinate system ('global' or 'local') for data and
             plotting.
         reference: The reference point type used for centering spots.
+        lost_rays: Number of rays that failed to trace, ordered like ``data``.
     """
 
     def __init__(
@@ -112,14 +114,25 @@ class SpotDiagram(BaseAnalysis):
         self.num_rings = num_rings
         self.distribution: DistributionType = distribution
         self._reference_strategy = create_reference_strategy(reference)
+        self._ray_log = RayLossLog()
 
         super().__init__(optic, wavelengths)
+        self._warn_lost_rays()
         primary_wl_value = self.optic.primary_wavelength
         wl_values = [wp.value for wp in self.wavelengths]
         if primary_wl_value in wl_values:
             self._analysis_ref_wavelength_index = wl_values.index(primary_wl_value)
         else:
             self._analysis_ref_wavelength_index = 0
+
+    @property
+    def lost_rays(self) -> list[list[int]]:
+        """Number of rays that failed to trace, ordered [field][wavelength].
+
+        A ray fails by total internal reflection or by missing a surface. It is
+        left out of ``data``. Rays blocked by an aperture are not counted.
+        """
+        return self._ray_log.lost_per_trace(len(self.wavelengths))
 
     def view(
         self,
@@ -367,6 +380,8 @@ class SpotDiagram(BaseAnalysis):
         return [
             [
                 be.max(be.sqrt(wave_data.x**2 + wave_data.y**2))
+                if be.size(wave_data.x)
+                else be.array(float("nan"))
                 for wave_data in field_data
             ]
             for field_data in centered_data
@@ -528,8 +543,8 @@ class SpotDiagram(BaseAnalysis):
             surf_group.intensity[-1, :],
         )
 
-        # Ignore rays with zero intensity
-        mask = i_g > 0
+        # Ignore rays with zero intensity and rays that failed to trace
+        mask = (i_g > 0) & self._ray_log.traced_rays(x_g, y_g, z_g, i_g)
         # The intensity at the first surface is the launch intensity, i.e. the
         # apodization alone, before any coating or absorption loss
         weight = None
@@ -545,6 +560,11 @@ class SpotDiagram(BaseAnalysis):
             x_plot, y_plot = x_g, y_g
 
         return SpotData(x=x_plot, y=y_plot, intensity=i_g, weight=weight)
+
+    def _warn_lost_rays(self) -> None:
+        """Warns once if any ray failed to trace."""
+        coords = [fp.coord for fp in self.fields]
+        self._ray_log.warn(type(self).__name__, coords, len(self.wavelengths))
 
     def _prepare_airy_disk_data(self) -> dict:
         """Prepares all necessary data for plotting the Airy disk.
