@@ -12,7 +12,8 @@ from __future__ import annotations
 import abc
 import math
 import warnings
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
@@ -27,6 +28,8 @@ from optiland.rays.ray_aiming._stop_trace import trace_to_stop
 from optiland.rays.ray_aiming.pupil_map import to_float
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from optiland.optic import Optic
 
 # Rays from the pupil center to the marginal ray that show how far the pupil is
@@ -42,6 +45,22 @@ _WARNED: WeakKeyDictionary[Optic, tuple[str, float]] = WeakKeyDictionary()
 # was last found regular. A change of the lens before the stop moves these rays, so
 # the same numbers mean the same fan, and it is not traced again.
 _REGULAR: WeakKeyDictionary[Optic, tuple[float, ...]] = WeakKeyDictionary()
+
+# Set while a caller only reads the stop radius and must not warn about it.
+_QUIET: ContextVar[bool] = ContextVar("optiland_quiet_stop_radius", default=False)
+
+
+@contextmanager
+def quiet_stop_radius() -> Iterator[None]:
+    """Compute stop radii without warnings.
+
+    A lens warned about in this scope still gets its warning outside it.
+    """
+    token = _QUIET.set(True)
+    try:
+        yield
+    finally:
+        _QUIET.reset(token)
 
 
 def _scalar(value: Any) -> Any:
@@ -148,11 +167,12 @@ class RealReferenceStrategy(StopSizeStrategy):
         try:
             return self._trace_real_marginal_ray()
         except Exception as e:
-            warnings.warn(
-                f"RealReferenceStrategy failed: {e}. "
-                "Falling back to ParaxialReferenceStrategy.",
-                stacklevel=2,
-            )
+            if not _QUIET.get():
+                warnings.warn(
+                    f"RealReferenceStrategy failed: {e}. "
+                    "Falling back to ParaxialReferenceStrategy.",
+                    stacklevel=2,
+                )
             fallback = ParaxialReferenceStrategy(self.optic)
             return fallback.calculate_stop_radius()
 
@@ -534,7 +554,7 @@ class _RegularReferenceStrategy(RealReferenceStrategy):
         """
         aperture = self.optic.aperture
         setting = (aperture.ap_type, to_float(aperture.value))
-        if _WARNED.get(self.optic) == setting:
+        if _QUIET.get() or _WARNED.get(self.optic) == setting:
             return
         _WARNED[self.optic] = setting
         problem = (
