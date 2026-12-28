@@ -111,6 +111,13 @@ Export
 saved file reloads to the same glasses. A ``Material`` created without a reference exports the glass catalog
 it resolved to.
 
+Any other material is written as a model glass, ``GLAS ___BLANK 1 0 nd Vd
+dPgF``. ``AbbeMaterial`` and ``ModelMaterial`` are written with the nd, Vd and
+dPgF they were built from, and other materials with their d-line nd and Vd (0
+without dispersion) and dPgF = 0. The line has no field for a
+``ModelMaterial``'s infrared anchor (``P_ref``, ``lambda_ref``), and the
+importer does not use dPgF yet.
+
 A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.
