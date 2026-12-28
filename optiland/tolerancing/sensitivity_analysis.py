@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from optiland.rays.ray_aiming._warnings import silent_aiming
 from optiland.tolerancing._plotting import plot_sensitivity_grid
 from optiland.tolerancing.perturbation import BaseSampler, RangeSampler
 from optiland.tolerancing.tolerance import Tolerance
@@ -59,6 +60,7 @@ class SensitivityAnalysis:
         self._row_owner: list[int] = []
         self._validate()
 
+    @silent_aiming
     def run(
         self,
         *,

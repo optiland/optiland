@@ -10,16 +10,26 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import logging
+import warnings
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 import optiland.backend as be
+from optiland import _epoch
 from optiland.backend._torch import loaded_torch
 from optiland.paraxial_path import shared_path_scope
 from optiland.rays.ray_aiming._aiming_call import AimingStop
 from optiland.rays.ray_aiming._stop_solver import StopSolver
-from optiland.rays.ray_aiming.initialization import quiet_stop_radius
+from optiland.rays.ray_aiming._warnings import (
+    RayAimingWarning,
+    aiming_mode,
+    aiming_warnings_silenced,
+    field_text,
+    is_new_state,
+)
+from optiland.rays.ray_aiming.initialization import _quiet_stop_radius
 from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
 
 if TYPE_CHECKING:
@@ -33,6 +43,9 @@ PARAXIAL_MISS_LIMIT = 0.2
 # The chief ray and four edge rays, in normalized pupil coordinates.
 _PX = (0.0, 1.0, -1.0, 0.0, 0.0)
 _PY = (0.0, 0.0, 0.0, 1.0, -1.0)
+
+# The state of each lens at its last check.
+_CHECKED: WeakKeyDictionary[Optic, str] = WeakKeyDictionary()
 
 
 @dataclass(frozen=True)
@@ -76,12 +89,45 @@ def check_paraxial_aiming(optic: Optic) -> ParaxialCheck | None:
         on_torch = be.get_backend() == "torch"
         with (
             loaded_torch().no_grad() if on_torch else nullcontext(),
-            quiet_stop_radius(),
+            _quiet_stop_radius(),
         ):
             return _check(optic)
     except Exception:
         logger.debug("The paraxial aiming check failed", exc_info=True)
         return None
+
+
+def warn_if_paraxial_aiming_fails(optic: Optic) -> None:
+    """Warn if a lens aimed paraxially does not fill its stop as asked.
+
+    Silent for the real aiming modes, inside an evaluation epoch, an
+    optimization or a tolerancing run, and if the lens was checked before in
+    its present state.
+
+    Args:
+        optic: The optical system.
+    """
+    if aiming_warnings_silenced() or _epoch.current() is not None:
+        return
+    if aiming_mode(optic) != "paraxial" or not is_new_state(_CHECKED, optic):
+        return
+
+    check = check_paraxial_aiming(optic)
+    if check is None or check.is_good:
+        return
+
+    where = field_text(*check.field)
+    if PARAXIAL_MISS_LIMIT < check.miss < float("inf"):
+        problem = f"misses the stop by {check.miss:.0%} of its radius at field {where}"
+    else:
+        rays = "1 check ray" if check.lost == 1 else f"{check.lost} check rays"
+        problem = f"loses {rays} before the stop, worst at field {where}"
+    warnings.warn(
+        f"Paraxial ray aiming {problem}. Results for this lens may be wrong. "
+        'Turn on real ray aiming: optic.ray_tracer.set_aiming("robust").',
+        RayAimingWarning,
+        stacklevel=3,
+    )
 
 
 def _check(optic: Optic) -> ParaxialCheck:

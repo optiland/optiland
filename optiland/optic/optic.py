@@ -38,6 +38,7 @@ from optiland.optic.optic_updater import OpticUpdater
 from optiland.paraxial import Paraxial
 from optiland.pickup import PickupManager
 from optiland.rays import PolarizationState
+from optiland.rays.ray_aiming._check import warn_if_paraxial_aiming_fails
 from optiland.raytrace.real_ray_tracer import RealRayTracer
 from optiland.solves import SolveManager
 from optiland.surfaces import ObjectSurface, SurfaceGroup
@@ -735,6 +736,7 @@ class Optic:
         """
         from optiland.visualization import OpticViewer
 
+        warn_if_paraxial_aiming_fails(self)
         viewer = OpticViewer(self)
         fig, ax, _ = viewer.view(
             fields,

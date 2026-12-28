@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
+from optiland.rays.ray_aiming._warnings import silent_aiming
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
@@ -109,6 +110,7 @@ class InverseSensitivity:
         self._results = pd.DataFrame()
         self._validate()
 
+    @silent_aiming
     def run(
         self,
         *,

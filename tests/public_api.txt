@@ -3403,6 +3403,7 @@ optiland.rays.polarized_rays.PolarizedRays.update_intensity: (self, state)
 optiland.rays.ray_aiming.BaseRayAimer: class(ABC)
 optiland.rays.ray_aiming.IterativeRayAimer: class(BaseRayAimer)
 optiland.rays.ray_aiming.ParaxialRayAimer: class(BaseRayAimer)
+optiland.rays.ray_aiming.RayAimingWarning: class(UserWarning)
 optiland.rays.ray_aiming.RobustRayAimer: class(BaseRayAimer)
 optiland.rays.ray_aiming.base.BaseRayAimer: class(ABC)
 optiland.rays.ray_aiming.base.BaseRayAimer.__init__: (self, optic, **kwargs)
@@ -3463,7 +3464,7 @@ optiland.rays.ray_aiming.pupil_map.to_float: (x)
 optiland.rays.ray_aiming.register_aimer: (name)
 optiland.rays.ray_aiming.registry.create_ray_aimer: (name, optic, **kwargs)
 optiland.rays.ray_aiming.registry.register_aimer: (name)
-optiland.rays.ray_aiming.robust.RobustFieldReport: class() dataclass(frozen=True) [Hx, Hy, wavelength, final_polish, chief_seed_strategy, used_cached_map, edge_probe_fallbacks, calibration_used, fallback_used]
+optiland.rays.ray_aiming.robust.RobustFieldReport: class() dataclass(frozen=True) [Hx, Hy, wavelength, final_polish, chief_seed_strategy, used_cached_map, edge_probe_fallbacks, calibration_used, fallback_used, num_unreachable, num_not_converged, num_refolded, map_order]
 optiland.rays.ray_aiming.robust.RobustFieldReport.Hx: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.Hy: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.calibration_used: field
@@ -3471,19 +3472,27 @@ optiland.rays.ray_aiming.robust.RobustFieldReport.chief_seed_strategy: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.edge_probe_fallbacks: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.fallback_used: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.final_polish: field
+optiland.rays.ray_aiming.robust.RobustFieldReport.map_order: field = 0
+optiland.rays.ray_aiming.robust.RobustFieldReport.num_not_converged: field = 0
+optiland.rays.ray_aiming.robust.RobustFieldReport.num_refolded: field = 0
+optiland.rays.ray_aiming.robust.RobustFieldReport.num_unreachable: field = 0
 optiland.rays.ray_aiming.robust.RobustFieldReport.used_cached_map: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.wavelength: field
 optiland.rays.ray_aiming.robust.RobustRayAimer: class(BaseRayAimer)
 optiland.rays.ray_aiming.robust.RobustRayAimer.__init__: (self, optic, max_iter=20, tol=1e-08, scale_fields=True, **kwargs)
 optiland.rays.ray_aiming.robust.RobustRayAimer.aim_rays: (self, fields, wavelengths, pupil_coords, initial_guess=None)
-optiland.rays.ray_aiming.robust.RobustSolveReport: class() dataclass(frozen=True) [field_reports, num_rays, num_converged, converged, seed_residual, final_residual, final_polish_iterations, fallback_used]
+optiland.rays.ray_aiming.robust.RobustSolveReport: class() dataclass(frozen=True) [field_reports, num_rays, num_converged, converged, seed_residual, final_residual, final_polish_iterations, fallback_used, num_unreachable, num_not_converged, num_refolded, map_order]
 optiland.rays.ray_aiming.robust.RobustSolveReport.converged: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.fallback_used: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.field_reports: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.final_polish_iterations: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.final_residual: field
+optiland.rays.ray_aiming.robust.RobustSolveReport.map_order: field = 0
 optiland.rays.ray_aiming.robust.RobustSolveReport.num_converged: field
+optiland.rays.ray_aiming.robust.RobustSolveReport.num_not_converged: field = 0
 optiland.rays.ray_aiming.robust.RobustSolveReport.num_rays: field
+optiland.rays.ray_aiming.robust.RobustSolveReport.num_refolded: field = 0
+optiland.rays.ray_aiming.robust.RobustSolveReport.num_unreachable: field = 0
 optiland.rays.ray_aiming.robust.RobustSolveReport.seed_residual: field
 optiland.rays.ray_generator.RayGenerator: class()
 optiland.rays.ray_generator.RayGenerator.__init__: (self, optic)

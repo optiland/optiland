@@ -25,6 +25,10 @@ from optiland.backend._torch import loaded_torch
 from optiland.geometries._derivatives import derivative_requested
 from optiland.rays import RealRays
 from optiland.rays.ray_aiming._stop_trace import trace_to_stop
+from optiland.rays.ray_aiming._warnings import (
+    RayAimingWarning,
+    aiming_warnings_silenced,
+)
 from optiland.rays.ray_aiming.pupil_map import to_float
 
 if TYPE_CHECKING:
@@ -51,7 +55,7 @@ _QUIET: ContextVar[bool] = ContextVar("optiland_quiet_stop_radius", default=Fals
 
 
 @contextmanager
-def quiet_stop_radius() -> Iterator[None]:
+def _quiet_stop_radius() -> Iterator[None]:
     """Compute stop radii without warnings.
 
     A lens warned about in this scope still gets its warning outside it.
@@ -550,11 +554,13 @@ class _RegularReferenceStrategy(RealReferenceStrategy):
         """Warn that the pupil is smaller than requested.
 
         A lens gets one warning per aperture setting. An optimizer changes the
-        lens in each step and would repeat the warning otherwise.
+        lens in each step and would repeat the warning otherwise. Optimizers
+        and tolerancing runs are silent.
         """
         aperture = self.optic.aperture
         setting = (aperture.ap_type, to_float(aperture.value))
-        if _QUIET.get() or _WARNED.get(self.optic) == setting:
+        silent = _QUIET.get() or aiming_warnings_silenced()
+        if silent or _WARNED.get(self.optic) == setting:
             return
         _WARNED[self.optic] = setting
         problem = (
@@ -567,6 +573,7 @@ class _RegularReferenceStrategy(RealReferenceStrategy):
             f"{100 * fraction:.3g}% of the requested pupil {problem}. The stop "
             f"radius is set to {radius:.4g} mm. Reduce the aperture, or use "
             "float_by_stop_size.",
+            RayAimingWarning,
             stacklevel=2,
         )
 

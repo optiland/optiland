@@ -28,6 +28,7 @@ from optiland.optimization._multistart_run import (
     solve,
 )
 from optiland.optimization.failure import ConfigurationError
+from optiland.rays.ray_aiming._warnings import silent_aiming
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -162,6 +163,7 @@ class MultiStartResult(Sequence):
         return fig, ax
 
 
+@silent_aiming
 def multi_start(
     starts: Sequence[Optic],
     build_problem: ProblemBuilder,

@@ -26,6 +26,7 @@ from optiland.optimization.managed import (
 from optiland.optimization.managed.base import RunMonitor
 from optiland.optimization.observers.console import ConsoleObserver
 from optiland.optimization.state import OptimizationResult
+from optiland.rays.ray_aiming._warnings import optimization_run
 
 if TYPE_CHECKING:
     from optiland.optimization.observers.base import Observer
@@ -46,6 +47,7 @@ _LEAST_SQUARES_OPTIONS = frozenset({"on_failure", "method_choice"})
 _TORCH_OPTIONS = frozenset({"lr", "gamma"})
 
 
+@optimization_run
 def minimize(
     problem: OptimizationProblem,
     method: str = "auto",
