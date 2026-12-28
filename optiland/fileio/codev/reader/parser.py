@@ -18,9 +18,9 @@ from typing import Any
 import optiland.backend as be
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.private_glass import (
-    material_from_row,
-    read_row,
-    start_prv_block,
+    _material_from_row,
+    _read_row,
+    _start_prv_block,
 )
 from optiland.materials import AbbeMaterial, BaseMaterial, Material
 from optiland.physical_apertures import RadialAperture
@@ -237,7 +237,7 @@ class CodeVDataParser:
                 self._in_prv_block = False
             else:
                 self._prv_wavelengths = (
-                    read_row(tokens, self.data_model.private_glasses)
+                    _read_row(tokens, self.data_model.private_glasses)
                     or self._prv_wavelengths
                 )
             return
@@ -389,7 +389,7 @@ class CodeVDataParser:
         self.data_model.fields["weights"] = [float(v) for v in tokens[1:]]
 
     def _read_prv(self, tokens: list[str]) -> None:
-        start_prv_block()
+        _start_prv_block()
         self._in_prv_block = True
 
     def _read_end(self, tokens: list[str]) -> None:
@@ -491,7 +491,7 @@ class CodeVDataParser:
         if upper == "REFL":
             return "mirror"
 
-        private = material_from_row(
+        private = _material_from_row(
             upper,
             self.data_model.private_glasses,
             self._prv_wavelengths or self.data_model.wavelengths.get("data", []),

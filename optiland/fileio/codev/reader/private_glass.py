@@ -16,7 +16,7 @@ _F_LINE = 0.48613
 _C_LINE = 0.65627
 
 
-def start_prv_block() -> None:
+def _start_prv_block() -> None:
     """Warn that a ``PRV`` block is read, and that its indices are a fit."""
     warnings.warn(
         "Private glass catalog (PRV block) is read as an Abbe fit at the "
@@ -26,7 +26,7 @@ def start_prv_block() -> None:
     )
 
 
-def read_row(tokens: list[str], private_glasses: dict[str, list[float]]):
+def _read_row(tokens: list[str], private_glasses: dict[str, list[float]]):
     """Store one row of a ``PRV`` block.
 
     Args:
@@ -52,7 +52,7 @@ def read_row(tokens: list[str], private_glasses: dict[str, list[float]]):
     return None
 
 
-def index_at(
+def _index_at(
     wavelength: float, wavelengths: list[float], indices: list[float]
 ) -> float | None:
     """Interpolate one index at ``wavelength`` from a glass row.
@@ -91,7 +91,7 @@ def index_at(
     return n0 + (n1 - n0) * (x - x0) / (x1 - x0)
 
 
-def material_from_row(
+def _material_from_row(
     name: str, private_glasses: dict[str, list[float]], wavelengths: list[float]
 ) -> BaseMaterial | None:
     """Build a material from a glass row of a ``PRV`` block.
@@ -111,9 +111,9 @@ def material_from_row(
     if row is None or len(row) < 3 or len(wavelengths) != len(row):
         return None
 
-    n_d = index_at(_D_LINE, wavelengths, row)
-    n_f = index_at(_F_LINE, wavelengths, row)
-    n_c = index_at(_C_LINE, wavelengths, row)
+    n_d = _index_at(_D_LINE, wavelengths, row)
+    n_f = _index_at(_F_LINE, wavelengths, row)
+    n_c = _index_at(_C_LINE, wavelengths, row)
     if n_d is None or n_f is None or n_c is None or n_d <= 1.0 or n_f == n_c:
         return None
     return AbbeMaterial(n_d, (n_d - 1.0) / (n_f - n_c), model="buchdahl")
