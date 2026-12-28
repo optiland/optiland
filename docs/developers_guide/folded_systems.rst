@@ -191,6 +191,13 @@ then the sign-preserving paraxial diagonal (reported as
 non-convergence -- a step is never fabricated. The Broyden update is
 skipped for zero or round-off-level accepted steps.
 
+The stop radius is a single number, taken from one marginal ray in the
+``y`` direction of the pupil. A powered mirror at oblique incidence focuses
+its two sections differently, so with an aperture such as ``"EPD"`` the
+beam on a stop behind it is an ellipse, and the radius depends on the
+direction of the fold. For such a system, set the stop size itself with
+``optic.set_aperture("float_by_stop_size", diameter)``.
+
 Robust aiming reports
 ---------------------
 
