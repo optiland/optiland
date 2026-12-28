@@ -75,6 +75,7 @@ from .services.history_service import same_state
 from .services.surface_links import LinkError
 from .theme.engine import current_theme
 from .widgets.field_map import FieldMap
+from .widgets.ray_aiming_section import RayAimingSection
 from .widgets.spectrum_strip import SpectrumStrip, wavelength_swatch
 from .widgets.spinbox_hit_areas import DoubleSpinBox
 
@@ -703,6 +704,9 @@ class ApertureEditor(PropertyEditorBase):
         self.spnApertureValue.setKeyboardTracking(False)
         layout.addRow("Value:", self.spnApertureValue)
 
+        self.rayAiming = RayAimingSection(self.connector, self._commit, BURST_MS)
+        outer.addRow(self.rayAiming)
+
         caption = QLabel("DERIVED")
         caption.setObjectName("SysPropCaption")
         self._derived_caption = caption
@@ -827,6 +831,7 @@ class ApertureEditor(PropertyEditorBase):
             self.spnApertureValue.setValue(10.0)
         self.is_loading = False
         self._set_invalid(self.spnApertureValue, None)
+        self.rayAiming.load()
         self.refresh_derived()
 
     @Slot()

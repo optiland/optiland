@@ -209,6 +209,8 @@ class Document(QObject):
         if blank:
             create_default_structure(optic)
             optic.updater.update()
+            # New lenses fill the real stop. Opened files keep their own setting.
+            optic.ray_tracer.set_aiming("robust")
         else:
             initialize_loaded_optic(optic)
 
