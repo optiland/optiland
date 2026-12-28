@@ -57,6 +57,25 @@ def _isolate_gui_state(tmp_path):
         QSettings.setDefaultFormat(prev_format)
 
 
+@pytest.fixture(autouse=True)
+def _release_held_modifiers():
+    """Release a modifier key that a test left held.
+
+    After a key or mouse event with a modifier, Qt reports the modifier as held,
+    process-wide, until the next event without one. A later test would then
+    extend a table selection instead of replacing it, for example.
+    """
+    yield
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    if QApplication.instance() is None:
+        return
+    if QApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier:
+        QTest.keyRelease(QWidget(), Qt.Key.Key_Control)
+
+
 @pytest.fixture(scope="session")
 def qapp():
     """Session-scoped QApplication required by PySide6 signal/thread machinery."""
