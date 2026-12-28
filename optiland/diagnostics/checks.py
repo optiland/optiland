@@ -326,7 +326,7 @@ def _materials_outside_range(
         combination that is outside the range.
     """
     wavelengths = list(wavelengths)
-    findings = []
+    findings: list[tuple[int, str, float, float, float]] = []
     for index, surf in enumerate(lens.surfaces.surfaces):
         dispersion_range = _material_dispersion_range(surf)
         if dispersion_range is None:
