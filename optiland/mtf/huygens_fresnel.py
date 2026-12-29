@@ -9,11 +9,22 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import inspect
+import math
+import warnings
+
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.psf.huygens_fresnel import ScalarHuygensPSF
+from optiland.rays.ray_aiming._warnings import aiming_warnings_silenced, field_text
 from optiland.utils import get_working_FNO
 
 from .base import BaseMTF
+
+# Fraction of the geometric rays that may miss the PSF grid without a warning.
+# On the sample lenses, fields with no rays outside match FFTMTF within 0.034,
+# while fields with 11% or more outside are off by up to 0.48.
+_MAX_OUTSIDE_FRACTION = 0.05
 
 
 class ScalarHuygensMTF(BaseMTF):
@@ -41,7 +52,9 @@ class ScalarHuygensMTF(BaseMTF):
         num_rays (int, optional): The number of rays to use for the HuygensPSF
             calculation along one dimension of the pupil grid. Defaults to 128.
         image_size (int, optional): The size of the image grid for PSF
-            calculation and subsequent MTF. Defaults to 128.
+            calculation and subsequent MTF. Defaults to 128. The pixels are
+            1/8 of wavelength times F-number wide, and a ``UserWarning`` is
+            issued if the grid is too small for the geometric spot.
         max_freq (str or float, optional): The maximum frequency for the MTF
             calculation in cycles/mm. If 'cutoff', it's determined by the
             diffraction limit (1 / (lambda * FNO)), the highest one if there
@@ -76,6 +89,7 @@ class ScalarHuygensMTF(BaseMTF):
         self.psf_instances = []
 
         super().__init__(optic, fields, wavelength)
+        self._warn_if_grid_truncates_spot()
 
         self.FNO = [
             get_working_FNO(self.optic, field, self.resolved_wavelength)
@@ -98,6 +112,98 @@ class ScalarHuygensMTF(BaseMTF):
         ]
         # Backward-compatible alias (tangential is the primary reference).
         self.freq = self.freq_tang
+
+    def _warn_if_grid_truncates_spot(self) -> None:
+        """Warns if the PSF grid cuts off the geometric spot of any field.
+
+        Light outside the grid is missing from the PSF, which makes the MTF
+        wrong, often far too high. Nothing is traced in an optimization or
+        tolerancing run.
+        """
+        if aiming_warnings_silenced():
+            return
+
+        affected = []  # (field, fraction outside, image_size that holds the spot)
+        for field, psf in zip(self.resolved_fields, self.psf_instances, strict=True):
+            distance = self._spot_distances(field, psf)
+            if distance is None:
+                continue
+            pitch = float(be.to_numpy(psf.pixel_pitch))
+            outside = distance > 0.5 * self.image_size * pitch
+            fraction = float(be.to_numpy(be.sum(outside))) / be.size(distance)
+            if fraction > _MAX_OUTSIDE_FRACTION:
+                size = math.ceil(2.0 * float(be.to_numpy(be.max(distance))) / pitch)
+                affected.append((field, fraction, size))
+        if not affected:
+            return
+
+        worst = max(affected, key=lambda item: item[1])
+        if len(affected) <= 3:
+            where = ", ".join(
+                f"{fraction:.0%} at field {field_text(*field)}"
+                for field, fraction, _ in affected
+            )
+        else:
+            where = (
+                f"up to {worst[1]:.0%} at {len(affected)} fields, the worst "
+                f"being {field_text(*worst[0])}"
+            )
+        image_size = max(size for _, _, size in affected)
+        # The pupil sampling repeats the image every 8 * num_rays pixels, so
+        # a larger grid also needs more rays.
+        num_rays = math.ceil(image_size / 8)
+        advice = f"image_size={image_size} or more"
+        if num_rays > self.num_rays:
+            advice += f" with num_rays={num_rays} or more"
+
+        # Point at the caller, also when the factory sits in between.
+        frame, stacklevel = inspect.currentframe(), 1
+        while frame is not None and frame.f_code.co_filename == __file__:
+            frame, stacklevel = frame.f_back, stacklevel + 1
+
+        # FFTMTF is no way out: its default sampling is too coarse for such a
+        # spot too, and its own warning sends the user here.
+        warnings.warn(
+            "HuygensMTF: the PSF grid is too small for the geometric spot, so the "
+            f"MTF is wrong, often far too high. Rays outside the grid: {where}. "
+            "Use SampledMTF instead, or enlarge the grid to "
+            f"{advice}, which can be slow.",
+            UserWarning,
+            stacklevel=stacklevel,
+        )
+
+    def _spot_distances(self, field, psf):
+        """Distances of the geometric spot rays from the PSF grid centre.
+
+        Args:
+            field (tuple): The field coordinates ``(Hx, Hy)``.
+            psf (ScalarHuygensPSF): The PSF of the field.
+
+        Returns:
+            be.ndarray or None: The larger of the x and y distances of each
+            transmitted ray at each wavelength, in mm in the image frame, or
+            None if no ray is transmitted.
+        """
+        distances = []
+        for wavelength in self._wavelength_values():
+            rays = self.optic.trace(*field, wavelength, 6, "hexapolar")
+            valid = (
+                (rays.i > 0)
+                & be.isfinite(rays.x)
+                & be.isfinite(rays.y)
+                & be.isfinite(rays.z)
+            )
+            if not be.any(valid):
+                continue
+            x, y, _ = transform(
+                rays.x[valid],
+                rays.y[valid],
+                rays.z[valid],
+                self.optic.image_surface,
+                is_global=True,
+            )
+            distances.append(be.maximum(be.abs(x - psf.cx), be.abs(y - psf.cy)))
+        return be.concatenate(distances) if distances else None
 
     def _psf_wavelength(self) -> str | float | list[float]:
         """Returns the ``wavelength`` argument of the PSFs."""
