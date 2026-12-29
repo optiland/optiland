@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 # The state of each lens at its last check.
 _CHECKED: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
 
-_AZIMUTHS = np.linspace(0, 2 * np.pi, 16, endpoint=False) + 0.3
 # Smaller rings show a low-order term that a larger high-order term hides at the
 # beam height. They also serve a surface whose sag is not defined that far out.
 _RING_SCALES = (1.0, 0.25, 0.0625)
@@ -78,7 +77,9 @@ def _ring(geometry: Any, radius: float) -> tuple[float, float]:
     Returns:
         The largest difference and the rounding level of the sag.
     """
-    x, y = radius * np.cos(_AZIMUTHS), radius * np.sin(_AZIMUTHS)
+    # The offset keeps the points off the axes and diagonals.
+    azimuths = np.linspace(0, 2 * np.pi, 16, endpoint=False) + 0.3
+    x, y = radius * np.cos(azimuths), radius * np.sin(azimuths)
     sag = np.asarray(be.to_numpy(geometry.sag(be.array(x), be.array(y))))
     vertex = float(be.to_numpy(getattr(geometry, "paraxial_radius", geometry.radius)))
     curvature = 0.0 if np.isinf(vertex) else 1 / vertex
