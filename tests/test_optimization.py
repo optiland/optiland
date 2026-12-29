@@ -16,6 +16,8 @@ from optiland.samples.microscopes import (
 )
 from optiland.samples.objectives import CookeTriplet
 
+from .utils import assert_allclose
+
 
 class TestOptimizationProblem:
     def test_add_operand(self):
@@ -811,6 +813,55 @@ class TestGlassExpert:
                 verbose=False,
             )
             assert result.success
+
+    @staticmethod
+    def _glass_problem():
+        """Returns a Cooke triplet problem with a thickness and a glass."""
+        lens = CookeTriplet()
+        problem = optimization.OptimizationProblem()
+        problem.add_variable(lens, "thickness", surface_number=2)
+        problem.add_variable(
+            lens, "material", surface_number=1, glass_selection=["N-SK16", "N-BK7"]
+        )
+        problem.add_operand(
+            operand_type="f2", target=52, weight=1, input_data={"optic": lens}
+        )
+        return lens, problem
+
+    def test_run_keeps_the_variables_of_the_problem(self, set_test_backend):
+        """The problem must stay usable after a run."""
+        lens, problem = self._glass_problem()
+        manager, before = problem.variables, list(problem.variables)
+
+        optimizer = glass_expert.GlassExpert(problem)
+        optimizer.run(num_neighbours=2, maxiter=5, disp=False, verbose=False)
+
+        assert problem.variables is manager
+        assert list(problem.variables) == before
+        problem.add_variable(lens, "radius", surface_number=1)
+        assert len(problem.variables) == 3
+
+    def test_failed_run_keeps_the_variables_of_the_problem(self, set_test_backend):
+        """An error during a run must not drop the glass variables."""
+        _, problem = self._glass_problem()
+        manager = problem.variables
+
+        optimizer = glass_expert.GlassExpert(problem)
+        with pytest.raises(AssertionError):  # more neighbours than glasses
+            optimizer.run(num_neighbours=3, maxiter=5, disp=False, verbose=False)
+
+        assert problem.variables is manager
+        assert len(problem.variables) == 2
+
+    def test_run_optimizes_the_continuous_variables(self, set_test_backend):
+        """The lens dimensions must change on both backends."""
+        lens, problem = self._glass_problem()
+
+        optimizer = glass_expert.GlassExpert(problem)
+        result = optimizer.run(num_neighbours=2, maxiter=30, disp=False, verbose=False)
+
+        assert len(result.x) == 1
+        assert_allclose(lens.paraxial.f2(), 52.0, atol=0.05)
 
     def test_vprint_verbose_true(self, capsys):
         """vprint should print when verbose=True."""
