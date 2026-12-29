@@ -127,7 +127,8 @@ def test_adam_counts_the_failed_steps(torch_backend, stops):
     problem = _problem(Window(0.999, 1.001))
     result = minimize(problem, "adam", maxiter=4, observers=[watch], stop=watch)
     failed = sum(not math.isfinite(value) for value in values)
-    assert result.n_failed == failed == (1 if stops else 3)
+    # the run also ends by itself at the first step that is not finite
+    assert result.n_failed == failed == 1
     assert result.n_failed <= result.n_evals
 
 
