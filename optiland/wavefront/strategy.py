@@ -20,15 +20,16 @@ from ..fields.field_types import (
     ParaxialImageHeightField,
     RealImageHeightField,
 )
-from ._beam_reference import reference_for_beam
+from ._beam_reference import on_pupil_side, reference_for_beam
 from ._strategy_options import warn_unknown_options
 from .reference_geometry import (
     PlanarReference,
     ReferenceGeometry,
     SphericalReference,
     TelecentricSphericalReference,
+    _BeyondImageSphericalReference,
 )
-from .wavefront_data import WavefrontData
+from .wavefront_data import WavefrontData, _BeyondImageWavefrontData
 
 if TYPE_CHECKING:
     from optiland._types import BEArrayT, ScalarOrArray
@@ -343,7 +344,9 @@ class ChiefRayStrategy(ReferenceStrategy):
             kwargs["prt_matrix"] = prt_matrix
             kwargs["E_exits"] = exit_fields(self.optic.polarization_state)
 
-        return WavefrontData(
+        beyond_image = isinstance(geometry, _BeyondImageSphericalReference)
+        data_type = _BeyondImageWavefrontData if beyond_image else WavefrontData
+        return data_type(
             pupil_x=pupil_x,
             pupil_y=pupil_y,
             pupil_z=pupil_z,
@@ -365,7 +368,14 @@ class ChiefRayStrategy(ReferenceStrategy):
             raise ValueError("Chief ray cannot be determined. It must be traced alone.")
 
         if self.reference_type == "sphere":
-            return self._create_spherical_ref(x, y, z, rays.opd)
+            sphere = self._create_spherical_ref(x, y, z, rays.opd)
+            if self._chief_ray is None:
+                # Not reached from compute_wavefront_data, which sets the chief ray
+                # first. On a new strategy, the legacy wrapper below comes here for
+                # the center and radius only, so the side is not chosen.
+                return sphere
+            direction = rays.L, rays.M, rays.N
+            return on_pupil_side(sphere, self.exit_pupil_point, direction)
         elif self.reference_type == "plane":
             return self._create_planar_ref(x, y, z, rays.L, rays.M, rays.N)
         else:

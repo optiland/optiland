@@ -486,17 +486,20 @@ class AsBuiltMeritBlock(ResidualBlock):
         n_image = path.index[-1]
         offset = [p[-1] - removal.mean(p[-1]) for p in path.positions]
         along = sum(d[-1] * v for d, v in zip(path.directions, offset, strict=True))
-        # rays that miss the center: the sphere is reached a little earlier
+        # rays that miss the center: the sphere is reached a little earlier, or a
+        # little later if the exit pupil lies beyond the image
         across = sum(v**2 for v in offset) - along**2
         pupil = [be.ravel(p)[0] for p in self.optic.paraxial.exit_pupil_point_gcs()]
         if all(bool(be.isfinite(p)) for p in pupil):
-            radius = be.sqrt(
-                sum(
-                    (removal.mean(p[-1]) - q) ** 2
-                    for p, q in zip(path.positions, pupil, strict=True)
-                )
+            to_pupil = [
+                q - removal.mean(p[-1])
+                for p, q in zip(path.positions, pupil, strict=True)
+            ]
+            radius = be.sqrt(sum(v**2 for v in to_pupil))
+            ahead = removal.mean(
+                sum(d[-1] * v for d, v in zip(path.directions, to_pupil, strict=True))
             )
-            along = along - across / (
+            along = along - be.where(ahead > 0, -across, across) / (
                 radius + be.sqrt(be.maximum(radius**2 - across, 0.0))
             )
         length = opd - n_image * along
