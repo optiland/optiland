@@ -406,4 +406,4 @@ def add_wavelengths(
 
     for i, value in enumerate(values):
         is_primary = i == num_wavelengths // 2
-        wavelength_group.wavelengths.append(Wavelength(value, is_primary, unit, 1.0))
+        wavelength_group.add(value, is_primary, unit, 1.0)
