@@ -511,6 +511,26 @@ def test_param_that_no_batch_reaches_raises():
         _loss(total).backward()
 
 
+def test_param_modified_in_place_before_the_backward_pass_raises():
+    """The backward pass raises RuntimeError if a param was modified in place.
+
+    This can happen if an optimizer step runs before .backward(). Without the
+    exception, the total would come from the old value of theta and the gradient
+    from the new one.
+    """
+    samples = _make_samples()
+    theta = _make_theta()
+    total = chunked_vjp(
+        lambda batch: _reduce(samples[batch], theta),
+        _batches(N_SAMPLES, 8),
+        params=[theta],
+    )
+    with torch.no_grad():
+        theta += 0.1
+    with pytest.raises(RuntimeError, match="modified by an inplace operation"):
+        _loss(total).backward()
+
+
 # ---------------------------------------------------------------------------
 # Tests: iterators in batches
 # ---------------------------------------------------------------------------
@@ -653,3 +673,71 @@ def test_backward_leaves_the_callers_random_state_unchanged(device):
         state_before = _global_generator(device).get_state()
         _loss(total).backward()
         assert torch.equal(_global_generator(device).get_state(), state_before)
+
+
+# ---------------------------------------------------------------------------
+# Tests: several backward passes
+# ---------------------------------------------------------------------------
+
+
+def _gradients_of_two_losses(total, theta):
+    """Return the gradients of two losses that are computed from one total.
+
+    Each loss has its own backward pass. The first pass needs retain_graph=True,
+    because the second pass uses the same graph.
+    """
+    (first,) = torch.autograd.grad(_loss(total), theta, retain_graph=True)
+    (second,) = torch.autograd.grad((total**3).sum(), theta)
+    return first, second
+
+
+def test_same_gradients_as_plain_autograd_for_two_backward_passes():
+    """Two losses computed from the same total get the same gradients as with plain
+    autograd.
+
+    batch_fn multiplies the samples by random factors. The gradients only match if
+    both backward passes use the same factors as the forward pass.
+    """
+    samples = _make_samples()
+    batches = _batches(N_SAMPLES, 8)
+
+    def draw_factors(batch):
+        return torch.rand(samples[batch].shape, dtype=torch.float64)
+
+    # fork_rng() restores the previous state of the random number generator when the
+    # test is done. That way, the seed does not affect later tests.
+    with _fork_rng("cpu"):
+        _global_generator("cpu").manual_seed(0)
+        factors = torch.cat([draw_factors(batch) for batch in batches])
+        theta_plain = _make_theta()
+        total_plain = _reduce(samples * factors, theta_plain)
+        expected = _gradients_of_two_losses(total_plain, theta_plain)
+
+        _global_generator("cpu").manual_seed(0)
+        theta = _make_theta()
+        total = chunked_vjp(
+            lambda batch: _reduce(samples[batch] * draw_factors(batch), theta),
+            batches,
+            params=[theta],
+        )
+        gradients = _gradients_of_two_losses(total, theta)
+
+    torch.testing.assert_close(gradients, expected, rtol=1e-12, atol=1e-12)
+
+
+def test_second_backward_pass_without_retain_graph_raises():
+    """A second backward pass raises RuntimeError if the first one did not use
+    retain_graph=True.
+
+    Plain autograd raises the same exception.
+    """
+    samples = _make_samples()
+    theta = _make_theta()
+    total = chunked_vjp(
+        lambda batch: _reduce(samples[batch], theta),
+        _batches(N_SAMPLES, 8),
+        params=[theta],
+    )
+    _loss(total).backward()
+    with pytest.raises(RuntimeError, match="backward through the graph a second time"):
+        _loss(total).backward()

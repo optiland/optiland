@@ -234,6 +234,8 @@ class _ChunkedVJP(_AutogradFunction):
                     )
                     total += contribution
 
+        # Keep these as long as the total exists, because the caller can run several
+        # backward passes.
         ctx.batch_fn = batch_fn
         ctx.setup_fn = setup_fn
         ctx.batches = batches
@@ -314,12 +316,6 @@ class _ChunkedVJP(_AutogradFunction):
                 "If you pass a setup_fn, check that it writes them into the "
                 "system without detaching them."
             )
-
-        # Release the references early. Otherwise, the arrays of rays that batch_fn
-        # uses would stay in memory as long as the total exists.
-        ctx.batch_fn = None
-        ctx.setup_fn = None
-        ctx.batches = None
 
         # None for batch_fn, setup_fn and batches, which are not tensors.
         return (None, None, None, *param_grads)
