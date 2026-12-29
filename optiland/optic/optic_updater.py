@@ -90,7 +90,7 @@ class OpticUpdater:
 
         """
         surface = self.optic.surfaces[surface_number]
-        surface.geometry.k = value
+        surface.geometry.set_conic(value)
 
     def set_thickness(self, value, surface_number):
         """Set the thickness of a surface.

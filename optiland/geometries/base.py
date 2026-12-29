@@ -129,6 +129,16 @@ class BaseGeometry(ABC):
             f"Geometry type '{self.__class__.__name__}' does not support set_radius()."
         )
 
+    def set_conic(self, value: float) -> None:
+        """Set the conic constant.
+
+        A geometry that traces with another attribute than ``k`` overrides this.
+
+        Args:
+            value: The new conic constant.
+        """
+        self.k = value
+
     def update_normalization(self, semi_aperture: float) -> None:
         """Update the normalization attributes of the geometry based on
         its defined normalization_mode ('auto' or 'manual').
