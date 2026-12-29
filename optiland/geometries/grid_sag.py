@@ -13,6 +13,7 @@ from typing import Any
 import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.base import BaseGeometry
+from optiland.utils import machine_eps
 
 
 class GridSagGeometry(BaseGeometry):
@@ -108,6 +109,7 @@ class GridSagGeometry(BaseGeometry):
     def distance(self, rays):
         """Find the propagation distance to the geometry."""
         t = be.zeros_like(rays.x)  # Initial guess for distance
+        unsettled = False
         for _ in range(self.max_iter):
             x_intersect = rays.x + t * rays.L
             y_intersect = rays.y + t * rays.M
@@ -125,7 +127,11 @@ class GridSagGeometry(BaseGeometry):
             dt = -f / f_prime
             t = t + dt
 
-            if be.max(be.abs(dt)) < self.tol:
+            largest_step = be.max(be.abs(dt))
+            if not largest_step >= self.tol:  # converged, or NaN
+                # NaN: a ray left the grid, where there is no sag to step on
+                if be.isnan(largest_step):
+                    t, unsettled = self._distance_off_grid(rays)
                 break
 
         # Clip rays that miss the grid
@@ -137,7 +143,67 @@ class GridSagGeometry(BaseGeometry):
             | (y_final < self.y_grid[0])
             | (y_final > self.y_grid[-1])
         )
-        return be.where(out_of_bounds, be.nan, t)
+        return be.where(out_of_bounds | unsettled, be.nan, t)
+
+    def _distance_off_grid(self, rays):
+        """Solve for the distance when rays start or step outside the grid.
+
+        Args:
+            rays (RealRays): The rays to intersect with the grid.
+
+        Returns:
+            tuple: The distances, and a mask of the rays that needed the sag
+            outside the grid and did not converge.
+        """
+        x_min, x_max = self.x_grid[0], self.x_grid[-1]
+        y_min, y_max = self.y_grid[0], self.y_grid[-1]
+
+        # Start at the ray origin if it is over the grid. If not, there is no
+        # sag there, so start where the ray meets the local plane z = 0.
+        strayed = ~(
+            (rays.x >= x_min)
+            & (rays.x <= x_max)
+            & (rays.y >= y_min)
+            & (rays.y <= y_max)
+        )
+        to_plane = strayed & (rays.N != 0)
+        t = be.where(to_plane, -rays.z / be.where(to_plane, rays.N, 1.0), 0.0)
+        dt = be.zeros_like(t)
+
+        for _ in range(self.max_iter):
+            x = rays.x + t * rays.L
+            y = rays.y + t * rays.M
+
+            # A step can leave the grid on its way to a hit inside it, so
+            # continue the edge sag outwards, flat in the clipped direction.
+            x_clip = be.clip(x, x_min, x_max)
+            y_clip = be.clip(y, y_min, y_max)
+            sag_val, ds_dx, ds_dy = self._interpolate(x_clip, y_clip)
+            x_out = x_clip != x
+            y_out = y_clip != y
+            ds_dx = be.where(x_out, 0.0, ds_dx)
+            ds_dy = be.where(y_out, 0.0, ds_dy)
+            outside = x_out | y_out
+            strayed = strayed | outside
+
+            f = sag_val - (rays.z + t * rays.N)
+            f_prime = ds_dx * rays.L + ds_dy * rays.M - rays.N
+
+            # A flat step outside the grid cannot reach it. Stay there, so
+            # that the ray is dropped later, and do not divide by zero.
+            f_prime = be.where(outside & (f_prime == 0), be.inf, f_prime)
+
+            dt = -f / f_prime
+            t = t + dt
+
+            # NaN compares False, so a lost ray does not hold up the others
+            if not be.any(be.abs(dt) >= self.tol):
+                break
+
+        # A ray that was ever outside the grid must have converged, else its t
+        # is arbitrary. Round-off can keep dt above tol in float32.
+        settled = be.abs(dt) <= self.tol + 100 * machine_eps(t) * be.abs(t)
+        return t, strayed & ~settled
 
     def surface_normal(self, rays):
         """Find the surface normal of the geometry at the given ray positions."""
