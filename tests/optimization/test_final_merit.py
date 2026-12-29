@@ -233,8 +233,7 @@ def torch_backend():
     ],
 )
 def test_torch_methods(torch_backend, method, options, ending):
-    start = float(CookeTriplet().surfaces[1].geometry.radius)
-    problem = _radius_problem(lambda radius: abs(radius - start) < 1e-9)
+    problem = _radius_problem(lambda radius: False)
     result = minimize(problem, method, **options)
     _assert_no_success(problem, result)
     assert ending in result.message
