@@ -61,6 +61,7 @@ _VALUE_NAMES = {
     "k": "conic",
     "rx": "tilt_x",
     "ry": "tilt_y",
+    "rz": "tilt_z",
     "x": "decenter_x",
     "y": "decenter_y",
     "material_post": "index",

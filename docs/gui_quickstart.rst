@@ -204,6 +204,11 @@ Opening a system or switching to **Design** displays the main editing workspace:
     Changing a surface to a polynomial type (even or odd asphere, XY
     polynomial, Chebyshev, Zernike, Forbes) starts it with zero-valued terms
     ready to edit or free. Edits can be undone like any other lens edit.
+    The Position section also holds **Decenter X/Y** (lens units) and
+    **Tilt X/Y/Z** (degrees) of every surface but the object, the image surface
+    included. They are measured along the axes named beside the section title,
+    usually the global axes. A surface is tilted about its vertex, X first,
+    then Y, then Z, and only the selected surface moves.
 
 *   **Free parameters**: A value is either *fixed* or *free* for optimization.
     Toggle it with the small button beside an Inspector row, or right-click a

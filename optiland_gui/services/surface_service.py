@@ -15,6 +15,7 @@ import optiland.backend as be
 from optiland.geometries.biconic import BiconicGeometry
 from optiland.materials import IdealMaterial
 from optiland.materials import Material as OptilandMaterial
+from optiland.paraxial_path import UnsupportedParaxialGeometryError
 from optiland.physical_apertures import RadialAperture
 from optiland.physical_apertures.radial import configure_aperture
 from optiland.surfaces.factories.geometry_configs import descriptor_for_geometry
@@ -30,6 +31,7 @@ from optiland_gui.services.shape_columns import shape_column, write_shape_role
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from optiland.optic import Optic
     from optiland_gui.services.document import Document
     from optiland_gui.services.optimization_service import OptimizationService
 
@@ -967,7 +969,7 @@ class SurfaceService:
         old_state = self._document.capture()
         try:
             edit(self._document.optic)
-            self._document.optic.updater.update()
+            _update_keeping_folded_apertures(self._document.optic)
             self._document.commit(old_state, "optical", surface_indices=(row,))
             return True
         except Exception as exc:
@@ -975,3 +977,19 @@ class SurfaceService:
             logger.warning("SurfaceService: Error editing parameter: %s", exc)
             self._document.restore(old_state)
             return False
+
+
+def _update_keeping_folded_apertures(optic: Optic) -> None:
+    """Run ``optic.updater.update()``; a folded lens keeps its semi-apertures.
+
+    With a normalized surface (Zernike, Chebyshev, Forbes), ``update()`` ends
+    with a paraxial pass that sizes semi-apertures and normalization radii.
+    That pass rejects a folded or off-axis lens, so folding a mirror on such a
+    lens would undo the edit. The pickups and solves still apply; one that
+    needs a straight axis raises again here and the edit is refused.
+    """
+    try:
+        optic.updater.update()
+    except UnsupportedParaxialGeometryError:
+        optic.pickups.apply()
+        optic.solves.apply()
