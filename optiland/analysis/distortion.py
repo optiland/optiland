@@ -15,6 +15,7 @@ import numpy as np
 import optiland.backend as be
 from optiland.fields import AngleField
 
+from ._lost_fields import lost_fields_silenced, warn_lost_fields
 from .base import BaseAnalysis, _to_list
 from .distortion_strategies import DistortionModel, create_distortion_model
 
@@ -159,9 +160,16 @@ class Distortion(BaseAnalysis):
         Hx = be.zeros(self.num_points)
         Hy = be.linspace(1e-10, 1, self.num_points)
 
-        data = []
+        silent = lost_fields_silenced()
+        data, lost = [], []
         for wp in self.wavelengths:
             result = model.compute(self.optic, Hx, Hy, wp.value)
             data.append(model.percent(result, signed=True))
+            if not silent:
+                # The landing points, not the percentages: a lens with only an
+                # on-axis field gives 0/0 although every ray traces.
+                lost.append(~(be.isfinite(result.x_real) & be.isfinite(result.y_real)))
 
+        if not silent:
+            warn_lost_fields("Distortion", Hy, lost, self.wavelengths)
         return data
