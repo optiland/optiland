@@ -27,6 +27,7 @@ import numpy as np
 
 import optiland.backend as be
 from optiland._suggest import did_you_mean
+from optiland.analysis._lost_fields import silence_lost_field_warnings
 from optiland.analysis.distortion import Distortion
 from optiland.analysis.lateral_color import LateralColor
 from optiland.analysis.relative_illumination import RelativeIllumination
@@ -365,7 +366,9 @@ def _max_distortion(
     optic: Optic, wavelength: str = "primary", num_points: int = 32
 ) -> list[Sample]:
     waves = _wavelengths(optic, wavelength)
-    curves = Distortion(optic, waves, num_points).data
+    # The samples below report a failed chief ray themselves.
+    with silence_lost_field_warnings():
+        curves = Distortion(optic, waves, num_points).data
     heights = np.linspace(1e-10, 1, num_points)
     samples = []
     for wave, curve in zip(waves, curves, strict=True):
