@@ -88,6 +88,18 @@ class TestWavelengthGroups:
         assert wg.num_wavelengths == 1
         assert wg.get_wavelength(0) == 0.5
 
+    @pytest.mark.parametrize("kwargs", [{"weight": -1}, {"unit": "invalid_unit"}])
+    def test_invalid_primary_preserves_existing_primary(self, set_test_backend, kwargs):
+        wg = WavelengthGroup()
+        wg.add(0.55)
+        original = wg.primary_wavelength
+
+        with pytest.raises(ValueError):
+            wg.add(0.65, is_primary=True, **kwargs)
+
+        assert wg.num_wavelengths == 1
+        assert wg.primary_wavelength is original
+
     def test_remove_wavelength(self, set_test_backend):
         wg = WavelengthGroup()
         wg.add(500, unit="nm")
