@@ -157,6 +157,16 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         return nx, ny, nz
 
+    def set_radius(self, value: float) -> None:
+        """Set the default radius, which is the x radius.
+
+        Args:
+            value: New radius of the x profile. The y profile does not change.
+        """
+        self.Rx = be.array(value)
+        self.radius = self.Rx
+        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+
     def flip(self):
         """Flip the geometry.
 
