@@ -16,6 +16,7 @@ import optiland.backend as be
 from optiland.analysis import SpotDiagram
 from optiland.analysis.base import BaseAnalysis
 from optiland.psf._polychromatic import resolve_spectrum
+from optiland.utils import get_working_FNO
 
 from ._polychromatic import (
     combine_otfs,
@@ -30,6 +31,25 @@ if TYPE_CHECKING:
     from optiland._types import BEArray, DistributionType, ScalarOrArray
     from optiland.analysis.spot_diagram.core import SpotData
     from optiland.optic import Optic
+
+
+def _cutoff_fno(optic: Optic, wavelength: float) -> ScalarOrArray:
+    """Returns the on-axis working F-number that sets the diffraction cutoff.
+
+    Args:
+        optic (Optic): The optical system.
+        wavelength (float): The wavelength in µm.
+
+    Returns:
+        float or be.ndarray: The working F-number, or the paraxial one if the
+        rays it needs do not trace.
+    """
+    try:
+        return get_working_FNO(optic, (0, 0), wavelength)
+    except ValueError:
+        # A spot can be computed for a lens that loses rays, so losing the
+        # chief ray or all marginal rays must not stop the analysis.
+        return optic.paraxial.FNO()
 
 
 class GeometricMTF(SpotDiagram):
@@ -60,20 +80,24 @@ class GeometricMTF(SpotDiagram):
         max_freq (str or float, optional): The maximum frequency to consider
             in the MTF curve. Defaults to 'cutoff'.
         scale (bool, optional): Whether to scale the MTF curve using the
-            diffraction-limited curve. Defaults to True.
+            diffraction-limited curve at the cutoff (see `cutoff_freq`).
+            Defaults to True.
 
     Attributes:
         num_points (int): The number of points to sample in the MTF curve.
         scale (bool): Whether to scale the MTF curve.
-        cutoff_freq (float): The diffraction cutoff frequency, the highest one if
-            there are several wavelengths.
-        max_freq (float): The maximum frequency to consider in the MTF curve.
+        cutoff_freq (float): The diffraction cutoff frequency
+            ``1 / (wavelength * F/#)``, with the on-axis working F/# for all
+            fields (the paraxial one if its rays do not trace). The highest one
+            if there are several wavelengths.
+        max_freq (float): The maximum frequency to consider in the MTF curve,
+            `cutoff_freq` unless a value was given.
         freq (be.ndarray): The frequency values for the MTF curve.
         mtf (list): The MTF data for each field point. Each element is a list
             containing tangential and sagittal MTF data (`be.ndarray`) for a field.
         diff_limited_mtf (be.ndarray): The diffraction-limited MTF curve. With
             several wavelengths, the mean of their curves, weighted by the power
-            on axis.
+            on axis, computed on first access.
 
     Methods:
         view(figsize=(12, 4), add_reference=False): Plots the MTF curve.
@@ -106,7 +130,7 @@ class GeometricMTF(SpotDiagram):
         spectrum = resolve_spectrum(optic, wavelength)
         values = [point.value for point in spectrum]
         # wavelength must be converted to mm for frequency units cycles/mm
-        self._cutoffs = [1 / (v * 1e-3 * optic.paraxial.FNO()) for v in values]
+        self._cutoffs = [1 / (v * 1e-3 * _cutoff_fno(optic, v)) for v in values]
         self.cutoff_freq = max(self._cutoffs)
         if max_freq == "cutoff":
             self.max_freq = self.cutoff_freq
@@ -119,6 +143,21 @@ class GeometricMTF(SpotDiagram):
 
         self.freq = be.linspace(0, self.max_freq, num_points)
         self.mtf, self.diff_limited_mtf = self._generate_mtf_data()
+
+    @property
+    def diff_limited_mtf(self) -> ScalarOrArray:
+        """The diffraction-limited MTF curve, 1 if ``scale`` is False."""
+        if self._diff_limited_mtf is None:
+            # Several wavelengths are weighted by their power on axis, which
+            # takes a trace per wavelength that the MTF itself does not need.
+            self._diff_limited_mtf = polychromatic_diffraction_limit(
+                self.optic, self.wavelengths, self.freq, self._cutoffs
+            )
+        return self._diff_limited_mtf
+
+    @diff_limited_mtf.setter
+    def diff_limited_mtf(self, value: ScalarOrArray | None) -> None:
+        self._diff_limited_mtf = value
 
     def view(
         self,
@@ -180,18 +219,19 @@ class GeometricMTF(SpotDiagram):
 
         Returns:
             tuple: A tuple containing the MTF data for each field point and
-                the scale factor.
+                the scale factor. The scale factor is None with several
+                wavelengths and `scale`, which scale each wavelength by its own
+                limit.
 
         """
+        if len(self.wavelengths) > 1:
+            mtf = [self._polychromatic_mtf(spots) for spots in self.data]
+            return mtf, None if self.scale else 1
+
         if self.scale:
-            scale_factor = polychromatic_diffraction_limit(
-                self.optic, self.wavelengths, self.freq, self._cutoffs
-            )
+            scale_factor = diffraction_limit(self.freq, self._cutoffs[0])
         else:
             scale_factor = 1
-
-        if len(self.wavelengths) > 1:
-            return [self._polychromatic_mtf(spots) for spots in self.data], scale_factor
 
         mtf = []
         for field_data in self.data:
@@ -253,16 +293,14 @@ class GeometricMTF(SpotDiagram):
             be.ndarray: The MTF data for the field point.
 
         """
-        A, x, dx = self._line_spread(xi)
+        A, x, _ = self._line_spread(xi)
 
-        mtf = be.copy(be.zeros_like(v))  # copy required to maintain gradient
-        for k in range(len(v)):
-            Ac = be.sum(A * be.cos(2 * be.pi * v[k] * x) * dx) / be.sum(A * dx)
-            As = be.sum(A * be.sin(2 * be.pi * v[k] * x) * dx) / be.sum(A * dx)
-
-            mtf[k] = be.sqrt(Ac**2 + As**2)
-
-        return mtf * scale_factor
+        # All frequencies at once. The bin width cancels in the normalization.
+        phase = 2 * be.pi * be.outer(v, x)
+        total = be.sum(A)
+        Ac = be.matmul(be.cos(phase), A) / total
+        As = be.matmul(be.sin(phase), A) / total
+        return be.sqrt(Ac**2 + As**2) * scale_factor
 
     def _plot_field(
         self, ax: Axes, mtf_data: list[BEArray], field: tuple[float, float], color: str

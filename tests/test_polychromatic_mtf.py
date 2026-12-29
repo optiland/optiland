@@ -16,6 +16,7 @@ from optiland.optimization.operand.image_quality import ImageQualityOperand
 from optiland.psf import MMDFTPSF
 from optiland.rays import PolarizationState
 from optiland.samples.objectives import CookeTriplet, DoubleGauss
+from optiland.utils import get_working_FNO
 
 from .test_polychromatic_psf import SPECTRUM, AbsorbingGlass
 from .utils import assert_allclose, assert_bits_equal
@@ -236,7 +237,7 @@ def test_ideal_system_is_the_mean_of_circular_pupils(
     if polarized:
         optic.updater.set_polarization(PolarizationState(is_polarized=False))
     mtf = cls(optic, wavelength="all", **options)
-    fno = 10 if cls is GeometricMTF else WORKING_FNO  # it uses the paraxial one
+    fno = WORKING_FNO
     assert_allclose(mtf.max_freq, 1 / (0.45e-3 * fno))
     for azimuth in AXES:
         frequency, curve = _curve(mtf, azimuth)
@@ -338,7 +339,10 @@ def test_geometric_mtf_matches_a_direct_ray_sum(no_grad, scale):
         lens, [field], "all", num_rays=40, num_points=200, max_freq=100, scale=scale
     )
     frequency = _np(mtf.freq)
-    fno = float(_np(lens.paraxial.FNO()))
+    fnos = {
+        point.value: float(_np(get_working_FNO(lens, (0, 0), point.value)))
+        for point in lens.wavelengths.wavelengths
+    }
     for azimuth in AXES:
         total, power = 0.0, 0.0
         for point in lens.wavelengths.wavelengths:
@@ -347,12 +351,13 @@ def test_geometric_mtf_matches_a_direct_ray_sum(no_grad, scale):
             position = _np(rays.y if azimuth == "tangential" else rays.x)[lit]
             otf = np.mean(np.exp(-2j * np.pi * np.outer(frequency, position)), axis=1)
             if scale:
-                otf = otf * _circular(frequency * point.value * 1e-3 * fno)
+                ratio = frequency * point.value * 1e-3 * fnos[point.value]
+                otf = otf * _circular(ratio)
             share = point.weight * np.sum(_np(rays.i)[lit])
             total, power = total + share * otf, power + share
         # The histogram has 201 bins over a spot of 0.05 mm.
         assert_allclose(mtf.mtf[0][AXES[azimuth]], abs(total) / power, atol=1e-3)
-    assert_allclose(mtf.cutoff_freq, 1 / (0.48e-3 * fno))
+    assert_allclose(mtf.cutoff_freq, 1 / (0.48e-3 * fnos[0.48]))
 
 
 class _LongPassPlate(AbsorbingGlass):
@@ -535,7 +540,7 @@ def test_reference_curve_is_the_mean_of_the_limits(no_grad, cls, options):
     figure, axes = cls(optic, wavelength="all", **options).view(add_reference=True)
     frequency, curve = axes.lines[-1].get_data()
     plt.close(figure)
-    fno = 10 if cls is GeometricMTF else WORKING_FNO
+    fno = WORKING_FNO
     # All rays cross the plate along the axis, so the shares are exact. The
     # tolerance is for the rounded F-number.
     assert_allclose(curve, _ideal(True, frequency, fno), rtol=0, atol=1e-5)
