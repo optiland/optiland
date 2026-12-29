@@ -11,9 +11,6 @@ from optiland_gui import gui_plot_utils
 from optiland_gui.layout_scene import PreviewState
 from optiland_gui.theme.tokens import MODES, resolve_tokens
 
-#: Marks the chief of a bundle of one ray. Without it the layout has no rays.
-_LONE_RAY = "lone-ray"
-
 
 def present_2d(viewer, data, context, restyle=False, *, reset=False):
     """Reconstruct the 2D canvas and retain surface identities for highlighting."""
@@ -38,6 +35,8 @@ def present_2d(viewer, data, context, restyle=False, *, reset=False):
         viewer.scene.document_id = context["document_id"]
     finally:
         viewer.scene.drawing = False
+    if viewer.scene.decorate is not None:
+        viewer.scene.decorate(data)
 
 
 def _view_change_requested(viewer, restyle):
@@ -87,9 +86,6 @@ def _add_2d_primitives(viewer, data, context, theme):
             surface_artists[line] = owned[0]
         elif role == "ray" and item["chief"]:
             chiefs.append((line, color, item["linewidth"], line.get_zorder()))
-    if all(item["chief"] for item in data["primitives"] if item["role"] == "ray"):
-        for line, *_ in chiefs:
-            line.set_gid(_LONE_RAY)
     return body_artists, surface_artists
 
 
@@ -102,7 +98,10 @@ def _add_2d_polygon(viewer, item, theme):
         edgecolor=theme.get("axes.edgecolor", "gray"),
         linewidth=item["linewidth"],
     )
-    viewer.ax.add_patch(patch)
+    # ``add_patch`` finds the limits edge by edge in Python, which took most of
+    # the time of a drawing. The corners of a polygon give the same limits.
+    viewer.ax.add_artist(patch)
+    viewer.ax.update_datalim(patch.get_xy())
     return patch
 
 
@@ -153,6 +152,8 @@ def _decorate_2d_axes(viewer, data):
     viewer.ax.set_title(f"{data['name']}" if data.get("name") else "")
     viewer.ax.set_xlabel("Z-axis (mm)")
     viewer.ax.set_ylabel("Y-axis (mm)")
+    # "All" hides these, and ``clear`` keeps that.
+    viewer.ax.tick_params(axis="y", left=True, labelleft=True)
     viewer.ax.grid(True, linestyle="--", alpha=0.7)
     viewer.ax.autoscale_view()
 
@@ -451,14 +452,12 @@ def _preview_needs_rebuild(viewer, state, data):
 
 def style_chief_rays(viewer):
     """Change retained 2D ray appearance without recalculation or axis changes."""
-    show = viewer.show_chief_checkbox.isChecked()
     highlight = viewer.chief_ray_checkbox.isChecked()
     # Keep the chief distinct from the theme's selection/hover accents and
     # green rays, including under red-green color-vision deficiencies.
     mode = viewer.current_theme if viewer.current_theme in MODES else "dark"
     blue = resolve_tokens(mode)["text-primary"]
     for line, color, width, order in viewer.scene.chief_rays:
-        line.set_visible(show or line.get_gid() == _LONE_RAY)
         line.set_color(blue if highlight else color)
         line.set_linewidth(1.8 if highlight else width)
         line.set_zorder(5 if highlight else order)

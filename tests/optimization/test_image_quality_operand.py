@@ -62,9 +62,9 @@ def thin_lens(dx: float = 0.0, dy: float = 0.0) -> Optic:
     return optic
 
 
-def diffraction_limited_mtf(frequency: float) -> float:
+def diffraction_limited_mtf(frequency: float, fno: float = FOCAL_LENGTH / EPD) -> float:
     """Analytic incoherent MTF of an aberration-free circular pupil."""
-    cutoff = 1.0 / (WAVELENGTH * 1e-3 * FOCAL_LENGTH / EPD)
+    cutoff = 1.0 / (WAVELENGTH * 1e-3 * fno)
     phi = math.acos(frequency / cutoff)
     return 2.0 / math.pi * (phi - math.cos(phi) * math.sin(phi))
 
@@ -144,7 +144,11 @@ class TestMTF:
         expected = diffraction_limited_mtf(ratio * cutoff)
         # Sampled: discretization of the pupil autocorrelation on a 64-ray grid.
         assert_allclose(sampled, expected, atol=5e-3)
-        # Geometric: a point image scaled by the diffraction-limited MTF.
+        # Geometric: a point image scaled by the diffraction-limited MTF, at the
+        # working F/#: the marginal ray of the parabola, at height h = EPD / 2,
+        # travels f + h**2 / (4 f) to the focus.
+        fno = (FOCAL_LENGTH + (EPD / 2) ** 2 / (4 * FOCAL_LENGTH)) / EPD
+        expected = diffraction_limited_mtf(ratio * cutoff, fno)
         assert_allclose(geometric, expected, atol=1e-6)
 
     @pytest.mark.parametrize(

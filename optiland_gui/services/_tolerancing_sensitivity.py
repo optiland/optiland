@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from threading import Event
 
-#: Most tolerances, and most criteria, ``SensitivityAnalysis`` accepts.
+#: Most tolerances, and most criteria, in one run of ``SensitivityAnalysis``.
 SENSITIVITY_BATCH = 6
 
 

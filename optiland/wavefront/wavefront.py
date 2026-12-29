@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.diagnostics._range_warning import warn_if_outside_material_range
 from optiland.distribution import BaseDistribution, create_distribution
 from optiland.rays.ray_aiming._check import warn_if_paraxial_aiming_fails
 from optiland.utils import resolve_fields, resolve_wavelengths
@@ -65,7 +66,9 @@ class Wavefront:
         specifies the number of rings, whereas when `distribution` is `uniform`, it
         specifies the total number of rays per axis.
 
-        The "chief_ray" reference sphere passes through the exit pupil. If the exit
+        The "chief_ray" reference sphere passes through the exit pupil. Each ray line
+        crosses it twice, before and after the image; the OPD and the pupil points are
+        taken where the exit pupil is, also when it lies beyond the image. If the exit
         pupil is so close to the image that a ray misses the sphere, that field is
         measured against a plane, as with `afocal=True`, and a `UserWarning` says so.
     """
@@ -98,6 +101,7 @@ class Wavefront:
         )
         self.remove_tilt = remove_tilt
         warn_if_paraxial_aiming_fails(optic)
+        warn_if_outside_material_range(optic, [w.value for w in self.wavelengths])
 
         self.data: dict[tuple[tuple[float, float], float], WavefrontData] = {}
         self._generate_data()

@@ -20,6 +20,8 @@ from the chief ray on a sphere centered on the chief ray's image point, or with
 piston removed on a sphere centered on the centroid. Both spheres run through
 the exit pupil, unlike ``CentroidStrategy``, which sizes its sphere from the
 total optical path; on the Cooke triplet that shifts the merit by about 0.1%.
+Both are crossed on the side of the exit pupil, also if it lies behind the image,
+while ``CentroidStrategy`` always takes the crossing before the image.
 
 Experimental: part of the optimization facade, subject to change.
 
@@ -42,6 +44,7 @@ from optiland.optimization.block.base import (
     ResidualBlock,
 )
 from optiland.optimization.failure import ConfigurationError
+from optiland.wavefront._beam_reference import on_pupil_side
 from optiland.wavefront.strategy import ChiefRayStrategy, chief_reference_sphere
 
 if TYPE_CHECKING:
@@ -289,14 +292,13 @@ class DefaultMeritBlock(ResidualBlock):
         live = self._live_weights(index)
         if self.reference == "chief":
             center = chief.x[0], chief.y[0], chief.z[0]
+            direction = chief.L[0], chief.M[0], chief.N[0]
         else:
             center = tuple(_weighted_mean(v, live) for v in (rays.x, rays.y, rays.z))
-        geometry = chief_reference_sphere(
-            center,
-            tuple(be.ravel(p)[0] for p in strategy.exit_pupil_point),
-            chief.opd[0],
-            strategy.n_image,
-        )
+            direction = rays.L, rays.M, rays.N
+        pupil = tuple(be.ravel(p)[0] for p in strategy.exit_pupil_point)
+        geometry = chief_reference_sphere(center, pupil, chief.opd[0], strategy.n_image)
+        geometry = on_pupil_side(geometry, pupil, direction)
         n_image = strategy.n_image
         path = rays.opd - geometry._relative_path_length(rays, n_image)
         path = strategy._restore_launch_phase(rays, path, request.wavelength, chief)

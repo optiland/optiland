@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.interpolate import griddata
+from scipy.spatial import QhullError, cKDTree
 
 import optiland.backend as be
 from optiland.utils import resolve_wavelength
@@ -126,8 +127,13 @@ class OPD(Wavefront):
         Returns:
             tuple: A tuple containing the figure and axes objects.
         Raises:
-            ValueError: If the projection is not '2d' or '3d'.
+            ValueError: If the projection is not '2d' or '3d', or if too few
+                rays are usable to build the map (see `generate_opd_map`).
         """
+        # Built before any figure work, so a failure leaves no empty figure
+        # behind and does not wipe the one passed in.
+        opd_map = self.generate_opd_map(num_points)
+
         is_gui_embedding = fig_to_plot_on is not None
         if is_gui_embedding:
             current_fig = cast("Figure", fig_to_plot_on)
@@ -144,7 +150,6 @@ class OPD(Wavefront):
                 else plt.subplots(figsize=figsize, subplot_kw={"projection": "3d"})
             )
 
-        opd_map = self.generate_opd_map(num_points)
         if projection == "2d":
             self._plot_2d(data=opd_map, ax=ax)
         elif projection == "3d":
@@ -228,8 +233,13 @@ class OPD(Wavefront):
     def generate_opd_map(self, num_points: int = 256) -> OPDData:
         """Generates the OPD map data.
 
-        Interpolate retained OPD in waves. Positive intensity selects samples;
-        its magnitude does not scale the OPD values.
+        Interpolate retained OPD in waves. A pupil sample is usable if its
+        intensity is positive and its OPD is finite; the intensity magnitude
+        does not scale the OPD values.
+
+        A map point is NaN if its nearest pupil sample is not usable, so that
+        obscured and vignetted regions stay empty. The edge of such a region is
+        therefore accurate to about half the ray spacing.
 
         Args:
             num_points (int, optional): The number of points for interpolation
@@ -239,6 +249,10 @@ class OPD(Wavefront):
             dict[str, np.ndarray]: A dictionary containing the interpolated OPD map,
             with keys 'x', 'y', and 'z'. The values are NumPy arrays.
 
+        Raises:
+            ValueError: If fewer than 4 rays are usable, or if the usable rays
+                all lie on a line.
+
         """
         data = self.get_data(self.fields[0], self.wavelengths[0])
         x = be.to_numpy(self.distribution.x)
@@ -246,21 +260,37 @@ class OPD(Wavefront):
         z = be.to_numpy(data.opd)
         intensity = be.to_numpy(data.intensity)
 
-        # Retain positive-intensity samples without scaling their OPD values.
-        mask = intensity > 0
-        x = x[mask]
-        y = y[mask]
-        z = z[mask]
+        # Retain usable samples without scaling their OPD values. A ray lost
+        # to total internal reflection can hold NaN OPD and positive intensity.
+        usable = (intensity > 0) & np.isfinite(z)
 
         x_interp, y_interp = np.meshgrid(
             np.linspace(-1, 1, num_points),
             np.linspace(-1, 1, num_points),
         )
 
-        points = np.column_stack((x.flatten(), y.flatten()))
-        values = z.flatten()
+        too_few = (
+            f"Cannot build the OPD map: {usable.sum()} of {usable.size} rays are "
+            "usable (positive intensity and finite OPD), and the map needs at "
+            "least 4 that are not on a line. Check apertures and vignetting, or "
+            "increase num_rays."
+        )
+        if usable.sum() < 4:
+            raise ValueError(too_few)
 
-        z_interp = griddata(points, values, (x_interp, y_interp), method="cubic")
+        points = np.column_stack((x[usable], y[usable]))
+        try:
+            z_interp = griddata(points, z[usable], (x_interp, y_interp), method="cubic")
+        except QhullError as error:
+            raise ValueError(too_few) from error
+
+        # The interpolation only sees usable samples, so it bridges any hole in
+        # the pupil. Blank the points that belong to a lost sample. A complete
+        # pupil skips this, which keeps its map and its cost as they were.
+        if not usable.all():
+            samples = cKDTree(np.column_stack((x, y)))
+            _, nearest = samples.query(np.stack((x_interp, y_interp), axis=-1))
+            z_interp[~usable[nearest]] = np.nan
 
         data = OPDData(x=x_interp, y=y_interp, z=z_interp)
         return data

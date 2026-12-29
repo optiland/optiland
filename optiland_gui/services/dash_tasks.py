@@ -141,7 +141,11 @@ def system_summary(optic) -> dict:
 
 
 def spot_summary(optic, num_rings: int = 5) -> dict:
-    """Return primary-wavelength spot points per field, in micrometres."""
+    """Return primary-wavelength spot points per field, in micrometres.
+
+    The RMS radius of a field that lost rays is NaN. Its readers do not see the
+    warning of the analysis, and the remaining rays can look better than the lens.
+    """
     from optiland.analysis import SpotDiagram
 
     analysis = SpotDiagram(
@@ -157,7 +161,9 @@ def spot_summary(optic, num_rings: int = 5) -> dict:
                 "field": tuple(float(v) for v in field.coord),
                 "x": np.asarray(be.to_numpy(data.x), dtype=float) * 1000.0,
                 "y": np.asarray(be.to_numpy(data.y), dtype=float) * 1000.0,
-                "rms": float(rms[index][0]) * 1000.0,
+                "rms": float("nan")
+                if analysis.lost_rays[index][0]
+                else float(rms[index][0]) * 1000.0,
             }
         )
     return {"fields": fields}

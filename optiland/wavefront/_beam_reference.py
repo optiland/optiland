@@ -1,7 +1,8 @@
-"""Checks that the chief-ray reference sphere is large enough for the beam.
+"""Fits the chief-ray reference sphere to the beam: its side and its size.
 
-The sphere passes through the exit pupil. With the exit pupil at or near the image it
-is smaller than the beam, and a ray that misses it has no optical path to it.
+The sphere passes through the exit pupil, which lies before or beyond the image. With
+the exit pupil at or near the image it is smaller than the beam, and a ray that misses
+it has no optical path to it.
 """
 
 from __future__ import annotations
@@ -16,12 +17,36 @@ from .reference_geometry import (
     ReferenceGeometry,
     SphericalReference,
     TelecentricSphericalReference,
+    _BeyondImageSphericalReference,
     _closest_approach,
 )
 
 if TYPE_CHECKING:
     from optiland._types import BEArrayT
     from optiland.rays.real_rays import RealRays
+
+
+def on_pupil_side(
+    geometry: ReferenceGeometry, exit_pupil_point: tuple, direction: tuple
+) -> ReferenceGeometry:
+    """Let the rays cross the reference sphere on the side of the exit pupil.
+
+    Args:
+        geometry: The reference from the chief ray. A plane, and the sphere of an
+            exit pupil at infinity, have no side.
+        exit_pupil_point: Exit pupil point ``(x, y, z)`` in global coordinates.
+        direction: Direction cosines ``(L, M, N)`` at the image, of the chief ray or
+            of all rays of the beam. Failed rays (NaN) do not count.
+
+    Returns:
+        The given geometry, or its counterpart for an exit pupil beyond the image.
+    """
+    if type(geometry) is not SphericalReference:
+        return geometry
+    terms = zip(exit_pupil_point, geometry.center, direction, strict=True)
+    if bool(be.nansum(sum((p - c) * d for p, c, d in terms)) > 0):
+        return _BeyondImageSphericalReference(geometry.center, geometry.radius)
+    return geometry
 
 
 def missed_by(sphere: SphericalReference, rays: RealRays) -> BEArrayT:

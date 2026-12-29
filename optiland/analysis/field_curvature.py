@@ -15,6 +15,7 @@ import numpy as np
 import optiland.backend as be
 from optiland.rays import RealRays
 
+from ._lost_fields import lost_fields_silenced, warn_lost_fields
 from .base import BaseAnalysis
 
 if TYPE_CHECKING:
@@ -149,15 +150,37 @@ class FieldCurvature(BaseAnalysis):
                 intersection points for each wavelength.
 
         """
-        data = []
+        silent = lost_fields_silenced()
+        data, lost = [], []
         for wp in self.wavelengths:
             wavelength = wp.value
             tangential = self._intersection_parabasal_tangential(wavelength)
+            if not silent:
+                lost_tangential = self._lost_pairs()
             sagittal = self._intersection_parabasal_sagittal(wavelength)
+            if not silent:
+                lost.append(lost_tangential | self._lost_pairs())
 
             data.append([tangential, sagittal])
 
+        if not silent:
+            Hy = be.linspace(0, 1, self.num_points)
+            warn_lost_fields("Field curvature", Hy, lost, self.wavelengths)
         return data
+
+    def _lost_pairs(self):
+        """Field points of the last trace with a ray of the pair that failed.
+
+        The traced rays are checked, not the intersections: parallel rays of a
+        collimated beam give no intersection although both trace.
+
+        Returns:
+            A boolean mask of shape ``(num_points,)``.
+        """
+        x, y, z, L, M, N = self._image_surface_rays()
+        finite = be.isfinite(x) & be.isfinite(y) & be.isfinite(z)
+        finite = finite & be.isfinite(L) & be.isfinite(M) & be.isfinite(N)
+        return ~(finite[::2] & finite[1::2])
 
     def _intersection_parabasal_tangential(self, wavelength, delta=1e-5):
         """Calculate the intersection of parabasal rays in tangential plane.

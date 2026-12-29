@@ -16,6 +16,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from .configurations.model import Freedom
 from .configurations.parameters import list_parameters
+from .optimization_panel import AddOperandDialog
 from .services.configuration_results import ConfigurationEvaluator
 from .utils.variants import set_variant
 from .widgets.configuration_cells import GOAL, PARAMETER
@@ -33,6 +36,7 @@ from .widgets.configuration_forms import (
     BoundsForm,
     ParameterPicker,
     WeightForm,
+    ZoomButton,
     open_form,
 )
 from .widgets.configuration_model import ConfigurationTableModel
@@ -50,10 +54,33 @@ _NO_ROWS = (
     "All values are the same in every configuration. "
     "Add a parameter, such as a thickness, to let it differ."
 )
+_NO_OPERANDS = "Add an operand to give each configuration its own target."
 _WEIGHT_NOTE = (
-    "Multiplies the weight of every goal of this configuration. "
+    "Multiplies the weight of every operand of this configuration. "
     "Weight 2 counts four times in the merit, because the merit adds squares."
 )
+
+
+def _table_page(table: ConfigurationTable) -> tuple[QWidget, QLabel, QLabel]:
+    """Return the page of the table, with its two hints above it."""
+    page = QWidget()
+    column = QVBoxLayout(page)
+    column.setContentsMargins(4, 4, 4, 4)
+    column.setSpacing(6)
+    hints = [QLabel(_NO_ROWS), QLabel(_NO_OPERANDS)]
+    for hint in hints:
+        hint.setObjectName("OptMonitorMuted")
+        hint.setWordWrap(True)
+        column.addWidget(hint)
+    column.addWidget(table, 1)
+    return page, *hints
+
+
+def _ask_operand(connector: OptilandConnector, parent: QWidget) -> None:
+    """Add the operand that the user describes, unless they cancel."""
+    dialog = AddOperandDialog(connector, parent=parent)
+    if dialog.exec() == QDialog.DialogCode.Accepted:
+        connector.add_optimization_operand(dialog.get_operand_dict())
 
 
 class ConfigurationsPanel(QWidget):
@@ -91,6 +118,9 @@ class ConfigurationsPanel(QWidget):
         self.table.values.markerClicked.connect(self._toggle_free)
         self.table.copyRequested.connect(self.copy)
         self.table.pasteRequested.connect(self.paste)
+        self.table.addOperandRequested.connect(
+            lambda: _ask_operand(self._connector, self)
+        )
 
         # An undo step restores lens, table and variables one after the other,
         # so the table is read once after all of them.
@@ -115,22 +145,19 @@ class ConfigurationsPanel(QWidget):
         self.first_button = QPushButton("Add configuration")
         set_variant(self.first_button, "primary")
         self.first_button.clicked.connect(self.commands["configuration_add"].trigger)
+        self.zoom_button = ZoomButton(self._connector)
         column = QVBoxLayout(empty)
         column.addStretch(1)
         column.addWidget(purpose)
         column.addSpacing(8)
-        column.addWidget(self.first_button, 0, Qt.AlignmentFlag.AlignCenter)
+        buttons = QHBoxLayout()
+        buttons.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        buttons.addWidget(self.first_button)
+        buttons.addWidget(self.zoom_button)
+        column.addLayout(buttons)
         column.addStretch(1)
 
-        content = QWidget()
-        self.hint = QLabel(_NO_ROWS)
-        self.hint.setObjectName("OptMonitorMuted")
-        self.hint.setWordWrap(True)
-        rows = QVBoxLayout(content)
-        rows.setContentsMargins(4, 4, 4, 4)
-        rows.setSpacing(6)
-        rows.addWidget(self.hint)
-        rows.addWidget(self.table, 1)
+        content, self.hint, self.operand_hint = _table_page(self.table)
         self._pages = QStackedLayout(self)
         self._pages.addWidget(empty)
         self._pages.addWidget(content)
@@ -166,6 +193,10 @@ class ConfigurationsPanel(QWidget):
         self.model.refresh()
         self._pages.setCurrentIndex(int(not table.is_single))
         self.hint.setVisible(not table.rows)
+        operands = self._connector.optimization_service.get_operands()
+        self.operand_hint.setVisible(not operands)
+        if not table.is_single:
+            self.table.add_operand.setEnabled(not self.service.blocker)
         for name, command in self.commands.items():
             command.setEnabled(name == "configuration_add" or not table.is_single)
         self.table.names.viewport().update()

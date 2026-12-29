@@ -44,8 +44,11 @@ def _plane(index: int, thickness: str, *extra: str) -> str:
     )
 
 
-def _break(index: int, thickness: str, dx=0.0, dy=0.0, tx=0.0, ty=0.0, tz=0.0) -> str:
-    params = [f"PARM {i} {v}" for i, v in enumerate((dx, dy, tx, ty, tz, 0), start=1)]
+def _break(
+    index: int, thickness: str, dx=0.0, dy=0.0, tx=0.0, ty=0.0, tz=0.0, order=0
+) -> str:
+    values = (dx, dy, tx, ty, tz, order)
+    params = [f"PARM {i} {v}" for i, v in enumerate(values, start=1)]
     return _surf(index, "TYPE COORDBRK", *params, f"DISZ {thickness}")
 
 
@@ -68,14 +71,14 @@ def _with_scbd(tmp_path, before: str, after: str) -> str:
     )
 
 
-def _with_breaks(tmp_path, dx, dy, tx, ty, tz, back_tx) -> str:
+def _with_breaks(tmp_path, dx, dy, tx, ty, tz, back_tx, order=0) -> str:
     """The same plate, written with explicit coordinate break surfaces."""
     return _write(
         tmp_path,
         "coordbrk",
         _plane(0, "INFINITY"),
         _plane(1, "10", "STOP"),
-        _break(2, "0", dx=dx, dy=dy, tx=tx, ty=ty, tz=tz),
+        _break(2, "0", dx=dx, dy=dy, tx=tx, ty=ty, tz=tz, order=order),
         _plane(3, "5", _GLASS),
         _plane(4, "0"),
         _break(5, "20", tx=back_tx),
@@ -92,6 +95,7 @@ def _image_points(optic) -> be.ndarray:
     return be.array(points)
 
 
+@pytest.mark.parametrize("order", [0, 1])
 @pytest.mark.parametrize(
     "dx, dy, tx, ty, tz",
     [
@@ -100,16 +104,18 @@ def _image_points(optic) -> be.ndarray:
     ],
 )
 def test_scbd_traces_like_coordinate_breaks(
-    tmp_path, set_test_backend, dx, dy, tx, ty, tz
+    tmp_path, set_test_backend, dx, dy, tx, ty, tz, order
 ):
     scbd = load_zemax_file(
         _with_scbd(
             tmp_path,
-            f"SCBD 1 0 0 {dx} {dy} {tx} {ty} {tz}",
+            f"SCBD 1 {order} 0 {dx} {dy} {tx} {ty} {tz}",
             f"SCBD 2 0 0 0 0 {-tx} 0 0",
         )
     )
-    breaks = load_zemax_file(_with_breaks(tmp_path, dx, dy, tx, ty, tz, -tx))
+    breaks = load_zemax_file(
+        _with_breaks(tmp_path, dx, dy, tx, ty, tz, -tx, order=order)
+    )
 
     # Coordinate breaks fold into the next surface, so both load the same surfaces.
     assert scbd.surfaces.num_surfaces == breaks.surfaces.num_surfaces
@@ -144,6 +150,9 @@ def _scbd_warnings(path: str) -> list[str]:
         ("SCBD 1 0 0 0 -0.37 45 0 0", "SCBD 2 0 0 0 0 -45 0 0"),
         # Tilted then decentered, but a single tilt: the order changes nothing.
         ("SCBD 1 1 0 0 0 45 0 0", "SCBD 2 1 0 0 0 -45 0 0"),
+        # Tilted then decentered, with more than one of them.
+        ("SCBD 1 1 0 0 -0.37 45 0 0", "SCBD 2 0 0 0 0 -45 0 0"),
+        ("SCBD 1 0 0 0 0 45 0 0", "SCBD 2 1 0 0 0 -45 10 0"),
     ],
 )
 def test_scbd_that_is_read_as_written_does_not_warn(
@@ -163,23 +172,6 @@ def test_scbd_pickup_or_reverse_after_surface_warns(
     assert len(messages) == 1
     assert messages[0].startswith("Surface 3:")
     assert f"SCBD status {status}" in messages[0]
-
-
-@pytest.mark.parametrize(
-    "before, after, surface",
-    [
-        ("SCBD 1 1 0 0 -0.37 45 0 0", "SCBD 2 0 0 0 0 -45 0 0", 2),
-        ("SCBD 1 0 0 0 0 45 0 0", "SCBD 2 1 0 0 0 -45 10 0", 3),
-    ],
-)
-def test_scbd_tilt_then_decenter_warns(
-    tmp_path, set_test_backend, before, after, surface
-):
-    messages = _scbd_warnings(_with_scbd(tmp_path, before, after))
-
-    assert len(messages) == 1
-    assert messages[0].startswith(f"Surface {surface}:")
-    assert "SCBD order 1" in messages[0]
 
 
 def test_scbd_line_of_another_kind_warns(tmp_path, set_test_backend):

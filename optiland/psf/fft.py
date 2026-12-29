@@ -11,13 +11,15 @@ Kramer Harrison, 2023
 
 from __future__ import annotations
 
+import warnings
 from functools import cached_property
 
 import numpy as np
 
 import optiland.backend as be
-from optiland.psf._fft_sampling import pupil_frequency_steps
+from optiland.psf._fft_sampling import max_adjacent_opd_step, pupil_frequency_steps
 from optiland.psf.base import BasePSF
+from optiland.rays.ray_aiming._warnings import aiming_warnings_silenced
 
 
 def calculate_grid_size(num_rays) -> tuple[int, int]:
@@ -159,6 +161,7 @@ class ScalarFFTPSF(BasePSF):
         )
         self.grid_size = grid_size
         self.pupils = self._generate_pupils()
+        self._warn_if_undersampled()
         self.psf = self._compute_psf()
 
     def _generate_pupils(self):
@@ -200,6 +203,35 @@ class ScalarFFTPSF(BasePSF):
             pupils.append(P)
 
         return pupils
+
+    def _warn_if_undersampled(self) -> None:
+        """Warns if the pupil grid is too coarse for the wavefront.
+
+        Skipped in optimization and tolerancing runs, which silence warnings.
+        """
+        if aiming_warnings_silenced():
+            return
+        field = self.fields[0]
+        steps = []
+        for wl in self.wavelengths:
+            data = self.get_data(field, wl)
+            step = max_adjacent_opd_step(data.opd, data.intensity, self.num_rays)
+            steps.append((step, wl.value))
+
+        step, wavelength = max(steps)
+        if step <= 0.5:
+            return
+        hx, hy = (float(be.to_numpy(h)) for h in field.coord)
+        warnings.warn(
+            f"FFT pupil sampling is too coarse for field ({hx}, {hy}) at "
+            f"{wavelength:.4f} um: the OPD changes by up to {step:.2f} waves "
+            f"between adjacent samples (limit 0.5), with an effective pupil "
+            f"sampling of {self.num_rays} rays. The result may be aliased. "
+            "Use a higher num_rays, or HuygensPSF/HuygensMTF.",
+            UserWarning,
+            # The caller of the FFTPSF factory.
+            stacklevel=4,
+        )
 
     def _compute_psf(self):
         """Computes the PSF from the generated pupil functions via FFT.

@@ -15,6 +15,7 @@ import optiland.backend as be
 
 from .base import BaseAnalysis
 from .spot_diagram import SpotData, SpotDiagram
+from .spot_diagram.reference import weighted_mean
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -107,7 +108,9 @@ class EncircledEnergy(SpotDiagram):
 
         data = self._center_spots(self.data)
         geometric_size = self.geometric_spot_radius()
-        axis_lim = be.max(geometric_size)
+        # A field without rays has a NaN radius
+        radii = [r for field in geometric_size for r in field if be.isfinite(r)]
+        axis_lim = be.max(be.stack(radii)) if radii else 0.0
 
         for k, field_data in enumerate(data):
             self._plot_field(ax, field_data, self.fields[k], axis_lim, self.num_points)
@@ -138,8 +141,8 @@ class EncircledEnergy(SpotDiagram):
         centroid = []
         for field_data in self.data:
             spot_data_item = field_data[0]
-            centroid_x = be.mean(spot_data_item.x)
-            centroid_y = be.mean(spot_data_item.y)
+            centroid_x = weighted_mean(spot_data_item.x, None)
+            centroid_y = weighted_mean(spot_data_item.y, None)
             centroid.append((centroid_x, centroid_y))
         return centroid
 
@@ -171,6 +174,9 @@ class EncircledEnergy(SpotDiagram):
 
             # element‑wise encircled energy (Tensor)
             ee = be.vectorize(vectorized_ee)(r_step)
+            total = be.nansum(energy)
+            if total > 0:
+                ee = ee / total
 
             # convert both to plain numpy for plotting
             r_np = be.to_numpy(r_step)
@@ -203,5 +209,7 @@ class EncircledEnergy(SpotDiagram):
         self.optic.trace(*field, wavelength, num_rays, distribution)
         x = self.optic.surfaces.x[-1, :]
         y = self.optic.surfaces.y[-1, :]
+        z = self.optic.surfaces.z[-1, :]
         intensity = self.optic.surfaces.intensity[-1, :]
-        return SpotData(x=x, y=y, intensity=intensity)
+        mask = self._ray_log.traced_rays(x, y, z, intensity)
+        return SpotData(x=x[mask], y=y[mask], intensity=intensity[mask])

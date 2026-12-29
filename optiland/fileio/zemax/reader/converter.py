@@ -17,6 +17,7 @@ import optiland.backend as be
 from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
 from optiland.fileio.base import BaseOpticReader
+from optiland.fileio.zemax._tilts import reorder_tilts
 from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
@@ -155,27 +156,37 @@ class ZemaxToOpticConverter(BaseOpticReader):
         return optic_index
 
     def _consume_coordinate_break(self, surf: dict[str, Any]) -> None:
-        """Fold a COORDBRK surface's transform into the running CoordinateSystem."""
-        dx = float(surf.get("param_0", 0.0))
-        dy = float(surf.get("param_1", 0.0))
-        dz = float(surf.get("thickness", 0.0))
-        rx = be.deg2rad(surf.get("param_2", 0.0))
-        ry = be.deg2rad(surf.get("param_3", 0.0))
-        rz = be.deg2rad(surf.get("param_4", 0.0))
+        """Fold a COORDBRK surface's transform into the running CoordinateSystem.
 
-        # Chain: first apply rotations/decenters, then thickness (Z)
+        With order flag (``PARM 6``) 0 the break decenters, then tilts; with any
+        other value it tilts, then decenters in the tilted axes. The thickness
+        comes last either way.
+        """
+        decenter = (float(surf.get("param_0", 0.0)), float(surf.get("param_1", 0.0)))
+        dz = float(surf.get("thickness", 0.0))
+        tilts_deg = tuple(float(surf.get(f"param_{n}", 0.0)) for n in (2, 3, 4))
+        decenter_first = float(surf.get("param_5", 0.0)) == 0.0
+        if decenter_first:
+            # The order of the tilts depends on the flag too (see reorder_tilts).
+            tilts_deg = reorder_tilts(tilts_deg, "XYZ", "xyz")
+        rx, ry, rz = (be.deg2rad(tilt) for tilt in tilts_deg)
+
+        no_decenter = (0.0, 0.0)
+        before, after = (
+            (decenter, no_decenter) if decenter_first else (no_decenter, decenter)
+        )
+        # Chain: decenter and tilt in their order, then the thickness (Z)
         cs_rot = CoordinateSystem(
-            x=dx,
-            y=dy,
-            z=0.0,
+            x=before[0],
+            y=before[1],
             rx=rx,
             ry=ry,
             rz=rz,
             reference_cs=self.current_cs,
         )
         self.current_cs = CoordinateSystem(
-            x=0.0,
-            y=0.0,
+            x=after[0],
+            y=after[1],
             z=dz,
             reference_cs=cs_rot,
         )

@@ -206,8 +206,8 @@ def sensitivity(
 ) -> dict:
     """Evaluate every tolerance at both limits.
 
-    The core analysis accepts at most six tolerances and six criteria, so it
-    runs once per batch of each. All batches share one problem, so criterion
+    The core analysis runs once per batch of at most six tolerances and six
+    criteria. All batches share one problem, so criterion
     targets and compensators are those of the whole setup.
 
     Returns:
@@ -261,7 +261,8 @@ def inverse(
     Returns:
         ``meta``, ``limits`` (row uid to ``minus``, ``plus``, ``capped_minus``,
         ``capped_plus``, ``limiting_minus``, ``limiting_plus``) and ``elapsed``.
-        The limiting values are criterion uids, or None when capped.
+        The limiting values are criterion uids, ``"ray failure"``, or None
+        when capped.
 
     Raises:
         ValueError: If no enabled criterion has a budget.
@@ -296,6 +297,8 @@ def inverse(
     def criterion(name: Any) -> str | None:
         if not isinstance(name, str):
             return None
+        if name not in analysis.operand_names:
+            return name  # a reason that is not a criterion, such as "ray failure"
         return problem.criterion_uids[analysis.operand_names.index(name)]
 
     limits = {}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.configuration_marks import VariesMarks
 from optiland_gui.services.surface_parameters import get_descriptor
 from optiland_gui.services.tune_model import MAX_KNOBS
 from optiland_gui.surface_inspector import format_value
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 
     from optiland_gui.optiland_connector import OptilandConnector
     from optiland_gui.services.tune_service import TuneService
+    from optiland_gui.services.tune_session import Knob
     from optiland_gui.surface_interaction import SurfaceInteractionState
 
 _EMPTY_TEXT = (
@@ -75,6 +77,8 @@ class TunePanel(QWidget):
         self.service = service
         self._interaction = interaction
         self._stacked: bool | None = None
+        self._marks = VariesMarks(connector)
+        connector.configurations.changed.connect(self._show_varies)
         self.rows: list[TuneRow] = []
         self.setObjectName("TunePanel")
         self.setProperty("helpKey", "tune.panel")
@@ -284,6 +288,7 @@ class TunePanel(QWidget):
             row.released.connect(self.service.commit)
             row.cancelled.connect(self.service.cancel)
             row.removeRequested.connect(lambda i=index: self.service.remove(i))
+            row.menuRequested.connect(lambda at, k=knob: self._show_menu(k, at))
             self._list.addWidget(row)
             row.show()
             self.rows.append(row)
@@ -299,7 +304,18 @@ class TunePanel(QWidget):
         self.variables_button.setVisible(bool(free))
         self._show_holds()
         self._show_frame()
+        self._show_varies()
         self._arrange()
+
+    def _show_varies(self) -> None:
+        for row in self.rows:
+            row.show_varies(self._marks.tooltip(row.knob.row, row.knob.key))
+
+    def _show_menu(self, knob: Knob, position: QPoint) -> None:
+        menu = QMenu(self)
+        self._marks.add_actions(menu, knob.row, knob.key)
+        if not menu.isEmpty():
+            menu.exec(position)
 
     def _show_values(self) -> None:
         for row, knob in zip(self.rows, self.service.knobs, strict=True):

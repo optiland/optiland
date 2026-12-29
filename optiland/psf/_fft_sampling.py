@@ -11,6 +11,8 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 import optiland.backend as be
 from optiland.utils import _ray_validity
 
@@ -21,6 +23,36 @@ if TYPE_CHECKING:
 
 # Pupil fractions tried, in order, when an edge-ray pair is not fully usable.
 _REDUCED_PUPIL_FRACTIONS = (0.95, 0.9, 0.8, 0.7, 0.5)
+
+
+def max_adjacent_opd_step(opd: BEArray, intensity: BEArray, num_rays: int) -> float:
+    """Largest OPD change between neighboring samples of the pupil grid.
+
+    Above half a wave the phase of the pupil function is aliased. Only pairs of
+    horizontal or vertical neighbors count whose two rays are valid, with
+    positive intensity and finite OPD. The result is detached from autograd.
+
+    Args:
+        opd (be.ndarray): OPD in waves of the samples inside the unit circle of
+            the pupil grid, in row-major order.
+        intensity (be.ndarray): Ray intensities of the same samples.
+        num_rays (int): Number of grid samples across the pupil diameter.
+
+    Returns:
+        float: The largest step in waves, 0.0 if no pair is valid.
+    """
+    # Built like the grid of the pupil functions, so the same samples are inside.
+    axis = be.linspace(-1, 1, num_rays)
+    x, y = be.meshgrid(axis, axis)
+    inside = be.to_numpy(x**2 + y**2 <= 1)
+
+    opd = be.to_numpy(opd)
+    valid = (be.to_numpy(intensity) > 0) & np.isfinite(opd)
+    grid = np.full(inside.shape, np.nan)
+    grid[inside] = np.where(valid, opd, np.nan)
+
+    steps = np.abs(np.concatenate([np.diff(grid, axis=a).ravel() for a in (0, 1)]))
+    return float(np.max(steps[np.isfinite(steps)], initial=0.0))
 
 
 def pupil_frequency_steps(

@@ -12,8 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland._epoch import epoch_memo
-from optiland.geometries.even_asphere import EvenAsphere
-from optiland.geometries.odd_asphere import OddAsphere
+from optiland.aberrations._ignored_terms import (
+    is_even_asphere,
+    is_ideal_lens,
+    warn_ignored_terms,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,7 +32,7 @@ def _quartic_coefficient(geometry: Any) -> float:
     An r^2 term A2 moves the paraxial curvature from c to c' = c + 2 A2, so besides
     A4 the base conic gives (1 + K) (c^3 - c'^3) / 8.
     """
-    if not isinstance(geometry, EvenAsphere) or isinstance(geometry, OddAsphere):
+    if not is_even_asphere(geometry):
         return 0.0
     coefficients = geometry.coefficients
     quartic = coefficients[1] if len(coefficients) > 1 else 0.0
@@ -49,8 +52,7 @@ def _zero_for_ideal_lens(term: Callable) -> Callable:
     # The name is the key of the stored terms (see _compute_over_surfaces).
     @wraps(term)
     def wrapper(self: ThirdOrderAberrations, k: int) -> BEArray:
-        model = self._optic.surfaces[k].interaction_model
-        if getattr(model, "interaction_type", None) == "thin_lens":
+        if is_ideal_lens(self._optic.surfaces[k]):
             return be.zeros_like(self._ya[k])
         return term(self, k)
 
@@ -74,7 +76,7 @@ class ThirdOrderAberrations:
             A tuple of arrays: TSC, SC, CC, TCC, TAC, AC, TPC, PC, DC,
             TAchC, LchC, TchC, S.
         """
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         TSC = self._compute_over_surfaces(self._TSC_term)
         CC = self._compute_over_surfaces(self._CC_term)
         TAC = self._compute_over_surfaces(self._TAC_term)
@@ -109,18 +111,18 @@ class ThirdOrderAberrations:
 
     def TSC(self) -> BEArray:
         """Compute third-order transverse spherical aberration."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._TSC_term).flatten()
 
     def SC(self) -> BEArray:
         """Compute third-order longitudinal spherical aberration."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         TSC = self._compute_over_surfaces(self._TSC_term)
         return (-TSC / self._ua[-1]).flatten()
 
     def CC(self) -> BEArray:
         """Compute third-order sagittal coma."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._CC_term).flatten()
 
     def TCC(self) -> BEArray:
@@ -129,12 +131,12 @@ class ThirdOrderAberrations:
 
     def TAC(self) -> BEArray:
         """Compute third-order transverse astigmatism."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._TAC_term).flatten()
 
     def AC(self) -> BEArray:
         """Compute third-order longitudinal astigmatism."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         TAC = self._compute_over_surfaces(self._TAC_term)
         return (-TAC / self._ua[-1]).flatten()
 
@@ -151,7 +153,7 @@ class ThirdOrderAberrations:
 
     def DC(self) -> BEArray:
         """Compute third-order distortion."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._DC_term).flatten()
 
     def _signed_refractive_indices(self, wavelength: float) -> BEArray:
@@ -206,15 +208,22 @@ class ThirdOrderAberrations:
             return primary, primary
         return min(values), max(values)
 
-    def _precalculations(self) -> None:
+    def _precalculations(self, check_shapes: bool = False) -> None:
         """Set the paraxial values that all third-order terms use.
 
         The values are attributes of this object. In an evaluation epoch they
         are computed once per numeric context. A later call writes the stored
         values back, because a call under another numeric context (for
         example Torch without gradients) can have replaced them.
+
+        Args:
+            check_shapes: Also warn about surface shapes that the monochromatic
+                terms leave out. The Petzval and color terms depend on the
+                paraxial values only, so they do not ask for it.
         """
         self.__dict__.update(self._precalculated())
+        if check_shapes:
+            warn_ignored_terms(self._optic, self._ya, self._yb)
 
     @epoch_memo()
     def _precalculated(self) -> dict[str, Any]:

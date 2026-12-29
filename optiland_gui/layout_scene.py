@@ -7,7 +7,10 @@ records the result here, so neither reads private attributes of the other.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class PreviewState:
@@ -42,6 +45,7 @@ class LayoutScene2D:
         chief_rays: ``(line, color, linewidth, zorder)`` of each chief ray, with
             its normal style.
         preview: The live preview on the canvas, or ``None``.
+        decorate: Called with the data of every layout drawn, or ``None``.
     """
 
     drawing: bool = False
@@ -50,6 +54,7 @@ class LayoutScene2D:
     user_changed_view: bool = False
     chief_rays: list[tuple] = field(default_factory=list)
     preview: PreviewState | None = None
+    decorate: Callable[[dict], None] | None = None
 
 
 @dataclass

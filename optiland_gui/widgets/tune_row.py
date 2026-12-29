@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QToolButton, QWidget
 
+from optiland_gui.configuration_marks import VariesMark
 from optiland_gui.surface_inspector import format_value
 from optiland_gui.theme.icons import icon
 from optiland_gui.utils.variants import set_variant
@@ -25,12 +26,14 @@ class TuneRow(QFrame):
         released: The movement ended.
         cancelled: The movement was given up.
         removeRequested: Unpin the parameter.
+        menuRequested: The context menu was asked for at this global position.
     """
 
     valueMoved = Signal(float)
     released = Signal()
     cancelled = Signal()
     removeRequested = Signal()
+    menuRequested = Signal(QPoint)
 
     def __init__(self, knob: Knob, parent: QWidget | None = None) -> None:
         """Build the row.
@@ -70,6 +73,9 @@ class TuneRow(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 1, 4, 1)
         layout.setSpacing(6)
+        self.mark = VariesMark()
+        self.mark.hide()
+        layout.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
         layout.addWidget(surface)
         layout.addWidget(self.label)
         layout.addWidget(self.slider, 1)
@@ -98,6 +104,15 @@ class TuneRow(QFrame):
         self.slider.setAccessibleName(
             f"{self._name}: {value} {knob.unit}, started at {start}"
         )
+
+    def show_varies(self, tooltip: str) -> None:
+        """Mark a value that differs per configuration; ``""`` removes it."""
+        self.mark.setVisible(bool(tooltip))
+        self.label.setToolTip("\n\n".join(filter(None, (self._name, tooltip))))
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """Report where the menu was asked for."""
+        self.menuRequested.emit(event.globalPos())
 
     def reset(self) -> None:
         """Return this parameter to its starting value."""

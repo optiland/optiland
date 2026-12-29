@@ -97,6 +97,8 @@ class WorkspaceWindow(MainWindow):
 
 @pytest.fixture
 def workspace(qapp, tmp_path, monkeypatch):
+    # The viewer panel below is a stand-in without a canvas to stack in.
+    monkeypatch.setattr("optiland_gui.configurations_dock.StackView", MagicMock())
     monkeypatch.setattr(
         "optiland_gui.widgets.python_terminal.RichJupyterWidget", ConsoleContent
     )

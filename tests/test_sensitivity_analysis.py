@@ -65,18 +65,26 @@ def test_sensitivity_analysis_validation_no_perturbations(tolerancing):
         SensitivityAnalysis(tolerancing)
 
 
-def test_sensitivity_analysis_validation_too_many_operands(tolerancing):
-    tolerancing.operands = ["op1", "op2", "op3", "op4", "op5", "op6", "op7"]
-    msg = "Sensitivity analysis is limited to 6 operands."
-    with pytest.raises(ValueError, match=msg):
-        SensitivityAnalysis(tolerancing)
+def test_sensitivity_analysis_accepts_seven_operands(tolerancing):
+    for _ in range(5):
+        tolerancing.add_operand("f2", {"optic": tolerancing.optic})
+    sa = SensitivityAnalysis(tolerancing)
+    sa.run()
+    fig, axes = sa.view()
+    assert len(axes) == 7
+    plt.close(fig)
 
 
-def test_sensitivity_analysis_validation_too_many_perturbations(tolerancing):
-    tolerancing.perturbations = [0 for _ in range(11)]
-    msg = "Sensitivity analysis is limited to 6 perturbations."
-    with pytest.raises(ValueError, match=msg):
-        SensitivityAnalysis(tolerancing)
+def test_sensitivity_analysis_accepts_seven_perturbations(tolerancing):
+    for surface_number in range(2, 8):
+        tolerancing.add_perturbation(
+            "radius", RangeSampler(90, 110, 2), surface_number=surface_number
+        )
+    sa = SensitivityAnalysis(tolerancing)
+    sa.run()
+    fig, axes = sa.view()
+    assert len(axes) == 14
+    plt.close(fig)
 
 
 def test_sensitivity_analysis_view(tolerancing):

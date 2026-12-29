@@ -49,7 +49,7 @@ class SeidelAberrations:
 
     def _surface_terms(self) -> tuple[BEArray, ...]:
         third_order = self._third_order
-        third_order._precalculations()
+        third_order._precalculations(check_shapes=True)
         return tuple(
             third_order._compute_over_surfaces(term)
             for term in (
