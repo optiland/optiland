@@ -341,9 +341,10 @@ class ZemaxFileEncoder:
         name = glas.get("name", "")
         if name == "MIRROR":
             return "  GLAS MIRROR 0 0 0 0 0 0 0 0 0 0"
-        if name == "MODEL" and "n" in glas and "V" in glas:
-            # MODEL glass
-            return f"  GLAS MODEL 1 0 {_fmt(glas['n'])} {_fmt(glas['V'])} 0 0 0 0 0 0"
+        if name == "___BLANK":
+            # Model glass: OpticStudio's name for it, then nd, Vd and dPgF.
+            values = _fmt_vals([glas["n"], glas["V"], glas.get("dPgF", 0.0)])
+            return f"  GLAS ___BLANK 1 0 {values} 0 0 0 0 0"
         if "n" in glas and "V" in glas:
             # Catalog glass: record Nd/Vd so an ambiguous name (present in
             # multiple GCAT catalogs) can be disambiguated on reload.

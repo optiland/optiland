@@ -28,9 +28,12 @@ from optiland.fileio.zemax.surfaces import (
     CoordinateBreakSurfaceHandler,
     get_handler_for_optiland_type,
 )
+from optiland.materials.abbe import AbbeMaterial
 from optiland.materials.agf import AGFMaterial
+from optiland.materials.base import BaseMaterial
 from optiland.materials.data import DataMaterial
 from optiland.materials.material import Material
+from optiland.materials.model_material import ModelMaterial
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
@@ -62,6 +65,31 @@ _GEOM_STR_TO_TYPE: dict[str, str] = {
     "Odd Asphere": "odd_asphere",
     "Toroidal": "toroidal",
 }
+
+
+def _model_glass_values(mat: BaseMaterial) -> tuple[float, float, float]:
+    """Return the three numbers that describe a material as a Zemax model glass.
+
+    Args:
+        mat: A material with no catalog entry.
+
+    Returns:
+        The d-line index, the d-line Abbe number and dPgF. ``ModelMaterial`` and
+        ``AbbeMaterial`` are built from these numbers, so theirs are returned as
+        stored; a ``ModelMaterial``'s infrared anchor (``P_ref``, ``lambda_ref``)
+        has no field on the line and is not written. For any other material nd and
+        Vd come from its dispersion (Vd is 0 if it has none, which OpticStudio
+        reads as a constant index) and dPgF is 0.
+    """
+    if isinstance(mat, ModelMaterial):
+        values = (mat.nd, mat.vd, mat.dPgf)
+    elif isinstance(mat, AbbeMaterial):
+        values = (mat.index, mat.abbe, 0.0)
+    else:
+        # The base method: AbbeMaterialE shadows ``abbe`` with its V_e.
+        values = (mat.n(ModelMaterial.D_LINE), BaseMaterial.abbe(mat), 0.0)
+    nd, vd, dpgf = (float(be.atleast_1d(value)[0]) for value in values)
+    return nd, vd, dpgf
 
 
 class OpticToZemaxConverter:
@@ -366,7 +394,7 @@ class OpticToZemaxConverter:
             return entry
 
         # AbbeMaterial or any other material -> MODEL glass
-        n_d, v_num = compute_abbe_number(mat, float(self._optic.primary_wavelength))
+        n_d, v_num, dpgf = _model_glass_values(mat)
 
         mat_name = getattr(mat, "name", type(mat).__name__)
         warnings.warn(
@@ -376,4 +404,4 @@ class OpticToZemaxConverter:
             UserWarning,
             stacklevel=4,
         )
-        return {"name": "MODEL", "n": n_d, "V": v_num}
+        return {"name": "___BLANK", "n": n_d, "V": v_num, "dPgF": dpgf}

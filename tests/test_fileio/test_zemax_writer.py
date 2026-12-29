@@ -17,6 +17,13 @@ import pytest
 import optiland.backend as be
 from optiland.fileio import load_zemax_file, save_zemax_file
 from optiland.fileio.zemax.writer.formatter import OpticToZemaxConverter
+from optiland.materials import (
+    AbbeMaterial,
+    AbbeMaterialE,
+    IdealMaterial,
+    ModelMaterial,
+)
+from optiland.materials.base import BaseMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures import OffsetRadialAperture
 from tests.utils import assert_allclose
@@ -478,7 +485,7 @@ class TestOpticToZemaxConverterExtended:
         conv = OpticToZemaxConverter(optic)
         with pytest.warns(UserWarning, match="writing as MODEL glass"):
             model = conv.convert()
-        assert model.surfaces[1]["GLAS"]["name"] == "MODEL"
+        assert model.surfaces[1]["GLAS"]["name"] == "___BLANK"
 
     def test_is_air_ideal(self):
         from optiland.fileio.common import is_air
@@ -517,15 +524,80 @@ class TestGlasEncoding:
         from optiland.fileio.zemax.model import ZemaxDataModel
 
         encoder = ZemaxFileEncoder(ZemaxDataModel())
-        glas = {"name": "MODEL", "n": 1.5, "V": 50.0}
+        glas = {"name": "___BLANK", "n": 1.5, "V": 50.0, "dPgF": -0.001}
         res = encoder._encode_glas(glas)
         # Compare parsed values rather than the rendered text, so the assertion
         # survives a change to the formatter's digit count.
         tokens = res.split()
-        assert tokens[:4] == ["GLAS", "MODEL", "1", "0"]
-        assert float(tokens[4]) == 1.5
-        assert float(tokens[5]) == 50.0
-        assert tokens[6:] == ["0"] * 6
+        assert tokens[:4] == ["GLAS", "___BLANK", "1", "0"]
+        assert [float(token) for token in tokens[4:7]] == [1.5, 50.0, -0.001]
+        assert tokens[7:] == ["0"] * 5
+
+
+class TestModelGlass:
+    """A model glass is written as ``___BLANK`` with its d-line nd, Vd and dPgF,
+    whatever the primary wavelength."""
+
+    @staticmethod
+    def _save_and_reload(material, tmp_path, primary=1.064):
+        """Save a singlet; return the numbers on its GLAS line and the glass read."""
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1, radius=50.0, thickness=5.0, material=material, is_stop=True
+        )
+        optic.surfaces.add(index=2, radius=-50.0, thickness=45.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 5.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0.0)
+        optic.wavelengths.add(primary, is_primary=True)
+
+        out = tmp_path / "model.zmx"
+        with pytest.warns(UserWarning, match="MODEL glass"):
+            save_zemax_file(optic, str(out))
+        lines = out.read_text(encoding="utf-16").splitlines()
+        tokens = next(line.split() for line in lines if "GLAS" in line)
+        assert tokens[:4] == ["GLAS", "___BLANK", "1", "0"]
+        numbers = [float(token) for token in tokens[4:7]]
+        return numbers, load_zemax_file(str(out)).surfaces[1].material_post
+
+    # 1.064 um is outside the polynomial model's range.
+    @pytest.mark.parametrize("primary", [0.48613, 1.064])
+    @pytest.mark.parametrize("model", ["polynomial", "buchdahl"])
+    def test_abbe_material_numbers(self, model, primary, tmp_path, set_test_backend):
+        material = AbbeMaterial(1.56, 64.17, model=model)
+        numbers, reloaded = self._save_and_reload(material, tmp_path, primary)
+
+        assert_allclose(numbers, [1.56, 64.17, 0.0])
+        assert_allclose(reloaded.index, 1.56)
+        assert_allclose(reloaded.abbe, 64.17)
+
+    def test_model_material_keeps_partial_dispersion(self, tmp_path, set_test_backend):
+        material = ModelMaterial(nd=1.56, vd=64.17, dPgF=-0.0009)
+        numbers, reloaded = self._save_and_reload(material, tmp_path)
+
+        assert_allclose(numbers, [1.56, 64.17, -0.0009])
+        assert_allclose(reloaded.index, 1.56)
+        assert_allclose(reloaded.abbe, 64.17)
+
+    def test_e_line_material_gets_d_line_numbers(self, tmp_path, set_test_backend):
+        material = AbbeMaterialE(1.56, 64.0)
+        numbers, reloaded = self._save_and_reload(material, tmp_path)
+
+        n_d = material.n(0.5875618)
+        v_d = BaseMaterial.abbe(material)
+        assert_allclose(numbers[0], n_d)
+        assert_allclose(numbers[1], v_d)
+        assert_allclose(reloaded.n(0.5875618), n_d)
+        assert_allclose(reloaded.abbe, v_d)
+
+    def test_no_dispersion_is_written_with_vd_zero(self, tmp_path, set_test_backend):
+        numbers, reloaded = self._save_and_reload(IdealMaterial(1.6), tmp_path)
+
+        assert_allclose(numbers, [1.6, 0.0, 0.0])
+        assert isinstance(reloaded, IdealMaterial)
+        assert_allclose(reloaded.index, 1.6)
 
 
 # ---------------------------------------------------------------------------
