@@ -123,14 +123,16 @@ class OPDFan(Wavefront):
             for wavelength in self.wavelengths:
                 data = self.get_data(field, wavelength)
 
-                wx = data.opd[self.num_rays :]
-                wy = data.opd[: self.num_rays]
+                # Copies: slices are views, and blanking them for the plot
+                # must not change the stored wavefront data.
+                wx = be.copy(data.opd[self.num_rays :])
+                wy = be.copy(data.opd[: self.num_rays])
 
                 intensity_x = data.intensity[self.num_rays :]
                 intensity_y = data.intensity[: self.num_rays]
 
-                wx[intensity_x == 0] = np.nan
-                wy[intensity_y == 0] = np.nan
+                wx[~(intensity_x > 0)] = np.nan
+                wy[~(intensity_y > 0)] = np.nan
 
                 axs[i, 0].plot(
                     be.to_numpy(self.pupil_coord),
