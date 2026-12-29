@@ -186,6 +186,11 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
 
         return dz_dy
 
+    def _past_edge(self, x, y):
+        """Return True where the Y-Z conic profile does not exist."""
+        # The margin keeps a point on the edge that round-off puts outside.
+        return 1.0 - (1.0 + self.k_yz) * self.c_yz**2 * y**2 < -1e-14
+
     def sag(
         self, x: float or be.ndarray, y: float or be.ndarray
     ) -> float or be.ndarray:
@@ -196,8 +201,30 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
             y (float or be.ndarray): Y-coordinate(s).
 
         Returns:
-            float or be.ndarray: Sag value(s) of the toroidal surface.
+            float or be.ndarray: Sag value(s) of the toroidal surface. NaN
+            past the edge of the surface.
         """
+        return be.where(self._past_edge(x, y), be.nan, self._extended_sag(x, y))
+
+    def _solve_distance_primal(self, rays, aperture=None):
+        """Newton solve that turns a root past the edge into a miss.
+
+        Only the final point is tested: a Newton iterate may pass the edge and
+        still come back to a real intersection.
+        """
+        result = super()._solve_distance_primal(rays, aperture=aperture)
+        t = result.t
+        past_edge = self._past_edge(rays.x + t * rays.L, rays.y + t * rays.M)
+        result.t = be.where(past_edge, be.nan, t)
+        return result
+
+    def _surface_residual(self, t, rays):
+        """Residual of the Newton solve, which needs a finite sag past the edge."""
+        z_int = rays.z + t * rays.N
+        return self._extended_sag(rays.x + t * rays.L, rays.y + t * rays.M) - z_int
+
+    def _extended_sag(self, x, y):
+        """Sag that stays finite past the Y-Z edge, where the root is clamped."""
         x2 = x**2
         z_y = self._calculate_zy(y)
         R = self.R_rot
