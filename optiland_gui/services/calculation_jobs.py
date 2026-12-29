@@ -507,8 +507,14 @@ class CalculationJobs(QObject):
 
     @Slot()
     def _kill_worker(self) -> None:
-        if self._process is not None:
-            self._process.kill()
+        if self._process is None:
+            return
+        if self._ready:
+            # A result may still arrive from the killed process. The next job
+            # must wait for the new process, not go to the dying one.
+            self._ready = False
+            self._releasing = True
+        self._process.kill()
 
     @Slot(int, QProcess.ExitStatus)
     def _process_finished(self, code: int, status: QProcess.ExitStatus) -> None:
