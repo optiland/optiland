@@ -166,6 +166,7 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         """
         self.Rx = -self.Rx
         self.Ry = -self.Ry
+        self.radius = self.Rx
 
         # Update curvatures, handling potential division by zero if radius is zero
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
@@ -183,6 +184,7 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         # Scale radii
         self.Rx = self.Rx * scale_factor
         self.Ry = self.Ry * scale_factor
+        self.radius = self.Rx
 
         # Update curvatures
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
