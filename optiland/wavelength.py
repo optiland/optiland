@@ -238,14 +238,15 @@ class WavelengthGroup:
             unit: The unit of the wavelength. Default is 'um'.
             weight: The weight of the wavelength. Default is 1.0.
         """
+        if self.num_wavelengths == 0:
+            is_primary = True
+
+        new_wavelength = Wavelength(value, is_primary, unit, weight)
         if is_primary:
             for wavelength in self.wavelengths:
                 wavelength.is_primary = False
 
-        if self.num_wavelengths == 0:
-            is_primary = True
-
-        self.wavelengths.append(Wavelength(value, is_primary, unit, weight))
+        self.wavelengths.append(new_wavelength)
 
     def remove(self, index: int) -> None:
         """Remove a wavelength from the group.
