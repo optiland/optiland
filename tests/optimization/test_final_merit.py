@@ -111,7 +111,16 @@ def test_no_evaluation_succeeds(set_test_backend, run):
     _assert_no_success(problem, {**UNBOUNDED, **BOUNDED}[run](problem))
 
 
-GOOD = {**UNBOUNDED, **BOUNDED, "minimize-powell": lambda p: minimize(p, "powell")}
+# With only 2 generations, DE relies on L-BFGS-B polishing; if polishing exits
+# abnormally it keeps the unpolished point and can miss the merit threshold.
+GOOD = {
+    **UNBOUNDED,
+    **BOUNDED,
+    "DifferentialEvolution": lambda p: DifferentialEvolution(p).optimize(
+        maxiter=15, disp=False, workers=1
+    ),
+    "minimize-powell": lambda p: minimize(p, "powell"),
+}
 
 
 @pytest.mark.parametrize("run", GOOD)
@@ -119,13 +128,17 @@ def test_good_run_keeps_the_answer_of_scipy(set_test_backend, monkeypatch, run):
     """Same success and message, and no evaluation after the solver is done."""
     radii = []
     answers = []
+    stochastic = {"basinhopping", "dual_annealing", "differential_evolution"}
 
     def valid(radius):
         radii.append(radius)
         return True
 
-    def recorded(solver):
+    def recorded(name, solver):
         def solve(*args, **kwargs):
+            # Seed stochastic solvers for determinism; use `seed` for SciPy < 1.15.
+            if name in stochastic:
+                kwargs.setdefault("seed", 0)
             result = solver(*args, **kwargs)
             answers.append((bool(result.success), result.message, len(radii)))
             return result
@@ -140,7 +153,7 @@ def test_good_run_keeps_the_answer_of_scipy(set_test_backend, monkeypatch, run):
         "differential_evolution",
         "shgo",
     ):
-        monkeypatch.setattr(optimize, name, recorded(getattr(optimize, name)))
+        monkeypatch.setattr(optimize, name, recorded(name, getattr(optimize, name)))
     problem = _radius_problem(valid, bounded=run in BOUNDED)
     result = GOOD[run](problem)
     evaluations = len(radii)
