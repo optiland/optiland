@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING
 
-from optiland.materials import AbbeMaterial
+from optiland.materials import AbbeMaterial, IdealMaterial
 
 if TYPE_CHECKING:
     from optiland.materials import BaseMaterial
@@ -58,8 +58,8 @@ def _index_at(
     """Interpolate one index at ``wavelength`` from a glass row.
 
     Dispersion is close to linear in ``1 / wavelength**2``, so the row is
-    interpolated in that variable, and extrapolated the same way beyond the
-    outermost samples.
+    interpolated in that variable and extrapolated the same way beyond the
+    outermost samples rather than clamped to the end value.
 
     Args:
         wavelength: Wavelength to evaluate at, in microns.
@@ -67,25 +67,30 @@ def _index_at(
         indices: Refractive indices of the row.
 
     Returns:
-        The interpolated index, or ``None`` if the row has too few samples.
+        The index at ``wavelength``, or ``None`` if the row has no usable
+        sample.
     """
-    if not wavelengths or len(wavelengths) != len(indices):
+    if wavelength <= 0 or not wavelengths or len(wavelengths) != len(indices):
         return None
     pairs = sorted(
         (1.0 / (w * w), n) for w, n in zip(wavelengths, indices, strict=True) if w > 0
     )
-    if len(pairs) < 2:
+    if not pairs:
         return None
+    if len(pairs) == 1:
+        return pairs[0][1]
 
     x = 1.0 / (wavelength * wavelength)
-    lower = pairs[0]
-    for upper in pairs[1:]:
-        if x <= upper[0]:
-            break
-        lower = upper
+    if x <= pairs[0][0]:
+        (x0, n0), (x1, n1) = pairs[0], pairs[1]
+    elif x >= pairs[-1][0]:
+        (x0, n0), (x1, n1) = pairs[-2], pairs[-1]
     else:
-        upper = pairs[-1]
-    (x0, n0), (x1, n1) = lower, upper
+        (x0, n0), (x1, n1) = pairs[0], pairs[1]
+        for left, right in zip(pairs, pairs[1:], strict=False):
+            if left[0] <= x <= right[0]:
+                (x0, n0), (x1, n1) = left, right
+                break
     if x1 == x0:
         return n0
     return n0 + (n1 - n0) * (x - x0) / (x1 - x0)
@@ -96,8 +101,13 @@ def _material_from_row(
 ) -> BaseMaterial | None:
     """Build a material from a glass row of a ``PRV`` block.
 
-    Three or more indices are fitted to an Abbe number, with the index at the
-    primary wavelength as n_d and the outermost indices as the F and C lines.
+    The row is a fit over the wavelengths the block tabulates, so ``n_d``,
+    ``n_F`` and ``n_C`` are evaluated at the Fraunhofer D, F and C lines by
+    interpolating the row in ``1 / wavelength**2``, and extrapolating it the
+    same way when those lines fall outside the tabulated range. They are not
+    the index at the primary wavelength. Three indices are fitted to an Abbe
+    number; a row with a single index has no dispersion to fit, so it becomes
+    a constant index.
 
     Args:
         name: Upper-case glass name from the surface line.
@@ -105,15 +115,38 @@ def _material_from_row(
         wavelengths: Wavelengths the catalog is tabulated at, in microns.
 
     Returns:
-        An ``AbbeMaterial``, or ``None`` if the row cannot be fitted.
+        An ``AbbeMaterial``, an ``IdealMaterial`` for a single-index row, or
+        ``None`` when the catalog holds no row for ``name``.
+
+    Raises:
+        ValueError: If the catalog holds a row for ``name`` that cannot be
+            turned into a material, so the glass is not read as air.
     """
     row = private_glasses.get(name)
-    if row is None or len(row) < 3 or len(wavelengths) != len(row):
+    if row is None:
         return None
+    if not row or len(wavelengths) != len(row):
+        raise ValueError(
+            f"Private glass '{name}' has {len(row)} index values but the PRV "
+            f"block tabulates {len(wavelengths)} wavelengths."
+        )
+
+    if len(row) == 1:
+        if row[0] <= 1.0:
+            raise ValueError(
+                f"Private glass '{name}' has a single index of {row[0]}, which "
+                "is not a glass."
+            )
+        return IdealMaterial(row[0])
 
     n_d = _index_at(_D_LINE, wavelengths, row)
     n_f = _index_at(_F_LINE, wavelengths, row)
     n_c = _index_at(_C_LINE, wavelengths, row)
-    if n_d is None or n_f is None or n_c is None or n_d <= 1.0 or n_f == n_c:
-        return None
+    if n_d is None or n_f is None or n_c is None:
+        raise ValueError(f"Private glass '{name}' has no usable index samples.")
+    if n_d <= 1.0 or n_f <= n_c:
+        raise ValueError(
+            f"Private glass '{name}' does not disperse normally over the "
+            f"tabulated range (n_d={n_d:.6f}, n_F={n_f:.6f}, n_C={n_c:.6f})."
+        )
     return AbbeMaterial(n_d, (n_d - 1.0) / (n_f - n_c), model="buchdahl")

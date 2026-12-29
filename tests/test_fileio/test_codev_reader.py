@@ -17,7 +17,8 @@ from optiland.fileio import load_codev_file
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.converter import CodeVToOpticConverter
 from optiland.fileio.codev.reader.parser import CodeVDataParser, _looks_like_float
-from optiland.materials import AbbeMaterial, Material
+from optiland.fileio.codev.reader.private_glass import _index_at
+from optiland.materials import AbbeMaterial, IdealMaterial, Material
 from optiland.optic import Optic
 from tests.utils import assert_allclose
 
@@ -383,6 +384,138 @@ class TestCodeVDataParser:
         material = model.surfaces[1]["material"]
         assert isinstance(material, AbbeMaterial)
         assert material.n(0.55) == pytest.approx(1.622608561, abs=1e-4)
+
+    def test_private_glass_with_one_wavelength_is_a_constant_index(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 550\n"
+            "REF 1\n"
+            "PRV\n"
+            "  PWL 550\n"
+            "  'OPT1' 1.62\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, IdealMaterial)
+        assert material.n(0.55) == pytest.approx(1.62)
+        assert material.n(1.2) == pytest.approx(1.62)
+
+    def test_private_glass_with_two_wavelengths_is_fitted(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 480\n"
+            "  'OPT1' 1.617524221 1.628151197\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, AbbeMaterial)
+        n_f = material.n(0.48613)
+        n_c = material.n(0.65627)
+        assert n_f > n_c
+        assert material.n(0.55) == pytest.approx(1.6231, abs=1e-3)
+
+    def test_private_glass_tabulated_only_in_the_near_infrared_is_fitted(
+        self, tmp_path
+    ):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 1000 1500 2000\n"
+            "REF 1\n"
+            "PRV\n"
+            "  PWL 1000 1500 2000\n"
+            "  'OPT1' 1.60 1.58 1.56\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, AbbeMaterial)
+        assert material.n(0.48613) > material.n(0.65627)
+
+    def test_private_glass_row_without_dispersion_raises(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 550 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 550 480\n"
+            "  'OPT1' 1.62 1.62 1.62\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            with pytest.raises(ValueError, match="does not disperse normally"):
+                parser.parse()
+
+    def test_private_glass_row_shorter_than_wavelength_list_raises(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 550 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 550 480\n"
+            "  'OPT1' 1.62 1.628\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            with pytest.raises(ValueError, match="tabulates"):
+                parser.parse()
+
+
+def test_index_at_extrapolates_past_the_outermost_sample():
+    wavelengths = [1.0, 1.5, 2.0]
+    indices = [1.60, 1.58, 1.56]
+
+    below = _index_at(0.5, wavelengths, indices)
+    above = _index_at(3.0, wavelengths, indices)
+
+    assert below is not None and above is not None
+    assert below > indices[0]
+    assert above < indices[-1]
+    # Extrapolation continues the 1/wavelength**2 line through the two
+    # outermost samples instead of clamping to the end value.
+    slope = (indices[-1] - indices[-2]) / (1.0 / 4.0 - 1.0 / 2.25)
+    expected_above = indices[-1] + slope * (1.0 / 9.0 - 1.0 / 4.0)
+    assert above == pytest.approx(expected_above)
 
 
 # ---------------------------------------------------------------------------
