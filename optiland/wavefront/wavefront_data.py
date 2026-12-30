@@ -56,3 +56,17 @@ class _BeyondImageWavefrontData(WavefrontData[BEArrayT]):
 
     The light passes the image before it reaches the samples.
     """
+
+
+@dataclass
+class _TelecentricWavefrontData(WavefrontData[BEArrayT]):
+    """Wavefront data for an exit pupil at infinity.
+
+    The reference sphere has infinite radius, so the Huygens integral reduces
+    to a plane-wave sum over the unit ray directions ``(pupil_L, pupil_M,
+    pupil_N)`` at the image.
+    """
+
+    pupil_L: BEArrayT | None = None
+    pupil_M: BEArrayT | None = None
+    pupil_N: BEArrayT | None = None

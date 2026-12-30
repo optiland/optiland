@@ -103,3 +103,14 @@ def reference_for_beam(
     )
     normal = (chief_ray.L, chief_ray.M, chief_ray.N)
     return PlanarReference(geometry.center, tuple(c.reshape(()) for c in normal))
+
+
+def unit_ray_directions(rays: RealRays, valid_mask: BEArrayT) -> dict[str, BEArrayT]:
+    """Return normalized ray directions at the image, zeroed where invalid."""
+    dirs = tuple(be.where(valid_mask, getattr(rays, c), 0.0) for c in "LMN")
+    norm = be.sqrt(sum(d**2 for d in dirs))
+    safe = be.where(norm > 0, norm, 1.0)
+    return {
+        name: d / safe
+        for name, d in zip(("pupil_L", "pupil_M", "pupil_N"), dirs, strict=True)
+    }

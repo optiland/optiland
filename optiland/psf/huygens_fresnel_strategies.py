@@ -21,7 +21,11 @@ from numba import njit, prange
 
 import optiland.backend as be
 from optiland.backend._torch import loaded_torch
-from optiland.wavefront.wavefront_data import WavefrontData, _BeyondImageWavefrontData
+from optiland.wavefront.wavefront_data import (
+    WavefrontData,
+    _BeyondImageWavefrontData,
+    _TelecentricWavefrontData,
+)
 
 
 def _require_sphere(data: WavefrontData) -> WavefrontData:
@@ -47,6 +51,137 @@ def _forward_inputs(data: WavefrontData, amplitude, opd) -> tuple:
         # The factor makes PyTorch compute the conjugate now, not only mark it.
         return 1.0 * be.conj(amplitude), -opd
     return amplitude, opd
+
+
+def _summation_radius(data: WavefrontData) -> float:
+    """Return the ``1 / R`` scale removed by ``PSFSpectrum`` for a Huygens sum.
+
+    A finite reference sphere divides each pupil contribution by ``R``. The
+    far-field sum for an exit pupil at infinity omits that factor, so its
+    scale is ``1.0``.
+    """
+    if isinstance(data, _TelecentricWavefrontData):
+        return 1.0
+    return data.radius
+
+
+@njit(parallel=True, fastmath=True, cache=True)
+def _far_field_numba_kernel(
+    image,
+    directions,
+    pupil_field,
+    wavelength,
+    reference_center,
+):  # pragma: no cover
+    """Plane-wave Huygens sum for an exit pupil at infinity."""
+    image_x, image_y, image_z = image
+    pupil_L, pupil_M, pupil_N = directions
+    pupil_amp, pupil_opd = pupil_field
+    k = 2.0 * np.pi / wavelength
+    xc, yc, zc = reference_center
+    Nx, Ny = image_x.shape
+    field = np.zeros((Nx, Ny), dtype=np.complex128)
+
+    for ix in prange(Nx):
+        for iy in range(Ny):
+            dx = image_x[ix, iy] - xc
+            dy = image_y[ix, iy] - yc
+            dz = image_z[ix, iy] - zc
+            sum_val = 0.0 + 0.0j
+
+            for j in range(pupil_L.shape[0]):
+                phase = k * (
+                    dx * pupil_L[j] + dy * pupil_M[j] + dz * pupil_N[j] - pupil_opd[j]
+                )
+                sum_val += pupil_amp[j] * np.exp(1j * phase)
+
+            field[ix, iy] = sum_val
+
+    return np.abs(field) ** 2
+
+
+def _far_field_numba(image, data, pupil_field, wavelength):
+    """Compute the infinite-radius Huygens sum with Numba."""
+    image_np = tuple(be.to_numpy(c) for c in image)
+    dirs_np = (
+        be.to_numpy(data.pupil_L),
+        be.to_numpy(data.pupil_M),
+        be.to_numpy(data.pupil_N),
+    )
+    field_np = tuple(be.to_numpy(c) for c in pupil_field)
+    return _far_field_numba_kernel(
+        image_np, dirs_np, field_np, wavelength, data.reference_center
+    )
+
+
+def _far_field_torch(strategy, image, data, pupil_field, wavelength):
+    """Compute the infinite-radius Huygens sum with PyTorch."""
+    torch = loaded_torch()
+    device = strategy.device
+    image_x, image_y, image_z = (be.to_tensor(c, device=device) for c in image)
+    pupil_L = be.to_tensor(data.pupil_L, device=device).reshape(1, -1)
+    pupil_M = be.to_tensor(data.pupil_M, device=device).reshape(1, -1)
+    pupil_N = be.to_tensor(data.pupil_N, device=device).reshape(1, -1)
+    pupil_amp, pupil_opd = pupil_field
+    pupil_amp_np = be.to_numpy(pupil_amp)
+    if np.iscomplexobj(pupil_amp_np):
+        pupil_amp = torch.tensor(
+            pupil_amp_np, device=device, dtype=be.get_complex_precision()
+        )
+    else:
+        pupil_amp = be.to_tensor(pupil_amp, device=device)
+    pupil_amp = pupil_amp.reshape(1, -1)
+    pupil_opd = be.to_tensor(pupil_opd, device=device).reshape(1, -1)
+
+    k = 2.0 * torch.pi / wavelength
+    xc, yc, zc = data.reference_center
+
+    dx_flat = (image_x - xc).flatten()
+    dy_flat = (image_y - yc).flatten()
+    dz_flat = (image_z - zc).flatten()
+
+    num_image_points = len(dx_flat)
+    field_flat = torch.zeros(
+        num_image_points, dtype=be.get_complex_precision(), device=device
+    )
+
+    for i in range(0, num_image_points, strategy.batch_size):
+        batch_end = min(i + strategy.batch_size, num_image_points)
+        dx = dx_flat[i:batch_end].reshape(-1, 1)
+        dy = dy_flat[i:batch_end].reshape(-1, 1)
+        dz = dz_flat[i:batch_end].reshape(-1, 1)
+
+        phase = k * (dx * pupil_L + dy * pupil_M + dz * pupil_N - pupil_opd)
+        field_flat[i:batch_end] = torch.sum(pupil_amp * torch.exp(1j * phase), dim=1)
+
+    field = field_flat.reshape(image_x.shape)
+    return torch.abs(field) ** 2
+
+
+def _sum_wavefront(
+    strategy: HuygensFresnelSummation,
+    image: tuple,
+    data: WavefrontData,
+    pupil_field: tuple,
+    wavelength_mm,
+):
+    """Evaluate the Huygens sum appropriate for ``data``'s reference geometry."""
+    if isinstance(data, _TelecentricWavefrontData):
+        if isinstance(strategy, TorchSummation):
+            return _far_field_torch(strategy, image, data, pupil_field, wavelength_mm)
+        return _far_field_numba(image, data, pupil_field, wavelength_mm)
+    amplitude, opd = _forward_inputs(data, *pupil_field)
+    return strategy.compute(
+        *image,
+        data.pupil_x,
+        data.pupil_y,
+        data.pupil_z,
+        amplitude,
+        opd,
+        wavelength_mm,
+        data.radius,
+        data.reference_center,
+    )
 
 
 def _at_sphere_center(vertex: tuple, data: WavefrontData) -> tuple:

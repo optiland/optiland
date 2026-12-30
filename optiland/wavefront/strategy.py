@@ -20,7 +20,7 @@ from ..fields.field_types import (
     ParaxialImageHeightField,
     RealImageHeightField,
 )
-from ._beam_reference import on_pupil_side, reference_for_beam
+from ._beam_reference import on_pupil_side, reference_for_beam, unit_ray_directions
 from ._strategy_options import warn_unknown_options
 from .reference_geometry import (
     PlanarReference,
@@ -29,7 +29,11 @@ from .reference_geometry import (
     TelecentricSphericalReference,
     _BeyondImageSphericalReference,
 )
-from .wavefront_data import WavefrontData, _BeyondImageWavefrontData
+from .wavefront_data import (
+    WavefrontData,
+    _BeyondImageWavefrontData,
+    _TelecentricWavefrontData,
+)
 
 if TYPE_CHECKING:
     from optiland._types import BEArrayT, ScalarOrArray
@@ -346,8 +350,13 @@ class ChiefRayStrategy(ReferenceStrategy):
             kwargs["prt_matrix"] = prt_matrix
             kwargs["E_exits"] = exit_fields(self.optic.polarization_state)
 
-        beyond_image = isinstance(geometry, _BeyondImageSphericalReference)
-        data_type = _BeyondImageWavefrontData if beyond_image else WavefrontData
+        if isinstance(geometry, _BeyondImageSphericalReference):
+            data_type = _BeyondImageWavefrontData
+        elif isinstance(geometry, TelecentricSphericalReference):
+            kwargs.update(unit_ray_directions(rays, valid_mask))
+            data_type = _TelecentricWavefrontData
+        else:
+            data_type = WavefrontData
         return data_type(
             pupil_x=pupil_x,
             pupil_y=pupil_y,
