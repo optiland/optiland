@@ -571,3 +571,42 @@ def test_vertex_grating_component_y_matches_the_grating_vector(
         fy = geometry.grating_vector(vertex)[1]
         component = geometry.vertex_grating_component_y() * be.ones_like(fy)
         assert_allclose(component, fy, rtol=0, atol=1e-14)
+
+
+def test_set_radius_of_flat_grating_preserves_grating(set_test_backend):
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1,
+        radius=be.inf,
+        thickness=5,
+        material="N-BK7",
+        surface_type="grating",
+        grating_order=1,
+        grating_period=10.0,
+        groove_orientation_angle=0.2,
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2, radius=-50, thickness=45)
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=10)
+    lens.fields.set_type(field_type="angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+
+    assert isinstance(lens.surfaces[1].geometry, PlaneGrating)
+
+    lens.updater.set_radius(100.0, 1)
+
+    geometry = lens.surfaces[1].geometry
+    assert isinstance(geometry, StandardGratingGeometry)
+    assert_allclose(geometry.radius, 100.0)
+    assert_allclose(geometry.grating_order, 1)
+    assert_allclose(geometry.grating_period, 10.0)
+    assert_allclose(geometry.groove_orientation_angle, 0.2)
+
+    ray = lens.trace_generic(Hx=0.0, Hy=0.0, Px=0.0, Py=0.0, wavelength=0.55)
+    assert be.all(be.isfinite(ray.L))
+    assert be.all(be.isfinite(ray.M))
+    assert be.all(be.isfinite(ray.N))
