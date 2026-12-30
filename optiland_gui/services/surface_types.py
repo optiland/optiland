@@ -93,10 +93,10 @@ def interaction_for(new_type: str, current: str) -> str | None:
 
 
 def infer_surface_type(surface: Any) -> str | None:
-    """Infer the type key of a surface whose ``surface_type`` was lost.
+    """Infer the type key of a surface without a ``surface_type``.
 
-    The type is not part of the serialized surface, so an undo, a redo or a
-    loaded file brings every surface back with ``surface_type=None``.
+    Files saved by earlier versions do not hold the type, so their surfaces
+    load with ``surface_type=None``.
 
     Args:
         surface: An optiland surface.

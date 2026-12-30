@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland.geometries import BaseGeometry
 from optiland.materials import BaseMaterial
+from optiland.surfaces._saved_state import restore_state, saved_state
 from optiland.surfaces.standard_surface import Surface
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ class ObjectSurface(Surface):
             "geometry": self.geometry.to_dict(),
             "material_post": self.material_post.to_dict(),
             "comment": self.comment,
-            "thickness": self.thickness,
+            **saved_state(self),
         }
 
     @classmethod
@@ -143,7 +144,7 @@ class ObjectSurface(Surface):
         material_post = BaseMaterial.from_dict(data["material_post"])
         comment = data.get("comment", "")
         surface = cls(geometry, material_post, comment=comment)
-        surface.thickness = data.get("thickness", 0.0)
+        restore_state(surface, data)
         return surface
 
     @property

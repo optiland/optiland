@@ -561,7 +561,7 @@ class SurfaceService:
             self._document.restore(old_state)
 
     def _ensure_types(self) -> None:
-        """Restore ``surface_type`` on surfaces that lost it through undo/load."""
+        """Fill in ``surface_type`` on surfaces of files that do not hold it."""
         from .surface_types import ensure_surface_type
 
         optic = self._document.optic
