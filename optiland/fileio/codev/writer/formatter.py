@@ -34,6 +34,7 @@ from optiland.fileio.common import (
     warn_pickups_solves,
 )
 from optiland.materials.data import DataMaterial
+from optiland.materials.definition import IndexTable
 from optiland.physical_apertures import RadialAperture, UnclippedAperture
 
 if TYPE_CHECKING:
@@ -83,6 +84,21 @@ def _object_distance(thickness: float) -> float:
 def _scalar(value: Any) -> float:
     """Return the first element of a backend scalar or array as a float."""
     return float(be.to_numpy(be.atleast_1d(be.array(value))).ravel()[0])
+
+
+def _is_plain_index_table(mat: DataMaterial) -> bool:
+    """True for a sampled index table this writer can carry as a private glass.
+
+    A plain table is a sampled index list with no extinction and bounds that
+    raise, so evaluating it at the system wavelengths returns exactly the listed
+    indices and the private glass block preserves them.
+    """
+    definition = mat.definition
+    return (
+        isinstance(definition.dispersion, IndexTable)
+        and definition.extinction is None
+        and mat.bounds == "raise"
+    )
 
 
 class OpticToCodeVConverter:
@@ -686,7 +702,7 @@ class OpticToCodeVConverter:
             return {"name": "REFL"}
 
         reject_unsupported_ideal_absorption(mat)
-        if isinstance(mat, DataMaterial):
+        if isinstance(mat, DataMaterial) and not _is_plain_index_table(mat):
             raise NotImplementedError(
                 "This writer cannot preserve DataMaterial optical data; use native JSON"
             )

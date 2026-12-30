@@ -226,8 +226,11 @@ Runtime and persistence callers
        extinction; other owned definitions require native JSON. The label is
        never interpreted as a catalog reference.
    * - Zemax and CODE V writers
-     - Reject ``DataMaterial`` before opening the destination. An n/Abbe fit or
-       a guessed glass name would lose the imported definition.
+     - The Zemax writer rejects ``DataMaterial`` before opening the
+       destination. The CODE V writer preserves a sampled index table with no
+       extinction and raising bounds as a private glass, and rejects every
+       other owned definition: an n/Abbe fit or a guessed glass name would lose
+       the imported definition.
        All three external writers preflight both incident and outgoing media
        for custom propagation before air, catalog, model-glass or mirror
        shortcuts. This check does not implement spatial-material export.
