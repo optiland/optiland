@@ -54,7 +54,18 @@ class TestDescriptors:
     def test_standard_surface(self, set_test_backend):
         optic = _optic_with(lambda cs: StandardGeometry(cs, 50.0, -0.5))
         keys = [d.key for d in sp.describe_surface(optic, 1)]
-        assert keys == ["radius", "conic", "thickness", "index", "semi_diameter"]
+        assert keys == [
+            "radius",
+            "conic",
+            "thickness",
+            "decenter_x",
+            "decenter_y",
+            "tilt_x",
+            "tilt_y",
+            "tilt_z",
+            "index",
+            "semi_diameter",
+        ]
         radius = sp.get_descriptor(optic, 1, "radius")
         assert radius.variable_type == "radius"
         assert radius.variable_kwargs == {"surface_number": 1}
@@ -66,7 +77,8 @@ class TestDescriptors:
         optic = _optic_with(lambda cs: StandardGeometry(cs, 50.0, 0.0))
         assert [d.key for d in sp.describe_surface(optic, 0)] == ["thickness"]
         assert sp.get_descriptor(optic, 0, "thickness").variable_type is None
-        assert sp.describe_surface(optic, 2) == []
+        image = [d.key for d in sp.describe_surface(optic, 2)]
+        assert image == ["decenter_x", "decenter_y", "tilt_x", "tilt_y", "tilt_z"]
         assert sp.describe_surface(optic, 7) == []
 
     def test_even_asphere_coefficients(self, set_test_backend):

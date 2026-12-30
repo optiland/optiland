@@ -70,15 +70,20 @@ class VariesMarks:
     def __init__(self, connector: OptilandConnector) -> None:
         self._connector = connector
 
-    def tooltip(self, surface: int, name: str | None) -> str:
-        """Return what the mark of a value means, ``""`` if it has none."""
+    def tooltip(self, surface: int, name: str | None, kind: str = "surface") -> str:
+        """Return what the mark of a value means, ``""`` if it has none.
+
+        ``kind`` is the kind of configuration parameter that holds the value.
+        """
         service = self._connector.configurations
         table = service.configurations
-        if ParameterKey("surface", name or "", surface) not in table.keys:
+        if ParameterKey(kind, name or "", surface) not in table.keys:
             return ""
         return f"Differs per configuration. Editing {service.active_view.name}."
 
-    def add_actions(self, menu: QMenu, surface: int, name: str) -> None:
+    def add_actions(
+        self, menu: QMenu, surface: int, name: str, kind: str = "surface"
+    ) -> None:
         """Add both menu entries; the one that cannot apply says why.
 
         A lens with one configuration gets no entries.
@@ -87,7 +92,7 @@ class VariesMarks:
         table = service.configurations
         if table.is_single:
             return
-        key = ParameterKey("surface", name, surface)
+        key = ParameterKey(kind, name, surface)
         if key in table.keys:
             vary, share = "It already differs per configuration.", ""
         else:
@@ -158,7 +163,7 @@ class _InspectorVaries(QStyledItemDelegate):
 
     def _tooltip(self, row: int) -> str:
         item = self.table.descriptors[row]
-        return self.marks.tooltip(item.surface_index, item.key)
+        return self.marks.tooltip(item.surface_index, item.key, item.configuration_kind)
 
     def paint(self, painter, option, index) -> None:  # noqa: N802 - Qt API
         """Draw the name, and the mark if the value differs."""
@@ -187,7 +192,9 @@ class _InspectorVaries(QStyledItemDelegate):
             return False
         menu = QMenu(self.table)
         item = self.table.descriptors[row]
-        self.marks.add_actions(menu, item.surface_index, item.key)
+        self.marks.add_actions(
+            menu, item.surface_index, item.key, item.configuration_kind
+        )
         if not menu.isEmpty():
             menu.exec(event.globalPos())
         return True

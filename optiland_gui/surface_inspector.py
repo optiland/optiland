@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 from .configuration_marks import mark_parameter_table
-from .services.surface_links import controlling_link
+from .services.surface_links import value_link
 from .services.surface_parameters import (
     SECTION_APERTURE,
     SECTION_MATERIAL,
@@ -51,6 +51,7 @@ from .services.surface_parameters import (
     set_free,
     supports_terms,
 )
+from .services.surface_position import frame_name
 from .services.tolerancing_heat import heat_color
 from .widgets.free_gauge import (
     ACCENT,
@@ -274,7 +275,7 @@ class ParameterTable(QTableWidget):
         self._fill_value_cell(row, descriptor, optic, state)
         self._fill_bound_cells(row, state)
         self._fill_free_cell(row, descriptor, state)
-        link = controlling_link(optic, descriptor.surface_index, descriptor.key)
+        link = value_link(optic, descriptor.surface_index, descriptor.key)
         if link is not None:
             value, toggle = self.item(row, _COL_VALUE), self.cellWidget(row, _COL_FREE)
             value.setFlags(Qt.ItemFlag.ItemIsEnabled)
@@ -297,10 +298,9 @@ class ParameterTable(QTableWidget):
         """Install the read-only label cell of one parameter row."""
         label = QTableWidgetItem(descriptor.label)
         label.setFlags(Qt.ItemFlag.ItemIsEnabled)
-        if descriptor.unit:
-            label.setToolTip(f"{descriptor.label} ({descriptor.unit})")
-        elif descriptor.tooltip:
-            label.setToolTip(descriptor.tooltip)
+        unit = f"{descriptor.label} ({descriptor.unit})" if descriptor.unit else ""
+        if tip := "\n".join(filter(None, (unit, descriptor.tooltip))):
+            label.setToolTip(tip)
         self.setItem(row, _COL_LABEL, label)
 
     def _fill_value_cell(
@@ -499,7 +499,8 @@ class SurfaceInspector(QWidget):
                 (s.min_val, s.max_val) if s else None
                 for s in (free_state(variables, d) for d in descriptors)
             ),
-            tuple(controlling_link(optic, self.row, d.key) for d in descriptors),
+            tuple(value_link(optic, self.row, d.key) for d in descriptors),
+            frame_name(optic, self.row),
         )
         if signature != self._signature:
             self._rebuild(descriptors, optic, variables)
@@ -656,11 +657,12 @@ class SurfaceInspector(QWidget):
         lay.addWidget(title)
         lay.addStretch(1)
         row = self.row
-        if (
-            section == SECTION_SHAPE
-            and row is not None
-            and supports_terms(self.connector.get_optic(), row)
-        ):
+        optic = self.connector.get_optic()
+        if section == SECTION_POSITION and (frame := frame_name(optic, row)):
+            note = QLabel(frame)
+            note.setObjectName("InspectorSubtitle")
+            lay.addWidget(note)
+        if section == SECTION_SHAPE and row is not None and supports_terms(optic, row):
             remove = self._small_button(
                 "\u2212 Term", "Remove the last coefficient term"
             )
