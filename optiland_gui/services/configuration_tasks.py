@@ -22,6 +22,7 @@ from ._configuration_problem import configuration_lens
 from .dash_tasks import merit_summary, spot_summary
 from .job_records import CalculationCancelled, OpticSnapshot, check_cancelled
 from .layout_tasks import prepare_2d
+from .model_initialization import update_keeping_folded_apertures
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -120,7 +121,7 @@ def _evaluate_one(
     metrics = {**METRICS, "merit": merit}
     try:
         optic = configuration_lens(snapshot, configurations, configuration.id)
-        optic.updater.update()
+        update_keeping_folded_apertures(optic)
     except Exception as error:
         logger.debug("A configuration cannot be built.", exc_info=True)
         return {name: {"error": str(error)} for name in metrics}
@@ -183,7 +184,7 @@ def prepare_stack(
         progress(f"Drawing {name}", index, len(parameters["ids"]))
         try:
             lens = configuration_lens(snapshot, configurations, configuration_id)
-            lens.updater.update()
+            update_keeping_folded_apertures(lens)
             data = prepare_2d(
                 OpticSnapshot.capture(lens), parameters, _no_progress, cancelled
             )
