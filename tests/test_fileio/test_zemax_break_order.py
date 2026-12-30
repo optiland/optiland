@@ -236,8 +236,8 @@ def _tilted_singlet(**front) -> Optic:
     "front",
     [
         {"rx": 0.05},
-        {"x": 1.0, "y": -2.0},
-        {"x": 1.0, "y": -2.0, "rx": 0.3, "ry": -0.4, "rz": 0.2},
+        {"dx": 1.0, "dy": -2.0},
+        {"dx": 1.0, "dy": -2.0, "rx": 0.3, "ry": -0.4, "rz": 0.2},
     ],
 )
 def test_surfaces_after_a_tilted_one_keep_their_place(
