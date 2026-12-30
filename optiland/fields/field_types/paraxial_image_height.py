@@ -125,7 +125,7 @@ class ParaxialImageHeightField(BaseFieldDefinition):
         Returns:
             float: The scaling factor.
         """
-        max_image_height = optic.fields.max_y_field
+        max_image_height = optic.fields.max_field
         return max_image_height / y_img_unit
 
     @epoch_memo(resolve=resolve_optic_seed)

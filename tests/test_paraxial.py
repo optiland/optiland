@@ -1631,3 +1631,56 @@ def test_paraxial_start_at_infinity_avoids_the_entrance_pupil(set_test_backend):
         assert_allclose(z0, min(z1, z_ep) - 10.0)
         # the ray reaches height 2 in the entrance pupil with slope 0.1
         assert_allclose(y0 + 0.1 * (z_ep - z0), 2.0)
+
+
+def _singlet_with_fields(field_type: str, *fields: tuple[float, float]) -> Optic:
+    """A singlet with its stop on the back surface, an axial field and others."""
+    distance = 200.0 if field_type == "object_height" else be.inf
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=distance)
+    lens.surfaces.add(index=1, radius=50.0, thickness=5.0, material="N-BK7")
+    lens.surfaces.add(index=2, radius=-50.0, thickness=45.0, is_stop=True)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type(field_type)
+    for x, y in ((0.0, 0.0), *fields):
+        lens.fields.add(x=x, y=y)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize(
+    "field_type",
+    ["angle", "object_height", "paraxial_image_height", "real_image_height"],
+)
+@pytest.mark.parametrize(
+    "fields",
+    [
+        [(0.0, -5.0)],
+        [(5.0, 0.0)],
+        [(3.0, -4.0)],
+        [(0.0, 3.0), (0.0, -5.0)],
+    ],
+)
+def test_chief_ray_depends_on_the_size_of_the_field_only(
+    set_test_backend, field_type, fields
+):
+    """The chief ray is the ray of Hy = +1, whichever way the fields point."""
+    lens = _singlet_with_fields(field_type, *fields)
+    reference = _singlet_with_fields(field_type, (0.0, 5.0))
+
+    for value, expected in zip(
+        lens.paraxial.chief_ray(), reference.paraxial.chief_ray(), strict=True
+    ):
+        assert float(be.max(be.abs(expected))) > 0.0
+        assert_allclose(value, expected)
+    y_chief, _ = lens.paraxial.chief_ray()
+    lens.paraxial.trace(1, 0, lens.primary_wavelength)
+    assert_allclose(lens.surfaces.y[1:], y_chief[1:], atol=1e-9)
+
+    # A centered lens: the same Seidel sums and semi-apertures too.
+    assert_allclose(lens.aberrations.seidels(), reference.aberrations.seidels())
+    for optic in (lens, reference):
+        optic.updater.update_paraxial()
+    for surface, expected in zip(lens.surfaces, reference.surfaces, strict=True):
+        assert_allclose(surface.semi_aperture, expected.semi_aperture)

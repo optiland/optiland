@@ -596,6 +596,12 @@ class Paraxial:
         The chief ray originates from the edge of the field of view and passes
         through the center of the aperture stop.
 
+        It is the ray of the normalized field ``Hy = +1``: it lies in the y-z
+        plane and belongs to a field of ``+fields.max_field``, the largest radial
+        field value. The signs and the directions of the defined fields do not
+        change it, so fields that are all negative, or all along x, give the same
+        chief ray as positive y fields of the same size.
+
         Returns:
             A tuple containing two arrays:
                 - y_chief: Heights of the chief ray at each surface.
