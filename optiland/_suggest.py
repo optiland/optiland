@@ -1,4 +1,4 @@
-"""Did-you-mean suggestions for string-keyed lookups.
+"""Did-you-mean suggestions, and warnings that point at the caller.
 
 This module is deliberately dependency-free so that any part of the package
 may import it without risking a circular import. The public entry point is
@@ -10,12 +10,14 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import difflib
+import inspect
+import warnings
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-__all__ = ["did_you_mean", "options_hint"]
+__all__ = ["did_you_mean", "options_hint", "warn_caller"]
 
 
 def did_you_mean(value: str, candidates: Iterable[str], n: int = 3) -> str:
@@ -77,3 +79,19 @@ def options_hint(value: str, candidates: Iterable[str], max_listed: int = 12) ->
     if len(pool) > max_listed:
         return suggestion
     return f" Valid options are: {', '.join(pool)}.{suggestion}"
+
+
+def warn_caller(message: str) -> None:
+    """Give a `UserWarning` that points at the caller's own line.
+
+    Args:
+        message: The text of the warning.
+    """
+    # The depth of the call differs between the callers, so look for the first line
+    # outside the package: that is the one to look at.
+    stacklevel = 1
+    frame = inspect.currentframe()
+    while frame and frame.f_globals.get("__name__", "").startswith("optiland."):
+        frame = frame.f_back
+        stacklevel += 1
+    warnings.warn(message, UserWarning, stacklevel=stacklevel)

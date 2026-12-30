@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from optiland.surfaces.factories._unused_keywords import warn_unused_keywords
 from optiland.surfaces.factories.coating_factory import CoatingFactory
 from optiland.surfaces.factories.coordinate_system_factory import (
     CoordinateSystemFactory,
@@ -122,7 +123,9 @@ class SurfaceFactory:
             index (int): The index of the surface.
             is_stop (bool): Indicates whether the surface is a stop surface.
             material (str or tuple or BaseMaterial): The material of the surface.
-            **kwargs: Additional keyword arguments for configuring the surface.
+            **kwargs: Additional keyword arguments for configuring the surface. One
+                that has no effect on this surface gives a `UserWarning`, unless its
+                value is None.
 
         Returns:
             Surface: The created surface object.
@@ -161,14 +164,6 @@ class SurfaceFactory:
             surface_type, coordinate_system, **kwargs
         )
 
-        # Special case: object surface
-        if index == 0:
-            if surface_type == "paraxial":
-                raise ValueError("Paraxial surface cannot be the object surface.")
-            surface_obj = ObjectSurface(geometry, material_post, comment)
-            surface_obj.thickness = kwargs.get("thickness", 0.0)
-            return surface_obj
-
         # Determine interaction type
         interaction_type = kwargs.get("interaction_type", "refractive_reflective")
 
@@ -176,6 +171,15 @@ class SurfaceFactory:
             interaction_type = _SURFACE_INTERACTION_OVERRIDES[surface_type]
         elif kwargs.get("phase_profile") is not None:
             interaction_type = "phase"
+        warn_unused_keywords(surface_type, kwargs, interaction_type)
+
+        # Special case: object surface
+        if index == 0:
+            if surface_type == "paraxial":
+                raise ValueError("Paraxial surface cannot be the object surface.")
+            surface_obj = ObjectSurface(geometry, material_post, comment)
+            surface_obj.thickness = kwargs.get("thickness", 0.0)
+            return surface_obj
 
         # Build interaction model
         interaction_kwargs = {

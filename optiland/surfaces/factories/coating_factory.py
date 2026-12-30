@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from optiland._suggest import options_hint
 from optiland.coatings import BaseCoating, FresnelCoating
 
 if TYPE_CHECKING:
@@ -48,11 +49,20 @@ class CoatingFactory:
 
         Returns:
             BaseCoating | None: A coating instance if applicable, otherwise None.
+
+        Raises:
+            ValueError: If the coating is a string that names no known coating.
         """
         if isinstance(coating, BaseCoating):
             return coating
 
-        if isinstance(coating, str) and coating.lower() == "fresnel":
-            return FresnelCoating(material_pre, material_post)
+        if isinstance(coating, str):
+            if coating.lower() == "fresnel":
+                return FresnelCoating(material_pre, material_post)
+            raise ValueError(
+                f"Unknown coating, got {coating!r}."
+                f"{options_hint(coating, ['fresnel'])}"
+                " Pass any other coating as an object, e.g. SimpleCoating(0.9, 0.1)."
+            )
 
         return None
