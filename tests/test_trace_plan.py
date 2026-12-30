@@ -485,6 +485,44 @@ def test_plane_seeded_rays_are_identical(calls, monkeypatch):
     _assert_same(with_plan, _trace(_strong_asphere, rays, True, monkeypatch, False))
 
 
+def test_rays_that_travel_backwards_are_identical(calls, monkeypatch):
+    """Rays that must travel backwards (t < 0) to an even asphere (#1264).
+
+    The vertex of the asphere lies 0.4 mm behind the stop plane. At the rim
+    of the 35 deg bundle, the base sphere gives a forward crossing where the
+    asphere has no root; these rays start again on the vertex plane.
+    """
+
+    def run(enabled):
+        monkeypatch.setattr(plan, "_ENABLED", enabled)
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=np.inf)
+        optic.surfaces.add(index=1, thickness=-0.4, is_stop=True)
+        optic.surfaces.add(
+            index=2,
+            radius=3.0,
+            thickness=2.0,
+            material="N-BK7",
+            surface_type="even_asphere",
+            conic=0.0,
+            coefficients=[0.0, -0.02],
+        )
+        optic.surfaces.add(index=3, radius=-6.0, thickness=3.0)
+        optic.surfaces.add(index=4)
+        optic.set_aperture("EPD", 3.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=35.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        rays = optic.trace(0.0, 1.0, 0.55, num_rays=6, distribution="hexapolar")
+        return _state(optic, rays)
+
+    with_plan = run(True)
+    assert calls == [True]
+    assert np.all(np.isfinite(with_plan["ray.x"]))
+    assert np.all(with_plan["s2.z"] < 0.0)
+    _assert_same(with_plan, run(False))
+
+
 def _mirror_section():
     """A concave asphere mirror with an aperture off the axis.
 

@@ -66,8 +66,9 @@ _ACTIVE_CHECKS = frozenset({8, 16, 32, 64})
 _ACTIVE_ONLY_FRACTION = 0.25
 _ACTIVE_ONLY_MIN_RAYS = 64
 
-# The ``final`` of a loop with terms that went on with the active rays only:
-# _classify_final_roots evaluates the terms again at the roots.
+# The ``final`` of a solve with terms whose last evaluation did not cover all
+# rays, because the loop went on with the active rays only or some rays started
+# again. _classify_final_roots evaluates the terms again at the roots.
 _TERMS_AT_THE_ROOTS = "terms at the roots"
 
 
@@ -246,18 +247,16 @@ class _DistanceSolveResult:
             missed the surface or did not converge within ``max_iter``.
         residual: Surface residual ``F(t) = sag(x, y) - z`` of the last
             iterate.
-        converged: Per-ray boolean mask: ``|F(t)| < tol``, and for a ray
-            seeded on the vertex plane, a root in front of the ray.
+        converged: Per-ray boolean mask: ``|F(t)| < tol``.
         iterations: Number of Newton updates actually performed.
         final: ``(x, y, terms)`` of the evaluation that gave ``residual``,
             if the geometry gives its sag with ``_sag_and_terms``, or
-            ``_TERMS_AT_THE_ROOTS`` if that loop went on with the active rays
-            only. Else None. ``_classify_final_roots`` takes the slopes at
+            ``_TERMS_AT_THE_ROOTS`` if that evaluation did not cover all
+            rays. Else None. ``_classify_final_roots`` takes the slopes at
             the root from these values.
-        reached: Per-ray boolean mask ``|F(t)| < tol`` of the last iterate,
-            before the rule for rays seeded on the vertex plane. A ray
-            without it did not converge within ``max_iter``. None if not
-            given: then ``converged`` stands for it.
+        reached: Per-ray boolean mask ``|F(t)| < tol`` of the last iterate.
+            A ray without it did not converge within ``max_iter``. None if
+            not given: then ``converged`` stands for it.
     """
 
     t: Any
@@ -633,8 +632,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
         # ray near the rim of a strongly aspheric surface, where the
         # polynomial terms bend the surface away from its base sphere. Such
         # rays have no conic seed (NaN); they are seeded on the vertex
-        # tangent plane instead and kept only if the iteration converges to a
-        # root in front of the ray. Rays with a conic seed are unaffected.
+        # tangent plane instead. Rays with a conic seed are unaffected.
         no_seed = be.isnan(t)
         plane_seeded = bool(be.any(no_seed))
         if plane_seeded:
@@ -655,17 +653,35 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             loop = self._iterate_with_sag_and_normal
         t, f_t, converged, iterations, final = loop(t, rays, tol)
 
+        # A conic seed can be a crossing of the base conic where the surface
+        # has no root, for example near the rim of the base sphere. The
+        # iteration then leaves the domain of the sag and never converges.
+        # Such a ray of an EvenAsphere starts once more on the vertex plane,
+        # with the same tolerance. Rays that converged are not touched. Only
+        # the class itself sets the flag, not a subclass: a Zernike surface,
+        # for example, raises if a start point is outside its domain.
+        retry = be.logical_not(
+            be.logical_or(converged, be.logical_or(no_seed, be.isnan(rays.N)))
+        )
+        flag = vars(type(self)).get("_RETRY_ON_VERTEX_PLANE", False)
+        if flag and bool(be.any(retry)):
+            subset = _RaySubset(*(getattr(rays, name)[retry] for name in _RAY_FIELDS))
+            N_safe = be.where(be.abs(subset.N) > 1e-14, subset.N, 1e-14)
+            t_r, f_r, converged_r, steps, _ = loop(-subset.z / N_safe, subset, tol)
+            t = _put(t, retry, t_r)
+            f_t = _put(f_t, retry, f_r)
+            converged = _put(converged, retry, converged_r)
+            iterations += steps
+            if final is not None:
+                final = _TERMS_AT_THE_ROOTS
+
         # A ray that did not converge within max_iter is a ray failure, as a
         # ray that misses the base conic: its distance becomes NaN. Its last
         # iterate is not on the surface. A NaN residual never converges, so a
-        # ray with a NaN residual is one of these rays.
-        reached = converged
+        # ray with a NaN residual is one of these rays. A converged root may
+        # lie behind the ray (t < 0): in a sequential system a surface can
+        # lie behind the plane the rays start from.
         dead = be.logical_not(converged)
-        if plane_seeded:
-            # A plane-seeded ray is also a miss when its root is behind it,
-            # as it was before the fallback.
-            dead = be.logical_or(dead, be.logical_and(no_seed, be.logical_not(t > 0)))
-            converged = be.logical_and(converged, be.logical_not(dead))
         t = be.where(dead, be.full_like(t, be.nan), t)
         return _DistanceSolveResult(
             t=t,
@@ -673,7 +689,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             converged=converged,
             iterations=iterations,
             final=final,
-            reached=reached,
+            reached=converged,
         )
 
     def _iterate_with_sag_and_normal(self, t, rays, tol, budget=None):
@@ -854,7 +870,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
         t = result.t
         final = result.final
         if final is _TERMS_AT_THE_ROOTS:
-            # The loop went on with the active rays only and kept no terms.
+            # The last evaluation did not cover all rays, so no terms are kept.
             # At the roots, x and y have the bits of the last evaluation of
             # each ray, so the terms have them too.
             x = rays.x + t * rays.L

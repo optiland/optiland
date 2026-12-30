@@ -886,6 +886,64 @@ class TestEvenAsphere:
             finally:
                 be.grad_mode.enable()
 
+    @pytest.mark.parametrize(
+        "c4, x0, y0, angle_x, angle_y, roots",
+        [
+            # The base sphere gives a forward crossing near its rim, where the
+            # asphere has no root, so the iteration from that seed fails.
+            (-0.02, 0.0, [1.2, 1.3, 1.45], 0.0, 35.0, [-0.29239, -0.24859, -0.17855]),
+            # The ray misses the base sphere, so it starts on the vertex plane.
+            (-0.03, 2.3, [0.0], 20.0, 0.0, [-0.161706]),
+        ],
+    )
+    def test_a_surface_behind_the_rays_is_found(
+        self, set_test_backend, c4, x0, y0, angle_x, angle_y, roots
+    ):
+        """Rays that must travel backwards (t < 0) to reach the surface (#1264).
+
+        The vertex lies 0.4 mm behind the start of the rays, as after a stop
+        plane with a negative thickness. Each root is the only one in [-8, 8]
+        of a dense scan of the residual along the ray.
+        """
+        n = len(y0)
+        L, M = np.sin(np.radians(angle_x)), np.sin(np.radians(angle_y))
+        N = np.sqrt(1.0 - L**2 - M**2)
+
+        def distance(coefficient):
+            geometry = geometries.EvenAsphere(
+                CoordinateSystem(), 3.0, 0.0, coefficients=[0.0, coefficient]
+            )
+            rays = RealRays(
+                x=np.full(n, x0),
+                y=y0,
+                z=np.full(n, 0.4),
+                L=np.full(n, L),
+                M=np.full(n, M),
+                N=np.full(n, N),
+                intensity=np.ones(n),
+                wavelength=np.full(n, 0.55),
+            )
+            return geometry, rays, geometry.distance(rays)
+
+        geometry, rays, t = distance(c4)
+        assert_allclose(t, roots, rtol=0.0, atol=1e-5)
+        residual = geometry.sag(rays.x + t * rays.L, rays.y + t * rays.M) - (
+            rays.z + t * rays.N
+        )
+        assert_allclose(residual, np.zeros(n), rtol=0.0, atol=1e-10)
+
+        if be.get_backend() == "torch":
+            coefficient = be.array(c4)
+            coefficient.requires_grad_(True)
+            distance(coefficient)[2].sum().backward()
+            h = 1e-6
+            be.grad_mode.disable()
+            try:
+                plus, minus = distance(c4 + h)[2].sum(), distance(c4 - h)[2].sum()
+            finally:
+                be.grad_mode.enable()
+            assert_allclose(coefficient.grad, (plus - minus) / (2 * h), rtol=1e-6, atol=0.0)
+
 
 class TestPolynomialGeometry:
     def test_str(self, set_test_backend):
@@ -2021,6 +2079,32 @@ class TestZernikeGeometry:
 
         assert geometry.coefficients.grad is not None
         assert be.all(be.isfinite(geometry.coefficients.grad))
+
+    def test_a_failed_ray_does_not_start_again(self, set_test_backend):
+        """A ray that fails gets NaN and does not end the trace (#1264).
+
+        Only an EvenAsphere starts a failed ray again on the vertex plane. Here
+        that point is outside the normalization radius, which raises an error.
+        """
+        geometry = geometries.ZernikePolynomialGeometry(
+            CoordinateSystem(),
+            3.0,
+            coefficients=[0.0, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, -0.2],
+            norm_radius=2.9,
+        )
+        rays = RealRays(
+            x=[-1.6131, 0.952],
+            y=[0.7873, 1.4857],
+            z=[0.6563, -0.5794],
+            L=[0.1921, 0.2816],
+            M=[-0.531, 0.1927],
+            N=[0.8253, 0.94],
+            intensity=[1.0, 1.0],
+            wavelength=[0.55, 0.55],
+        )
+        t = geometry.distance(rays)
+        assert_allclose(t[:1], [-0.0664], rtol=0.0, atol=1e-3)
+        assert np.isnan(be.to_numpy(t)[1])
 
 
 # --- Fixtures for Toroidal Tests ---

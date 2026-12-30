@@ -909,8 +909,8 @@ def _step(
       ``_iterate_with_terms``.
     - The step is computed for all rays, so that the loop vectorizes, but
       only the active rays keep it.
-    - _PX and _PY hold the point at t only for the active rays. An inactive
-      ray never becomes active again, so its point is not used.
+    - _PX and _PY hold the point at t only for the active rays. Only
+      ``_reseed`` makes an inactive ray active again, and it sets its point.
 
     The arguments are those of ``_seed``, with ``dcoef``, the row of
     ``dcoef`` of the surface.
@@ -944,26 +944,41 @@ def _step(
 
 
 @njit(inline="always", error_model="numpy", cache=True)
+def _reseed(state: tuple, surface: tuple, m: int) -> None:
+    """Restart on the plane z = 0 the rays that failed from a conic seed."""
+    (bx, by, bz), (bL, bM, bN), distance, work, flags = state
+    row, coef, n_coef = surface
+    px, py, residual, sag = work[_PX], work[_PY], work[_RESIDUAL], work[_SAG]
+    converged, again = flags[_CONVERGED], flags[_IS_ACTIVE]
+    for j in range(m):
+        again[j] = not (converged[j] or flags[_NO_SEED, j] or bN[j] != bN[j])
+        t = _vertex_plane_distance(bz[j], bN[j]) if again[j] else distance[j]
+        distance[j], px[j], py[j] = t, bx[j] + t * bL[j], by[j] + t * bM[j]
+        # The other rays that did not converge stop: a NaN residual.
+        residual[j] = residual[j] if again[j] or converged[j] else math.nan
+    if again[:m].any():
+        scratch = (work[_R2], work[_ROOT], work[_HORNER])
+        _asphere_sag((px, py), sag, scratch, row, coef, n_coef, m)
+        for j in range(m):
+            f = sag[j] - (bz[j] + distance[j] * bN[j])
+            residual[j] = f if again[j] else residual[j]
+            converged[j] = (abs(f) < row[TOL]) if again[j] else converged[j]
+
+
+@njit(inline="always", error_model="numpy", cache=True)
 def _finish(distance: np.ndarray, flags: np.ndarray, m: int) -> None:
     """The rule of ``_solve_distance_primal`` for the rays that missed.
 
-    A ray that did not converge within MAX_ITER gets the distance NaN; a ray
-    with a NaN residual never converges. So does a ray without a conic seed
-    whose root is behind it (t <= 0).
+    A ray that did not converge within MAX_ITER gets the distance NaN.
 
     Args:
         distance: The distance of each ray. Receives NaN for a ray that
             missed.
-        flags: The ray states. Reads _NO_SEED and _CONVERGED.
+        flags: The ray states. Reads _CONVERGED.
         m: The number of rays in the block.
     """
-    no_seed, converged = flags[_NO_SEED], flags[_CONVERGED]
     for j in range(m):
-        t = distance[j]
-        dead = not converged[j]
-        if no_seed[j]:
-            dead = dead or not t > 0
-        distance[j] = math.nan if dead else t
+        distance[j] = distance[j] if flags[_CONVERGED, j] else math.nan
 
 
 @njit(inline="always", error_model="numpy", cache=True)
@@ -985,10 +1000,10 @@ def _newton(
     The rays of a block iterate together, until no ray is active or for
     MAX_ITER steps. In the generic solve, a converged ray takes a zero step,
     and a ray with a NaN residual keeps it. Here neither ray takes a step.
-    At the end, ``_finish`` sets NaN for a ray that did not converge, as the
-    generic solve does. A ray that stops iterating never starts again,
-    and other rays do not change its steps. So each ray takes the steps that
-    it takes in the generic solve.
+    ``_reseed`` then restarts the rays that failed from a conic seed. At the
+    end, ``_finish`` sets NaN for a ray that did not converge, as the generic
+    solve does. Other rays do not change the steps of a ray, so each ray takes
+    the steps that it takes in the generic solve.
 
     The tolerance is TOL. The generic solve raises it to a round-off floor
     that depends on the seeds of all rays. The builder checks after the
@@ -1010,6 +1025,11 @@ def _newton(
     """
     n_coef = int_row[NCOEF]
     _seed(position, direction, distance, work, flags, row, coef, n_coef, seed_stats, m)
+    for _ in range(int_row[MAX_ITER]):
+        if _count_active(work, flags, m) == 0:
+            break
+        _step(position, direction, distance, work, flags, row, coef, dcoef, n_coef, m)
+    _reseed((position, direction, distance, work, flags), (row, coef, n_coef), m)
     for _ in range(int_row[MAX_ITER]):
         if _count_active(work, flags, m) == 0:
             break
