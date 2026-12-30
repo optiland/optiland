@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from optiland.paraxial_path import UnsupportedParaxialGeometryError
+
 if TYPE_CHECKING:
     from optiland.optic import Optic
 
@@ -77,8 +79,24 @@ def ensure_valid_structure(optic):
         optic.set_aperture("EPD", 10.0)
 
 
+def update_keeping_folded_apertures(optic: Optic) -> None:
+    """Run ``optic.updater.update()``; a folded lens keeps its semi-apertures.
+
+    With a normalized surface (Zernike, Chebyshev, Forbes), ``update()`` ends
+    with a paraxial pass that sizes semi-apertures and normalization radii.
+    That pass rejects a folded or off-axis lens, so such a lens could not be
+    edited, opened or restored. The pickups and solves still apply; one that
+    needs a straight axis raises again here.
+    """
+    try:
+        optic.updater.update()
+    except UnsupportedParaxialGeometryError:
+        optic.pickups.apply()
+        optic.solves.apply()
+
+
 def initialize_loaded_optic(optic):
     """Validate/normalize only the owned candidate before it can be published."""
     ensure_valid_structure(optic)
-    optic.updater.update()
+    update_keeping_folded_apertures(optic)
     return optic
