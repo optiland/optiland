@@ -252,6 +252,11 @@ it was. The assistant can compare two versions and go back.
      - ``handle``; ``surface``: its index, 0 for the object; ``changes``: one
        or more of ``radius``, ``thickness``, ``conic`` and ``material``.
      - A new ``handle`` and the changed surface.
+   * - ``edit_system``
+     - ``handle``; one or more of ``aperture``, ``fields``, ``wavelengths``
+       (in um) and ``ray_aiming``; each replaces the old setting.
+     - A new ``handle``, the four settings of the new lens, and ``dropped``:
+       vignetting factors and weights that were not kept.
    * - ``optimize``
      - ``handle``; ``spec``; ``max_evaluations`` (1 to 2000, default 400).
      - A new ``handle``, ``passed``, the merit before and after, a ``message``

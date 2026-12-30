@@ -6,6 +6,7 @@ The session does not need the ``mcp`` package.
 from __future__ import annotations
 
 import json
+import math
 import os
 import struct
 import subprocess
@@ -17,8 +18,10 @@ import pytest
 import optiland.backend as be
 from optiland.design import LensSpec, metric_registry
 from optiland.fileio import load_optiland_file, save_optiland_file
+from optiland.mcp._system import system_row
 from optiland.mcp.design_tools import DesignSession
-from optiland.samples.objectives import CookeTriplet
+from optiland.rays import PolarizationState
+from optiland.samples.objectives import CookeTriplet, WideAngle170FOV
 
 from .utils import assert_allclose
 
@@ -247,6 +250,425 @@ def test_edit_refuses_a_shape_it_would_not_change(set_test_backend, session, roo
     handle = _with_lens(session, root, lens)
     with pytest.raises(ValueError, match="Biconic"):
         session.edit_surface(handle, 7, {"radius": 50})
+
+
+# edit_system
+
+
+SETTINGS = {
+    "aperture": {"type": "imageFNO", "value": 6.0},
+    "fields": {"type": "angle", "points": [0.0, [3.0, 4.0]]},
+    "wavelengths": {"values": [0.5, 0.6], "primary": 1},
+    "ray_aiming": "robust",
+}
+COOKE = {
+    "aperture": {"type": "EPD", "value": 10.0},
+    "fields": {"type": "angle", "points": [0.0, 14.0, 20.0]},
+    "wavelengths": {"values": [0.48, 0.55, 0.65], "primary": 1},
+    "ray_aiming": "paraxial",
+}
+
+
+@pytest.mark.parametrize("names", [*([name] for name in SETTINGS), list(SETTINGS)])
+def test_system_settings_replace_the_old_on_a_new_lens(session, handle, names):
+    before = _state(session, handle)
+    given = {name: SETTINGS[name] for name in names}
+    result = session.edit_system(handle, **given)
+    _dumps(result)
+    new = result.pop("handle")
+    assert new != handle
+    assert result == COOKE | given | {"dropped": []}
+    assert _state(session, handle) == before
+    assert _state(session, new) != before
+
+
+def _edited(session, handle, **settings):
+    return session._get(session.edit_system(handle, **settings)["handle"])
+
+
+def _finite(session, handle):
+    return session.edit_surface(handle, 0, {"thickness": 200})["handle"]
+
+
+def test_system_image_f_number(session, handle):
+    new = session.edit_system(handle, aperture={"type": "imageFNO", "value": 6})
+    assert_allclose(session.first_order(new["handle"])["FNO"], 6)
+
+
+def test_system_stop_size(session, handle):
+    lens = _edited(session, handle, aperture={"type": "float_by_stop_size", "value": 8})
+    y, _ = lens.paraxial.marginal_ray()
+    assert_allclose(y[lens.surfaces.stop_index], 4)
+
+
+def test_system_object_na(session, handle):
+    aperture = {"type": "objectNA", "value": 0.05}
+    lens = _edited(session, _finite(session, handle), aperture=aperture)
+    _, u = lens.paraxial.marginal_ray()
+    assert_allclose(u[0], 0.05 / (1 - 0.05**2) ** 0.5)
+
+
+@pytest.mark.parametrize("kind", ["paraxial_image_height", "real_image_height"])
+def test_system_image_height_fields(session, handle, kind):
+    fields = {"type": kind, "points": [[3, 6]]}
+    result = session.edit_system(handle, fields=fields)
+    assert result["fields"] == {"type": kind, "points": [[3.0, 6.0]]}
+    lens = session._get(result["handle"])
+    hx, hy = lens.fields.get_field_coords()[0]
+    chief = lens.trace_generic(hx, hy, 0, 0, wavelength=lens.primary_wavelength)
+    assert abs(abs(_value(chief.x)) - 3) < 0.1
+    assert abs(abs(_value(chief.y)) - 6) < 0.2
+
+
+def test_system_object_height_fields(session, handle):
+    finite = _finite(session, handle)
+    # The limits of field angles, 90 and 180, do not hold for heights.
+    result = session.edit_system(finite, **_fields("object_height", 90, 100, 200))
+    assert result["fields"] == {"type": "object_height", "points": [90, 100, 200]}
+    lens = session._get(result["handle"])
+    for height in (90, 100, 200):
+        lens.trace_generic(0, height / 200, 0, 0, wavelength=lens.primary_wavelength)
+        assert_allclose(lens.surfaces.y[0], height)
+
+
+def test_system_primary_wavelength(session, handle):
+    wavelengths = {"values": [0.5, 0.6], "primary": 1}
+    lens = _edited(session, handle, wavelengths=wavelengths)
+    assert lens.primary_wavelength == 0.6
+
+
+def test_system_ray_aiming_is_used(set_test_backend, session):
+    handle = session.load_lens(sample="ReverseTelephoto")["handle"]
+    new = session.edit_system(handle, ray_aiming="robust")["handle"]
+    old, robust = (session.analyze(h, "spot") for h in (handle, new))
+    assert old != robust
+
+
+def test_system_ray_aiming_keeps_its_other_settings(session, handle):
+    tracer = session._get(handle).ray_tracer
+    tracer.set_aiming("iterative", max_iter=7, tol=1e-5, cache=True)
+    lens = _edited(session, handle, ray_aiming="robust")
+    assert lens.ray_tracer.ray_aiming_config == {
+        "mode": "robust",
+        "max_iter": 7,
+        "tol": 1e-5,
+        "cache": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"fields": {"type": "angle", "points": [0, 5]}},
+        {"wavelengths": {"values": [0.55], "primary": 0}},
+    ],
+)
+def test_system_finds_derived_semi_apertures_again(session, handle, settings):
+    old = session._get(handle)
+    old.updater.update_paraxial()
+    old.surfaces[2].set_semi_aperture(12.0)
+    new = _edited(session, handle, **settings)
+    assert new.surfaces[1].semi_aperture is None
+    assert _value(new.surfaces[2].semi_aperture) == 12
+    new.updater.update_paraxial()
+    if "fields" in settings:
+        first = [_value(lens.surfaces[1].semi_aperture) for lens in (old, new)]
+        assert first[1] < first[0]
+
+
+@pytest.mark.parametrize(
+    ("settings", "thickness"),
+    [
+        ({"aperture": {"type": "EPD", "value": 5}}, 32.415),
+        ({"wavelengths": {"values": [0.48], "primary": 0}}, 37.403),
+    ],
+)
+def test_system_applies_solves(session, handle, settings, thickness):
+    old = session._get(handle)
+    old.solves.add("marginal_ray_height", 7, height=0.5)
+    old.updater.update()
+    new = _edited(session, handle, **settings)
+    solved = _value(new.surfaces.get_thickness(6))
+    assert_allclose(solved, thickness, atol=1e-3)
+    assert abs(solved - _value(old.surfaces.get_thickness(6))) > 5e-3
+
+
+def test_system_keeps_what_it_does_not_take(session, handle):
+    old = session._get(handle)
+    old.updater.set_thickness(200, 0)
+    old.set_aperture("objectNA", 0.05)
+    old.fields.set_type("object_height")
+    old.fields.set_telecentric(True)
+    old.updater.set_apodization("GaussianApodization", sigma=0.5)
+    old.updater.set_polarization(PolarizationState(is_polarized=False))
+    new = _edited(session, handle, aperture={"type": "objectNA", "value": 0.04})
+    assert new.fields.telecentric
+    assert new.apodization.to_dict() == old.apodization.to_dict()
+    assert new.polarization.is_polarized is False
+
+
+@pytest.mark.parametrize(
+    ("group", "attribute", "value", "text"),
+    [
+        ("fields", "vx", 0.2, "vignetting factors of the old fields"),
+        ("fields", "vy", 0.2, "vignetting factors of the old fields"),
+        ("fields", "weight", 2.0, "weights of the old fields"),
+        ("wavelengths", "weight", 2.0, "weights of the old wavelengths"),
+    ],
+)
+def test_system_says_what_it_dropped(session, handle, group, attribute, value, text):
+    setattr(getattr(session._get(handle), group)[2], attribute, value)
+    assert session.edit_system(handle, **{group: SETTINGS[group]})["dropped"] == [text]
+    assert session.edit_system(handle, ray_aiming="robust")["dropped"] == []
+
+
+def test_system_answer_can_be_sent_back(session, handle):
+    old = session._get(handle)
+    old.wavelengths.remove(2)
+    old.wavelengths.add(656.0, unit="nm")
+    first = session.edit_system(
+        handle, fields={"type": "angle", "points": [[0, 14], [-2, 3]]}
+    )
+    assert first["fields"]["points"] == [14.0, [-2.0, 3.0]]
+    assert_allclose(first["wavelengths"]["values"], [0.48, 0.55, 0.656])
+    new = first.pop("handle")
+    del first["dropped"]
+    again = session.edit_system(new, **first)
+    assert again == first | {"handle": again["handle"], "dropped": []}
+
+
+def test_system_is_kept_in_a_saved_file(session, handle):
+    result = session.edit_system(handle, **SETTINGS)
+    session.save_lens(result.pop("handle"), "out.json")
+    loaded = session.load_lens(path="out.json")["handle"]
+    assert system_row(session._get(loaded)) | {"dropped": []} == result
+
+
+def _refused(session, handle, message, **settings):
+    before = _state(session, handle), set(session._lenses)
+    with pytest.raises(ValueError, match=message):
+        session.edit_system(handle, **settings)
+    assert (_state(session, handle), set(session._lenses)) == before
+
+
+def _aperture(kind, value):
+    return {"aperture": {"type": kind, "value": value}}
+
+
+def _fields(kind, *points):
+    return {"fields": {"type": kind, "points": list(points)}}
+
+
+def _waves(values, primary=0):
+    return {"wavelengths": {"values": values, "primary": primary}}
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({}, "one or more"),
+        ({"aperture": 5}, "keys type, value"),
+        ({"aperture": {"type": "EPD"}}, "keys type, value"),
+        ({"fields": {"type": "angle", "points": [0], "vx": 1}}, "keys type, points"),
+        ({"wavelengths": {"values": [0.5]}}, "keys values, primary"),
+        (_aperture("FNO", 5), "float_by_stop_size"),
+        (_aperture(["EPD"], 5), "float_by_stop_size"),
+        (_aperture("EPD", 0), "above 0"),
+        (_aperture("EPD", -5), "above 0"),
+        (_aperture("EPD", "Infinity"), "finite number"),
+        (_aperture("EPD", float("inf")), "finite number"),
+        (_aperture("EPD", True), "finite number"),
+        (_aperture("EPD", 10**400), "too large"),
+        (_fields("height", 0), "field type must be"),
+        (_fields("angle"), "1 to 64"),
+        (_fields("angle", *[1] * 65), "1 to 64"),
+        ({"fields": {"type": "angle", "points": 5}}, "1 to 64"),
+        (_fields("angle", [1]), "y value or"),
+        (_fields("angle", [1, 2, 3]), "y value or"),
+        (_fields("angle", {"x": 0, "y": 14}), "y value or"),
+        (_fields("angle", "5"), "finite number"),
+        (_fields("angle", float("nan")), "finite number"),
+        (_fields("angle", 90), "SINGULAR_ANGLE_TANGENT"),
+        (_fields("angle", 89.9999999), "SINGULAR_ANGLE_TANGENT"),
+        (_fields("angle", [90, 45]), "SINGULAR_ANGLE_TANGENT"),
+        (_fields("angle", [-90, 0]), "SINGULAR_ANGLE_TANGENT"),
+        (_fields("angle", [100, 80]), "below 180"),
+        (_fields("angle", [-100, 80]), "below 180"),
+        (_fields("angle", [100, -80]), "below 180"),
+        (_fields("angle", [-100, -80]), "below 180"),
+        (_fields("angle", 180), "below 180"),
+        (_fields("angle", -180), "below 180"),
+        (_fields("angle", 400), "below 180"),
+        (_fields("angle", [180, 0]), "below 180"),
+        (_fields("object_height", 5), "infinity"),
+        (_waves([]), "1 to 64"),
+        (_waves([0.5] * 65), "1 to 64"),
+        (_waves([0]), "in um"),
+        (_waves([-0.5]), "in um"),
+        (_waves([588]), "in um, such as 0.588"),
+        (_waves([200]), "in um"),
+        (_waves([0.5], 1), "index"),
+        (_waves([0.5], -1), "index"),
+        (_waves([0.5, 0.6], True), "index"),
+        (_waves([0.5], 0.0), "index"),
+        ({"ray_aiming": "real"}, "iterative"),
+        (_aperture("objectNA", 0.05), "infinity"),
+    ],
+)
+def test_system_refuses_bad_input(session, handle, settings, message):
+    _refused(session, handle, message, **settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (_fields("angle", 5), "telecentric"),
+        (_aperture("EPD", 5), "telecentric"),
+        (_aperture("imageFNO", 5), "telecentric"),
+        (_fields("angle", 95), "telecentric"),
+    ],
+)
+def test_system_refuses_what_a_telecentric_lens_cannot_have(
+    session, handle, settings, message
+):
+    finite = _finite(session, handle)
+    session._get(finite).fields.set_telecentric(True)
+    _refused(session, finite, message, **settings)
+
+
+@pytest.mark.parametrize("point", [95, 179, [100, 70], [-100, -70]])
+def test_system_takes_wide_angles_at_infinity(session, handle, point):
+    result = session.edit_system(handle, **_fields("angle", point))
+    assert result["fields"]["points"] == [point]
+
+
+def test_system_takes_wide_angles_that_trace(set_test_backend, session, root):
+    handle = _with_lens(session, root, WideAngle170FOV())
+    fields = _fields("angle", [64, 64], [50, 80])
+    first = session.edit_system(handle, ray_aiming="robust", **fields)
+    assert first["fields"] == fields["fields"]
+    new = first.pop("handle")
+    del first["dropped"]
+    again = session.edit_system(new, **first)
+    assert again == first | {"handle": again["handle"], "dropped": []}
+    lens = session._get(again["handle"])
+    for hx, hy in lens.fields.get_field_coords():
+        rays = lens.trace(hx, hy, lens.primary_wavelength, 4, "hexapolar")
+        for values in (rays.x, rays.y, rays.z):
+            assert be.all(be.isfinite(values))
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        _fields("angle", 91),
+        _fields("angle", 95),
+        _fields("angle", -95),
+        _fields("angle", [100, 70]),
+        _fields("angle", [-100, 70]),
+        _fields("angle", [70, -100]),
+        _fields("angle", 0, 95),
+        _aperture("EPD", 5) | _fields("angle", 95),
+    ],
+)
+def test_system_refuses_wide_angles_at_a_finite_object(session, handle, settings):
+    _refused(session, _finite(session, handle), "below 90", **settings)
+
+
+def test_system_takes_two_wide_components_at_a_finite_object(session, handle):
+    finite = _finite(session, handle)
+    lens = _edited(session, finite, **_fields("angle", [65, 65]))
+    hx, hy = lens.fields.get_field_coords()[0]
+    lens.trace_generic(hx, hy, 0, 0, wavelength=lens.primary_wavelength)
+    distance = lens.paraxial.EPL() - lens.surfaces.positions[0]
+    height = -math.tan(math.radians(65)) * _value(distance)
+    assert_allclose(lens.surfaces.x[0], height)
+    assert_allclose(lens.surfaces.y[0], height)
+
+
+def test_system_takes_89_degrees_at_a_finite_object(session, handle):
+    result = session.edit_system(_finite(session, handle), **_fields("angle", 89))
+    assert result["fields"]["points"] == [89.0]
+
+
+def test_system_does_not_judge_fields_that_were_not_given(session, handle):
+    wide = session.edit_system(handle, **_fields("angle", 95))["handle"]
+    result = session.edit_system(_finite(session, wide), ray_aiming="robust")
+    assert result["fields"]["points"] == [95.0]
+
+
+def test_system_refusal_of_a_wide_angle_uses_no_handle(session, handle):
+    finite = _finite(session, handle)
+    _refused(session, finite, "below 180", **_fields("angle", 400))
+    _refused(session, finite, "below 90", **_fields("angle", 95))
+    assert session.edit_system(finite, ray_aiming="robust")["handle"] == "lens-3"
+
+
+def test_system_takes_a_wide_angle_without_an_object(set_test_backend, session, root):
+    from optiland.optic import Optic
+
+    empty = _with_lens(session, root, Optic())
+    result = session.edit_system(empty, **_fields("angle", 95))
+    assert result["fields"]["points"] == [95.0]
+
+
+def test_system_takes_what_a_telecentric_lens_can_have(session, handle):
+    finite = _finite(session, handle)
+    session._get(finite).fields.set_telecentric(True)
+    session.edit_system(finite, ray_aiming="robust")
+    session.edit_system(finite, **_aperture("float_by_stop_size", 5))
+
+
+def test_system_judges_object_na_against_new_wavelengths(session, handle):
+    finite = _finite(session, handle)
+    for others in ({}, _waves([0.55])):
+        _refused(session, finite, "NA", **_aperture("objectNA", 1.2), **others)
+    session._get(finite).set_aperture("objectNA", 1.2)
+    _refused(session, finite, "NA", **_waves([0.55]))
+    session.edit_system(finite, ray_aiming="robust")
+    session.edit_system(finite, **_aperture("objectNA", 0.05), **_waves([0.55]))
+    # An object at infinity is refused whether or not there is a wavelength.
+    lens = session._get(handle)
+    lens.set_aperture("objectNA", 0.05)
+    _refused(session, handle, "infinity", **_waves([0.55]))
+    while len(lens.wavelengths):
+        lens.wavelengths.remove(0)
+    _refused(session, handle, "infinity", **_aperture("objectNA", 0.05))
+
+
+def test_system_keeps_nothing_when_the_update_fails(monkeypatch, session, handle):
+    def fail(self):
+        raise ZeroDivisionError("no focus")
+
+    monkeypatch.setattr("optiland.optic.optic_updater.OpticUpdater.update", fail)
+    _refused(session, handle, "no focus", ray_aiming="robust")
+
+
+def test_system_completes_a_lens_step_by_step(session, handle):
+    lens = session._get(handle)
+    lens.aperture = None
+    lens.fields.field_definition = None
+    for wavelength in lens.wavelengths:
+        wavelength.is_primary = False
+    assert session.edit_system(handle, ray_aiming="robust")["fields"] is None
+    first = session.edit_system(handle, **_fields("angle", 0, 5))
+    assert first["aperture"] is None
+    assert first["wavelengths"] is None
+    second = session.edit_system(first["handle"], **_aperture("EPD", 5))
+    assert second["aperture"] == {"type": "EPD", "value": 5.0}
+    done = session.edit_system(second["handle"], **_waves([0.55]))
+    assert done["wavelengths"] == {"values": [0.55], "primary": 0}
+    # Without a primary wavelength a finite object takes 'objectNA' unjudged.
+    finite = _finite(session, handle)
+    session.edit_system(finite, **_aperture("objectNA", 0.05))
+
+
+@pytest.mark.parametrize("group", ["fields", "wavelengths"])
+def test_system_reads_an_empty_group_as_null(session, handle, group):
+    items = getattr(session._get(handle), group)
+    while len(items):
+        items.remove(0)
+    assert session.edit_system(handle, ray_aiming="robust")[group] is None
 
 
 # close_lens and the limit
