@@ -17,6 +17,7 @@ from optiland.apodization import BaseApodization
 from optiland.geometries import StandardGeometry
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
+from optiland.optic._link_scaling import scale_link_lengths
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
@@ -377,6 +378,12 @@ class OpticUpdater:
     def scale_system(self, scale_factor):
         """Scales the optical system by a given scale factor.
 
+        Lengths held by links to this lens (radius and thickness pickup
+        offsets, ray height solve targets) are scaled too, chief ray height
+        targets only with angle fields because field values are not scaled. A
+        nonzero offset of a pickup by attribute path has an unknown unit: it is
+        kept, with a warning.
+
         Args:
             scale_factor (float): The factor by which to scale all relevant
                 system dimensions (radii, thicknesses, EPD, physical apertures).
@@ -396,6 +403,8 @@ class OpticUpdater:
         # the unfolded path) and before the first geometry.scale() call, so
         # a rejected system is left exactly as it was.
         require_global_z_geometry(self.optic.surfaces, "scale_system")
+
+        scale_link_lengths(self.optic, scale_factor)
 
         num_surfaces = self.optic.surfaces.num_surfaces
         thicknesses = [

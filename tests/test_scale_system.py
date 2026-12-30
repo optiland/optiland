@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-import numpy as np
+import warnings
 
+import numpy as np
+import pytest
+
+import optiland.backend as be
 from optiland import optic
 from optiland.geometries import (
     BiconicGeometry,
@@ -14,6 +18,11 @@ from optiland.geometries import (
     StandardGeometry,
     StandardGratingGeometry,
 )
+from optiland.paraxial_path import UnsupportedParaxialGeometryError
+from optiland.samples.objectives import CookeTriplet
+from optiland.solves import ChiefRayHeightThicknessSolve
+
+from .utils import assert_allclose
 
 
 def test_scale_standard():
@@ -297,3 +306,133 @@ def test_scale_nurbs():
     assert surface.geometry.nurbs_norm_y == 1.0 * s
     assert surface.geometry.x_center == 0.5 * s
     assert surface.geometry.y_center == 0.5 * s
+
+
+def _lengths(lens):
+    """Return the radii and gaps of the inner surfaces of a lens."""
+    last = len(lens.surfaces) - 1
+    radii = [lens.surfaces.radii[i] for i in range(1, last)]
+    gaps = [lens.surfaces.get_thickness(i)[0] for i in range(1, last)]
+    return be.to_numpy(be.stack(radii)), be.to_numpy(be.stack(gaps))
+
+
+def _assert_update_changes_nothing(lens):
+    radii, gaps = _lengths(lens)
+    lens.updater.update()
+    new_radii, new_gaps = _lengths(lens)
+    assert_allclose(new_radii, radii)
+    assert_allclose(new_gaps, gaps)
+
+
+@pytest.mark.parametrize("attr_type, offset", [("radius", 5.0), ("thickness", 1.5)])
+def test_scale_pickup_offset(set_test_backend, attr_type, offset):
+    lens = CookeTriplet()
+    lens.pickups.add(1, attr_type, 3, scale=0.5, offset=offset)
+
+    lens.updater.scale_system(2.0)
+
+    pickup = lens.pickups.pickups[0]
+    assert_allclose(pickup.offset, 2 * offset)
+    assert pickup.scale == 0.5
+    _assert_update_changes_nothing(lens)
+
+
+@pytest.mark.parametrize("solve_type", ["marginal_ray_height", "chief_ray_height"])
+def test_scale_height_solve(set_test_backend, solve_type):
+    lens = CookeTriplet()
+    lens.solves.add(solve_type, 7, height=0.5)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(lens.solves.solves[0].height, 1.0)
+    _assert_update_changes_nothing(lens)
+
+
+@pytest.mark.parametrize(
+    "solve_type, height",
+    [("chief_ray_height", 0.5), ("marginal_ray_height", 1.0)],
+)
+def test_scale_height_solve_with_object_height_field(
+    set_test_backend, solve_type, height
+):
+    lens = CookeTriplet()
+    lens.updater.set_thickness(200.0, 0)
+    lens.fields.fields.clear()
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.solves.add(solve_type, 7, height=0.5)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(lens.solves.solves[0].height, height)
+    _assert_update_changes_nothing(lens)
+
+
+def test_scale_keeps_angle_solve_and_conic_pickup(set_test_backend):
+    lens = CookeTriplet()
+    lens.solves.add("marginal_ray_angle", 6, angle=-0.1)
+    lens.pickups.add(1, "conic", 3, scale=2.0, offset=-0.5)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        lens.updater.scale_system(2.0)
+
+    assert lens.solves.solves[0].angle == -0.1
+    assert lens.pickups.pickups[0].offset == -0.5
+    assert lens.pickups.pickups[0].scale == 2.0
+    _assert_update_changes_nothing(lens)
+
+
+def test_scale_keeps_offset_of_pickup_from_other_optic(set_test_backend):
+    lens = CookeTriplet()
+    lens.pickups.add(1, "radius", 3, offset=5.0, source_optic=CookeTriplet())
+
+    lens.updater.scale_system(2.0)
+
+    assert lens.pickups.pickups[0].offset == 5.0
+
+
+def test_scale_warns_once_for_path_pickup_offsets(set_test_backend):
+    lens = CookeTriplet()
+    path = "surfaces.surfaces[i].geometry.radius"
+    offset = be.array([5.0])
+    lens.pickups.add(1, path, 3, scale=0.5, offset=offset)
+    lens.pickups.add(2, path, 4, offset=1.0)
+
+    with pytest.warns(UserWarning, match="unit is unknown") as record:
+        lens.updater.scale_system(2.0)
+
+    assert len(record) == 1
+    message = str(record[0].message)
+    assert f"{path!r} from surface 1 to surface 3" in message
+    assert f"{path!r} from surface 2 to surface 4" in message
+    assert lens.pickups.pickups[0].offset is offset
+    assert_allclose(offset, 5.0)
+
+
+def test_scale_path_pickup_without_offset_is_silent(set_test_backend):
+    lens = CookeTriplet()
+    lens.pickups.add(1, "surfaces.surfaces[i].geometry.radius", 3, scale=0.5)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        lens.updater.scale_system(2.0)
+
+
+def test_scale_rejected_folded_system_keeps_links(set_test_backend):
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, radius=50.0, thickness=5.0, is_stop=True)
+    lens.surfaces.add(index=2, material="mirror", rx=np.pi / 4, thickness=5.0)
+    lens.surfaces.add(index=3)
+    lens.pickups.add(1, "radius", 2, offset=5.0)
+    # appended directly: adding a height solve would itself reject the fold
+    solve = ChiefRayHeightThicknessSolve(lens, 3, 0.5)
+    lens.solves.solves.append(solve)
+
+    with pytest.raises(UnsupportedParaxialGeometryError):
+        lens.updater.scale_system(2.0)
+
+    assert lens.pickups.pickups[0].offset == 5.0
+    assert solve.height == 0.5
