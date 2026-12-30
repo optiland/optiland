@@ -103,6 +103,7 @@ def run_scipy_local(
         nit=int(getattr(res, "nit", monitor.state.iteration)),
         stop_reason=message,
         n_evals=evaluation.nfev,
+        n_failed=evaluation.n_failed,
         history=None,
         method=method,
     )

@@ -184,10 +184,10 @@ def dls(
         ``scipy.optimize.OptimizeResult``) with ``x``, ``fun`` (residuals),
         ``cost`` (``0.5 * sum(r ** 2)``, SciPy's convention), ``jac``,
         ``grad``, ``optimality``, ``nfev``, ``njev``, ``nit``, ``status``,
-        ``message``, ``success``, ``stop_reason``, ``n_evals``, ``history``
-        (None without a ``HistoryObserver``), ``multipliers``, ``active_set``,
-        ``max_constraint_violation`` and ``constraint_report``. The evaluator's
-        optic is left at ``x``. A run that ends with a violated hard
+        ``message``, ``success``, ``stop_reason``, ``n_evals``, ``n_failed``,
+        ``history`` (None without a ``HistoryObserver``), ``multipliers``,
+        ``active_set``, ``max_constraint_violation`` and ``constraint_report``.
+        The evaluator's optic is left at ``x``. A run that ends with a violated hard
         constraint has ``success=False``. Rows dropped by ray-set re-validation
         count 0 in ``fun`` and ``cost``, and come back after the run.
 
@@ -366,6 +366,7 @@ def _assemble_result(run: _DLSRun) -> OptimizationResult:
         success=run.status > 0,
         stop_reason=message,
         n_evals=counter.nfev,
+        n_failed=counter.n_failed,
         history=find_history(cfg.observers),
         **diagnostics,
     )

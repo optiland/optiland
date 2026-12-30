@@ -90,6 +90,8 @@ class _Counter:
         self._start = (evaluator.nfev, evaluator.njev) if self._own else (0, 0)
         self._nfev = 0
         self._njev = 0
+        self._failed_start = getattr(evaluator, "n_failed", None)
+        self._n_failed = 0
         self.n_constraints = int(getattr(evaluator, "n_constraints", 0))
         self._problem = getattr(evaluator, "problem", None)
         spans = getattr(self._problem, "block_spans", list)()
@@ -170,9 +172,23 @@ class _Counter:
             return self.evaluator.njev - self._start[1]
         return self._njev
 
+    @property
+    def n_failed(self) -> int:
+        """Failed evaluations of the run.
+
+        For an evaluator without ``n_failed``, only residual calls with a
+        non-finite row are counted, not constraint rows or Jacobian columns.
+        """
+        if self._failed_start is None:
+            return self._n_failed
+        return self.evaluator.n_failed - self._failed_start
+
     def residuals(self, x: np.ndarray) -> np.ndarray:
         self._nfev += 1
-        return _np(self.evaluator.residuals(x)).reshape(-1)
+        r = _np(self.evaluator.residuals(x)).reshape(-1)
+        if not np.isfinite(r).all():
+            self._n_failed += 1
+        return r
 
     def jacobian(self, x: np.ndarray, r: np.ndarray) -> np.ndarray:
         self._njev += 1

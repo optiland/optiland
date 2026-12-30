@@ -55,6 +55,7 @@ class AutogradEvaluator:
 
     Attributes:
         nfev: Forward evaluations so far.
+        n_failed: Those with a row that is not finite, or an exception.
         njev: Jacobians computed so far.
 
     Raises:
@@ -81,6 +82,7 @@ class AutogradEvaluator:
         self.n_vars = len(problem.variables)
         self.on_failure = normalize_failure_mode(on_failure)
         self.nfev = 0
+        self.n_failed = 0
         self.njev = 0
         self._sync = TorchParameterSync(problem)
         self._optics = tuple({id(v.optic): v.optic for v in problem.variables}.values())
@@ -141,6 +143,7 @@ class AutogradEvaluator:
         except Exception as exc:
             if self.on_failure == "raise":
                 raise OptimizationFailure(f"Design evaluation failed: {exc}") from exc
+            self.n_failed += 1
             m = max(self.problem.num_residuals, 1) + self.n_constraints
             return torch.full((m,), float("nan"), dtype=self.params[0].dtype)
         if self.on_failure == "raise":
@@ -150,6 +153,8 @@ class AutogradEvaluator:
                     "Non-finite residuals for operand(s) "
                     f"{describe_rows(self.problem, rows)}."
                 )
+        if not torch.isfinite(r).all():
+            self.n_failed += 1
         return r
 
     @staticmethod

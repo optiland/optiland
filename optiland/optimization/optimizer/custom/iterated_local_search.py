@@ -156,6 +156,7 @@ class IteratedLocalSearch:
             nfev=run.nfev,
             nit=len(run.merit_history) - 1,
             n_evals=run.n_evals,
+            n_failed=run.n_failed,
             merit_history=run.merit_history,
             n_accepted=run.n_accepted,
             local_method=result.get("method", method),
@@ -238,6 +239,7 @@ class _Run:
         best_violation: Its largest constraint violation (``inf`` if unknown).
         n_evals: Evaluations of all local solves.
         nfev: Function evaluations of all local solves.
+        n_failed: Failed evaluations of all local solves.
         merit_history: Merit each local solve reached (NaN if skipped).
         n_accepted: Kicks that lowered the merit.
     """
@@ -248,6 +250,7 @@ class _Run:
         self.best_violation = np.inf
         self.n_evals = 0
         self.nfev = 0
+        self.n_failed = 0
         self.merit_history: list[float] = []
         self.n_accepted = 0
 
@@ -255,4 +258,5 @@ class _Run:
         """Add a local solve's evaluation counts and merit to the totals."""
         self.n_evals += int(result.get("n_evals", 0))
         self.nfev += int(result.get("nfev", 0))
+        self.n_failed += int(result.get("n_failed", 0))
         self.merit_history.append(float(result.fun))
