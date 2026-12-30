@@ -154,7 +154,7 @@ class SurfaceFactory:
             kwargs.get("coating"), material_pre, material_post
         )
 
-        is_reflective = material == "mirror"
+        is_reflective = isinstance(material, str) and material.lower() == "mirror"
 
         # Build geometry
         geometry = self._geometry_factory.create(

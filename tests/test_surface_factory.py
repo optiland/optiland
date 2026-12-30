@@ -349,3 +349,20 @@ class TestSurfaceFactory:
                 material="air",
                 thickness=5,
             )
+
+    @pytest.mark.parametrize("name", ["mirror", "Mirror", "MIRROR"])
+    def test_mirror_material_any_case(self, set_test_backend, name):
+        lens = Optic()
+        lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+        lens.surfaces.add(index=1, thickness=10.0, is_stop=True)
+        lens.surfaces.add(index=2, radius=-100.0, thickness=-50.0, material=name)
+        lens.surfaces.add(index=3)
+        lens.set_aperture(aperture_type="EPD", value=10.0)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+
+        mirror = lens.surfaces[2]
+        assert mirror.interaction_model.is_reflective
+        assert mirror.material_post is mirror.material_pre
+        assert_allclose(lens.paraxial.f2(), -50.0)
