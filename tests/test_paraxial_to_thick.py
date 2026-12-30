@@ -21,7 +21,7 @@ class TestParaxialToThickLensConverter:
     def test_init_with_invalid_surface_type(self, set_test_backend):
         lens = Optic()
         lens.surfaces.add(index=0, thickness=be.inf)
-        lens.surfaces.add(index=1, surface_type="standard", f=50)
+        lens.surfaces.add(index=1, surface_type="standard")
         lens.wavelengths.add(0.55, is_primary=True)
         with pytest.raises(TypeError):
             ParaxialToThickLensConverter(lens.surfaces[1], lens)

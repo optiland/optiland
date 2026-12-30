@@ -172,7 +172,7 @@ def _tilted_optic(rx: float, ry: float, rz: float) -> Optic:
     optic = Optic()
     optic.surfaces.add(index=0, thickness=be.inf)
     optic.surfaces.add(index=1, thickness=5.0, is_stop=True)
-    optic.surfaces.add(index=2, thickness=0.0, x=1.0, y=2.0, rx=rx, ry=ry, rz=rz)
+    optic.surfaces.add(index=2, thickness=0.0, dx=1.0, dy=2.0, rx=rx, ry=ry, rz=rz)
     optic.surfaces.add(index=3)
     optic.set_aperture("EPD", 2.0)
     optic.fields.set_type("angle")
