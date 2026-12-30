@@ -92,8 +92,8 @@ class ObjectHeightField(BaseFieldDefinition):
             float: The scaling factor.
         """
         # Negated because chief_ray applies the reverse-to-forward flip to the
-        # height it scales, and Hy=+1 must land on object height +max_y_field.
-        max_field_height = optic.fields.max_y_field
+        # height it scales, and Hy=+1 must land on object height +max_field.
+        max_field_height = optic.fields.max_field
         return -max_field_height / y_obj_unit
 
     def _validate_object_infinite(self, optic):

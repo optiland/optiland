@@ -246,7 +246,7 @@ class AngleField(BaseFieldDefinition):
         Returns:
             float: The scaling factor.
         """
-        max_field_angle = optic.fields.max_y_field
+        max_field_angle = optic.fields.max_field
         require_nonsingular_tangent_angles(
             max_field_angle, operation="chief-ray field scaling"
         )
