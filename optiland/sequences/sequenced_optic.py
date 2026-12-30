@@ -222,7 +222,12 @@ class SequencedOptic:
         rays = tracer.ray_generator.generate_rays(
             Hx, Hy, Px, Py, wavelength, retain_launch=retain_launch
         )
-        return self.surfaces.trace(rays)
+        rays = self.surfaces.trace(rays)
+
+        if isinstance(rays, PolarizedRays):
+            rays.update_intensity(self.polarization_state)
+
+        return rays
 
     def __repr__(self) -> str:
         return (
