@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numba import njit, prange
 
+import optiland.backend as be
+
 if TYPE_CHECKING:
     from optiland.rays import RealRays
 
@@ -186,6 +188,9 @@ class BaseBSDF(ABC):  # noqa: B024
             RealRays: The updated rays after scattering is applied.
 
         """
+        if be.get_backend() != "numpy":
+            return self._scatter_with_backend(rays, nx, ny, nz)
+
         if np.isscalar(nx):
             nx = np.full_like(rays.L, nx)
         if np.isscalar(ny):
@@ -211,6 +216,71 @@ class BaseBSDF(ABC):  # noqa: B024
         rays.M = scattered_vec[:, 1]
         rays.N = scattered_vec[:, 2]
         return rays
+
+    def _scatter_with_backend(
+        self, rays: RealRays, nx: be.ndarray, ny: be.ndarray, nz: be.ndarray
+    ) -> RealRays:
+        """Scatter rays with backend operations, as the numba kernel runs on NumPy only.
+
+        This follows ``scatter`` for all rays at once.
+
+        Args:
+            rays: The rays to be scattered.
+            nx: The x-component of the surface normal vector.
+            ny: The y-component of the surface normal vector.
+            nz: The z-component of the surface normal vector.
+
+        Returns:
+            The updated rays after scattering is applied.
+
+        """
+        L, M, N = self._scatter_center(rays, nx, ny, nz)
+        ones = be.ones_like(rays.L)
+        r = be.stack((L, M, N), axis=1)
+        n = be.stack((ones * nx, ones * ny, ones * nz), axis=1)
+        n = be.where(be.sum(r * n, axis=1)[:, None] < 0, -n, n)
+
+        use_x = be.abs(n[:, 0])[:, None] < 0.999
+        arbitrary = be.where(
+            use_x, be.array([1.0, 0.0, 0.0]), be.array([0.0, 1.0, 0.0])
+        )
+        a = be.cross(n, arbitrary)
+        a = a / be.linalg.norm(a, axis=1)[:, None]
+        b = be.cross(n, a)
+
+        r_a = be.sum(r * a, axis=1)
+        r_b = be.sum(r * b, axis=1)
+        x, y = self._sample_point(r_a.shape)
+        # A NaN ray is never redrawn and stays NaN, as in ``scatter``
+        outside = 1 - (r_a + x) ** 2 - (r_b + y) ** 2 < 0
+        while be.any(outside):
+            x_new, y_new = self._sample_point(r_a.shape)
+            x = be.where(outside, x_new, x)
+            y = be.where(outside, y_new, y)
+            outside = 1 - (r_a + x) ** 2 - (r_b + y) ** 2 < 0
+
+        s_x = r_a + x
+        s_y = r_b + y
+        s_z = be.sqrt(1 - s_x**2 - s_y**2)
+        s = s_x[:, None] * a + s_y[:, None] * b + s_z[:, None] * n
+        rays.L = s[:, 0]
+        rays.M = s[:, 1]
+        rays.N = s[:, 2]
+        return rays
+
+    def _sample_point(self, shape: tuple[int, ...]) -> tuple[be.ndarray, be.ndarray]:
+        """Draw points of the scatter distribution with backend operations.
+
+        Args:
+            shape: Shape of the arrays of points.
+
+        Returns:
+            The x and y coordinates of the points.
+
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} can only scatter rays on the NumPy backend."
+        )
 
     def _scatter_center(
         self, rays: RealRays, nx: np.ndarray, ny: np.ndarray, nz: np.ndarray
@@ -257,6 +327,20 @@ class LambertianBSDF(BaseBSDF):
     def __init__(self):
         self.scattering_function = get_point_lambertian
 
+    def _sample_point(self, shape: tuple[int, ...]) -> tuple[be.ndarray, be.ndarray]:
+        """Draw points on the unit disk, as ``get_point_lambertian`` does.
+
+        Args:
+            shape: Shape of the arrays of points.
+
+        Returns:
+            The x and y coordinates of the points.
+
+        """
+        r = be.sqrt(be.random_uniform(0.0, 1.0, shape))
+        theta = be.random_uniform(0.0, 2 * be.pi, shape)
+        return r * be.cos(theta), r * be.sin(theta)
+
     def _scatter_center(
         self, rays: RealRays, nx: np.ndarray, ny: np.ndarray, nz: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -272,8 +356,9 @@ class LambertianBSDF(BaseBSDF):
             The normal, turned to the side of the outgoing rays.
 
         """
-        # np.sign keeps failed (NaN) rays NaN
-        side = np.sign(rays.L * nx + rays.M * ny + rays.N * nz)
+        dot = rays.L * nx + rays.M * ny + rays.N * nz
+        # Failed (NaN) rays stay NaN, also on PyTorch where sign(NaN) is 0
+        side = be.where(be.isnan(dot), dot, be.sign(dot))
         return side * nx, side * ny, side * nz
 
     def to_dict(self):
@@ -303,6 +388,21 @@ class GaussianBSDF(BaseBSDF):
     def __init__(self, sigma):
         self.sigma = sigma
         self.scattering_function = func_wrapper(get_point_gaussian, sigma)
+
+    def _sample_point(self, shape: tuple[int, ...]) -> tuple[be.ndarray, be.ndarray]:
+        """Draw points from a 2D Gaussian, as ``get_point_gaussian`` does.
+
+        Args:
+            shape: Shape of the arrays of points.
+
+        Returns:
+            The x and y coordinates of the points.
+
+        """
+        return (
+            be.random_normal(0.0, self.sigma, shape),
+            be.random_normal(0.0, self.sigma, shape),
+        )
 
     def to_dict(self):
         """Convert the BSDF to a dictionary.
