@@ -295,3 +295,5 @@ these public means the next person can find the answer. We don't provide support
 Email is for collaboration proposals, consulting or contract work, and other professional inquiries:
 
 Kramer Harrison – kdanielharrison@gmail.com
+
+Optiland is volunteer-driven, and we are not looking for paid development work. Open Collective funds are limited, and any use of them is initiated by the maintainers. Thank you for understanding.
