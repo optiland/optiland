@@ -5,6 +5,7 @@ import pytest
 
 import optiland.backend as be
 from optiland import coatings, materials, rays
+from optiland.optic import Optic
 
 from .utils import assert_allclose
 
@@ -561,3 +562,139 @@ class TestThinFilmCoatings:
             for k0 in (0.01, 0.0)
         )
         assert_allclose(jones, ref)
+
+
+class TestThinFilmCoatingFlip:
+    """Flipping a lens turns its thin-film coatings around."""
+
+    wl = 0.55
+    air = materials.IdealMaterial(n=1.0)
+    glass = materials.IdealMaterial(n=1.5)
+
+    def _layers(self):
+        """Quarter waves L, H, listed from air to glass."""
+        return [
+            (materials.IdealMaterial(n=n), self.wl * 250 / n, name)
+            for n, name in ((1.38, "L"), (1.7, "H"))
+        ]
+
+    def _coating(self, pre, post, reverse=False):
+        layers = self._layers()
+        return coatings.ThinFilmCoating(pre, post, layers[::-1] if reverse else layers)
+
+    def _singlet(self, front=None, back=None, stop=1):
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1,
+            radius=50,
+            thickness=5,
+            material=self.glass,
+            coating=front,
+            is_stop=stop == 1,
+        )
+        lens.surfaces.add(
+            index=2,
+            radius=-50,
+            thickness=45,
+            material=self.air,
+            coating=back,
+            is_stop=stop == 2,
+        )
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 10)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.fields.add(y=20)
+        lens.wavelengths.add(self.wl, is_primary=True)
+        lens.updater.set_polarization(rays.PolarizationState(is_polarized=False))
+        return lens
+
+    def _intensity(self, lens, hy):
+        return lens.trace(0, hy, self.wl, 3).i
+
+    @staticmethod
+    def _names(coating):
+        return [layer.name for layer in coating.stack.layers]
+
+    def _assert_media(self, lens, number):
+        surface = lens.surfaces[number]
+        coating = surface.interaction_model.coating
+        for medium, expected in (
+            (coating.material_pre, surface.material_pre),
+            (coating.material_post, surface.material_post),
+            (coating.stack.incident_material, surface.material_pre),
+            (coating.stack.substrate_material, surface.material_post),
+        ):
+            assert_allclose(medium.n(self.wl), expected.n(self.wl))
+
+    def test_flip_equals_lens_built_reversed(self, set_test_backend):
+        lens = self._singlet(front=self._coating(self.air, self.glass))
+        axial = self._intensity(lens, 0)
+        lens.updater.flip()
+        built = self._singlet(
+            back=self._coating(self.glass, self.air, reverse=True), stop=2
+        )
+
+        assert self._names(lens.surfaces[2].interaction_model.coating) == ["H", "L"]
+        self._assert_media(lens, 2)
+        # a lossless stack transmits the same both ways
+        assert_allclose(self._intensity(lens, 0)[0], axial[0])
+        for hy in (0, 1):
+            assert_allclose(self._intensity(lens, hy), self._intensity(built, hy))
+
+    @pytest.mark.parametrize("pol", ["s", "p"])
+    def test_flipped_stack_is_reciprocal(self, set_test_backend, pol):
+        coating = self._coating(self.air, self.glass)
+        outer = np.deg2rad(30.0)
+        inner = np.arcsin(np.sin(outer) / 1.5)
+        T = coating.stack.transmittance(self.wl, outer, pol)
+
+        coating.flip()
+
+        assert_allclose(coating.stack.transmittance(self.wl, inner, pol), T)
+
+    def test_flip_absorbing_stack(self, set_test_backend):
+        layers = [
+            (materials.IdealMaterial(n=2.0, k=0.3), 60.0, "A"),
+            (materials.IdealMaterial(n=1.38), 100.0, "L"),
+        ]
+        coating = coatings.ThinFilmCoating(self.air, self.glass, layers)
+        T = coating.stack.transmittance(self.wl, 0.0, "s")
+        R = coating.stack.reflectance(self.wl, 0.0, "s")
+
+        coating.flip()
+
+        assert_allclose(coating.stack.transmittance(self.wl, 0.0, "s"), T)
+        assert not be.allclose(coating.stack.reflectance(self.wl, 0.0, "s"), R)
+
+    def test_flip_twice_restores_the_lens(self, set_test_backend):
+        lens = self._singlet(front=self._coating(self.air, self.glass))
+        before = self._intensity(lens, 1)
+        lens.updater.flip()
+        lens.updater.flip()
+
+        coating = lens.surfaces[1].interaction_model.coating
+        assert self._names(coating) == ["L", "H"]
+        self._assert_media(lens, 1)
+        assert_allclose(self._intensity(lens, 1), before)
+
+    def test_flip_with_one_coating_on_two_surfaces(self, set_test_backend):
+        shared = self._coating(self.air, self.glass)
+        lens = self._singlet(front=shared, back=shared)
+        lens.updater.flip()
+
+        for number in (1, 2):
+            coating = lens.surfaces[number].interaction_model.coating
+            assert self._names(coating) == ["H", "L"]
+        assert self._names(shared) == ["L", "H"]
+
+    def test_save_and_load_after_flip(self, set_test_backend):
+        lens = self._singlet(front=self._coating(self.air, self.glass))
+        lens.updater.flip()
+        loaded = Optic.from_dict(lens.to_dict())
+
+        coating = loaded.surfaces[2].interaction_model.coating
+        assert self._names(coating) == ["H", "L"]
+        self._assert_media(loaded, 2)
+        assert_allclose(self._intensity(loaded, 1), self._intensity(lens, 1))

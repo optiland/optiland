@@ -12,6 +12,7 @@ Kramer Harrison, 2023
 
 from __future__ import annotations
 
+import copy
 import warnings
 from typing import TYPE_CHECKING
 
@@ -216,9 +217,9 @@ class Surface(ObserverMixin):
         # Re-create the interaction model with flipped properties
         self.interaction_model.flip()
 
-        if self.interaction_model.coating is not None and hasattr(
-            self.interaction_model.coating, "flip"
-        ):
+        if hasattr(coating := self.interaction_model.coating, "flip"):
+            # a coating may serve several surfaces, so each one flips its own copy
+            self.interaction_model.coating = copy.copy(coating)
             self.interaction_model.coating.flip()
 
         self.reset()
