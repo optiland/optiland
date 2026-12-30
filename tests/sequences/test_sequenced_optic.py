@@ -5,6 +5,7 @@ import pytest
 import optiland.backend as be
 from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
+from optiland.rays import PolarizationState
 from optiland.sequences.resolver import SequenceValidationError
 from optiland.sequences.sequenced_optic import SequencedOptic
 
@@ -115,6 +116,18 @@ class TestSequencedOpticTrace:
         seq.trace(0, 0, 0.55, num_rays=6)
         assert be.size(optic.surfaces[1].x) == 0
         assert be.size(seq.surfaces[1].x) > 0
+
+    def test_trace_generic_applies_polarization_losses(self, set_test_backend):
+        optic = _build_optic()
+        optic.surfaces.set_fresnel_coatings()
+        optic.updater.set_polarization(PolarizationState(is_polarized=False))
+        seq = optic.add_sequence("fwd", steps=[0, 1, 2, 3])
+
+        traced = seq.trace(0, 0, 0.55, num_rays=1)
+        generic = seq.trace_generic(0, 0, 0, 0, 0.55)
+
+        assert_allclose(generic.i[0], traced.i[0])
+        assert float(be.to_numpy(generic.i[0])) < 0.95
 
 
 class TestSequencedOpticSerialization:
