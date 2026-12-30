@@ -52,7 +52,7 @@ class MaterialFactory:
         self.last_material = material_post
 
         # Special case for mirrors: maintain the same material before and after
-        if material_spec == "mirror":
+        if isinstance(material_spec, str) and material_spec.lower() == "mirror":
             material_post = material_pre
 
         return material_pre, material_post
