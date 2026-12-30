@@ -2,8 +2,9 @@
 
 The scatter module is used to model the scattering of rays based on a
 Bidirectional Scattering Distribution Function (BSDF). The BSDF defines the
-probability distribution of the scattered ray direction based on the incident
-ray direction and the surface normal.
+probability distribution of the scattered ray direction based on the outgoing
+(specular or refracted) ray direction and the surface normal. Scattered rays
+stay on the side of the surface that the outgoing ray is on.
 
 Kramer Harrison, 2024
 """
@@ -64,14 +65,20 @@ def func_wrapper(func, *args):  # pragma: no cover
     return wrapper
 
 
-@njit(fastmath=True, cache=True)
+# No fastmath on the two kernels below: it lets the compiler assume there is no
+# NaN, but rays that were clipped or failed must stay NaN and must not hang.
+@njit(cache=True)
 def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
     """Generate a scattered vector in the global coordinate system.
 
+    The result is on the side of the surface that (L, M, N) points to, so the
+    sign of the normal does not matter.
+
     Args:
-        L (float): x-component of ray direction cosines.
-        M (float): y-component of ray direction cosines.
-        N (float): z-component of ray direction cosines.
+        L (float): x-component of the outgoing (specular or refracted) ray,
+            on which the scatter is centred.
+        M (float): y-component of the outgoing ray.
+        N (float): z-component of the outgoing ray.
         nx (float): x-component of the normal vectors.
         ny (float): y-component of the normal vectors.
         nz (float): z-component of the normal vectors.
@@ -81,28 +88,34 @@ def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
         s (numpy.ndarray): Scattered vector in the global coordinate system.
 
     """
+    n = np.array((nx, ny, nz))
+    r = np.array((L, M, N))
+
+    # The surface normal may point against the outgoing ray
+    if np.dot(r, n) < 0:
+        n = -n
+
+    # Reference vector for the cross product, chosen so it is not parallel to n
+    arbitrary_vector = np.array((1, 0, 0)) if abs(nx) < 0.999 else np.array((0, 1, 0))
+
+    # First basis vector for the local coordinate system
+    a = np.cross(n, arbitrary_vector)
+    a /= np.linalg.norm(a)
+
+    # Second basis vector for the local coordinate system
+    b = np.cross(n, a)
+
     while True:
         # Generate point on unit disk
         x, y = get_point()
-        n = np.array((nx, ny, nz))
-        r = np.array((L, M, N))
-
-        # Arbitrary vector to use as a reference for the cross product
-        arbitrary_vector = np.array((1, 0, 0)) if L < 0.999 else np.array((0, 1, 0))
-
-        # First basis vector for the local coordinate system
-        a = np.cross(n, arbitrary_vector)
-        a /= np.linalg.norm(a)
-
-        # Second basis vector for the local coordinate system
-        b = np.cross(n, a)
 
         # Generate scattered vectors in local coordinate system
         s_loc_x = np.dot(r, a) + x
         s_loc_y = np.dot(r, b) + y
         radicand = 1 - s_loc_x**2 - s_loc_y**2
 
-        # Check if the scattered vector is in the correct hemisphere
+        # Reject points outside the unit disk. A NaN input fails this test, so it
+        # leaves the loop and returns NaN.
         if radicand < 0:
             continue
         s_loc_z = np.sqrt(radicand)
@@ -113,7 +126,7 @@ def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
         return s
 
 
-@njit(parallel=True, fastmath=True, cache=True)
+@njit(parallel=True, cache=True)
 def scatter_parallel(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
     """Perform scatter operation in parallel.
 
@@ -160,6 +173,9 @@ class BaseBSDF(ABC):  # noqa: B024
     def scatter(self, rays: RealRays, nx: np.ndarray, ny: np.ndarray, nz: np.ndarray):
         """Scatter rays according to the BSDF.
 
+        The ray directions passed in are the outgoing (specular or refracted)
+        ones; the scattered rays stay on the same side of the surface.
+
         Args:
             rays (RealRays): The rays to be scattered.
             nx (np.ndarray): The x-component of the surface normal vector.
@@ -181,10 +197,11 @@ class BaseBSDF(ABC):  # noqa: B024
                 rays.N, nz
             )  # Corrected rays.L to rays.N for consistency if nz corresponds to N
 
+        L, M, N = self._scatter_center(rays, nx, ny, nz)
         scattered_vec = scatter_parallel(
-            rays.L,
-            rays.M,
-            rays.N,
+            L,
+            M,
+            N,
             nx,
             ny,
             nz,
@@ -194,6 +211,23 @@ class BaseBSDF(ABC):  # noqa: B024
         rays.M = scattered_vec[:, 1]
         rays.N = scattered_vec[:, 2]
         return rays
+
+    def _scatter_center(
+        self, rays: RealRays, nx: np.ndarray, ny: np.ndarray, nz: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Get the direction the scatter is centred on.
+
+        Args:
+            rays: The outgoing (specular or refracted) rays.
+            nx: The x-component of the surface normal vector.
+            ny: The y-component of the surface normal vector.
+            nz: The z-component of the surface normal vector.
+
+        Returns:
+            The direction cosines (L, M, N), by default those of the rays.
+
+        """
+        return rays.L, rays.M, rays.N
 
     def to_dict(self):
         """Convert the BSDF to a dictionary.
@@ -215,11 +249,32 @@ class LambertianBSDF(BaseBSDF):
     """Lambertian Bidirectional Scattering Distribution Function (BSDF) class.
 
     This class represents a Lambertian BSDF, which is generally used to model
-    diffuse scattering.
+    diffuse scattering. The outgoing directions are cosine weighted about the
+    surface normal, whatever the incoming direction, on the side of the surface
+    that the specular or refracted ray is on.
     """
 
     def __init__(self):
         self.scattering_function = get_point_lambertian
+
+    def _scatter_center(
+        self, rays: RealRays, nx: np.ndarray, ny: np.ndarray, nz: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Get the direction the scatter is centred on: the surface normal.
+
+        Args:
+            rays: The outgoing (specular or refracted) rays.
+            nx: The x-component of the surface normal vector.
+            ny: The y-component of the surface normal vector.
+            nz: The z-component of the surface normal vector.
+
+        Returns:
+            The normal, turned to the side of the outgoing rays.
+
+        """
+        # np.sign keeps failed (NaN) rays NaN
+        side = np.sign(rays.L * nx + rays.M * ny + rays.N * nz)
+        return side * nx, side * ny, side * nz
 
     def to_dict(self):
         """Convert the BSDF to a dictionary.

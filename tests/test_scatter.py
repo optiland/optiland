@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import numpy as np
+import pytest
+from numba import njit
+
 import optiland.backend as be
 from optiland import scatter
+from optiland.optic import Optic
 from optiland.rays import RealRays
+from tests.utils import assert_allclose
 
 
 class TestGetPointLambertian:
@@ -180,3 +186,133 @@ class TestGaussianBSDF:
         mag = rays_out.L**2 + rays_out.M**2 + rays_out.N**2
         assert be.allclose(mag, 1)
         assert isinstance(rays_out, RealRays)
+
+
+# The tests below are NumPy only: a BSDF does not run on PyTorch. Sample sizes are
+# fixed and every statistical tolerance is at least 5 standard errors.
+
+
+def _rays(n, direction):
+    zeros = np.zeros(n)
+    L, M, N = (np.full(n, float(c)) for c in direction)
+    return RealRays(zeros, zeros, zeros, L, M, N, np.ones(n), np.full(n, 0.55))
+
+
+def _trace_ray(surfaces):
+    """Trace one marginal-zone ray and return its direction cosines."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    for index, kwargs in enumerate(surfaces, start=1):
+        optic.surfaces.add(index=index, **kwargs)
+    optic.surfaces.add(index=len(surfaces) + 1)
+    optic.set_aperture("EPD", 10)
+    optic.set_field_type("angle")
+    optic.add_field(y=0)
+    optic.add_wavelength(0.55, is_primary=True)
+    ray = optic.trace_generic(0, 0, 0, 0.8, 0.55)
+    return np.array([ray.L[0], ray.M[0], ray.N[0]])
+
+
+@njit
+def _disk_centre():
+    return 0.0, 0.0
+
+
+class TestOutgoingSide:
+    @pytest.mark.parametrize(
+        "surfaces",
+        [
+            pytest.param(
+                [
+                    {
+                        "radius": 50,
+                        "thickness": 5,
+                        "material": "N-BK7",
+                        "is_stop": True,
+                    },
+                    {"radius": -50, "thickness": 45},
+                ],
+                id="lens",
+            ),
+            pytest.param(
+                [
+                    {
+                        "radius": -200,
+                        "thickness": -50,
+                        "material": "mirror",
+                        "is_stop": True,
+                    },
+                    {"radius": -100, "thickness": 80, "material": "mirror"},
+                ],
+                id="second-mirror",
+            ),
+            pytest.param(
+                [
+                    {"thickness": -50, "material": "mirror", "is_stop": True},
+                    {"surface_type": "paraxial", "f": -100, "thickness": -50},
+                ],
+                id="thin-lens-after-mirror",
+            ),
+        ],
+    )
+    def test_narrow_gaussian_follows_specular_or_refracted_ray(self, surfaces):
+        plain = _trace_ray(surfaces)
+        # scatter at the first surface of the lens, else at the second surface
+        index = 0 if surfaces[0]["thickness"] > 0 else 1
+        surfaces = list(surfaces)
+        surfaces[index] = {**surfaces[index], "bsdf": scatter.GaussianBSDF(1e-6)}
+
+        assert_allclose(_trace_ray(surfaces), plain, atol=1e-4)
+
+    def test_normal_against_the_ray(self):
+        s = scatter.scatter(0.0, 0.6, 0.8, 0.0, 0.0, -1.0, _disk_centre)
+
+        assert_allclose(s, [0.0, 0.6, 0.8])
+
+    def test_normal_along_x(self):
+        rays = _rays(100, (0.6, 0.8, 0))
+        scatter.GaussianBSDF(0.01).scatter(rays, 1.0, 0.0, 0.0)
+
+        assert_allclose(rays.L, np.full(100, 0.6), atol=0.1)
+        assert_allclose(rays.M, np.full(100, 0.8), atol=0.1)
+        assert_allclose(rays.L**2 + rays.M**2 + rays.N**2, np.ones(100))
+
+
+class TestScatterDistribution:
+    def test_lambertian_is_centred_on_the_normal(self):
+        n = 100_000
+        # outgoing ray at 60 degrees, travelling against the surface normal
+        rays = _rays(n, (0, np.sin(np.pi / 3), -np.cos(np.pi / 3)))
+        scatter.LambertianBSDF().scatter(rays, 0.0, 0.0, 1.0)
+
+        assert np.all(rays.N <= 0)
+        # standard errors: 0.5 / sqrt(n) for M, sqrt(1/18 / n) for the cosine
+        assert_allclose(np.mean(rays.M), 0.0, atol=0.01)
+        assert_allclose(np.mean(-rays.N), 2 / 3, atol=0.005)
+
+    def test_gaussian_spread_about_the_specular_ray(self):
+        n, sigma = 100_000, 0.01
+        rays = _rays(n, (0, 0.6, 0.8))
+        scatter.GaussianBSDF(sigma).scatter(rays, 0.0, 0.0, 1.0)
+
+        # standard errors: sigma / sqrt(n) and sigma / sqrt(2 n)
+        for values, mean in ((rays.L, 0.0), (rays.M, 0.6)):
+            assert_allclose(np.mean(values), mean, atol=6 * sigma / np.sqrt(n))
+            assert_allclose(np.std(values), sigma, atol=6 * sigma / np.sqrt(2 * n))
+
+    @pytest.mark.parametrize(
+        "bsdf", [scatter.LambertianBSDF(), scatter.GaussianBSDF(0.01)]
+    )
+    @pytest.mark.parametrize("component", ["L", "normal"])
+    def test_nan_input_gives_nan(self, bsdf, component):
+        rays = _rays(3, (0, 0, 1))
+        nx = np.zeros(3)
+        if component == "L":
+            rays.L[1] = np.nan
+        else:
+            nx[1] = np.nan
+        bsdf.scatter(rays, nx, 0.0, 1.0)
+
+        out = np.array([rays.L, rays.M, rays.N])
+        assert np.all(np.isnan(out[:, 1]))
+        assert np.all(np.isfinite(out[:, [0, 2]]))
