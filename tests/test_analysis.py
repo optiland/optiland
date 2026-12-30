@@ -454,6 +454,23 @@ class TestCookeTripletRayFan:
 
 
 class TestTelescopeTripletYYbar:
+    def test_yybar_wavelength(self, set_test_backend, cooke_triplet):
+        default = analysis.YYbar(cooke_triplet).data
+        for wavelength in (0.48, 0.65, 0.52):
+            reference = CookeTriplet()
+            reference.wavelengths.add(wavelength, is_primary=True)
+            ya, _ = reference.paraxial.marginal_ray()
+            yb, _ = reference.paraxial.chief_ray()
+
+            data = analysis.YYbar(cooke_triplet, wavelength).data
+            assert_allclose(data["ya"], ya.flatten())
+            assert_allclose(data["yb"], yb.flatten())
+
+        assert cooke_triplet.primary_wavelength == 0.55
+        after = analysis.YYbar(cooke_triplet).data
+        assert_allclose(after["ya"], default["ya"])
+        assert_allclose(after["yb"], default["yb"])
+
     def test_view_yybar(self, set_test_backend, telescope_objective):
         yybar = analysis.YYbar(telescope_objective)
         fig, ax = yybar.view()
