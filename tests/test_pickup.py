@@ -4,6 +4,17 @@ import pytest
 
 from optiland.pickup import Pickup, PickupManager
 from optiland.samples.objectives import CookeTriplet
+from tests.utils import assert_allclose
+
+COEFFICIENTS = "surfaces.surfaces[i].geometry.coefficients"
+
+
+def _linked_lens(*links, attr_type="radius"):
+    """Return a lens with a ``(source, target)`` pickup per link, in order."""
+    lens = CookeTriplet()
+    for source, target in links:
+        lens.pickups.add(source, attr_type, target)
+    return lens
 
 
 class TestPickup:
@@ -151,3 +162,91 @@ class TestPickupManager:
         assert manager.pickups[0].target_surface_idx == 2
         assert manager.pickups[0].scale == 2
         assert manager.pickups[0].offset == 3
+
+
+class TestPickupOrder:
+    @pytest.mark.parametrize(
+        "links", [((3, 5), (1, 3)), ((5, 6), (3, 5), (1, 3))], ids=["2", "3"]
+    )
+    def test_reversed_radius_chain(self, set_test_backend, links):
+        lens = _linked_lens(*links)
+        lens.updater.set_radius(40.0, 1)
+        lens.pickups.apply()
+        for _, target in links:
+            assert_allclose(lens.surfaces.radii[target], 40.0)
+
+    def test_reversed_thickness_chain(self, set_test_backend):
+        lens = _linked_lens((3, 5), (1, 3), attr_type="thickness")
+        lens.updater.set_thickness(7.0, 1)
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces.get_thickness(5), 7.0)
+
+    def test_reversed_path_chain(self, set_test_backend):
+        lens = CookeTriplet()
+        for index in (1, 2, 3):
+            lens.surfaces.add(
+                index=index,
+                radius=50,
+                thickness=3,
+                surface_type="even_asphere",
+                coefficients=[0.0, 0.0],
+            )
+        lens.pickups.add(2, COEFFICIENTS, 3)
+        lens.pickups.add(1, COEFFICIENTS, 2)
+        lens.surfaces[1].geometry.coefficients = [-2e-4, -4e-6]
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces[3].geometry.coefficients, [-2e-4, -4e-6])
+
+    def test_loop_runs_in_stored_order(self, set_test_backend):
+        lens = _linked_lens((3, 5), (5, 3))
+        lens.updater.set_radius(40.0, 3)
+        lens.updater.set_radius(70.0, 5)
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces.radii[3], 40.0)
+        assert_allclose(lens.surfaces.radii[5], 40.0)
+
+    def test_same_target_last_one_wins(self, set_test_backend):
+        # The last pickup of surface 5 is fed by a pickup stored after it.
+        lens = _linked_lens((1, 5), (3, 5), (2, 3))
+        lens.updater.set_radius(40.0, 1)
+        lens.updater.set_radius(70.0, 2)
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces.radii[5], 70.0)
+
+    def test_stored_order_unchanged(self, set_test_backend):
+        lens = _linked_lens((3, 5), (1, 3))
+        pickups = list(lens.pickups.pickups)
+        data = lens.pickups.to_dict()
+        lens.pickups.apply()
+        assert lens.pickups.pickups == pickups
+        assert lens.pickups.to_dict() == data
+
+    def test_order_follows_replaced_pickups(self, set_test_backend):
+        lens = _linked_lens((3, 5), (1, 3))
+        lens.pickups.apply()
+        lens.pickups.pickups[:] = [
+            Pickup(lens, 1, "radius", 3),
+            Pickup(lens, 3, "radius", 5),
+        ][::-1]
+        lens.pickups.pickups[0].offset = 2.0
+        lens.updater.set_radius(40.0, 1)
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces.radii[5], 42.0)
+
+    def test_order_follows_index_changes(self, set_test_backend):
+        lens = _linked_lens((5, 6), (1, 3))
+        lens.pickups.apply()  # independent, so the stored order
+        lens.pickups.pickups[0].source_surface_idx = 3
+        lens.updater.set_radius(40.0, 1)
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces.radii[6], 40.0)
+
+    def test_source_from_another_optic(self, set_test_backend):
+        source = CookeTriplet()
+        source.updater.set_radius(40.0, 1)
+        lens = CookeTriplet()
+        lens.pickups.add(3, "radius", 5)
+        lens.pickups.add(1, "radius", 3, source_optic=source)
+        source.updater.set_radius(60.0, 1)
+        lens.pickups.apply()
+        assert_allclose(lens.surfaces.radii[5], 60.0)
