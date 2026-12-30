@@ -235,6 +235,22 @@ def test_replacement_kills_stubborn_active_and_runs_latest(qapp, jobs):
     assert not receiver.results[0].infrastructure_error
 
 
+def test_a_result_after_the_kill_does_not_lose_the_next_job(qapp, jobs):
+    state, service, receiver = jobs
+    first = service.submit("2d", "unused", None, {"delay": 10})
+    wait_for(qapp, lambda: first.job_id in receiver.progress)
+    second = service.submit("2d", "unused", None, {"value": "latest"})
+    # The grace period ends while the result of the first job is on its way.
+    service._kill_worker()
+    service._message(
+        {"event": "result", "job_id": first.job_id, "status": "cancelled"}
+    )
+    service._dispatch()
+    wait_for(qapp, lambda: len(receiver.results) == 2)
+    assert [r.status for r in receiver.results] == ["cancelled", "succeeded"]
+    assert receiver.results[1].request == second
+
+
 def test_document_replacement_rejects_old_completion(qapp, jobs):
     state, service, receiver = jobs
     first = service.submit("2d", "unused", None, {"delay": 0.15})
