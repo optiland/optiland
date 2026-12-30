@@ -448,6 +448,37 @@ def test_inspector_folds_a_lens_with_a_normalized_surface(
         connector.calculation_jobs.shutdown()
 
 
+@pytest.mark.parametrize("surface_type", ["zernike", "chebyshev"])
+def test_folded_lens_with_a_normalized_surface_opens_and_reaches_the_dash(
+    set_test_backend, qapp, tmp_path, surface_type
+):
+    # A saved lens keeps its surface type, so the same paraxial pass runs again.
+    from threading import Event
+
+    from optiland.fileio import load_optiland_file, save_optiland_file
+    from optiland_gui.optiland_connector import OptilandConnector
+    from optiland_gui.services._dash_health import prepare_health
+    from optiland_gui.services.job_records import OpticSnapshot
+    from optiland_gui.services.model_initialization import initialize_loaded_optic
+
+    connector = OptilandConnector()
+    connector.load_optic_from_object(_mirror_optic())
+    connector.set_surface_type(1, surface_type)
+    try:
+        assert connector.set_surface_parameter(3, "tilt_x", 45.0)
+        path = tmp_path / "folded.json"
+        save_optiland_file(connector.get_optic(), path)
+    finally:
+        connector.calculation_jobs.shutdown()
+
+    loaded = initialize_loaded_optic(load_optiland_file(path))
+
+    assert loaded.surfaces[1].surface_type == surface_type
+    assert_allclose(_scalar(_cs(loaded, 3).rx), math.pi / 4)
+    snapshot = OpticSnapshot.capture(loaded)
+    assert prepare_health(snapshot, {}, lambda *_: None, Event())
+
+
 def test_folding_is_refused_when_a_solve_needs_a_straight_axis(set_test_backend, qapp):
     from optiland_gui.optiland_connector import OptilandConnector
 
