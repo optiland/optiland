@@ -8,7 +8,7 @@ at the ray indices of a super-bundle, preserving the autograd graph. Private to
 from __future__ import annotations
 
 import optiland.backend as be
-from optiland.optimization.operand.ray import _angle_of_incidence
+from optiland.optimization.operand.ray import _angle_of_incidence, _localize_intercept
 
 _NAN_POLICIES = ("propagate", "omit", "raise")
 
@@ -29,12 +29,11 @@ def _attribute_reader(attr: str):
     return read
 
 
-def _local_intercept_reader(axis: str, squeeze_decenter: bool):
+def _local_intercept_reader(axis: str):
     """Reader of an intercept in the surface's local coordinates.
 
     Args:
         axis: Coordinate axis (``"x"``, ``"y"`` or ``"z"``).
-        squeeze_decenter: Reshape an array-valued decenter to a scalar first.
 
     Returns:
         A function ``(surface_group, input_data, ray_index) -> value``.
@@ -42,11 +41,13 @@ def _local_intercept_reader(axis: str, squeeze_decenter: bool):
 
     def read(surface_group, input_data, ray_index):
         surface_number = input_data["surface_number"]
-        intercept = getattr(surface_group, axis)[surface_number, ray_index]
-        decenter = getattr(surface_group.surfaces[surface_number].geometry.cs, axis)
-        if squeeze_decenter and be.is_array_like(decenter):
-            decenter = be.reshape(decenter, ())
-        return intercept - decenter
+        rays = _localize_intercept(
+            surface_group.surfaces[surface_number],
+            surface_group.x[surface_number, ray_index],
+            surface_group.y[surface_number, ray_index],
+            surface_group.z[surface_number, ray_index],
+        )
+        return be.reshape(getattr(rays, axis), ())
 
     return read
 
@@ -90,9 +91,9 @@ _GENERIC_READERS = {
     "real_x_intercept": _attribute_reader("x"),
     "real_y_intercept": _attribute_reader("y"),
     "real_z_intercept": _attribute_reader("z"),
-    "real_x_intercept_lcs": _local_intercept_reader("x", False),
-    "real_y_intercept_lcs": _local_intercept_reader("y", False),
-    "real_z_intercept_lcs": _local_intercept_reader("z", True),
+    "real_x_intercept_lcs": _local_intercept_reader("x"),
+    "real_y_intercept_lcs": _local_intercept_reader("y"),
+    "real_z_intercept_lcs": _local_intercept_reader("z"),
     "real_L": _attribute_reader("L"),
     "real_M": _attribute_reader("M"),
     "real_N": _attribute_reader("N"),

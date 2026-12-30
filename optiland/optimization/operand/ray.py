@@ -12,6 +12,7 @@ from __future__ import annotations
 import optiland.backend as be
 from optiland import wavefront
 from optiland.distribution import GaussianQuadrature
+from optiland.rays import RealRays
 
 
 def _angle_of_incidence(
@@ -28,6 +29,13 @@ def _angle_of_incidence(
     # atan2 avoids acos' precision loss and singular derivative near normal incidence.
     angle = be.arctan2(be.linalg.norm(cross, axis=0), dot)
     return be.reshape(be.rad2deg(angle), ())
+
+
+def _localize_intercept(surface, x, y, z):
+    """Return a ray at the global point ``(x, y, z)`` in the surface frame."""
+    rays = RealRays(x, y, z, 0.0, 0.0, 1.0, 1.0, 1.0)
+    surface.geometry.cs.localize(rays)
+    return rays
 
 
 class RayOperand:
@@ -133,9 +141,13 @@ class RayOperand:
 
         """
         optic.trace_generic(Hx, Hy, Px, Py, wavelength)
-        intercept = optic.surfaces.x[surface_number, 0]
-        decenter = optic.surfaces[surface_number].geometry.cs.x
-        return intercept - decenter
+        rays = _localize_intercept(
+            optic.surfaces[surface_number],
+            optic.surfaces.x[surface_number, 0],
+            optic.surfaces.y[surface_number, 0],
+            optic.surfaces.z[surface_number, 0],
+        )
+        return be.reshape(rays.x, ())
 
     @staticmethod
     def y_intercept_lcs(optic, surface_number, Hx, Hy, Px, Py, wavelength):
@@ -156,9 +168,13 @@ class RayOperand:
 
         """
         optic.trace_generic(Hx, Hy, Px, Py, wavelength)
-        intercept = optic.surfaces.y[surface_number, 0]
-        decenter = optic.surfaces[surface_number].geometry.cs.y
-        return intercept - decenter
+        rays = _localize_intercept(
+            optic.surfaces[surface_number],
+            optic.surfaces.x[surface_number, 0],
+            optic.surfaces.y[surface_number, 0],
+            optic.surfaces.z[surface_number, 0],
+        )
+        return be.reshape(rays.y, ())
 
     @staticmethod
     def z_intercept_lcs(optic, surface_number, Hx, Hy, Px, Py, wavelength):
@@ -179,14 +195,13 @@ class RayOperand:
 
         """
         optic.trace_generic(Hx, Hy, Px, Py, wavelength)
-        intercept = optic.surfaces.z[surface_number, 0]
-        decenter = optic.surfaces[surface_number].geometry.cs.z
-
-        # Preserve a scalar shape without detaching the surface-position gradient.
-        if be.is_array_like(decenter):
-            decenter = be.reshape(decenter, ())
-
-        return intercept - decenter
+        rays = _localize_intercept(
+            optic.surfaces[surface_number],
+            optic.surfaces.x[surface_number, 0],
+            optic.surfaces.y[surface_number, 0],
+            optic.surfaces.z[surface_number, 0],
+        )
+        return be.reshape(rays.z, ())
 
     @staticmethod
     def L(optic, surface_number, Hx, Hy, Px, Py, wavelength):
@@ -276,8 +291,6 @@ class RayOperand:
         L_inc = optic.surfaces.L[surface_number - 1, 0]
         M_inc = optic.surfaces.M[surface_number - 1, 0]
         N_inc = optic.surfaces.N[surface_number - 1, 0]
-
-        from optiland.rays import RealRays
 
         rays_at_surface = RealRays(
             x=optic.surfaces.x[surface_number, 0],
