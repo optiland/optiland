@@ -14,6 +14,7 @@ from optiland.fields import FieldGroup, ParaxialImageHeightField
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays import create_polarization
+from optiland.samples.microscopes import Microscope20x
 from optiland.samples.objectives import CookeTriplet, HeliarLens
 from optiland.surfaces import SurfaceGroup
 from optiland.surfaces.factories.material_factory import MaterialFactory
@@ -608,6 +609,50 @@ class TestOptic:
         n_flipped = be.copy(lens.surfaces.n(0.55))
         assert_allclose(radii_orig, -be.flip(radii_flipped))
         assert_allclose(n_orig[:-1], be.flip(n_flipped[:-1]))
+
+    @pytest.mark.parametrize(
+        "n_obj, n_img",
+        [(1.0, 1.5), (1.33, 1.0), (1.33, 1.5)],
+    )
+    def test_flip_preserves_immersed_media(self, set_test_backend, n_obj, n_img):
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf, material=IdealMaterial(n_obj))
+        lens.surfaces.add(
+            index=1, radius=50, thickness=5, material="N-BK7", is_stop=True
+        )
+        lens.surfaces.add(
+            index=2, radius=-50, thickness=45, material=IdealMaterial(n_img)
+        )
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 10)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(0.55, is_primary=True)
+
+        n_orig = be.copy(lens.surfaces.n(0.55))
+        f2_orig = lens.paraxial.f2()
+
+        lens.updater.flip()
+        n_flipped = be.copy(lens.surfaces.n(0.55))
+        assert_allclose(n_flipped[:-1], be.flip(n_orig[:-1]))
+        assert_allclose(n_flipped[-1], n_orig[-1])
+
+        lens.updater.flip()
+        assert_allclose(lens.surfaces.n(0.55), n_orig)
+        assert_allclose(lens.paraxial.f2(), f2_orig)
+
+    def test_flip_microscope20x_preserves_image_medium(self, set_test_backend):
+        lens = Microscope20x()
+        wl = lens.primary_wavelength
+        n_orig = be.copy(lens.surfaces.n(wl))
+        f2_orig = lens.paraxial.f2()
+
+        lens.updater.flip()
+        assert_allclose(lens.surfaces.n(wl)[:-1], be.flip(n_orig[:-1]))
+
+        lens.updater.flip()
+        assert_allclose(lens.surfaces.n(wl), n_orig)
+        assert_allclose(lens.paraxial.f2(), f2_orig)
 
     def test_invalid_flip(self, set_test_backend):
         lens = Optic()

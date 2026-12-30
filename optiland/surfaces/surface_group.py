@@ -968,12 +968,12 @@ class SurfaceGroup:
     ):
         """Flips a segment of the surfaces in the group.
 
-        The function will swap the materials on the Object and Image surface if both
-        `start_index` and `end_index` are zero. Subgroups can be swapped by passing the
-        index of the first surface and the index of the surface after the last surface
-        of the group (standard Python slicing). Note that only "sensible" results are
-        obtained when the material before and after the subgroup is the same (for
-        example, air).
+        Swaps the object-space and image-space media (`surfaces[0]` and
+        `surfaces[-2]`) when both `start_index` and `end_index` are zero.
+        Subgroups can be swapped by passing the index of the first surface and
+        the index of the surface after the last surface of the group (standard
+        Python slicing). Note that only "sensible" results are obtained when
+        the material before and after the subgroup is the same (for example, air).
 
         Args:
             start_index (int, optional): The starting index of the segment of
@@ -1030,6 +1030,7 @@ class SurfaceGroup:
             self.reset()
             return
 
+        image_space_material = self._surfaces[-2].material_post
         # Extract the segment, reverse it, and place it back
         segment_to_reverse = self._surfaces[start_index:actual_slice_end_index]
         z_positions = be.ravel(
@@ -1065,12 +1066,8 @@ class SurfaceGroup:
             surf.geometry.cs.ry = -surf.geometry.cs.ry
             surf.thickness = thickness
 
-        # Special handling: flip materials on object and image surfaces if flip() called
-        # without arguments
+        # Move the original image-space medium to object space on a full flip.
         if flip_object_image_media:
-            self.surfaces[0].material_post, self.surfaces[-1].material_post = (
-                self.surfaces[-1].material_post,
-                self.surfaces[0].material_post,
-            )
+            self._surfaces[0].material_post = image_space_material
         self._update_surface_links()
         self.reset()
