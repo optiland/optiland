@@ -4,6 +4,7 @@ Provides the phase interaction model.
 
 from __future__ import annotations
 
+import copy
 import typing
 
 from optiland import backend as be
@@ -135,6 +136,20 @@ class PhaseInteractionModel(BaseInteractionModel):
         rays.attenuate(self.phase_profile.efficiency)
 
         return rays
+
+    def scale(self, scale_factor: float) -> None:
+        """Scales the phase profile, so that every ray keeps its angle.
+
+        One profile object may serve several surfaces, so a copy is scaled and
+        assigned to this model. The original object is not changed.
+
+        Args:
+            scale_factor: The factor by which the lengths are scaled.
+        """
+        profile = copy.copy(self.phase_profile)
+        profile.scale(scale_factor)
+        profile.parent_surface = self.parent_surface
+        self.phase_profile = profile
 
     def flip(self):
         """Flips the interaction model.

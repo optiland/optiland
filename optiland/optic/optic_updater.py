@@ -378,14 +378,17 @@ class OpticUpdater:
     def scale_system(self, scale_factor):
         """Scales the optical system by a given scale factor.
 
-        Decenters, semi-apertures and focal lengths are scaled too. Field values
-        and phase profiles are not.
+        Radii, thicknesses, decenters, apertures and focal lengths are scaled.
+        Field values and wavelengths are not. Rays keep their angles, and OPD in
+        waves grows by the factor. So grating periods are kept, and each surface
+        gets a phase profile copy rescaled as ``s * phi(x / s, y / s)``. A custom
+        profile without ``scale`` is kept, with a warning. Wrapped (modulo 2 pi)
+        phase grids cannot be scaled this way.
 
-        Lengths held by links to this lens (radius and thickness pickup
-        offsets, ray height solve targets) are scaled too, chief ray height
-        targets only with angle fields because field values are not scaled. A
-        nonzero offset of a pickup by attribute path has an unknown unit: it is
-        kept, with a warning.
+        Lengths held by links to this lens (radius and thickness pickup offsets,
+        ray height solve targets) are scaled too, chief ray height targets only
+        with angle fields. A nonzero offset of a pickup by attribute path has an
+        unknown unit: it is kept, with a warning.
 
         Args:
             scale_factor (float): The factor by which to scale all relevant
@@ -393,12 +396,9 @@ class OpticUpdater:
 
         Raises:
             UnsupportedParaxialGeometryError: If the beam path is folded off
-                global +z (or entered along another direction), before any
-                value is read or any geometry is touched. Scaling rebuilds
-                positions from cumulative thicknesses along global z, which
-                would move folded surfaces off their physical legs; guarding
-                only inside ``set_thickness`` would leave the system
-                partially scaled.
+                global +z (or entered along another direction), before any value
+                is read or geometry touched. Scaling rebuilds positions along
+                global z, which would move folded surfaces off their legs.
         """
         from optiland.paraxial_path import require_global_z_geometry
 

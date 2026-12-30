@@ -33,6 +33,22 @@ class GridPhaseProfile(BasePhaseProfile):
 
         self._interp = GridInterpolator(x_coords, y_coords, phase_grid)
 
+    def scale(self, scale_factor: float) -> None:
+        """Scales the profile with the system, keeping every ray angle.
+
+        The grid coordinates and the phase values are multiplied by s, which gives
+        ``phi_new(x, y) = s * phi(x / s, y / s)``.
+        A wrapped (modulo 2 pi) phase grid cannot be scaled this way, because
+        its jumps would no longer be whole waves.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        self.x_coords = self.x_coords * scale_factor
+        self.y_coords = self.y_coords * scale_factor
+        self.phase_grid = self.phase_grid * scale_factor
+        self._interp = GridInterpolator(self.x_coords, self.y_coords, self.phase_grid)
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

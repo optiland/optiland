@@ -25,6 +25,16 @@ class ConstantPhaseProfile(BasePhaseProfile):
         super().__init__()
         self.phase = phase
 
+    def scale(self, scale_factor: float) -> None:
+        """Scales the profile with the system: ``phase_new = s * phase``.
+
+        A constant phase bends no ray. It scales like every optical path.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        self.phase = self.phase * scale_factor
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

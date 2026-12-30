@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import abc
 import typing
+import warnings
 
 if typing.TYPE_CHECKING:
     from optiland import backend as be
@@ -82,6 +83,28 @@ class BasePhaseProfile(abc.ABC):
             The paraxial phase gradient at each y-coordinate.
         """
         raise NotImplementedError
+
+    def scale(self, scale_factor: float) -> None:
+        """Scales the profile with the system, keeping every ray angle.
+
+        Wavelengths are not scaled, so the phase gradient at the scaled point
+        must stay the same: ``phi_new(x, y) = s * phi(x / s, y / s)``, with s
+        the scale factor. Optical path lengths then grow by s.
+
+        An override must bind new values to the attributes and not change a
+        list or array in place: it is called on a shallow copy of the profile.
+
+        This default cannot know the parameters of a subclass. It leaves the
+        profile as it is and warns.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        warnings.warn(
+            f"{type(self).__name__} has no scale method: the phase profile is "
+            "kept as it is, so ray angles change.",
+            stacklevel=4,  # the caller of scale_system
+        )
 
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.

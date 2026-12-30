@@ -40,6 +40,20 @@ class HeightProfile(BasePhaseProfile):
 
         self._interp = GridInterpolator(x_coords, y_coords, height_map)
 
+    def scale(self, scale_factor: float) -> None:
+        """Scales the profile with the system, keeping every ray angle.
+
+        The grid coordinates and the heights are multiplied by s, which gives
+        ``h_new(x, y) = s * h(x / s, y / s)``, and so the same for the phase.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        self.x_coords = self.x_coords * scale_factor
+        self.y_coords = self.y_coords * scale_factor
+        self.height_map = self.height_map * scale_factor
+        self._interp = GridInterpolator(self.x_coords, self.y_coords, self.height_map)
+
     def _interpolate_height(self, x: be.Array, y: be.Array) -> be.Array:
         return self._interp.height(x, y)
 

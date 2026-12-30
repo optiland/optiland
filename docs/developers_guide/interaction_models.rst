@@ -14,6 +14,19 @@ The `BaseInteractionModel` is an abstract base class that defines the interface 
 - `interact_paraxial_rays(rays)`: Interacts with paraxial rays.
 - `flip()`: Flips the interaction model (used when a surface's orientation is reversed).
 
+It also has `scale(scale_factor)`, which ``scale_system`` calls after scaling the geometry. It does nothing by default. See :ref:`scaling_models`.
+
+.. _scaling_models:
+
+Scaling a System
+----------------
+
+``lens.updater.scale_system(s)`` scales lengths but not wavelengths, and every ray should keep its angle. A grating period is therefore kept, and a phase profile becomes ``s * phi(x / s, y / s)``.
+
+- A new or custom interaction model overrides `scale` if it holds a length, a grating period or a phase. The geometry is already scaled when it is called.
+- A custom `BasePhaseProfile` subclass implements `scale`, binding new values to its attributes instead of changing lists or arrays in place. Without it, the profile is kept and a warning is raised.
+- A wrapped (modulo 2 pi) phase grid cannot be scaled this way, because its jumps would no longer be whole waves.
+
 RefractiveReflectiveModel
 -------------------------
 

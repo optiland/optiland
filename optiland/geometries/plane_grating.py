@@ -48,6 +48,10 @@ class PlaneGrating(BaseGeometry):
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.
 
+        This is the bare geometric scaling that thermal expansion needs, so the
+        grating period stretches too. ``OpticUpdater.scale_system`` restores the
+        period afterwards, to keep the diffraction angles.
+
         Args:
             scale_factor (float): The factor by which to scale the geometry.
         """

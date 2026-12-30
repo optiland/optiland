@@ -61,6 +61,18 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
     def efficiency(self) -> float:
         return self._efficiency
 
+    def scale(self, scale_factor: float) -> None:
+        """Keeps the grating as it is when the system is scaled.
+
+        The phase is linear, so ``s * phi(x / s, y / s) = phi(x, y)``. The period
+        must stay the same to keep every ray angle, because wavelengths are not
+        scaled.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        return None
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

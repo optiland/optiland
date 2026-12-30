@@ -7,6 +7,7 @@ import pytest
 
 import optiland.backend as be
 from optiland import optic
+from optiland.environment import optic_at_temperature
 from optiland.geometries import (
     BiconicGeometry,
     EvenAsphere,
@@ -22,7 +23,18 @@ from optiland.interactions.abbe_lens_interaction_model import (
     AbbeLensInteractionModel,
 )
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
+from optiland.materials import IdealMaterial
 from optiland.paraxial_path import UnsupportedParaxialGeometryError
+from optiland.phase import (
+    BasePhaseProfile,
+    ConstantPhaseProfile,
+    GridPhaseProfile,
+    HeightProfile,
+    LinearGratingPhaseProfile,
+    RadialPhaseProfile,
+    WavelengthDependentPhaseProfile,
+)
+from optiland.rays import ParaxialRays
 from optiland.samples.objectives import CookeTriplet
 from optiland.solves import ChiefRayHeightThicknessSolve
 
@@ -587,3 +599,159 @@ def test_scale_keeps_gradients(set_test_backend):
     for value in (focal_length, decenter):
         assert torch.isfinite(value.grad)
         assert value.grad != 0
+
+
+SCALE = 2.5
+
+
+def _surface_lens(*surfaces):
+    """Return a lens of the given surfaces between a far object and an image."""
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=np.inf)
+    for index, surface in enumerate(surfaces, start=1):
+        lens.surfaces.add(index=index, is_stop=index == 1, **surface)
+    lens.surfaces.add(index=len(surfaces) + 1)
+    lens.set_aperture(aperture_type="EPD", value=4.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    return lens
+
+
+def _skew_ray(lens):
+    rays = lens.trace_generic(Hx=0.6, Hy=0.8, Px=0.3, Py=-0.7, wavelength=0.55)
+    return [be.copy(v) for v in (rays.L, rays.M, rays.N)], [
+        be.copy(v) for v in (rays.x, rays.y, rays.z, rays.opd)
+    ]
+
+
+def _assert_scaled_ray(lens):
+    """Assert that scaling keeps the directions and scales every length."""
+    directions, lengths = _skew_ray(lens)
+    lens.updater.scale_system(SCALE)
+    new_directions, new_lengths = _skew_ray(lens)
+    for value, new_value in zip(directions, new_directions, strict=True):
+        assert_allclose(new_value, value)
+    for value, new_value in zip(lengths, new_lengths, strict=True):
+        assert_allclose(new_value, SCALE * value)
+
+
+@pytest.mark.parametrize("radius", [np.inf, -60.0])
+@pytest.mark.parametrize("material, thickness", [("air", 20.0), ("mirror", -20.0)])
+def test_scale_keeps_grating_angles(set_test_backend, radius, material, thickness):
+    lens = _surface_lens(
+        dict(
+            surface_type="grating",
+            radius=radius,
+            material=material,
+            thickness=thickness,
+            grating_order=1,
+            grating_period=4.0,
+            groove_orientation_angle=0.3,
+        )
+    )
+    _assert_scaled_ray(lens)
+    assert_allclose(lens.surfaces[1].geometry.grating_period, 4.0)
+
+
+def _grid(bowl):
+    x = be.linspace(-6.0, 6.0, 25)
+    y = be.linspace(-7.0, 7.0, 29)
+    xx, yy = x[None, :], y[:, None]
+    return x, y, bowl * (xx**2 + 2 * yy**2 + xx)
+
+
+def _radial():
+    return RadialPhaseProfile([-40.0, 0.2])
+
+
+PROFILES = {
+    "radial": _radial,
+    "grid": lambda: GridPhaseProfile(*_grid(30.0)),
+    "height": lambda: HeightProfile(*_grid(1e-3)),
+    "linear": lambda: LinearGratingPhaseProfile(period=0.01, angle=0.4),
+    "constant": lambda: ConstantPhaseProfile(3000.0),
+    "wavelength_dependent": lambda: WavelengthDependentPhaseProfile({0.55: _radial()}),
+}
+
+
+@pytest.mark.parametrize("name", PROFILES)
+def test_scale_keeps_phase_profile_angles(set_test_backend, name):
+    lens = _surface_lens(
+        dict(
+            phase_profile=PROFILES[name](),
+            material=IdealMaterial(1.5),
+            thickness=20.0,
+        )
+    )
+    _assert_scaled_ray(lens)
+
+
+def test_scale_shared_phase_profile(set_test_backend):
+    profile = _radial()
+    surface = dict(phase_profile=profile, thickness=20.0)
+    lens = _surface_lens(surface, surface)
+
+    _assert_scaled_ray(lens)
+
+    assert profile.coefficients == [-40.0, 0.2]
+    for index in (1, 2):
+        scaled = lens.surfaces[index].interaction_model.phase_profile
+        assert_allclose(scaled.coefficients[0], -40.0 / SCALE)
+        assert scaled.parent_surface is lens.surfaces[index]
+
+
+def test_scale_keeps_paraxial_angles(set_test_backend):
+    lens = _surface_lens(
+        dict(phase_profile=_radial(), thickness=20.0),
+        dict(
+            surface_type="grating",
+            radius=np.inf,
+            thickness=20.0,
+            grating_order=1,
+            grating_period=4.0,
+            groove_orientation_angle=0.0,
+        ),
+    )
+    def trace(height):
+        # Surface by surface: the first-order tracer of ``lens.paraxial`` skips
+        # phase profiles and gratings.
+        rays = ParaxialRays(height, 0.0, -10.0, 0.55)
+        lens.surfaces.trace(rays)
+        return be.copy(lens.surfaces.y), be.copy(lens.surfaces.u)
+
+    y, u = trace(2.0)
+    lens.updater.scale_system(SCALE)
+    new_y, new_u = trace(2.0 * SCALE)
+
+    assert_allclose(new_u[1:], u[1:])
+    assert_allclose(new_y[1:], SCALE * y[1:])
+
+
+def test_scale_warns_for_profile_without_scale(set_test_backend):
+    class UnscaledProfile(ConstantPhaseProfile):
+        scale = BasePhaseProfile.scale
+
+    lens = _surface_lens(dict(phase_profile=UnscaledProfile(3.0), thickness=20.0))
+
+    with pytest.warns(UserWarning, match="UnscaledProfile has no scale method"):
+        lens.updater.scale_system(SCALE)
+
+    assert lens.surfaces[1].interaction_model.phase_profile.phase == 3.0
+
+
+def test_thermal_expansion_stretches_grating_period(set_test_backend):
+    lens = _surface_lens(
+        dict(
+            surface_type="grating",
+            radius=np.inf,
+            thickness=20.0,
+            grating_order=1,
+            grating_period=4.0,
+            groove_orientation_angle=0.0,
+        )
+    )
+    hot = optic_at_temperature(lens, 120.0, mount_cte=2e-5, surface_cte={1: 1e-5})
+
+    assert_allclose(hot.surfaces[1].geometry.grating_period, 4.0 * (1 + 1e-3))

@@ -24,6 +24,24 @@ class RadialPhaseProfile(BasePhaseProfile):
         super().__init__()
         self.coefficients = coefficients
 
+    def scale(self, scale_factor: float) -> None:
+        """Scales the profile with the system, keeping every ray angle.
+
+        The coefficient of ``r**(2 * i)`` is multiplied by ``s**(1 - 2 * i)``,
+        which gives ``phi_new(r) = s * phi(r / s)``.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        scaled = [
+            coeff * scale_factor ** (1 - 2 * (i + 1))
+            for i, coeff in enumerate(self.coefficients)
+        ]
+        if isinstance(self.coefficients, list | tuple):
+            self.coefficients = type(self.coefficients)(scaled)
+        else:
+            self.coefficients = be.stack(scaled)
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

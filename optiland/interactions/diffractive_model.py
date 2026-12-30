@@ -25,6 +25,19 @@ class DiffractiveInteractionModel(RefractiveReflectiveModel):
 
     interaction_type = "diffractive"
 
+    def scale(self, scale_factor: float) -> None:
+        """Restores the grating period after the geometry was scaled.
+
+        Wavelengths are not scaled, so by the grating equation the period must
+        stay the same to keep every ray angle. ``geometry.scale`` stretches the
+        period, as thermal expansion needs, and this undoes that stretch. Call
+        it once, after ``geometry.scale`` with the same factor.
+
+        Args:
+            scale_factor: The factor by which the geometry was scaled.
+        """
+        self.geometry.grating_period = self.geometry.grating_period / scale_factor
+
     def interact_real_rays(self, rays: RealRays) -> RealRays:
         """Interact with real rays, causing diffraction.
 

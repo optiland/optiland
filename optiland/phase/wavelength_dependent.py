@@ -4,6 +4,7 @@ Provides a phase profile that dispatches to a child profile per wavelength.
 
 from __future__ import annotations
 
+import copy
 import math
 import typing
 
@@ -149,6 +150,22 @@ class WavelengthDependentPhaseProfile(BasePhaseProfile):
     def efficiency(self) -> float:
         """The diffraction efficiency shared by all child profiles."""
         return next(iter(self._profiles.values())).efficiency
+
+    def scale(self, scale_factor: float) -> None:
+        """Scales every child profile, so that each keeps its ray angles.
+
+        Each child follows ``phi_new(x, y) = s * phi(x / s, y / s)``. Copies are
+        scaled, so the profile objects passed in are not changed.
+
+        Args:
+            scale_factor: The factor s by which the lengths are scaled.
+        """
+        scaled = {}
+        for wavelength, profile in self._profiles.items():
+            child = copy.copy(profile)
+            child.scale(scale_factor)
+            scaled[wavelength] = child
+        self._profiles = scaled
 
     def get_phase(self, x: be.Array, y: be.Array, wavelength: be.Array) -> be.Array:
         """Calculates the phase of the matching child profile at (x, y).

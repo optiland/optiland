@@ -96,10 +96,13 @@ class BaseInteractionModel(ABC):
         pass  # pragma: no cover
 
     def scale(self, scale_factor: float) -> None:
-        """Scale the lengths that the model holds, such as a focal length.
+        """Scale what the model holds when the system is scaled.
 
-        Phase profiles are kept as they are. The default does nothing, for
-        models that hold no length.
+        ``OpticUpdater.scale_system`` calls this once per surface, after the
+        geometry was scaled by the same factor. Override it if the model holds a
+        length, such as a focal length, or anything that ties a length to the
+        wavelength, such as a grating period or a phase profile: wavelengths are
+        not scaled, and rays should keep their angles. The default does nothing.
 
         Args:
             scale_factor: The factor by which the lengths are scaled.
