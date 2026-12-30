@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 import optiland.backend as be
+from optiland._suggest import warn_caller
+from optiland.fileio._surface_common import remove_paraxial_shape
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.parser import CodeVDataParser
@@ -194,9 +196,16 @@ class CodeVToOpticConverter(BaseOpticReader):
             params["f"] = surf["mfl"]
 
         coefficients = surf.get("coefficients")
-        if coefficients:
+        if coefficients and surf_type_cv in ("object", "image"):
+            if any(coefficients):
+                warn_caller(
+                    f"CODE V {surf_type_cv} surface: its aspheric terms are ignored; "
+                    "its shape is only the radius and conic constant."
+                )
+        elif coefficients:
             # CODE V letter A is r**4; Optiland's coefficients[0] is the r**2 term.
             params["coefficients"] = [0.0, *coefficients]
+        remove_paraxial_shape(params)
 
         if surf.get("aperture") is not None:
             params["aperture"] = surf["aperture"]

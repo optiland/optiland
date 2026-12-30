@@ -562,9 +562,7 @@ def _build_double_oap_relay(rx_angle_deg):
 
     relay = Optic()
     relay.surfaces.add(index=0, thickness=be.inf)
-    relay.surfaces.add(
-        index=1, radius=be.inf, thickness=152.4, material="air", semi_aperture=22.86
-    )
+    relay.surfaces.add(index=1, radius=be.inf, thickness=152.4, material="air")
     relay.surfaces.add(
         index=2,
         radius=-radius,
