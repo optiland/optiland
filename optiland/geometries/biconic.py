@@ -213,6 +213,15 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
         self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
 
+    def set_conic(self, value: float) -> None:
+        """Set the default conic constant, which is that of the x profile.
+
+        Args:
+            value: New conic constant of the x profile. The y profile does not change.
+        """
+        self.kx = be.array(value)
+        self.k = self.kx
+
     def __str__(self) -> str:
         return "Biconic"
 

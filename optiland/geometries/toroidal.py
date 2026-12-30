@@ -64,9 +64,8 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
         radius_y = be.array(radius_y)
         conic = be.array(conic)
 
-        super().__init__(
-            coordinate_system, radius_y, 0.0, tol, max_iter
-        )  # Pass 0 for base conic
+        # The base conic is the Y-Z one, so that k reports it.
+        super().__init__(coordinate_system, radius_y, conic, tol, max_iter)
 
         self.R_rot = radius_x
         self.R_yz = radius_y
@@ -109,6 +108,15 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
         self.R_yz = radius
         self.radius = radius
         self.c_yz = 1.0 / radius if be.isfinite(radius) and radius != 0 else 0.0
+
+    def set_conic(self, value: float) -> None:
+        """Set the default conic constant, which is that of the Y-Z profile.
+
+        Args:
+            value: New conic constant of the Y-Z profile.
+        """
+        self.k_yz = be.array(value)
+        self.k = self.k_yz
 
     def _calculate_zy(self, y: be.ndarray) -> be.ndarray:
         """Calculates the sag of the base Y-Z curve.
