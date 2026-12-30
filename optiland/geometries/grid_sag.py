@@ -59,6 +59,68 @@ class GridSagGeometry(BaseGeometry):
                 f"({len(self.y_grid)}, {len(self.x_grid)})."
             )
 
+    def __str__(self) -> str:
+        return "Grid Sag"
+
+    @property
+    def radius(self):
+        """Estimated vertex radius of curvature from the sag grid.
+
+        Computed as the reciprocal of the mean second derivative of the sag at
+        the optical axis ``(0, 0)``. Returns infinity when the grid does not
+        cover the vertex, has fewer than three samples along both axes, or has
+        zero curvature at the vertex.
+        """
+        if (
+            bool(self.x_grid[0] > 0)
+            or bool(self.x_grid[-1] < 0)
+            or bool(self.y_grid[0] > 0)
+            or bool(self.y_grid[-1] < 0)
+        ):
+            return be.array(be.inf)
+
+        cx = self._vertex_curvature_along_axis(
+            self.x_grid, self._slice_at_zero(self.y_grid, self.sag_grid, axis=0)
+        )
+        cy = self._vertex_curvature_along_axis(
+            self.y_grid, self._slice_at_zero(self.x_grid, self.sag_grid, axis=1)
+        )
+        curvature = 0.5 * (cx + cy)
+        safe_curvature = be.where(curvature == 0, be.ones_like(curvature), curvature)
+        return be.where(
+            curvature == 0,
+            be.full_like(curvature, be.inf),
+            1.0 / safe_curvature,
+        )
+
+    @staticmethod
+    def _slice_at_zero(coords, grid, axis: int):
+        """Linearly interpolate a 2D sag grid along ``axis`` at coordinate 0."""
+        idx = int(be.searchsorted(coords, 0.0, side="right")) - 1
+        idx = min(max(idx, 0), len(coords) - 2)
+        c1, c2 = coords[idx], coords[idx + 1]
+        t = -c1 / (c2 - c1)
+        if axis == 0:
+            return grid[idx, :] * (1.0 - t) + grid[idx + 1, :] * t
+        return grid[:, idx] * (1.0 - t) + grid[:, idx + 1] * t
+
+    def _vertex_curvature_along_axis(self, coords, values):
+        """Estimate the second derivative at 0 along one grid axis."""
+        n = len(coords)
+        if n < 3:
+            return be.zeros_like(values[0])
+        k = int(be.argmin(be.abs(coords)))
+        k = min(max(k, 1), n - 2)
+        x0, x1, x2 = coords[k - 1], coords[k], coords[k + 1]
+        z0, z1, z2 = values[k - 1], values[k], values[k + 1]
+        slope_left = (z1 - z0) / (x1 - x0)
+        slope_right = (z2 - z1) / (x2 - x1)
+        span = x2 - x0
+        curvature = 2.0 * (slope_right - slope_left) / span
+        scale = be.max(be.abs(be.stack([z0, z1, z2]))) / (span * span)
+        tol = 100.0 * machine_eps(self.sag_grid) * scale
+        return be.where(be.abs(curvature) <= tol, be.zeros_like(curvature), curvature)
+
     def _interpolate(self, x, y):
         """Performs bilinear interpolation and calculates derivatives."""
         # Find indices for lower-left corner of the interpolation cell

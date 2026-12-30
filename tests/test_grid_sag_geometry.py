@@ -13,6 +13,7 @@ from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.grid_sag import GridSagGeometry
 from optiland.optic import Optic
 from optiland.rays.real_rays import RealRays
+from optiland.wavefront import OPD
 
 from .utils import assert_allclose
 
@@ -299,3 +300,93 @@ def test_gradients_with_a_missed_ray(set_test_backend):
         distance(sag_values + change, x0) - distance(sag_values - change, x0)
     ) / (2 * step)
     assert_allclose(sag_values.grad.sum(), numeric_sag, rtol=1e-4, atol=1e-6)
+
+
+def _grid_singlet(**surface_1):
+    """Build a singlet whose first surface is configured by ``surface_1``."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    kw = {"thickness": 5, "material": "N-BK7", "is_stop": True}
+    lens.surfaces.add(index=1, **{**kw, **surface_1})
+    lens.surfaces.add(index=2, radius=-50, thickness=45)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(x=0, y=0)
+    lens.fields.add(x=0, y=5)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def test_grid_sag_vertex_radius_estimation(set_test_backend):
+    """Vertex radius matches analytical curvature across grid layouts."""
+    cs = CoordinateSystem()
+
+    # Odd uniform grid with vertex on a grid node
+    x = np.linspace(-10.0, 10.0, 21)
+    X, Y = np.meshgrid(x, x)
+    geom = GridSagGeometry(cs, x, x, (X**2 + Y**2) / 100.0)
+    assert_allclose(geom.radius, 50.0, rtol=1e-6)
+
+    # Flip and scale update the estimated vertex radius consistently
+    geom.flip()
+    assert_allclose(geom.radius, -50.0, rtol=1e-6)
+    geom.scale(2.0)
+    assert_allclose(geom.radius, -100.0, rtol=1e-6)
+
+    # Even grid where (0, 0) lies between grid nodes, and non-uniform spacing
+    x_even = np.linspace(-10.0, 10.0, 20)
+    Xe, Ye = np.meshgrid(x_even, x_even)
+    geom_even = GridSagGeometry(cs, x_even, x_even, (Xe**2 + Ye**2) / 100.0)
+    assert_allclose(geom_even.radius, 50.0, rtol=1e-6)
+
+    x_nonunif = np.array([-10.0, -2.0, 0.0, 1.0, 5.0])
+    y_nonunif = np.array([-8.0, -1.0, 0.0, 3.0, 9.0])
+    Xn, Yn = np.meshgrid(x_nonunif, y_nonunif)
+    geom_nonunif = GridSagGeometry(cs, x_nonunif, y_nonunif, (Xn**2 + Yn**2) / 100.0)
+    assert_allclose(geom_nonunif.radius, 50.0, rtol=1e-6)
+
+
+def test_grid_sag_vertex_radius_degenerate_cases(set_test_backend):
+    """Flat, tilted, 2x2, and off-axis grids report infinite vertex radius."""
+    cs = CoordinateSystem()
+    x = np.linspace(-5.0, 5.0, 11)
+    X, Y = np.meshgrid(x, x)
+
+    # Flat and tilted planes
+    assert bool(be.isinf(GridSagGeometry(cs, x, x, np.zeros_like(X)).radius))
+    assert bool(be.isinf(GridSagGeometry(cs, x, x, 0.1 * X - 0.2 * Y + 3.0).radius))
+
+    # 2x2 bilinear grid
+    geom_2x2 = GridSagGeometry(cs, [-1.0, 1.0], [-1.0, 1.0], [[0.0, 0.1], [0.2, 0.3]])
+    assert bool(be.isinf(geom_2x2.radius))
+
+    # Grid that does not cover the optical axis (0, 0)
+    x_off = np.array([1.0, 2.0, 3.0])
+    Xo, Yo = np.meshgrid(x_off, x_off)
+    geom_off = GridSagGeometry(cs, x_off, x_off, (Xo**2 + Yo**2) / 100.0)
+    assert bool(be.isinf(geom_off.radius))
+
+
+def test_grid_sag_paraxial_info_and_opd(set_test_backend, capsys):
+    """f2(), info(), and OPD work on a singlet with a GridSagGeometry surface."""
+    x = np.linspace(-10.0, 10.0, 21)
+    X, Y = np.meshgrid(x, x)
+    sag = (X**2 + Y**2) / 100.0
+
+    ref = _grid_singlet(radius=50.0)
+    lens = _grid_singlet(
+        surface_type="grid_sag",
+        x_coordinates=x,
+        y_coordinates=x,
+        sag_values=sag,
+    )
+
+    assert_allclose(lens.paraxial.f2(), ref.paraxial.f2(), rtol=1e-6)
+
+    lens.info()
+    out = capsys.readouterr().out
+    assert "Grid Sag" in out
+
+    opd = OPD(lens, (0, 0), 0.55)
+    assert bool(be.isfinite(opd.rms()))
