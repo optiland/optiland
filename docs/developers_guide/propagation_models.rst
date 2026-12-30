@@ -40,8 +40,9 @@ It integrates the ray equation in Sharma's form, with state `(r, T = n t)`,
 `dr/dτ = T`, `dT/dτ = n ∇n` and optical path `dOPL/dτ = n²`, using fixed RK4
 steps of about `step_size` mm. Integration runs in the local frame of the
 entrance surface, where the index is defined, so tilted and decentered media
-work. A ray stops on the step where it crosses the next surface's sag, and a
-straight chord from there lands it on the surface. Updates use `be.where`
+work. A ray stops before the step where it crosses the next surface's sag. Newton
+iterations then find the shorter step that ends on the surface, so the landing
+keeps the fourth-order accuracy of the integrator. Updates use `be.where`
 instead of masked writes, so the model works and differentiates on both
 backends.
 

@@ -77,12 +77,14 @@ def _assert_same_map(actual: OPDData, expected: OPDData) -> None:
 def test_positive_intensities_do_not_rescale_opd(set_test_backend, opd, intensity):
     analysis, data = _make_analysis(opd, np.ones(4))
     baseline = analysis.generate_opd_map(num_points=9)
-    baseline_rms = be.to_numpy(analysis.rms()).copy()
     data.intensity = be.array(intensity)
 
     _assert_same_map(analysis.generate_opd_map(num_points=9), baseline)
+    # The intensity is the weight of a sample in the RMS. Only its ratios count.
+    mean = np.average(opd, weights=intensity)
+    variance = np.average((np.asarray(opd) - mean) ** 2, weights=intensity)
     np.testing.assert_allclose(
-        be.to_numpy(analysis.rms()), baseline_rms, rtol=0, atol=1e-12
+        be.to_numpy(analysis.rms()), np.sqrt(variance), rtol=0, atol=1e-12
     )
 
 
@@ -112,7 +114,7 @@ def test_constant_opd_preserved_over_interpolation_domain(set_test_backend, cons
 @pytest.mark.parametrize(
     "excluded_xy", [(0.0, 0.0), (0.9, 0.0)], ids=["interior", "outside-hull"]
 )
-def test_excluded_samples_do_not_affect_values_or_support(
+def test_excluded_samples_leave_a_gap_and_do_not_affect_values(
     set_test_backend, excluded_intensity, excluded_xy
 ):
     values = np.array([-0.5, 0.25, 0.75, -0.5])
@@ -124,10 +126,18 @@ def test_excluded_samples_do_not_affect_values_or_support(
         y=np.r_[Y, excluded_xy[1]],
     )
 
-    _assert_same_map(
-        augmented.generate_opd_map(num_points=21),
-        retained.generate_opd_map(num_points=21),
+    result = augmented.generate_opd_map(num_points=21)
+    expected = retained.generate_opd_map(num_points=21)
+    # The map is empty where the excluded sample is the nearest one.
+    x, y = result["x"], result["y"]
+    to_excluded = np.hypot(x - excluded_xy[0], y - excluded_xy[1])
+    to_retained = np.min(
+        [np.hypot(x - px, y - py) for px, py in zip(X, Y, strict=True)], axis=0
     )
+    gap = to_excluded < to_retained
+    assert gap.any()
+    expected["z"][gap] = np.nan
+    _assert_same_map(result, expected)
 
 
 def test_sample_node_values_are_unscaled_signed_opd(set_test_backend):

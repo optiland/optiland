@@ -4,8 +4,13 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.geometries import StandardGeometry
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
-from optiland.samples.objectives import CookeTriplet
+from optiland.optimization.operand.ray import RayOperand
+from optiland.physical_apertures import RadialAperture
+from optiland.rays import RealRays
+from optiland.samples.objectives import CookeTriplet, DoubleGauss
 from optiland.solves import (
     BaseSolve,
     ChiefRayAngleCurvatureSolve,
@@ -255,6 +260,146 @@ class TestQuickfocusSolve:
 
         assert_allclose(pos2 - pos1, thickness, rtol=1e-3)
 
+    @pytest.mark.parametrize("Hy", [0.0, 1.0])
+    @pytest.mark.parametrize("decenter", [0.0, 1e-6, 0.05])
+    @pytest.mark.parametrize(
+        ("lens", "element"), [(DoubleGauss, (1, 2)), (CookeTriplet, (3, 4))]
+    )
+    def test_quick_focus_is_the_minimum_rms_spot(
+        self, set_test_backend, lens, element, decenter, Hy
+    ):
+        """The squared RMS spot size is a parabola in z; three planes give its vertex."""
+        optic = lens()
+        for index in element:
+            optic.surfaces[index].geometry.cs.x = be.array(decenter)
+            optic.surfaces[index].geometry.cs.y = be.array(decenter)
+        wavelength = optic.primary_wavelength
+        image = optic.surfaces[-1].geometry.cs
+        start, step = image.z, 0.5
+
+        squares = []
+        for offset in (-step, 0.0, step):
+            image.z = start + offset
+            rms = RayOperand.rms_spot_size(optic, -1, 0, Hy, 5, wavelength)
+            squares.append(rms**2)
+        left, middle, right = squares
+        vertex = step * (left - right) / (2 * (left - 2 * middle + right))
+
+        image.z = start
+        focus = QuickFocusSolve(optic).optimal_focus_distance(
+            Hy=Hy, wavelength=wavelength
+        )
+        assert_allclose(focus - start, vertex, rtol=0, atol=1e-9)
+
+    def test_quick_focus_ignores_rays_that_miss_the_image(
+        self, set_test_backend, monkeypatch
+    ):
+        """A ray without a position does not count, even if its slope is known."""
+        optic = CookeTriplet()
+        rays = optic.trace(0, 1, 0.55, 5, "hexapolar")
+        columns = [be.to_numpy(getattr(rays, name)) for name in "xyzLMNiw"]
+        missed = [column.copy() for column in columns]
+        for position in missed[:3]:
+            position[-9:] = np.nan
+        focus = []
+        for values in ([column[:-9] for column in columns], missed):
+            traced = RealRays(*(be.array(column) for column in values))
+            monkeypatch.setattr(optic, "trace", lambda traced=traced, **_: traced)
+            focus.append(QuickFocusSolve(optic).optimal_focus_distance())
+        assert_allclose(focus[0], focus[1], rtol=0, atol=1e-12)
+
+    def test_quick_focus_ignores_rays_that_an_aperture_blocks(self, set_test_backend):
+        """A blocked ray keeps its position, but it is not part of the spot."""
+        optic = CookeTriplet()
+        optic.surfaces[1].aperture = RadialAperture(r_max=4.0)
+        rays = optic.trace(0, 0, 0.55, 5, "hexapolar")
+        x, y, L, M, N, i = (be.to_numpy(getattr(rays, name)) for name in "xyLMNi")
+        assert 0 < np.count_nonzero(i > 0) < i.size
+
+        offsets = np.array([-0.5, 0.0, 0.5])
+        lit = i > 0
+        squares = [
+            np.var((x + dz * L / N)[lit]) + np.var((y + dz * M / N)[lit])
+            for dz in offsets
+        ]
+        a, b, _ = np.polyfit(offsets, squares, 2)
+        expected = optic.surfaces[-1].geometry.cs.z - b / (2 * a)
+        focus = QuickFocusSolve(optic).optimal_focus_distance()
+        assert_allclose(focus, expected, rtol=0, atol=1e-9)
+
+    def test_quick_focus_when_an_aperture_blocks_every_ray(self, set_test_backend):
+        """The focus stays finite, so the image plane is not lost."""
+        optic = CookeTriplet()
+        expected = QuickFocusSolve(optic).optimal_focus_distance()
+        optic.surfaces[1].aperture = RadialAperture(r_max=100.0, r_min=99.0)
+        focus = QuickFocusSolve(optic).optimal_focus_distance()
+        assert_allclose(focus, expected, rtol=0, atol=1e-12)
+
+    def test_quick_focus_does_not_depend_on_the_image_curvature(self, set_test_backend):
+        """The rays end at different z on a curved image, but are the same lines."""
+        focus = []
+        for radius in (be.inf, -30.0):
+            optic = CookeTriplet()
+            optic.surfaces[-1].geometry = StandardGeometry(
+                optic.surfaces[-1].geometry.cs, radius=radius
+            )
+            focus.append(QuickFocusSolve(optic).optimal_focus_distance(Hy=1.0))
+        assert_allclose(focus[0], focus[1], rtol=0, atol=1e-9)
+
+    @pytest.mark.parametrize("decenter", [0.0, 0.01])
+    @pytest.mark.parametrize("point_source", [True, False])
+    def test_quick_focus_of_a_collimated_output_keeps_the_image(
+        self, set_test_backend, point_source, decenter
+    ):
+        """The spot size is the same at every z, so the image plane stays."""
+        n, radius = 1.5, 20.0
+        optic = Optic()
+        if point_source:
+            # A hyperboloid with k = -n**2 collimates its focus exactly. The
+            # source moves with it, or the output would not stay collimated.
+            optic.surfaces.add(index=0, thickness=radius / (n - 1))
+            shape = {"radius": radius, "conic": -(n**2)}
+            optic.set_aperture("objectNA", 0.2)
+            optic.fields.set_type("object_height")
+        else:
+            optic.surfaces.add(index=0, thickness=be.inf)
+            shape = {}
+            optic.set_aperture("EPD", 10.0)
+            # Off axis, every ray has the same slope, but it is not zero.
+            optic.fields.set_type("angle")
+            optic.fields.add(y=20.0)
+        optic.surfaces.add(
+            index=1, thickness=30.0, material=IdealMaterial(n), is_stop=True, **shape
+        )
+        optic.surfaces.add(index=2)
+        optic.fields.add(y=0.0)
+        optic.wavelengths.add(value=0.55, is_primary=True)
+        for surface in optic.surfaces:
+            surface.geometry.cs.y = be.array(decenter)
+
+        before = float(optic.surfaces[-1].geometry.cs.z)
+        solve = QuickFocusSolve(optic)
+        assert float(solve.optimal_focus_distance(Hy=1.0)) == before
+        solve.apply()
+        assert float(optic.surfaces[-1].geometry.cs.z) == before
+
+    def test_from_dict(self, set_test_backend):
+        solve = BaseSolve.from_dict(CookeTriplet(), {"type": "QuickFocusSolve"})
+        assert isinstance(solve, QuickFocusSolve)
+
+    def test_optic_round_trip(self, set_test_backend):
+        optic = CookeTriplet()
+        optic.solves.add("quick_focus")
+        z_image = be.copy(optic.surfaces[-1].geometry.cs.z)
+
+        loaded = Optic.from_dict(optic.to_dict())
+
+        assert len(loaded.solves) == 1
+        assert isinstance(loaded.solves.solves[0], QuickFocusSolve)
+        assert loaded.solves.solves[0].optic is loaded
+        loaded.updater.update()
+        assert_allclose(loaded.surfaces[-1].geometry.cs.z, z_image)
+
 
 class TestSolveFactory:
     def test_create_solve(self, set_test_backend):
@@ -305,3 +450,35 @@ class TestSolveManager:
 
         manager.clear()
         assert len(manager) == 0
+
+
+@pytest.mark.parametrize(
+    "solve_args",
+    [
+        ("quick_focus",),
+        ("marginal_ray_height", 7, 0.5),
+        ("chief_ray_height", 6, 0.5),
+    ],
+    ids=["quick_focus", "marginal_ray_height", "chief_ray_height"],
+)
+def test_set_thickness_keeps_solved_positions(set_test_backend, solve_args):
+    """A solve stores the gap it moved, so set_thickness does not undo it."""
+    optic = CookeTriplet()
+    # Start 1 mm out of focus, so that every solve has to move the image.
+    last = len(optic.surfaces) - 2
+    optic.updater.set_thickness(float(optic.surfaces[last].thickness) + 1.0, last)
+    optic.solves.add(*solve_args)
+    solved = be.to_numpy(optic.surfaces.positions).ravel().copy()
+
+    for index in range(1, len(optic.surfaces) - 1):
+        stored = be.to_numpy(be.array(optic.surfaces[index].thickness)).ravel()[0]
+        real = be.to_numpy(optic.surfaces.get_thickness(index)).ravel()[0]
+        assert_allclose(stored, real, atol=1e-10)
+
+    # Setting a thickness to the value it already has must move nothing.
+    optic.solves.clear()
+    value = be.to_numpy(be.array(optic.surfaces[1].thickness)).ravel()[0]
+    optic.updater.set_thickness(float(value), 1)
+
+    after = be.to_numpy(optic.surfaces.positions).ravel()
+    assert_allclose(after[1:], solved[1:], atol=1e-10)

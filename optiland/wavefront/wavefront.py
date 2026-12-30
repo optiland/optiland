@@ -10,7 +10,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.diagnostics._range_warning import warn_if_outside_material_range
 from optiland.distribution import BaseDistribution, create_distribution
+from optiland.rays.ray_aiming._check import warn_if_paraxial_aiming_fails
 from optiland.utils import resolve_fields, resolve_wavelengths
 
 from .strategy import create_strategy
@@ -46,9 +48,13 @@ class Wavefront:
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
-        remove_tilt (bool): If True, removes tilt and piston from the OPD data.
-            Defaults to False.
-        **kwargs: Additional keyword arguments passed to the strategy.
+        afocal (bool): If True, uses a plane as the reference instead of a
+            sphere. Defaults to False.
+        remove_tilt (bool): If True, removes tilt from the OPD data. The
+            piston stays. Defaults to False.
+        **kwargs: Additional keyword arguments passed to the strategy:
+            `robust_trim_std` for "centroid" and "best_fit". Any other name is
+            ignored with a `UserWarning`.
 
     Attributes:
         data (dict): A dictionary containing the computed `WavefrontData` for
@@ -59,6 +65,12 @@ class Wavefront:
         `distribution`. For example, if `distribution` is `hexapolar`, `num_rays`
         specifies the number of rings, whereas when `distribution` is `uniform`, it
         specifies the total number of rays per axis.
+
+        The "chief_ray" reference sphere passes through the exit pupil. Each ray line
+        crosses it twice, before and after the image; the OPD and the pupil points are
+        taken where the exit pupil is, also when it lies beyond the image. If the exit
+        pupil is so close to the image that a ray misses the sphere, that field is
+        measured against a plane, as with `afocal=True`, and a `UserWarning` says so.
     """
 
     def __init__(
@@ -88,6 +100,8 @@ class Wavefront:
             **kwargs,
         )
         self.remove_tilt = remove_tilt
+        warn_if_paraxial_aiming_fails(optic)
+        warn_if_outside_material_range(optic, [w.value for w in self.wavelengths])
 
         self.data: dict[tuple[tuple[float, float], float], WavefrontData] = {}
         self._generate_data()
@@ -113,7 +127,9 @@ class Wavefront:
         data: WavefrontData, remove_piston: bool = False, ridge: float = 1e-12
     ) -> be.ndarray:
         """
-        Removes piston and tilt from OPD data using weighted least squares.
+        Removes tilt, and optionally piston, from OPD data.
+
+        Piston and tilt are fitted together, with weighted least squares.
 
         Args:
             data (WavefrontData): The wavefront data containing pupil coordinates
@@ -124,7 +140,7 @@ class Wavefront:
                 Defaults to 1e-12.
 
         Returns:
-            opd_detrended (be.ndarray): OPD with piston and tilt removed, shape (N,).
+            opd_detrended (be.ndarray): OPD without the removed terms, shape (N,).
         """
         x = data.pupil_x
         y = data.pupil_y

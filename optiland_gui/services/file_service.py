@@ -9,6 +9,7 @@ operations that use it.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import TYPE_CHECKING
 
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from optiland_gui.services.calculation_jobs import CalculationJobs
     from optiland_gui.services.document import Document
     from optiland_gui.services.material_library import EmbedReport
+
+logger = logging.getLogger(__name__)
 
 
 class SpecialFloatEncoder(json.JSONEncoder):
@@ -189,6 +192,7 @@ class FileService:
             )
             self._toast(f"Opened \u2014 {os.path.basename(filepath)}", "info")
         except Exception as e:
+            logger.debug("Load failed.", exc_info=True)
             self._toast(f"Load failed: {e}", "error", sub=filepath)
 
     def save(self, filepath: str) -> None:
@@ -212,6 +216,7 @@ class FileService:
             self._document.set_modified(False)
             self._toast(f"Saved \u2014 {os.path.basename(filepath)}", "success")
         except Exception as e:
+            logger.debug("Save failed.", exc_info=True)
             self._toast(f"Save failed: {e}", "error", sub=filepath)
 
     def load_from_object(self, optic_instance: Optic) -> None:
@@ -230,6 +235,7 @@ class FileService:
             candidate = Optic.from_dict(optic_data)
             self._publish_candidate(candidate, None, modified=True)
         except Exception as e:
+            logger.debug("Could not load the system object.", exc_info=True)
             self._toast(f"Failed to load system from sample object: {e}", "error")
 
     def _import_file(
@@ -247,6 +253,7 @@ class FileService:
             candidate = loader(filepath)
             self._publish_candidate(candidate, None, modified=True)
         except Exception as e:
+            logger.debug("Import failed.", exc_info=True)
             self._toast(f"Failed to import {label} file from {filepath}: {e}", "error")
 
     def _export_file(
@@ -266,6 +273,7 @@ class FileService:
                 return
             saver(optic, filepath)
         except Exception as e:
+            logger.debug("Export failed.", exc_info=True)
             self._toast(f"Failed to export {label} file to {filepath}: {e}", "error")
 
     def import_zemax(self, filepath: str) -> None:

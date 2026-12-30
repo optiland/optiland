@@ -14,6 +14,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QComboBox, QProgressBar, QPushButton, QWidgetAction
 
 from .config import THEME_DARK_PATH, THEME_LIGHT_PATH
+from .configurations_dock import configuration_actions
 from .theme.icons import icon
 from .widgets.context_bar import ButtonMirror, proxy_action
 
@@ -180,7 +181,7 @@ class ActionManager:
         self._refresh_history_actions()
 
     def _refresh_history_actions(self, *args):
-        manager = self.connector._undo_redo_manager
+        manager = self.connector.document.undo_stack
         available = not self.connector.history.busy
         self.actions["undo"].setEnabled(available and manager.can_undo())
         self.actions["redo"].setEnabled(available and manager.can_redo())
@@ -259,7 +260,7 @@ class ActionManager:
     def update_layout_actions(self) -> None:
         """Keep workspace names, availability and the next-save destination current."""
         for slot in (1, 2):
-            name = self.main_window._workspace_name(slot)
+            name = self.main_window.layouts.slot_name(slot)
             menu_name = name.replace("&", "&&")
             load = self.get_action(f"load_layout_{slot}")
             load.setText(f"Restore {menu_name}")
@@ -271,7 +272,7 @@ class ActionManager:
         self.get_action("save_layout").setText(f"Save to Next Workspace ({target})")
         self.get_action("save_layout").setToolTip(
             f"Save the current layout to workspace {target}: "
-            f"{self.main_window._workspace_name(target)}"
+            f"{self.main_window.layouts.slot_name(target)}"
         )
 
     def _create_theme_actions(self) -> None:
@@ -452,6 +453,8 @@ class ActionManager:
         self._register("optimization_stop", optimization.stop_action, "stop")
         self._register("optimization_reset", optimization.reset_action, "undo-2")
 
+        for name, action, glyph in configuration_actions(panels):
+            self._register(name, action, glyph)
         self._create_materials_actions()
         self._create_tolerancing_actions()
         self._create_script_actions()

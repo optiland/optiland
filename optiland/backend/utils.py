@@ -9,10 +9,11 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-import importlib
 from typing import TYPE_CHECKING
 
 import numpy as np
+
+from optiland.backend._torch import loaded_torch
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -24,11 +25,8 @@ if TYPE_CHECKING:
 # Conversion functions for backends
 def torch_to_numpy(obj: Tensor) -> NDArray:
     """Convert a torch Tensor to a NumPy array; raise TypeError otherwise."""
-    if importlib.util.find_spec("torch"):
-        import torch
-
-        if isinstance(obj, torch.Tensor):
-            return obj.detach().cpu().numpy()
+    if is_torch_tensor(obj):
+        return obj.detach().cpu().numpy()
     raise TypeError
 
 
@@ -83,8 +81,5 @@ def is_torch_tensor(obj) -> bool:
     Returns:
         bool: True if the object is a PyTorch tensor, False otherwise.
     """
-    if importlib.util.find_spec("torch"):
-        import torch
-
-        return isinstance(obj, torch.Tensor)
-    return False
+    # No Tensor class: torch is not loaded, or its import is still running.
+    return isinstance(obj, getattr(loaded_torch(), "Tensor", ()))

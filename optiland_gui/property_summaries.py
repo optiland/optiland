@@ -7,6 +7,7 @@ test without Qt.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -16,6 +17,8 @@ from optiland.fields import AngleField
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
+
+logger = logging.getLogger(__name__)
 
 #: Named spectral lines in micrometres, used to label wavelength sets.
 SPECTRAL_LINES: dict[str, float] = {
@@ -184,7 +187,8 @@ def aperture_derived(optic: Optic | None) -> dict[str, str]:
     def attempt(key: str, getter) -> float | None:
         try:
             value = getter()
-        except Exception:  # noqa: BLE001 - an unsolvable system shows a dash
+        except Exception:  # an unsolvable system shows a dash
+            logger.debug("Property has no value.", exc_info=True)
             return None
         return value
 
@@ -223,7 +227,8 @@ def _object_at_infinity(optic: Optic) -> bool:
     """Whether the object surface is infinitely far away."""
     try:
         return bool(optic.object_surface.is_infinite)
-    except Exception:  # noqa: BLE001 - unknown means "show the value"
+    except Exception:  # unknown means "show the value"
+        logger.debug("Object distance unknown.", exc_info=True)
         return False
 
 
@@ -246,6 +251,7 @@ def is_rotationally_symmetric(optic: Optic | None) -> bool:
         try:
             if check is not None and not check():
                 return False
-        except Exception:  # noqa: BLE001 - an unknown surface counts as symmetric
+        except Exception:  # an unknown surface counts as symmetric
+            logger.debug("Symmetry of a surface unknown.", exc_info=True)
             continue
     return True

@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import enum
 import functools
+import logging
 import math
 import pathlib
 from dataclasses import dataclass, field
 from enum import Flag, StrEnum
 from typing import Any, Literal
+
+logger = logging.getLogger(__name__)
 
 #: Fraunhofer d line (helium), in micrometres.
 WAVELENGTH_D = 0.5875618
@@ -62,6 +65,7 @@ def _material_nd_vd(material: Any) -> tuple[float | None, float | None]:
         nf = _scalar(material.n(WAVELENGTH_F))
         nc = _scalar(material.n(WAVELENGTH_C))
     except Exception:
+        logger.debug("No nd and Vd for a material.", exc_info=True)
         return None, None
     if nd is None or nf is None or nc is None or nf == nc:
         return nd, None

@@ -24,6 +24,7 @@ from optiland.materials import BaseMaterial
 from optiland.physical_apertures import BaseAperture
 from optiland.physical_apertures.radial import configure_aperture
 from optiland.scatter import BaseBSDF
+from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.surfaces.observer import ObserverMixin
 
 if TYPE_CHECKING:
@@ -117,6 +118,23 @@ class Surface(ObserverMixin):
         self.mirror_thickness: float | None = None  # mechanical drawing only
         ObserverMixin.__init__(self)
         self.reset()
+
+    def __deepcopy__(self, memo: dict) -> Surface:
+        """Copy the surface, giving tensors with autograd history detached clones.
+
+        This works as ``Optic.__deepcopy__`` does: on the PyTorch backend the
+        copy holds the same values but no autograd history, the original keeps
+        its graph, and leaf tensors keep ``requires_grad``.
+
+        Args:
+            memo (dict): The memo dictionary of the ongoing ``deepcopy``.
+
+        Returns:
+            Surface: An independent copy of the surface.
+        """
+        if be.get_backend() == "torch":
+            seed_detached_copies(self.__dict__, memo)
+        return super().__deepcopy__(memo)
 
     def _on_upstream_material_change(self) -> None:
         """Called by the upstream (previous) surface when its material changes."""

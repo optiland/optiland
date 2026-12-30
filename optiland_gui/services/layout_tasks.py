@@ -159,14 +159,25 @@ def prepare_2d(snapshot, parameters, progress, cancelled):
     """Return themed-independent 2D primitives and surface/body ownership."""
     from matplotlib.figure import Figure
 
+    progress("Restoring optical snapshot")
+    axes = style_figure(Figure()).add_subplot()
+    return layout_2d(snapshot.restore(), parameters, progress, cancelled, axes)
+
+
+def layout_2d(optic, parameters, progress, cancelled, axes):
+    """Return the 2D primitives of an optic that the caller owns.
+
+    Args:
+        optic: The lens.
+        parameters: ``num_rays``, ``distribution`` and optionally ``color_mode``.
+        progress: Progress callback of the lane.
+        cancelled: Set when the result is no longer wanted.
+        axes: Empty axes, or an ``OutlineRecorder``, that collects the outlines.
+    """
     from optiland.visualization.system.rays import Rays2D
     from optiland.visualization.system.system import OpticalSystem
 
-    progress("Restoring optical snapshot")
-    optic = snapshot.restore()
     indices = {id(surface): i for i, surface in enumerate(optic.surfaces)}
-    figure = style_figure(Figure())
-    axes = figure.add_subplot()
     rays = Rays2D(optic)
     progress("Tracing layout rays")
     paths = trace_layout_rays(

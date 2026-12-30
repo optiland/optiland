@@ -85,9 +85,9 @@ def test_thin_lens_jones_coating_uses_incident_angle(set_test_backend):
     rays = bundle()
     optic.surfaces[1].trace(rays)
     # The incoming ray is normal to the surface even though the lens bends it.
-    # JonesFresnel returns the electric-field amplitude coefficient, 0.8.
+    # JonesFresnel returns the power-normalized amplitude sqrt(0.96).
     field = rays.get_exit_fields(create_polarization("H"))[0]
-    assert_allclose(be.sum(be.abs(field) ** 2, axis=1), 2 * 0.8**2)
+    assert_allclose(be.sum(be.abs(field) ** 2, axis=1), 2 * 0.96)
     assert_allclose(
         be.sum(field * be.stack((rays.L, rays.M, rays.N), axis=1), axis=1),
         0,

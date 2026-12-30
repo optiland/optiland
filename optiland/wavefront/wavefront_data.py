@@ -17,6 +17,11 @@ class WavefrontData(Generic[BEArrayT]):
     """
     Data container for wavefront results at a given field and wavelength.
 
+    For an exit pupil behind the image, the samples on the chief-ray reference sphere
+    lie behind the image too, and a Huygens sum of your own over them, with the pupil
+    phase ``exp(-2j * pi * opd)``, needs the kernel ``exp(-1j * k * R)`` instead of
+    ``exp(+1j * k * R)``.
+
     Attributes:
         pupil_x (be.ndarray): x-coordinates of ray intersections at exit pupil.
         pupil_y (be.ndarray): y-coordinates of ray intersections at exit pupil.
@@ -44,3 +49,10 @@ class WavefrontData(Generic[BEArrayT]):
     prt_matrix: BEArrayT | None = None
     E_exits: list[BEArrayT] | None = None
     reference_center: tuple[float, float, float] | None = None
+
+
+class _BeyondImageWavefrontData(WavefrontData[BEArrayT]):
+    """Wavefront data whose pupil samples lie beyond the image.
+
+    The light passes the image before it reaches the samples.
+    """

@@ -33,6 +33,7 @@ from ..services.tolerance_tables import (
     phase_of,
     target_label,
 )
+from ..services.tolerancing_heat import HEAT_HIGH, HEAT_LOW
 from ..services.tolerancing_model import DISTRIBUTIONS
 from ..services.tolerancing_units import (
     UNITS,
@@ -83,8 +84,6 @@ SOURCE_LABELS = {
     "drawing": "Drawing",
     "inverse": "Inverse",
 }
-#: Amber to red; deliberately not the selection blue.
-HEAT_LOW, HEAT_HIGH = QColor("#F5A623"), QColor("#E5484D")
 ERROR_BRUSH = QBrush(QColor(229, 72, 77, 90))
 ShareRole = Qt.ItemDataRole.UserRole + 1
 UidRole = Qt.ItemDataRole.UserRole + 2

@@ -80,7 +80,15 @@ The results are the same, bit for bit, as with one thread. The limits:
 PyTorch Backend
 ---------------
 
-The PyTorch backend routes operations through `torch.*` and adds configurable device, precision, and gradient settings:
+The PyTorch backend routes operations through `torch.*` and adds configurable device, precision, and gradient settings.
+
+The backend loads on first use: the first ``be.set_backend("torch")`` or
+``be.list_available_backends()`` imports PyTorch, which takes a few seconds. If
+that import fails, the backend counts as missing. ``be.ndarray`` is
+``numpy.ndarray`` until PyTorch is loaded, and then the pair of
+``numpy.ndarray`` and ``torch.Tensor``.
+
+Its settings are:
 
 - **Device management**  
   Select CPU or CUDA:
@@ -103,6 +111,14 @@ The PyTorch backend routes operations through `torch.*` and adds configurable de
 
      be.grad_mode.enable()    # all ops will track gradients
      be.grad_mode.disable()   # disable gradient tracking
+
+- **Copying with** ``copy.deepcopy``
+  PyTorch refuses to deep-copy a tensor that is not a graph leaf, so ``Optic``,
+  ``SurfaceGroup`` and ``Surface`` copy such tensors (for example the
+  semi-apertures set by a paraxial update, or a radius set to ``1 / c``) as
+  detached clones. The copy has the same values but no autograd history, so
+  gradients do not flow from it back to the variables of the original. The
+  original keeps its graph, and leaf tensors keep ``requires_grad``.
 
 Example usage:
 

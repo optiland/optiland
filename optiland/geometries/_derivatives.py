@@ -20,6 +20,11 @@ from __future__ import annotations
 
 import sys
 
+# How the terms of zero coefficients get their derivative in one evaluation (see
+# ``forbes._zero_terms``, which needs torch; NumPy evaluations compare with these).
+REVERSE = "reverse"
+KEEP = "keep"
+
 
 def derivative_requested(value) -> bool:
     """Return True if a derivative with respect to ``value`` can be requested now.

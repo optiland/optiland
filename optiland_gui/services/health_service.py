@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
@@ -11,6 +12,8 @@ from optiland_gui.services.job_records import OpticSnapshot
 if TYPE_CHECKING:
     from optiland_gui.optiland_connector import OptilandConnector
     from optiland_gui.services.job_records import DocumentToken, JobRequest, JobResult
+
+logger = logging.getLogger(__name__)
 
 TARGET = "health"
 HANDLER = "optiland_gui.services._dash_health:prepare_health"
@@ -103,6 +106,7 @@ class HealthService(QObject):
             try:
                 return bool(checker())
             except Exception:
+                logger.debug("Optimizer state unknown.", exc_info=True)
                 return False
         return False
 
@@ -227,6 +231,7 @@ class HealthService(QObject):
                 priority="low",
             )
         except Exception:
+            logger.debug("Could not submit the health check.", exc_info=True)
             self._request = None
             self._set_computing(False)
             return

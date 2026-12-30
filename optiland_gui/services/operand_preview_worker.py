@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 
@@ -11,6 +12,8 @@ from optiland.optimization.operand.operand import Operand
 
 from .job_records import CalculationCancelled, check_cancelled
 from .optimization_jobs import add_operands, operand_arguments
+
+logger = logging.getLogger(__name__)
 
 MAX_OPERAND_ROWS = 10000
 
@@ -59,6 +62,7 @@ def prepare_operand_values(snapshot, parameters, progress, cancelled):
         except CalculationCancelled:
             raise
         except Exception as error:
+            logger.debug("Operand preview failed.", exc_info=True)
             row = {
                 "index": index,
                 "value": None,

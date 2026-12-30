@@ -66,6 +66,13 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         self.is_symmetric = False  # Generally not symmetric
 
+    def _past_edge(self, x, y):
+        """Return True where the x or the y profile does not exist."""
+        # The margin keeps a point on the edge that round-off puts outside.
+        return (1.0 - (1.0 + self.kx) * self.cx**2 * x**2 < -1e-14) | (
+            1.0 - (1.0 + self.ky) * self.cy**2 * y**2 < -1e-14
+        )
+
     def sag(self, x=0, y=0):
         """Calculate the surface sag of the geometry.
 
@@ -75,7 +82,31 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         Returns:
             be.ndarray or float: The sag value(s) at the given coordinates.
+            NaN past the edge of the surface.
         """
+        x = be.asarray(x)
+        y = be.asarray(y)
+        return be.where(self._past_edge(x, y), be.nan, self._extended_sag(x, y))
+
+    def _solve_distance_primal(self, rays, aperture=None):
+        """Newton solve that turns a root past the edge into a miss.
+
+        Only the final point is tested: a Newton iterate may pass the edge and
+        still come back to a real intersection.
+        """
+        result = super()._solve_distance_primal(rays, aperture=aperture)
+        t = result.t
+        past_edge = self._past_edge(rays.x + t * rays.L, rays.y + t * rays.M)
+        result.t = be.where(past_edge, be.nan, t)
+        return result
+
+    def _surface_residual(self, t, rays):
+        """Residual of the Newton solve, which needs a finite sag past the edge."""
+        z_int = rays.z + t * rays.N
+        return self._extended_sag(rays.x + t * rays.L, rays.y + t * rays.M) - z_int
+
+    def _extended_sag(self, x, y):
+        """Sag that stays finite past the edge, where it clamps the root to 0."""
         x = be.asarray(x)
         y = be.asarray(y)
 
@@ -157,6 +188,16 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         return nx, ny, nz
 
+    def set_radius(self, value: float) -> None:
+        """Set the default radius, which is the x radius.
+
+        Args:
+            value: New radius of the x profile. The y profile does not change.
+        """
+        self.Rx = be.array(value)
+        self.radius = self.Rx
+        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+
     def flip(self):
         """Flip the geometry.
 
@@ -166,6 +207,7 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         """
         self.Rx = -self.Rx
         self.Ry = -self.Ry
+        self.radius = self.Rx
 
         # Update curvatures, handling potential division by zero if radius is zero
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
@@ -183,6 +225,7 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         # Scale radii
         self.Rx = self.Rx * scale_factor
         self.Ry = self.Ry * scale_factor
+        self.radius = self.Rx
 
         # Update curvatures
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)

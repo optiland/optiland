@@ -561,9 +561,11 @@ def _unit_normal(dfdx: float, dfdy: float) -> tuple[float, float, float]:
 def _conic_normal(position: tuple, normal: tuple, row: np.ndarray, m: int) -> None:
     """``StandardGeometry.surface_normal``, also for an infinite radius.
 
-    Reads RADIUS, ONE_PLUS_K and RADIUS_SQUARED.
+    The normal of the sag sheet, with the sign of its z component flipped past
+    the widest point, where (1 + k) z / R > 1. Reads RADIUS, ONE_PLUS_K and
+    RADIUS_SQUARED.
     """
-    bx, by, _ = position
+    bx, by, bz = position
     bnx, bny, bnz = normal
     radius, one_plus_k = row[RADIUS], row[ONE_PLUS_K]
     radius_squared = row[RADIUS_SQUARED]
@@ -571,7 +573,10 @@ def _conic_normal(position: tuple, normal: tuple, row: np.ndarray, m: int) -> No
         xj, yj = bx[j], by[j]
         r2 = xj * xj + yj * yj
         denom = radius * _sqrt(1.0 - one_plus_k * r2 / radius_squared)
-        bnx[j], bny[j], bnz[j] = _unit_normal(xj / denom, yj / denom)
+        nxj, nyj, nzj = _unit_normal(xj / denom, yj / denom)
+        if one_plus_k * bz[j] / radius > 1.0:
+            nzj = -nzj
+        bnx[j], bny[j], bnz[j] = nxj, nyj, nzj
 
 
 # Even aspheres. Each function repeats an expression of EvenAsphere or of
@@ -1250,9 +1255,9 @@ def _trace_blocks(
                 n_coef = ints[s, NCOEF]
                 if kind == PLANE:
                     _plane_normal(normal, m)
-                elif newton and ints[s, NEWTON] and n_coef > 0:
-                    # Without coefficients, the asphere normal is the conic
-                    # normal below.
+                elif newton and ints[s, NEWTON]:
+                    # Also without coefficients: EvenAsphere.surface_normal never
+                    # flips nz past the widest point, and _conic_normal does.
                     _asphere_normal(position, normal, work, row, dcoef[s], n_coef, m)
                 else:
                     _conic_normal(position, normal, row, m)

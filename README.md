@@ -99,6 +99,7 @@ Optiland is developed in the open by optical engineers, researchers and students
 </table>
 
 - **Starting points:** generate ranked lens starting points from F/#, field and focal length with [protolens](https://github.com/optiland/protolens) (`optiland[design]`).
+- **Design requirements:** state focal length, MTF, distortion and other limits once, and get a pass or fail verdict with margins for any lens.
 - **Modeling:** spherical, conic, aspheric, freeform, grating and phase surfaces, refractive or reflective.
 - **Ray tracing:** paraxial and real rays, with polarization and thin-film coatings.
 - **Non-sequential (pre-release):** differentiable illumination, stray-light and ghost analysis.
@@ -230,7 +231,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 - [ ] **CAD Export** (STEP/IGES solid body generation)
 - [ ] **Interferogram Analysis** (Experimental data import and phase unwrapping)
 - [ ] **Cost Estimator** (Glass density & volume pricing heuristics)
-- [ ] **Automatically checked validation tables** ([#1309](https://github.com/optiland/optiland/issues/1309), reference data collected in [#710](https://github.com/optiland/optiland/issues/710))
+- [x] **Automatically checked validation tables** ([#1309](https://github.com/optiland/optiland/issues/1309), reference data collected in [#710](https://github.com/optiland/optiland/issues/710))
 
 Have an idea that is not listed? Open an issue and let's discuss it.
 

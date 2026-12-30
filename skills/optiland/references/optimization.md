@@ -58,7 +58,7 @@ problem.add_operand(
 An operand with `min_val` / `max_val` instead of `target` is a one-sided
 penalty. Common operands: `"f2"`, `"f2_range"`, `"EPD"`, `"XPL"`,
 `"magnification"`, `"total_track"`, `"rms_spot_size"`, `"rms_wavefront"`,
-`"OPD_difference"`, `"mtf"`, `"real_x_intercept"`, `"real_y_intercept"`,
+`"OPD_difference"`, `"mtf"`, `"distortion"`, `"real_x_intercept"`, `"real_y_intercept"`,
 `"seidel"`, `"SC"`, `"TAchC"`, `"center_thickness"`, `"edge_thickness"`,
 `"clearance"`, and more.
 

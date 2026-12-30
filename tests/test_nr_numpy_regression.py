@@ -70,9 +70,11 @@ def test_numpy_off_axis_trace_matches_reference_metrics():
         y = be.to_numpy(lens.surfaces.y[img, :])
         rms = np.sqrt(((x - x.mean()) ** 2 + (y - y.mean()) ** 2).mean())
 
-        assert_allclose(x.mean(), 0.4533279377925549, rtol=0.0, atol=1e-12)
-        assert_allclose(y.mean(), 0.6800782393520015, rtol=0.0, atol=1e-12)
-        assert_allclose(rms, 0.0283767065911844, rtol=0.0, atol=1e-12)
+        # The references come from a solve with tol=1e-13, so they do not depend
+        # on the default tolerance of the surface.
+        assert_allclose(x.mean(), 0.4533279375183235, rtol=0.0, atol=1e-12)
+        assert_allclose(y.mean(), 0.6800782389406023, rtol=0.0, atol=1e-12)
+        assert_allclose(rms, 0.028376730014570577, rtol=0.0, atol=1e-12)
 
 
 def test_numpy_distance_matches_torch_no_grad():

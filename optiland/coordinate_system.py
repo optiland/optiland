@@ -18,7 +18,6 @@ from scipy.spatial.transform import Rotation as R
 
 import optiland.backend as be
 from optiland._host_values import host
-from optiland.rays import RealRays
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -266,23 +265,26 @@ class CoordinateSystem:
         Returns:
             The rotation matrix of the coordinate system.
         """
-        rx, ry, rz = self.rx, self.ry, self.rz
+        # The angles can come from another backend or precision than the current
+        # one, so they are converted first.
+        angles = be.cast(be.array((self.rx, self.ry, self.rz))).reshape(3)
+        (cx, cy, cz), (sx, sy, sz) = be.cos(angles), be.sin(angles)
 
-        Rx = be.array(
-            [[1, 0, 0], [0, be.cos(rx), -be.sin(rx)], [0, be.sin(rx), be.cos(rx)]]
+        # The entries of Rz @ Ry @ Rx. A flat sequence keeps the angles in the
+        # autograd graph; a nested list would be converted with float().
+        cz_sy, sz_sy = cz * sy, sz * sy
+        entries = (
+            cz * cy,
+            cz_sy * sx - sz * cx,
+            cz_sy * cx + sz * sx,
+            sz * cy,
+            sz_sy * sx + cz * cx,
+            sz_sy * cx - cz * sx,
+            -sy,
+            cy * sx,
+            cy * cx,
         )
-
-        Ry = be.array(
-            [[be.cos(ry), 0, be.sin(ry)], [0, 1, 0], [-be.sin(ry), 0, be.cos(ry)]]
-        )
-
-        Rz = be.array(
-            [[be.cos(rz), -be.sin(rz), 0], [be.sin(rz), be.cos(rz), 0], [0, 0, 1]]
-        )
-
-        R = Rz @ Ry @ Rx
-
-        return R
+        return be.array(entries).reshape(3, 3)
 
     def get_effective_transform(self) -> tuple[BEArray, BEArray]:
         """Get the effective translation and rotation matrix of the CS
@@ -290,7 +292,9 @@ class CoordinateSystem:
         Returns:
             A tuple containing the effective translation and rotation matrix
         """
-        translation = be.array([self.x.item(), self.y.item(), self.z.item()])
+        translation = be.stack(
+            [be.reshape(be.array(c), ()) for c in (self.x, self.y, self.z)]
+        )
         if self.reference_cs is None:
             # No reference coordinate system, return the local transform
             return translation, self.get_rotation_matrix()
@@ -396,3 +400,8 @@ def transform(x, y, z, surface, is_global=True):
         surface.geometry.globalize(points)
 
     return points.x, points.y, points.z
+
+
+# Last, because the import of the rays reaches the geometries, which import
+# CoordinateSystem from this module.
+from optiland.rays import RealRays  # noqa: E402

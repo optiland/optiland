@@ -13,6 +13,7 @@ import optiland.backend as be
 from optiland.mtf import FFTMTF, GeometricMTF
 from optiland.optic import Optic
 from optiland.samples.objectives import CookeTriplet
+from optiland.utils import get_working_FNO
 
 # Parametrize every test over the available backends
 pytestmark = pytest.mark.parametrize(
@@ -62,7 +63,8 @@ class TestGeometricMTF:
         m1 = GeometricMTF(optic)
 
         wavelength = optic.primary_wavelength
-        expected_cutoff = 1 / (wavelength * 1e-3 * optic.paraxial.FNO())
+        fno = get_working_FNO(optic, (0, 0), wavelength)
+        expected_cutoff = 1 / (wavelength * 1e-3 * fno)
         assert be.to_numpy(m1.max_freq) == pytest.approx(be.to_numpy(expected_cutoff))
 
         custom_freq = 50.0
@@ -70,7 +72,7 @@ class TestGeometricMTF:
         assert be.to_numpy(m2.max_freq) == pytest.approx(custom_freq)
 
     def test_cutoff_is_positive_with_odd_number_of_mirrors(self, set_test_backend):
-        """An f/8 mirror has the cutoff of any f/8 system, and its frequency
+        """An f/8 mirror has the cutoff of its working F/#, and its frequency
         axis runs upwards from zero."""
         mirror = Optic()
         mirror.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
@@ -90,10 +92,13 @@ class TestGeometricMTF:
 
         m = GeometricMTF(mirror)
 
-        assert be.to_numpy(m.max_freq) == pytest.approx(1 / (0.55e-3 * 8))
+        # The marginal ray (height 12.5) of the parabola (f = 200) goes to the
+        # focus. Its length is f + 12.5**2 / (4 f), and sin(u) = 12.5 / length.
+        fno = (200 + 12.5**2 / 800) / 25
+        assert be.to_numpy(m.max_freq) == pytest.approx(1 / (0.55e-3 * fno))
         freq = be.to_numpy(m.freq)
         assert freq[0] == 0
-        assert freq[-1] == pytest.approx(1 / (0.55e-3 * 8))
+        assert freq[-1] == pytest.approx(1 / (0.55e-3 * fno))
 
 
 class TestFFTMTF:

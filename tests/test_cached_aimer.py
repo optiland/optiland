@@ -11,6 +11,7 @@ from optiland.optic import Optic
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.cached import CachedRayAimer
 from optiland.rays.ray_aiming.robust import RobustRayAimer
+from optiland.samples.objectives import CookeTriplet
 
 from .utils import assert_allclose
 
@@ -140,148 +141,36 @@ def test_system_change_delegates_fresh(numerical_backend, mock_dependencies):
     wrapped_aimer.aim_rays.assert_not_called()
 
 
-def test_robust_aimer_integration_with_cache(numerical_backend, request):
-    """System changes recalibrate; only caller guesses use the direct solve."""
-    from optiland.aperture import FloatByStopAperture
-    from optiland.rays.ray_aiming.pupil_map import PupilMapCache
-
-    # Create valid dummy field/pupil data
-    fields = (0.0, 0.0)
-    pupil = (0.0, 0.0)
-    wl = 0.55
-
-    # Mock Optic
-    optic = MagicMock(spec=Optic)
-    optic.paraxial = MagicMock()
-    surface_group_mock = MagicMock()
-    surface_group_mock.to_dict.return_value = {"surfaces": []}
-    surface_group_mock.stop_index = 1
-
-    stop_surface_mock = MagicMock()
-    stop_surface_mock.aperture.r_max = 1.0
-    surface_group_mock.__getitem__.return_value = stop_surface_mock
-
-    optic.surfaces = surface_group_mock
-    optic.fields = MagicMock()
-    optic.fields.to_dict.return_value = {}
-    optic.fields.get_vig_factor.return_value = (0.0, 0.0)
-    optic.wavelengths = MagicMock()
-    optic.wavelengths.to_dict.return_value = {}
-    optic.aperture = MagicMock(spec=FloatByStopAperture)
-    optic.aperture.to_dict.return_value = {}
-    optic.object_surface = MagicMock()
-
-    ray_tracer_mock = MagicMock()
-    ray_tracer_mock.ray_aiming_config = {
-        "mode": "paraxial",
-        "max_iter": 10,
-        "tol": 1e-6,
-    }
-    optic.ray_tracer = ray_tracer_mock
-
-    # Mock Paraxial Aimer (needed by Robust)
-    paraxial_mock = MagicMock(spec=BaseRayAimer)
-    paraxial_mock.aim_rays.return_value = (0, 0, 0, 0, 0, 1)  # Dummy sol
-
-    # Mock Iterative Aimer (needed by Robust)
-    from optiland.rays.ray_aiming.iterative import IterativeRayAimer
-    iterative_mock = MagicMock(spec=IterativeRayAimer)
-    iterative_mock.aim_rays.return_value = (1, 1, 1, 0, 0, 1)  # Dummy converged sol
-
-    # Mock _solve_core to avoid AttributeError and ValueError during
-    # unpacking; the report slot must be a genuine SolveReport because the
-    # robust aimer reads it to build its aggregate last_report.
-    from optiland.rays.ray_aiming.parameterization import SolveReport
-
-    # Sized to the batch: the edge probes are solved four at a time.
-    def solve_core(*args, **kwargs):
-        n = len(be.as_array_1d(args[0]))
-        return (
-            be.ones(n),
-            be.ones(n),
-            be.ones(n),
-            be.zeros(n),
-            be.zeros(n),
-            be.ones(n),
-            be.ones(n) > 0.0,
-            None,
-            SolveReport(
-                seed_residual=0.0,
-                final_residual=0.0,
-                converged=True,
-                iterations=1,
-                num_rays=n,
-                num_converged=n,
-            ),
-        )
-
-    iterative_mock._solve_core.side_effect = solve_core
-    iterative_mock.last_report = SolveReport(
-        seed_residual=0.0,
-        final_residual=0.0,
-        converged=True,
-        iterations=1,
-        num_rays=1,
-        num_converged=1,
-    )
-    iterative_mock.tol = 1e-6
-    iterative_mock._paraxial_aimer = paraxial_mock
-
-    # Instantiate RobustRayAimer with mocked internals
-    # We patch __init__ or just inject deps manually to avoid full Optic setup
-    robust_aimer = RobustRayAimer.__new__(RobustRayAimer)
-    robust_aimer.optic = optic
-    robust_aimer.scale_fields = True
-    robust_aimer._paraxial = paraxial_mock
-    # Inject our mock iterative aimer
-    robust_aimer._iterative = iterative_mock
-    robust_aimer._cache = PupilMapCache()
-
-    # Create CachedRayAimer wrapping RobustRayAimer
+def test_robust_aimer_integration_with_cache(numerical_backend):
+    """System changes aim again; only caller guesses use the direct solve."""
+    optic = CookeTriplet()
+    robust_aimer = RobustRayAimer(optic)
     cached_aimer = CachedRayAimer(optic, robust_aimer)
+    inputs = ((0.0, 0.5), 0.55, (0.0, 0.5))
+    engine, iterative = robust_aimer._engine, robust_aimer._iterative
+    with (
+        patch.object(engine, "aim", wraps=engine.aim) as solve,
+        patch.object(iterative, "aim_rays", wraps=iterative.aim_rays) as direct,
+    ):
+        res1 = cached_aimer.aim_rays(*inputs)
+        assert cached_aimer.aim_rays(*inputs) is res1
+        assert solve.call_count == 1
 
-    # The launch parameterization is built from the optic's entry frame,
-    # which the MagicMock optic cannot provide; supply the canonical +z one.
-    from optiland.rays.ray_aiming.parameterization import LaunchParameterization
+        # A stale full launch must not select robust's direct initial-guess path.
+        optic.updater.set_radius(optic.surfaces.radii[1] * 1.01, 1)
+        res2 = cached_aimer.aim_rays(*inputs)
+        assert solve.call_count == 2
+        direct.assert_not_called()
+        for new, cold in zip(
+            res2, RobustRayAimer(optic).aim_rays(*inputs), strict=True
+        ):
+            assert_allclose(new, cold, atol=1e-10)
 
-    legacy_param = LaunchParameterization(
-        is_infinite=True, u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0)
-    )
-    patcher = patch.object(
-        LaunchParameterization, "for_optic", return_value=legacy_param
-    )
-    # Exception-safe: a failure inside this test must not leak the patched
-    # class method into later tests (request.addfinalizer over bare stop()).
-    patcher.start()
-    request.addfinalizer(patcher.stop)
-
-    # A cache miss runs robust calibration and the iterative core polish.
-    res1 = cached_aimer.aim_rays(fields, wl, pupil)
-
-    # Expectation: robust aimer uses iterative aimer result
-    expected_first_result = (1.0, 1.0, 1.0, 0.0, 0.0, 1.0)
-
-    def to_floats(tup):
-        return tuple(float(be.to_numpy(x).reshape(-1)[0]) for x in tup)
-
-    assert to_floats(res1) == expected_first_result
-
-    # 2. Perturb System
-    optic.surfaces.to_dict.return_value = {"surfaces": ["changed"]}
-
-    # A stale full launch must not select robust's direct initial-guess path.
-    iterative_mock._solve_core.reset_mock()
-    res2 = cached_aimer.aim_rays(fields, wl, pupil)
-    assert to_floats(res2) == expected_first_result
-    assert iterative_mock._solve_core.called
-    iterative_mock.aim_rays.assert_not_called()
-
-    iterative_mock.aim_rays.return_value = (9, 9, 9, 8, 8, 8)
-    res3 = cached_aimer.aim_rays(fields, wl, pupil, initial_guess=res1)
-    assert res3 == (9, 9, 9, 8, 8, 8)
-    iterative_mock.aim_rays.assert_called_once_with(
-        fields, wl, pupil, initial_guess=res1
-    )
+        res3 = cached_aimer.aim_rays(*inputs, initial_guess=res1)
+        direct.assert_called_once_with(*inputs, initial_guess=res1)
+        assert solve.call_count == 2
+        for guessed, new in zip(res3, res2, strict=True):
+            assert_allclose(guessed, new, atol=1e-7)
 
 
 def test_explicit_guess_bypasses_hashing_and_preserves_cache(

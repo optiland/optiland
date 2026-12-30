@@ -127,7 +127,7 @@ optiland.analysis.distortion_strategies.model.DistortionResult.x_real: field
 optiland.analysis.distortion_strategies.model.DistortionResult.y_ideal: field
 optiland.analysis.distortion_strategies.model.DistortionResult.y_real: field
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel: class(DistortionModel)
-optiland.analysis.distortion_strategies.model.RotationalDistortionModel.__init__: (self, reference_point=None, distortion_type='f-tan')
+optiland.analysis.distortion_strategies.model.RotationalDistortionModel.__init__: (self, reference_point=None, distortion_type='f-tan', near_axis=1e-10)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.evaluate: (self, optic, Hx, Hy, wavelength)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.fit: (self, optic, wavelength)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.percent: (self, result, *, signed=False)
@@ -267,6 +267,7 @@ optiland.analysis.spot_diagram.core.SpotDiagram.generate_chief_rays_cosines: (se
 optiland.analysis.spot_diagram.core.SpotDiagram.generate_marginal_rays: (self, H_x, H_y, wavelength)
 optiland.analysis.spot_diagram.core.SpotDiagram.generate_marginal_rays_cosines: (self, H_x, H_y, wavelength)
 optiland.analysis.spot_diagram.core.SpotDiagram.geometric_spot_radius: (self)
+optiland.analysis.spot_diagram.core.SpotDiagram.lost_rays: property (self)
 optiland.analysis.spot_diagram.core.SpotDiagram.rms_spot_radius: (self)
 optiland.analysis.spot_diagram.core.SpotDiagram.view: (self, fig_to_plot_on=None, figsize=(12, 4), add_airy_disk=False, *, show=True)
 optiland.analysis.spot_diagram.plotting.calculate_axis_limits: (centered_data, fields, airy_disk_data=None, buffer=1.05)
@@ -277,6 +278,7 @@ optiland.analysis.spot_diagram.plotting.setup_plot_layout: (num_fields, fig_to_p
 optiland.analysis.spot_diagram.reference.CentroidReference: class(SpotReferenceStrategy)
 optiland.analysis.spot_diagram.reference.CentroidReference.get_centers: (self, data, ref_wavelength_index, optic, fields, wavelength, coordinates)
 optiland.analysis.spot_diagram.reference.ChiefRayReference: class(SpotReferenceStrategy)
+optiland.analysis.spot_diagram.reference.ChiefRayReference.__init__: (self)
 optiland.analysis.spot_diagram.reference.ChiefRayReference.get_centers: (self, data, ref_wavelength_index, optic, fields, wavelength, coordinates)
 optiland.analysis.spot_diagram.reference.SpotReferenceStrategy: class(abc.ABC)
 optiland.analysis.spot_diagram.reference.SpotReferenceStrategy.get_centers: (self, data, ref_wavelength_index, optic, fields, wavelength, coordinates)
@@ -855,6 +857,112 @@ optiland.coordinate_system.CoordinateSystem.y: property (self) | setter (self, v
 optiland.coordinate_system.CoordinateSystem.z: property (self) | setter (self, value)
 optiland.coordinate_system.transform: (x, y, z, surface, is_global=True)
 optiland.database.generate_csv_database.generate_database: (output_file)
+optiland.design.AsBuiltReport: class() dataclass(frozen=True, repr=False) [yield_fraction, yield_interval, per_requirement, not_tested, num_trials, precision]
+optiland.design.AsBuiltReport.__repr__: (self)
+optiland.design.AsBuiltReport.__str__: (self)
+optiland.design.AsBuiltReport.not_tested: field
+optiland.design.AsBuiltReport.num_trials: field
+optiland.design.AsBuiltReport.per_requirement: field
+optiland.design.AsBuiltReport.precision: field = 64
+optiland.design.AsBuiltReport.yield_fraction: field
+optiland.design.AsBuiltReport.yield_interval: field
+optiland.design.Candidate: class() dataclass(frozen=True) [rank, optic, report, source]
+optiland.design.Candidate.optic: field
+optiland.design.Candidate.rank: field
+optiland.design.Candidate.report: field
+optiland.design.Candidate.source: field
+optiland.design.Exploration: class(Sequence)
+optiland.design.Exploration.__getitem__: (self, index) | (self, index) | (self, index)
+optiland.design.Exploration.__init__: (self, spec, candidates, cancelled=False)
+optiland.design.Exploration.__len__: (self)
+optiland.design.Exploration.__repr__: (self)
+optiland.design.Exploration.best: property (self)
+optiland.design.Exploration.passed: property (self)
+optiland.design.Exploration.summary: (self)
+optiland.design.ExploreOptions: class() dataclass(frozen=True) [n, n_elements, catalogs, effort, seed, device, maxiter, kicks, workers]
+optiland.design.ExploreOptions.catalogs: field = None
+optiland.design.ExploreOptions.device: field = None
+optiland.design.ExploreOptions.effort: field = 'auto'
+optiland.design.ExploreOptions.kicks: field = 0
+optiland.design.ExploreOptions.maxiter: field = 400
+optiland.design.ExploreOptions.n: field = 8
+optiland.design.ExploreOptions.n_elements: field = None
+optiland.design.ExploreOptions.seed: field = None
+optiland.design.ExploreOptions.workers: field = 1
+optiland.design.ExploreProgress: class() dataclass(frozen=True) [stage, done, total]
+optiland.design.ExploreProgress.done: field
+optiland.design.ExploreProgress.stage: field
+optiland.design.ExploreProgress.total: field
+optiland.design.LensSpec: class() dataclass [efl, fno, hfov, max_ttl, min_bfd, efl_tol, fno_tol, requirements]
+optiland.design.LensSpec.__post_init__: (self)
+optiland.design.LensSpec.all_requirements: (self)
+optiland.design.LensSpec.efl: field
+optiland.design.LensSpec.efl_tol: field = 0.01
+optiland.design.LensSpec.evaluate: (self, optic)
+optiland.design.LensSpec.fno: field
+optiland.design.LensSpec.fno_tol: field = 0.02
+optiland.design.LensSpec.from_dict: classmethod (cls, data)
+optiland.design.LensSpec.hfov: field
+optiland.design.LensSpec.load: classmethod (cls, path)
+optiland.design.LensSpec.max_ttl: field = None
+optiland.design.LensSpec.min_bfd: field = None
+optiland.design.LensSpec.problem: (self, optic)
+optiland.design.LensSpec.require: (self, metric, *, min=None, max=None, **options)
+optiland.design.LensSpec.requirements: field = field(default_factory=list)
+optiland.design.LensSpec.save: (self, path)
+optiland.design.LensSpec.to_dict: (self)
+optiland.design.Metric: class() dataclass(frozen=True) [name, unit, description, measure, options, operands, label]
+optiland.design.Metric.__post_init__: (self)
+optiland.design.Metric.description: field
+optiland.design.Metric.label: field = ''
+optiland.design.Metric.measure: field
+optiland.design.Metric.name: field
+optiland.design.Metric.operands: field = None
+optiland.design.Metric.options: field
+optiland.design.Metric.unit: field
+optiland.design.MetricRegistry: class()
+optiland.design.MetricRegistry.__contains__: (self, name)
+optiland.design.MetricRegistry.__init__: (self)
+optiland.design.MetricRegistry.__iter__: (self)
+optiland.design.MetricRegistry.get: (self, name)
+optiland.design.MetricRegistry.register: (self, metric)
+optiland.design.OperandSpec: class() dataclass(frozen=True) [operand_type, input_data, factor, reference, full_pupil]
+optiland.design.OperandSpec.bounds: (self, low, high)
+optiland.design.OperandSpec.factor: field = 1.0
+optiland.design.OperandSpec.full_pupil: field = False
+optiland.design.OperandSpec.input_data: field
+optiland.design.OperandSpec.metric_value: (self, value)
+optiland.design.OperandSpec.operand_type: field
+optiland.design.OperandSpec.reference: field = None
+optiland.design.Requirement: class() dataclass(frozen=True) [metric, min, max, options]
+optiland.design.Requirement.__post_init__: (self)
+optiland.design.Requirement.max: field = None
+optiland.design.Requirement.metric: field
+optiland.design.Requirement.min: field = None
+optiland.design.Requirement.options: field = field(default_factory=dict)
+optiland.design.RequirementResult: class() dataclass(frozen=True) [requirement, unit, status, value, margin, relative_margin, worst, message]
+optiland.design.RequirementResult.margin: field
+optiland.design.RequirementResult.message: field = ''
+optiland.design.RequirementResult.relative_margin: field
+optiland.design.RequirementResult.requirement: field
+optiland.design.RequirementResult.status: field
+optiland.design.RequirementResult.unit: field
+optiland.design.RequirementResult.value: field
+optiland.design.RequirementResult.worst: field
+optiland.design.Sample: class() dataclass(frozen=True) [value, field, wavelength, detail]
+optiland.design.Sample.detail: field = None
+optiland.design.Sample.field: field = None
+optiland.design.Sample.value: field
+optiland.design.Sample.wavelength: field = None
+optiland.design.SpecReport: class(Sequence)
+optiland.design.SpecReport.__getitem__: (self, index) | (self, index) | (self, index)
+optiland.design.SpecReport.__init__: (self, spec, results, diagnostics, optic)
+optiland.design.SpecReport.__len__: (self)
+optiland.design.SpecReport.__str__: (self)
+optiland.design.SpecReport.passed: property (self)
+optiland.design.SpecReport.summary: (self)
+optiland.design.SpecReport.to_dict: (self)
+optiland.design.SpecReport.worst: property (self)
 optiland.design.StartingPoint: class() dataclass [optic, metrics, flags, n_elements, glasses, rank, specs]
 optiland.design.StartingPoint.draw: (self, *args, **kwargs)
 optiland.design.StartingPoint.flags: field
@@ -873,6 +981,12 @@ optiland.design.StartingPoints.__iter__: (self)
 optiland.design.StartingPoints.__len__: (self)
 optiland.design.StartingPoints.__repr__: (self)
 optiland.design.StartingPoints.summary: (self)
+optiland.design.Status: class(Enum)  []
+optiland.design.Status.ERROR: field = 'error'
+optiland.design.Status.FAIL: field = 'fail'
+optiland.design.Status.PASS: field = 'pass'
+optiland.design.as_built: (spec, tolerancing, num_trials=200, *, seed=None, workers=1)
+optiland.design.explore: (spec, options=None, *, starts=None, callback=None, cancel_token=None)
 optiland.design.starting_points: (fno, hfov, efl, *, n=8, n_elements=None, max_ttl=None, min_bfd=None, catalogs=None, effort='auto', seed=None, device=None)
 optiland.diagnostics.Diagnostic: class() dataclass(frozen=True) [severity, code, message, fix, where, doc_url]
 optiland.diagnostics.DiagnosticReport: class()
@@ -916,6 +1030,7 @@ optiland.distribution.GaussianQuadrature: class(BaseDistribution)
 optiland.distribution.GaussianQuadrature.__init__: (self, half_pupil=False)
 optiland.distribution.GaussianQuadrature.generate_points: (self, num_rings, num_spokes=None)
 optiland.distribution.HexagonalDistribution: class(BaseDistribution)
+optiland.distribution.HexagonalDistribution.__init__: (self)
 optiland.distribution.HexagonalDistribution.generate_points: (self, num_rings=6)
 optiland.distribution.LineXDistribution: class(BaseDistribution)
 optiland.distribution.LineXDistribution.__init__: (self, positive_only=False)
@@ -1250,6 +1365,7 @@ optiland.geometries.biconic.BiconicGeometry.flip: (self)
 optiland.geometries.biconic.BiconicGeometry.from_dict: classmethod (cls, data)
 optiland.geometries.biconic.BiconicGeometry.sag: (self, x=0, y=0)
 optiland.geometries.biconic.BiconicGeometry.scale: (self, scale_factor)
+optiland.geometries.biconic.BiconicGeometry.set_radius: (self, value)
 optiland.geometries.biconic.BiconicGeometry.to_dict: (self)
 optiland.geometries.bspline_sag.BSplineSagGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.bspline_sag.BSplineSagGeometry.__init__: (self, coordinate_system, radius, domain, coefficients, conic=0.0, tol=1e-10, max_iter=100, aperture_radius=None)
@@ -1406,6 +1522,7 @@ optiland.geometries.plane_grating.PlaneGrating.sag: (self, x=0, y=0)
 optiland.geometries.plane_grating.PlaneGrating.scale: (self, scale_factor)
 optiland.geometries.plane_grating.PlaneGrating.surface_normal: (self, rays)
 optiland.geometries.plane_grating.PlaneGrating.to_dict: (self)
+optiland.geometries.plane_grating.PlaneGrating.vertex_grating_component_y: (self)
 optiland.geometries.polynomial.PolynomialGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.polynomial.PolynomialGeometry.__init__: (self, coordinate_system, radius, conic=0.0, tol=1e-10, max_iter=100, coefficients=None)
 optiland.geometries.polynomial.PolynomialGeometry.flip: (self)
@@ -1452,6 +1569,7 @@ optiland.geometries.standard_grating.StandardGratingGeometry.scale: (self, scale
 optiland.geometries.standard_grating.StandardGratingGeometry.set_radius: (self, value)
 optiland.geometries.standard_grating.StandardGratingGeometry.surface_normal: (self, rays)
 optiland.geometries.standard_grating.StandardGratingGeometry.to_dict: (self)
+optiland.geometries.standard_grating.StandardGratingGeometry.vertex_grating_component_y: (self)
 optiland.geometries.toroidal.ToroidalGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.toroidal.ToroidalGeometry.__init__: (self, coordinate_system, radius_x, radius_y, conic=0.0, coeffs_poly_y=None, tol=1e-10, max_iter=100)
 optiland.geometries.toroidal.ToroidalGeometry.flip: (self)
@@ -1516,7 +1634,7 @@ optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.to_di
 optiland.iso10110.DrawingSpec: class()
 optiland.iso10110.DrawingStyle: class() strict_dataclass [axis_label_scale, surface_label_scale, symbol_annotation_scale, dimension_scale, component_dimension_scale, table_header_scale, table_body_scale, lambda_symbol_scale, reference_note_scale, efl_annotation_scale, title_label_scale, title_value_scale, title_notes_scale, title_general_tol_scale, border_margin]
 optiland.iso10110.ElementDrawing: class()
-optiland.iso10110.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair]
+optiland.iso10110.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair, general_tolerances]
 optiland.iso10110.ISO10110Report: class()
 optiland.iso10110.LensElement: class() dataclass [surfaces, surface_indices]
 optiland.iso10110.SurfaceSpec: class() strict_dataclass [sag_tolerance, irregularity, rotationally_symmetric, test_wavelength, form_unit, centration, centration_decentration, imperfections, coating_imperfections, scratches, edge_chips, coating, r_tolerance, ca_diameter, ca_tolerance, laser_damage, wavefront_deformation, assembly_imperfections, roughness, chamfer, chamfer_angle, sharp_edge, pyramid_error, grating_type]
@@ -1544,7 +1662,7 @@ optiland.iso10110.elements.LensElement.surfaces: field
 optiland.iso10110.elements.identify_elements: (optic)
 optiland.iso10110.elements.is_air: (material)
 optiland.iso10110.identify_elements: (optic)
-optiland.iso10110.notation.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair]
+optiland.iso10110.notation.ElementSpec: class() strict_dataclass [birefringence, bubbles, homogeneity_grade, nh_class, striae_grade, striae_density, striae_shadowgraph, part_number, revision, drawn_by, approved_by, notes, diameter, diameter_tolerance, ct_tolerance, matched_pair, general_tolerances]
 optiland.iso10110.notation.ElementSpec.approved_by: field = ''
 optiland.iso10110.notation.ElementSpec.birefringence: field = None
 optiland.iso10110.notation.ElementSpec.bubbles: field = None
@@ -1556,6 +1674,7 @@ optiland.iso10110.notation.ElementSpec.fmt_birefringence: (self)
 optiland.iso10110.notation.ElementSpec.fmt_bubbles: (self)
 optiland.iso10110.notation.ElementSpec.fmt_homogeneity: (self)
 optiland.iso10110.notation.ElementSpec.from_dict: classmethod (cls, d)
+optiland.iso10110.notation.ElementSpec.general_tolerances: field = None
 optiland.iso10110.notation.ElementSpec.homogeneity_grade: field = None
 optiland.iso10110.notation.ElementSpec.matched_pair: field = False
 optiland.iso10110.notation.ElementSpec.nh_class: field = None
@@ -1888,6 +2007,16 @@ optiland.materials.spectral.paired_samples: (wavelengths, values, *, nonnegative
 optiland.materials.spectral.validate_bounds: (bounds)
 optiland.materials.spectral.wavelength_limits: (values)
 optiland.materials.warnings.OptilandMaterialWarning: class(UserWarning)
+optiland.mcp.design_tools.DesignSession: class(LensSession)
+optiland.mcp.design_tools.DesignSession.__init__: (self, root)
+optiland.mcp.design_tools.DesignSession.close_lens: (self, handle)
+optiland.mcp.design_tools.DesignSession.edit_surface: (self, handle, surface, changes)
+optiland.mcp.design_tools.DesignSession.evaluate_spec: (self, handle, spec)
+optiland.mcp.design_tools.DesignSession.explore: (self, spec, n=4, seed=None)
+optiland.mcp.design_tools.DesignSession.list_metrics: (self)
+optiland.mcp.design_tools.DesignSession.optimize: (self, handle, spec, max_evaluations=400)
+optiland.mcp.design_tools.DesignSession.render: (self, handle, kind)
+optiland.mcp.design_tools.DesignSession.save_lens: (self, handle, path, overwrite=False)
 optiland.mcp.server.create_server: (root)
 optiland.mcp.tools.LensSession: class()
 optiland.mcp.tools.LensSession.__init__: (self, root)
@@ -1917,6 +2046,7 @@ optiland.mtf.fft.ScalarFFTMTF: class(BaseMTF)
 optiland.mtf.fft.ScalarFFTMTF.__init__: (self, optic, fields='all', wavelength='primary', num_rays=128, grid_size=None, max_freq='cutoff', strategy='chief_ray', remove_tilt=False, **kwargs)
 optiland.mtf.geometric.GeometricMTF: class(SpotDiagram)
 optiland.mtf.geometric.GeometricMTF.__init__: (self, optic, fields='all', wavelength='primary', num_rays=100, distribution='uniform', num_points=256, max_freq='cutoff', scale=True)
+optiland.mtf.geometric.GeometricMTF.diff_limited_mtf: property (self) | setter (self, value)
 optiland.mtf.geometric.GeometricMTF.view: (self, fig_to_plot_on=None, figsize=(12, 4), add_reference=False)
 optiland.mtf.huygens_fresnel.HuygensMTF: class()
 optiland.mtf.huygens_fresnel.ScalarHuygensMTF: class(BaseMTF)
@@ -1996,6 +2126,7 @@ optiland.optic.optic.Optic.set_radius: (self, value, surface_number)
 optiland.optic.optic.Optic.set_ray_aiming: (self, mode, max_iter=10, tol=1e-06, **kwargs)
 optiland.optic.optic.Optic.set_thickness: (self, value, surface_number)
 optiland.optic.optic.Optic.surface_group: property (self) | setter (self, value)
+optiland.optic.optic.Optic.surfaces: property (self) | setter (self, group)
 optiland.optic.optic.Optic.to_dict: (self)
 optiland.optic.optic.Optic.total_track: property (self)
 optiland.optic.optic.Optic.trace: (self, Hx, Hy, wavelength, num_rays=100, distribution='hexapolar', record=True, *, retain_launch=False)
@@ -2050,6 +2181,21 @@ optiland.optimization.IteratedLocalSearch: class()
 optiland.optimization.LeastSquares: class(OptimizerGeneric)
 optiland.optimization.MaxEvals: class(StoppingBase)
 optiland.optimization.MaxIter: class(StoppingBase)
+optiland.optimization.MultiStartOptions: class() dataclass(frozen=True) [method, maxiter, tol, workers, method_options]
+optiland.optimization.MultiStartOptions.maxiter: field = None
+optiland.optimization.MultiStartOptions.method: field = 'auto'
+optiland.optimization.MultiStartOptions.method_options: field = field(default_factory=dict)
+optiland.optimization.MultiStartOptions.tol: field = 0.001
+optiland.optimization.MultiStartOptions.workers: field = 1
+optiland.optimization.MultiStartResult: class(Sequence)
+optiland.optimization.MultiStartRun: class() dataclass(frozen=True) [index, optic, merit, initial_merit, success, stop_reason, n_evals]
+optiland.optimization.MultiStartRun.index: field
+optiland.optimization.MultiStartRun.initial_merit: field
+optiland.optimization.MultiStartRun.merit: field
+optiland.optimization.MultiStartRun.n_evals: field
+optiland.optimization.MultiStartRun.optic: field
+optiland.optimization.MultiStartRun.stop_reason: field
+optiland.optimization.MultiStartRun.success: field
 optiland.optimization.Observer: class(Protocol)
 optiland.optimization.Operand: class() dataclass [operand_type, target, min_val, max_val, weight, input_data]
 optiland.optimization.OptimizationProblem: class()
@@ -2085,6 +2231,7 @@ optiland.optimization.block.ResidualBlock: class(ABC)
 optiland.optimization.block.base.BlockContext: class()
 optiland.optimization.block.base.BlockContext.__init__: (self, reads)
 optiland.optimization.block.base.BlockContext.read: (self, request, attr, surface=-1)
+optiland.optimization.block.base.BlockContext.read_surfaces: (self, request, attr)
 optiland.optimization.block.base.BundleRequest: class() dataclass(frozen=True, eq=False) [optic, wavelength, Hx, Hy, Px, Py, attrs]
 optiland.optimization.block.base.BundleRequest.Hx: field
 optiland.optimization.block.base.BundleRequest.Hy: field
@@ -2281,6 +2428,15 @@ optiland.optimization.managed.scipy_least_squares.run_scipy_least_squares: (prob
 optiland.optimization.managed.scipy_local.run_scipy_local: (problem, method, monitor, *, maxiter, tol, on_failure)
 optiland.optimization.managed.torch_first_order.run_torch_first_order: (problem, method, monitor, *, maxiter, lr=0.01, gamma=0.99)
 optiland.optimization.minimize: (problem, method='auto', *, maxiter=None, tol=0.001, stop=None, observers=None, cancel_token=None, disp=False, **options)
+optiland.optimization.multi_start: (starts, build_problem, options=None, *, callback=None, cancel_token=None)
+optiland.optimization.multistart.MultiStartResult: class(Sequence)
+optiland.optimization.multistart.MultiStartResult.__init__: (self, outcomes)
+optiland.optimization.multistart.MultiStartResult.apply: (self, problem, rank=1)
+optiland.optimization.multistart.MultiStartResult.best: property (self)
+optiland.optimization.multistart.MultiStartResult.summary: (self)
+optiland.optimization.multistart.MultiStartResult.view: (self, figsize=(7, 4), *, show=True)
+optiland.optimization.multistart.multi_start: (starts, build_problem, options=None, *, callback=None, cancel_token=None)
+optiland.optimization.multistart.perturbed_starts: (optic, build_problem, n, *, spread=0.1, seed=None)
 optiland.optimization.native.dls: (evaluator, x0=None, *, bounds=None, max_nfev=None, ftol=1e-08, xtol=1e-08, gtol=1e-08, jacobian_update='exact', x_scale=1.0, callback=None, stop=None, observers=None, cancel_token=None)
 optiland.optimization.native.least_squares.dls: (evaluator, x0=None, *, bounds=None, max_nfev=None, ftol=1e-08, xtol=1e-08, gtol=1e-08, jacobian_update='exact', x_scale=1.0, callback=None, stop=None, observers=None, cancel_token=None)
 optiland.optimization.observers.CancelCriterion: class(StoppingBase)
@@ -2373,6 +2529,7 @@ optiland.optimization.operand.aberration.AberrationOperand.seidels: staticmethod
 optiland.optimization.operand.image_quality.ImageQualityOperand: class()
 optiland.optimization.operand.image_quality.ImageQualityOperand.boresight_x: staticmethod (optic, wavelength, Hx=0.0, Hy=0.0)
 optiland.optimization.operand.image_quality.ImageQualityOperand.boresight_y: staticmethod (optic, wavelength, Hx=0.0, Hy=0.0)
+optiland.optimization.operand.image_quality.ImageQualityOperand.distortion: staticmethod (optic, Hx, Hy, wavelength)
 optiland.optimization.operand.image_quality.ImageQualityOperand.mtf: staticmethod (optic, Hx, Hy, wavelength, frequency, azimuth='tangential', method='sampled', num_rays=64)
 optiland.optimization.operand.image_quality.ImageQualityOperand.rms_wavefront: staticmethod (optic, Hx, Hy, num_rays, wavelength, distribution='gaussian_quad', remove_tilt=False)
 optiland.optimization.operand.lens.LensOperand: class()
@@ -2493,6 +2650,7 @@ optiland.optimization.optimizer.torch.base.TorchBaseOptimizer: class(BaseOptimiz
 optiland.optimization.optimizer.torch.base.TorchBaseOptimizer.__init__: (self, problem)
 optiland.optimization.optimizer.torch.base.TorchBaseOptimizer.optimize: (self, n_steps=100, lr=0.01, gamma=0.99, disp=True, plot=False, callback=None)
 optiland.optimization.optimizer.torch.sgd.TorchSGDOptimizer: class(_TorchSchedulerOptimizer)
+optiland.optimization.perturbed_starts: (optic, build_problem, n, *, spread=0.1, seed=None)
 optiland.optimization.problem.OptimizationProblem: class()
 optiland.optimization.problem.OptimizationProblem.__init__: (self, batching=True)
 optiland.optimization.problem.OptimizationProblem.add_constraint: (self, operand_type=None, target=None, min_val=None, max_val=None, weight=1, input_data=None, tol=1e-08)
@@ -2679,6 +2837,7 @@ optiland.optimization.variable.element.RigidElement.release_graph: (self)
 optiland.optimization.variable.element.RigidElement.restore: (self, state)
 optiland.optimization.variable.element.RigidElement.rotate: (self, axis, angle)
 optiland.optimization.variable.element.RigidElement.state: (self)
+optiland.optimization.variable.element.euler_matrix: (rx, ry, rz)
 optiland.optimization.variable.forbes_coeff.ForbesQ2dCoeffVariable: class(VariableBehavior)
 optiland.optimization.variable.forbes_coeff.ForbesQ2dCoeffVariable.__init__: (self, optic, surface_number, coeff_tuple, scaler=None, **kwargs)
 optiland.optimization.variable.forbes_coeff.ForbesQ2dCoeffVariable.get_value: (self)
@@ -3248,6 +3407,7 @@ optiland.rays.polarized_rays.PolarizedRays.update_intensity: (self, state)
 optiland.rays.ray_aiming.BaseRayAimer: class(ABC)
 optiland.rays.ray_aiming.IterativeRayAimer: class(BaseRayAimer)
 optiland.rays.ray_aiming.ParaxialRayAimer: class(BaseRayAimer)
+optiland.rays.ray_aiming.RayAimingWarning: class(UserWarning)
 optiland.rays.ray_aiming.RobustRayAimer: class(BaseRayAimer)
 optiland.rays.ray_aiming.base.BaseRayAimer: class(ABC)
 optiland.rays.ray_aiming.base.BaseRayAimer.__init__: (self, optic, **kwargs)
@@ -3308,7 +3468,7 @@ optiland.rays.ray_aiming.pupil_map.to_float: (x)
 optiland.rays.ray_aiming.register_aimer: (name)
 optiland.rays.ray_aiming.registry.create_ray_aimer: (name, optic, **kwargs)
 optiland.rays.ray_aiming.registry.register_aimer: (name)
-optiland.rays.ray_aiming.robust.RobustFieldReport: class() dataclass(frozen=True) [Hx, Hy, wavelength, final_polish, chief_seed_strategy, used_cached_map, edge_probe_fallbacks, calibration_used, fallback_used]
+optiland.rays.ray_aiming.robust.RobustFieldReport: class() dataclass(frozen=True) [Hx, Hy, wavelength, final_polish, chief_seed_strategy, used_cached_map, edge_probe_fallbacks, calibration_used, fallback_used, num_unreachable, num_not_converged, num_refolded, map_order]
 optiland.rays.ray_aiming.robust.RobustFieldReport.Hx: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.Hy: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.calibration_used: field
@@ -3316,19 +3476,27 @@ optiland.rays.ray_aiming.robust.RobustFieldReport.chief_seed_strategy: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.edge_probe_fallbacks: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.fallback_used: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.final_polish: field
+optiland.rays.ray_aiming.robust.RobustFieldReport.map_order: field = 0
+optiland.rays.ray_aiming.robust.RobustFieldReport.num_not_converged: field = 0
+optiland.rays.ray_aiming.robust.RobustFieldReport.num_refolded: field = 0
+optiland.rays.ray_aiming.robust.RobustFieldReport.num_unreachable: field = 0
 optiland.rays.ray_aiming.robust.RobustFieldReport.used_cached_map: field
 optiland.rays.ray_aiming.robust.RobustFieldReport.wavelength: field
 optiland.rays.ray_aiming.robust.RobustRayAimer: class(BaseRayAimer)
 optiland.rays.ray_aiming.robust.RobustRayAimer.__init__: (self, optic, max_iter=20, tol=1e-08, scale_fields=True, **kwargs)
 optiland.rays.ray_aiming.robust.RobustRayAimer.aim_rays: (self, fields, wavelengths, pupil_coords, initial_guess=None)
-optiland.rays.ray_aiming.robust.RobustSolveReport: class() dataclass(frozen=True) [field_reports, num_rays, num_converged, converged, seed_residual, final_residual, final_polish_iterations, fallback_used]
+optiland.rays.ray_aiming.robust.RobustSolveReport: class() dataclass(frozen=True) [field_reports, num_rays, num_converged, converged, seed_residual, final_residual, final_polish_iterations, fallback_used, num_unreachable, num_not_converged, num_refolded, map_order]
 optiland.rays.ray_aiming.robust.RobustSolveReport.converged: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.fallback_used: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.field_reports: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.final_polish_iterations: field
 optiland.rays.ray_aiming.robust.RobustSolveReport.final_residual: field
+optiland.rays.ray_aiming.robust.RobustSolveReport.map_order: field = 0
 optiland.rays.ray_aiming.robust.RobustSolveReport.num_converged: field
+optiland.rays.ray_aiming.robust.RobustSolveReport.num_not_converged: field = 0
 optiland.rays.ray_aiming.robust.RobustSolveReport.num_rays: field
+optiland.rays.ray_aiming.robust.RobustSolveReport.num_refolded: field = 0
+optiland.rays.ray_aiming.robust.RobustSolveReport.num_unreachable: field = 0
 optiland.rays.ray_aiming.robust.RobustSolveReport.seed_residual: field
 optiland.rays.ray_generator.RayGenerator: class()
 optiland.rays.ray_generator.RayGenerator.__init__: (self, optic)
@@ -3575,6 +3743,7 @@ optiland.solves.factory.SolveFactory.create_solve: staticmethod (optic, solve_ty
 optiland.solves.quick_focus.QuickFocusSolve: class(BaseSolve)
 optiland.solves.quick_focus.QuickFocusSolve.__init__: (self, optic, *args)
 optiland.solves.quick_focus.QuickFocusSolve.apply: (self)
+optiland.solves.quick_focus.QuickFocusSolve.from_dict: classmethod (cls, optic, data)
 optiland.solves.quick_focus.QuickFocusSolve.optimal_focus_distance: (self, Hx=0, Hy=0, wavelength=0.55, num_rays=5, distribution='hexapolar')
 optiland.solves.solve_manager.SolveManager: class()
 optiland.solves.solve_manager.SolveManager.__init__: (self, optic)
@@ -3631,7 +3800,7 @@ optiland.surfaces.factories.geometry_configs.BiconicConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.BiconicConfig.radius_x: field = be.inf
 optiland.surfaces.factories.geometry_configs.BiconicConfig.radius_y: field = be.inf
 optiland.surfaces.factories.geometry_configs.BiconicConfig.surface_type: field = 'biconic'
-optiland.surfaces.factories.geometry_configs.BiconicConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.BiconicConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter, norm_x, norm_y]
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.conic: field = 0.0
@@ -3641,7 +3810,7 @@ optiland.surfaces.factories.geometry_configs.ChebyshevConfig.norm_x: field = Non
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.norm_y: field = None
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.ChebyshevConfig.surface_type: field = 'chebyshev'
-optiland.surfaces.factories.geometry_configs.ChebyshevConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.ChebyshevConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.coefficients: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.conic: field = 0.0
@@ -3649,7 +3818,7 @@ optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.descriptor: field
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.surface_type: field = 'even_asphere'
-optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.EvenAsphereConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, freeform_coeffs, norm_radius, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.conic: field = 0.0
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.descriptor: field = _FORBES_Q2D
@@ -3658,7 +3827,7 @@ optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.max_iter: field = 1
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.norm_radius: field = None
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.surface_type: field = 'forbes_q2d'
-optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.ForbesQ2dConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, radial_terms, norm_radius, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.conic: field = 0.0
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.descriptor: field = _FORBES_QBFS
@@ -3667,7 +3836,7 @@ optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.norm_radius: field
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.radial_terms: field = field(default_factory=dict)
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.surface_type: field = 'forbes_qbfs'
-optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.ForbesQbfsConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.GeometryConfig: class()
 optiland.surfaces.factories.geometry_configs.GratingConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, grating_order, grating_period, groove_orientation_angle]
 optiland.surfaces.factories.geometry_configs.GratingConfig.conic: field = 0.0
@@ -3699,7 +3868,7 @@ optiland.surfaces.factories.geometry_configs.NurbsConfig.nurbs_x_center: field =
 optiland.surfaces.factories.geometry_configs.NurbsConfig.nurbs_y_center: field = 0.0
 optiland.surfaces.factories.geometry_configs.NurbsConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.NurbsConfig.surface_type: field = 'nurbs'
-optiland.surfaces.factories.geometry_configs.NurbsConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.NurbsConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.NurbsConfig.u_degree: field = 3
 optiland.surfaces.factories.geometry_configs.NurbsConfig.u_knots: field = None
 optiland.surfaces.factories.geometry_configs.NurbsConfig.v_degree: field = 3
@@ -3712,7 +3881,7 @@ optiland.surfaces.factories.geometry_configs.OddAsphereConfig.descriptor: field 
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.OddAsphereConfig.surface_type: field = 'odd_asphere'
-optiland.surfaces.factories.geometry_configs.OddAsphereConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.OddAsphereConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ParaxialConfig: class(GeometryConfig) dataclass [surface_type]
 optiland.surfaces.factories.geometry_configs.ParaxialConfig.descriptor: field = _PARAXIAL
 optiland.surfaces.factories.geometry_configs.ParaxialConfig.surface_type: field = 'paraxial'
@@ -3726,7 +3895,7 @@ optiland.surfaces.factories.geometry_configs.PolynomialConfig.descriptor: field 
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.PolynomialConfig.surface_type: field = 'polynomial'
-optiland.surfaces.factories.geometry_configs.PolynomialConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.PolynomialConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.StandardConfig: class(GeometryConfig) dataclass [surface_type, radius, conic]
 optiland.surfaces.factories.geometry_configs.StandardConfig.conic: field = 0.0
 optiland.surfaces.factories.geometry_configs.StandardConfig.descriptor: field = _STANDARD
@@ -3739,7 +3908,7 @@ optiland.surfaces.factories.geometry_configs.ToroidalConfig.max_iter: field = 10
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.radius_x: field = be.inf
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.radius_y: field = be.inf
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.surface_type: field = 'toroidal'
-optiland.surfaces.factories.geometry_configs.ToroidalConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.ToroidalConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.toroidal_coeffs_poly_y: field = field(default_factory=list)
 optiland.surfaces.factories.geometry_configs.ZernikeConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter, norm_radius, zernike_type]
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.coefficients: field = field(default_factory=list)
@@ -3749,7 +3918,7 @@ optiland.surfaces.factories.geometry_configs.ZernikeConfig.max_iter: field = 100
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.norm_radius: field = None
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.surface_type: field = 'zernike'
-optiland.surfaces.factories.geometry_configs.ZernikeConfig.tol: field = 1e-06
+optiland.surfaces.factories.geometry_configs.ZernikeConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ZernikeConfig.zernike_type: field = 'fringe'
 optiland.surfaces.factories.geometry_configs.descriptor_for_geometry: (geometry)
 optiland.surfaces.factories.geometry_configs.descriptor_for_type: (surface_type)
@@ -4076,6 +4245,8 @@ optiland.thin_film.tolerancing.sensitivity_analysis.ThinFilmSensitivityAnalysis.
 optiland.thin_film.tolerancing.sensitivity_analysis.ThinFilmSensitivityAnalysis.get_results: (self)
 optiland.thin_film.tolerancing.sensitivity_analysis.ThinFilmSensitivityAnalysis.run: (self)
 optiland.thin_film.tolerancing.sensitivity_analysis.ThinFilmSensitivityAnalysis.view: (self, figsize=(2.5, 3.3), sharex='col', sharey='row')
+optiland.tolerancing.AsBuiltEstimate: class() dataclass(frozen=True) [nominal, expected, median, p90, contributions]
+optiland.tolerancing.AsBuiltMeritBlock: class(ResidualBlock)
 optiland.tolerancing.ConfigurationGroupTolerance: class(ToleranceType)
 optiland.tolerancing.Distribution: class(ABC)
 optiland.tolerancing.DistributionSampler: class(BaseSampler)
@@ -4085,6 +4256,7 @@ optiland.tolerancing.MultiConfigTolerancing: class(Tolerancing)
 optiland.tolerancing.Parabolic: class(Distribution)
 optiland.tolerancing.Perturbation: class(BasePerturbation)
 optiland.tolerancing.RangeSampler: class(BaseSampler)
+optiland.tolerancing.RayPath: class()
 optiland.tolerancing.ScalarSampler: class(BaseSampler)
 optiland.tolerancing.SensitivityAnalysis: class()
 optiland.tolerancing.Tolerance: class(BasePerturbation)
@@ -4092,9 +4264,24 @@ optiland.tolerancing.ToleranceType: class(ABC)
 optiland.tolerancing.Tolerancing: class()
 optiland.tolerancing.TruncatedNormal: class(Distribution)
 optiland.tolerancing.Uniform: class(Distribution)
+optiland.tolerancing.UnsupportedDeviationError: class(ConfigurationError)
+optiland.tolerancing.as_built_merit.AsBuiltEstimate: class() dataclass(frozen=True) [nominal, expected, median, p90, contributions]
+optiland.tolerancing.as_built_merit.AsBuiltEstimate.contributions: field
+optiland.tolerancing.as_built_merit.AsBuiltEstimate.expected: field
+optiland.tolerancing.as_built_merit.AsBuiltEstimate.median: field
+optiland.tolerancing.as_built_merit.AsBuiltEstimate.nominal: field
+optiland.tolerancing.as_built_merit.AsBuiltEstimate.p90: field
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock: class(ResidualBlock)
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock.__init__: (self, tolerancing, *, rings=4, arms=8, fields='mirrored', tolerance_weight=1.0)
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock.describe: (self)
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock.estimate: (self, num_samples=2000, seed=0)
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock.residuals: (self, context)
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock.size: (self)
+optiland.tolerancing.as_built_merit.AsBuiltMeritBlock.trace_requests: (self)
 optiland.tolerancing.base.BasePerturbation: class(ABC)
 optiland.tolerancing.base.BasePerturbation.apply: (self)
 optiland.tolerancing.base.BasePerturbation.label: property (self)
+optiland.tolerancing.base.BasePerturbation.rebind: (self)
 optiland.tolerancing.base.BasePerturbation.reset: (self)
 optiland.tolerancing.base.Phase: class(IntEnum)  []
 optiland.tolerancing.base.Phase.FORM: field = 2
@@ -4124,8 +4311,10 @@ optiland.tolerancing.core.Tolerancing.add_tolerances_from_drawing: (self, drawin
 optiland.tolerancing.core.Tolerancing.apply_compensators: (self)
 optiland.tolerancing.core.Tolerancing.evaluate: (self)
 optiland.tolerancing.core.Tolerancing.ordered_perturbations: (self)
+optiland.tolerancing.core.Tolerancing.rebind: (self)
 optiland.tolerancing.core.Tolerancing.reset: (self)
 optiland.tolerancing.distributions.Distribution: class(ABC)
+optiland.tolerancing.distributions.Distribution.moments: (self, minus, plus)
 optiland.tolerancing.distributions.Distribution.sample: (self, rng, minus, plus)
 optiland.tolerancing.distributions.EndPoint: class(Distribution)
 optiland.tolerancing.distributions.EndPoint.sample: (self, rng, minus, plus)
@@ -4160,6 +4349,7 @@ optiland.tolerancing.multiconfig.ConfigurationGroupTolerance.__init__: (self, me
 optiland.tolerancing.multiconfig.ConfigurationGroupTolerance.apply: (self, delta)
 optiland.tolerancing.multiconfig.ConfigurationGroupTolerance.label: property (self)
 optiland.tolerancing.multiconfig.ConfigurationGroupTolerance.pickup_targets: (self)
+optiland.tolerancing.multiconfig.ConfigurationGroupTolerance.rebind: (self)
 optiland.tolerancing.multiconfig.ConfigurationGroupTolerance.reset: (self)
 optiland.tolerancing.multiconfig.MultiConfigTolerancing: class(Tolerancing)
 optiland.tolerancing.multiconfig.MultiConfigTolerancing.__init__: (self, multiconfig, method='generic', tol=1e-05)
@@ -4178,6 +4368,7 @@ optiland.tolerancing.perturbation.Perturbation: class(BasePerturbation)
 optiland.tolerancing.perturbation.Perturbation.__init__: (self, optic, variable_type, sampler, **kwargs)
 optiland.tolerancing.perturbation.Perturbation.apply: (self)
 optiland.tolerancing.perturbation.Perturbation.label: property (self)
+optiland.tolerancing.perturbation.Perturbation.rebind: (self)
 optiland.tolerancing.perturbation.Perturbation.reset: (self)
 optiland.tolerancing.perturbation.RangeSampler: class(BaseSampler)
 optiland.tolerancing.perturbation.RangeSampler.__init__: (self, start, end, steps)
@@ -4185,7 +4376,24 @@ optiland.tolerancing.perturbation.RangeSampler.sample: (self)
 optiland.tolerancing.perturbation.ScalarSampler: class(BaseSampler)
 optiland.tolerancing.perturbation.ScalarSampler.__init__: (self, value)
 optiland.tolerancing.perturbation.ScalarSampler.sample: (self)
+optiland.tolerancing.perturbation.take_as_nominal: (variable)
 optiland.tolerancing.presets.add_default_tolerances: (tolerancing, table, surfaces=None)
+optiland.tolerancing.ray_path.RayPath: class()
+optiland.tolerancing.ray_path.RayPath.__init__: (self, optic, positions, directions, index, check_geometry=False)
+optiland.tolerancing.ray_path.RayPath.add_sag: (self, surface, sag)
+optiland.tolerancing.ray_path.RayPath.axis: (self, surface, name, tilt_order=False)
+optiland.tolerancing.ray_path.RayPath.change_conic: (self, surface)
+optiland.tolerancing.ray_path.RayPath.change_curvature: (self, surface)
+optiland.tolerancing.ray_path.RayPath.change_index: (self, surface, rate)
+optiland.tolerancing.ray_path.RayPath.image_shifts: (self)
+optiland.tolerancing.ray_path.RayPath.last_surface: property (self)
+optiland.tolerancing.ray_path.RayPath.local_xy: (self, surface)
+optiland.tolerancing.ray_path.RayPath.rotate: (self, first, last, axis, pivot)
+optiland.tolerancing.ray_path.RayPath.translate: (self, first, last, direction)
+optiland.tolerancing.ray_path.RayPath.vertex: (self, surface)
+optiland.tolerancing.ray_path.UnsupportedDeviationError: class(ConfigurationError)
+optiland.tolerancing.ray_path.base_conic: (geometry)
+optiland.tolerancing.ray_path.conic_sag_slopes: (c, k, r2)
 optiland.tolerancing.registry.ToleranceRegistry: class()
 optiland.tolerancing.registry.ToleranceRegistry.__init__: (self)
 optiland.tolerancing.registry.ToleranceRegistry.get: (self, name)
@@ -4195,7 +4403,9 @@ optiland.tolerancing.registry.ToleranceType: class(ABC)
 optiland.tolerancing.registry.ToleranceType.__init__: (self, optic, **kwargs)
 optiland.tolerancing.registry.ToleranceType.apply: (self, delta)
 optiland.tolerancing.registry.ToleranceType.label: property (self)
+optiland.tolerancing.registry.ToleranceType.path_change: (self, path)
 optiland.tolerancing.registry.ToleranceType.pickup_targets: (self)
+optiland.tolerancing.registry.ToleranceType.rebind: (self)
 optiland.tolerancing.registry.ToleranceType.reset: (self)
 optiland.tolerancing.sensitivity_analysis.SensitivityAnalysis: class()
 optiland.tolerancing.sensitivity_analysis.SensitivityAnalysis.__init__: (self, tolerancing, sampler=None)
@@ -4211,6 +4421,7 @@ optiland.tolerancing.tolerance.Tolerance.apply_value: (self, delta)
 optiland.tolerancing.tolerance.Tolerance.label: property (self)
 optiland.tolerancing.tolerance.Tolerance.limits: property (self)
 optiland.tolerancing.tolerance.Tolerance.phase: property (self)
+optiland.tolerancing.tolerance.Tolerance.rebind: (self)
 optiland.tolerancing.tolerance.Tolerance.reset: (self)
 optiland.tolerancing.tolerances_from_drawing: (tolerancing, drawing, *, distribution='normal', centering='per_axis', adjust_thickness=True, strict=False)
 optiland.tolerancing.types.AbbeTolerance: class(MaterialTolerance)
@@ -4238,16 +4449,20 @@ optiland.tolerancing.types.element.ElementTolerance: class(ToleranceType)
 optiland.tolerancing.types.element.ElementTolerance.__init__: (self, optic, first, last, axis='z', pivot='center')
 optiland.tolerancing.types.element.ElementTolerance.apply: (self, delta)
 optiland.tolerancing.types.element.ElementTolerance.label: property (self)
+optiland.tolerancing.types.element.ElementTolerance.path_change: (self, path)
 optiland.tolerancing.types.element.ElementTolerance.reset: (self)
 optiland.tolerancing.types.irregularity.IrregularityTolerance: class(ToleranceType)
 optiland.tolerancing.types.irregularity.IrregularityTolerance.__init__: (self, optic, surface_number, test_wavelength=0.6328, semi_aperture=None, kind='B', angle=0.0)
 optiland.tolerancing.types.irregularity.IrregularityTolerance.apply: (self, delta)
 optiland.tolerancing.types.irregularity.IrregularityTolerance.coefficients: (self, fringes)
 optiland.tolerancing.types.irregularity.IrregularityTolerance.label: property (self)
+optiland.tolerancing.types.irregularity.IrregularityTolerance.path_change: (self, path)
 optiland.tolerancing.types.irregularity.IrregularityTolerance.reset: (self)
 optiland.tolerancing.types.material.AbbeTolerance: class(MaterialTolerance)
 optiland.tolerancing.types.material.AbbeTolerance.__init__: (self, optic, surface_number)
+optiland.tolerancing.types.material.AbbeTolerance.path_change: (self, path)
 optiland.tolerancing.types.material.IndexTolerance: class(MaterialTolerance)
+optiland.tolerancing.types.material.IndexTolerance.path_change: (self, path)
 optiland.tolerancing.types.material.MaterialTolerance: class(ToleranceType)
 optiland.tolerancing.types.material.MaterialTolerance.__init__: (self, optic, surface_number)
 optiland.tolerancing.types.material.MaterialTolerance.apply: (self, delta)
@@ -4255,23 +4470,29 @@ optiland.tolerancing.types.material.MaterialTolerance.label: property (self)
 optiland.tolerancing.types.material.MaterialTolerance.pickup_targets: (self)
 optiland.tolerancing.types.material.MaterialTolerance.reset: (self)
 optiland.tolerancing.types.surface.ConicTolerance: class(VariableTolerance)
+optiland.tolerancing.types.surface.ConicTolerance.path_change: (self, path)
 optiland.tolerancing.types.surface.FringesTolerance: class(ToleranceType)
 optiland.tolerancing.types.surface.FringesTolerance.__init__: (self, optic, surface_number, test_wavelength=0.6328, semi_aperture=None)
 optiland.tolerancing.types.surface.FringesTolerance.apply: (self, delta)
 optiland.tolerancing.types.surface.FringesTolerance.label: property (self)
+optiland.tolerancing.types.surface.FringesTolerance.path_change: (self, path)
 optiland.tolerancing.types.surface.FringesTolerance.pickup_targets: (self)
 optiland.tolerancing.types.surface.FringesTolerance.radius_for: (self, fringes)
 optiland.tolerancing.types.surface.FringesTolerance.reset: (self)
 optiland.tolerancing.types.surface.RadiusTolerance: class(VariableTolerance)
 optiland.tolerancing.types.surface.RadiusTolerance.__init__: (self, optic, surface_number)
+optiland.tolerancing.types.surface.RadiusTolerance.path_change: (self, path)
 optiland.tolerancing.types.surface.SurfaceDecenterTolerance: class(VariableTolerance)
 optiland.tolerancing.types.surface.SurfaceDecenterTolerance.__init__: (self, optic, surface_number, axis)
+optiland.tolerancing.types.surface.SurfaceDecenterTolerance.path_change: (self, path)
 optiland.tolerancing.types.surface.SurfaceTiltTolerance: class(VariableTolerance)
 optiland.tolerancing.types.surface.SurfaceTiltTolerance.__init__: (self, optic, surface_number, axis)
+optiland.tolerancing.types.surface.SurfaceTiltTolerance.path_change: (self, path)
 optiland.tolerancing.types.surface.ThicknessTolerance: class(ToleranceType)
 optiland.tolerancing.types.surface.ThicknessTolerance.__init__: (self, optic, surface_number, adjust=None)
 optiland.tolerancing.types.surface.ThicknessTolerance.apply: (self, delta)
 optiland.tolerancing.types.surface.ThicknessTolerance.label: property (self)
+optiland.tolerancing.types.surface.ThicknessTolerance.path_change: (self, path)
 optiland.tolerancing.types.surface.ThicknessTolerance.pickup_targets: (self)
 optiland.tolerancing.types.surface.ThicknessTolerance.reset: (self)
 optiland.tolerancing.types.surface.VariableTolerance: class(ToleranceType)

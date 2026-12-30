@@ -64,7 +64,9 @@ class SeparatorWindow(MainWindow):
 
 
 @pytest.fixture(params=["light", "dark"])
-def separator_window(qapp, request):
+def separator_window(qapp, request, monkeypatch):
+    # The viewer panel below is a stand-in without a canvas to stack in.
+    monkeypatch.setattr("optiland_gui.configurations_dock.StackView", MagicMock())
     window = SeparatorWindow()
     window.setStyleSheet(render_mode_qss(request.param))
     window._setup_layout()

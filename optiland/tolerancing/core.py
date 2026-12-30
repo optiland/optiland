@@ -10,6 +10,7 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+from copy import copy
 from typing import TYPE_CHECKING, Any
 
 from optiland.optimization.operand import Operand
@@ -18,7 +19,11 @@ from optiland.tolerancing.compensator import (
     CompensatorOptimizer,
     QuickFocusCompensator,
 )
-from optiland.tolerancing.perturbation import BaseSampler, Perturbation
+from optiland.tolerancing.perturbation import (
+    BaseSampler,
+    Perturbation,
+    take_as_nominal,
+)
 from optiland.tolerancing.presets import add_default_tolerances
 from optiland.tolerancing.registry import tolerance_registry
 from optiland.tolerancing.tolerance import Tolerance
@@ -325,3 +330,51 @@ class Tolerancing:
 
         for compensator in self.compensator.variables:
             compensator.reset()
+
+    def rebind(self) -> None:
+        """Take the present state of the optic as the new nominal state.
+
+        Tolerances, perturbations and compensators store the nominal design
+        when they are added, and every analysis restores it. So after the
+        design changes (after an optimization, for example), call ``rebind``
+        before the next analysis; without it, the analysis silently puts the
+        old design back.
+
+        The targets of the operands are kept, also those that
+        ``add_operand`` captured from the old design.
+
+        Call it with nothing applied. The analyses leave the design that way.
+        After perturbations or compensators that you applied yourself, call
+        ``reset`` before the design changes: only the deviations of tolerances
+        can be recognized here.
+
+        Raises:
+            RuntimeError: If the deviation of a tolerance is applied.
+            ValueError: If a tolerance is not possible on the new design, such
+                as a radius tolerance on a surface that became flat. Then
+                nothing is changed.
+        """
+        applied = [
+            p.label
+            for p in self.perturbations
+            if isinstance(p, Tolerance) and p.value != 0.0
+        ]
+        if applied:
+            raise RuntimeError(
+                f"Deviations are applied ({', '.join(applied)}) and would become "
+                "nominal. Call reset() before the design changes."
+            )
+        tolerances = [p for p in self.perturbations if isinstance(p, Tolerance)]
+        previous = [copy(t.type) for t in tolerances]
+        try:
+            for tolerance in tolerances:
+                tolerance.rebind()
+        except Exception:
+            for tolerance, kind in zip(tolerances, previous, strict=True):
+                tolerance.type = kind
+            raise
+        for perturbation in self.perturbations:
+            if not isinstance(perturbation, Tolerance):
+                perturbation.rebind()
+        for variable in self.compensator.variables:
+            take_as_nominal(variable)

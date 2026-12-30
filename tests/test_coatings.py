@@ -179,7 +179,7 @@ class TestFresnelCoating:
         rays_after.update_intensity(state)
 
         R = ((1.5 - 1.0) / (1.5 + 1.0)) ** 2
-        assert be.allclose(rays_after.i * 1.5, (1 - R) * i_before)
+        assert be.allclose(rays_after.i, (1 - R) * i_before)
 
     @staticmethod
     def _field_after(coating, k, reflect):
@@ -200,8 +200,8 @@ class TestFresnelCoating:
 
     @pytest.mark.parametrize("reflect", [True, False])
     def test_field_matches_closed_form(self, set_test_backend, reflect):
-        """The 3D field after the surface is the closed-form Fresnel field, with
-        p along s x k for every wave, for any incident polarization."""
+        """The 3D polarization vector follows the power-normalized Fresnel
+        coefficients, with p along s x k for each wave."""
         n1, n2 = 1.0, 1.5
         coating = coatings.FresnelCoating(
             materials.IdealMaterial(n=n1), materials.IdealMaterial(n=n2)
@@ -217,8 +217,9 @@ class TestFresnelCoating:
                 ts = (n1 * c1 - n2 * c2) / (n1 * c1 + n2 * c2)
                 tp = (n2 * c1 - n1 * c2) / (n2 * c1 + n1 * c2)
             else:
-                ts = 2 * n1 * c1 / (n1 * c1 + n2 * c2)
-                tp = 2 * n1 * c1 / (n2 * c1 + n1 * c2)
+                scale = np.sqrt(n2 * c2 / (n1 * c1))
+                ts = 2 * n1 * c1 / (n1 * c1 + n2 * c2) * scale
+                tp = 2 * n1 * c1 / (n2 * c1 + n1 * c2) * scale
             s = np.array([-np.sin(b), np.cos(b), 0.0])
             p_in = np.cross(s, k_in)
 
@@ -454,8 +455,8 @@ class TestThinFilmCoatings:
     @pytest.mark.parametrize("reflect", [True, False])
     @pytest.mark.parametrize("n_layer", [1.8, 1.8 + 0.05j])
     def test_field_matches_closed_form(self, set_test_backend, reflect, n_layer):
-        """The 3D field after the coating is the Airy field, with p along s x k
-        for every wave, for any incident polarization."""
+        """The polarization vector follows power-normalized Airy coefficients,
+        with p along s x k for every wave."""
         n0, n2, d, wl = 1.0, 1.5, 0.37, 0.6
         coating = coatings.ThinFilmCoating(
             materials.IdealMaterial(n=n0),
@@ -471,7 +472,12 @@ class TestThinFilmCoatings:
                 self._airy(n0, n_layer, d, n2, wl, th, pol, tangential=False)
                 for pol in "sp"
             )
-            ts, tp = (r_s, r_p) if reflect else (t_s, t_p)
+            if reflect:
+                ts, tp = r_s, r_p
+            else:
+                c2 = np.sqrt(1 - (n0 * np.sin(th) / n2) ** 2)
+                scale = np.sqrt(n2 * c2 / (n0 * np.cos(th)))
+                ts, tp = t_s * scale, t_p * scale
             s = np.array([-np.sin(b), np.cos(b), 0.0])
             p_in = np.cross(s, k_in)
 
@@ -497,8 +503,8 @@ class TestThinFilmCoatings:
                 np.testing.assert_allclose(jones @ E, expected, atol=1e-12)
 
     def test_transmit_p_with_absorbing_substrate(self, set_test_backend):
-        """Into an absorbing substrate, the p transmission is the Airy
-        full-field coefficient, with the complex cosine of the substrate."""
+        """Into an absorbing substrate, p transmission follows the Airy
+        full-field coefficient with the p-specific normal flux factor."""
         n0, n_layer, n2, d, wl = 1.0, 1.8, 1.5 + 0.02j, 0.37, 0.6
         stack = coatings.ThinFilmStack(
             materials.IdealMaterial(n=n0),
@@ -512,10 +518,12 @@ class TestThinFilmCoatings:
         jones = coatings.JonesThinFilm(stack).calculate_matrix(
             ray, reflect=False, aoi=be.array(thetas)
         )
-        expected = [
-            self._airy(n0, n_layer, d, n2, wl, th, "p", tangential=False)[1]
-            for th in thetas
-        ]
+        expected = []
+        for th in thetas:
+            c2 = np.sqrt(1 - (n0 * np.sin(th) / n2) ** 2)
+            flux = (n2 * c2.conjugate()).real / (n0 * np.cos(th))
+            t_p = self._airy(n0, n_layer, d, n2, wl, th, "p", tangential=False)[1]
+            expected.append(t_p * np.sqrt(flux))
         assert_allclose(jones[:, 1, 1], np.array(expected))
 
     @staticmethod

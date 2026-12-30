@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -28,6 +29,7 @@ from optiland.rays.ray_aiming.parameterization import (
     LaunchParameterization,
     _degenerate_projection_tolerance,
 )
+from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
 from optiland.utils import machine_eps, solve_2x2
 
 from .nr_implicit_test_utils import backend_state
@@ -497,50 +499,25 @@ def _pupil_batch():
     return (be.array([0.0, 0.0, 0.2]), be.array([0.0, 0.3, -0.2]))
 
 
-def _fail(result, n):
-    """Return a copy of a _solve_core result with every ray non-converged."""
-    x_, y_, z_, L_, M_, N_, conv, nan_flag, report = result
-    return (x_, y_, z_, L_, M_, N_, conv & (be.zeros(n) > 0.0), nan_flag, report)
-
-
 @contextlib.contextmanager
 def _scan_only():
-    """Disable chief marching and fail every solve until the scan starts.
+    """Let no other way than the wide scan find a chief ray."""
+    from optiland.rays.ray_aiming import _calibration
 
-    The first solve (the stop-radius pupil-center computation) is kept
-    intact so r_stop is the genuine real-reference value. The scan is
-    detected by entering ``_scan_chief`` itself rather than by batch size:
-    the scan drops candidates that do not trace before its polish, so that
-    batch can be small.
-    """
-    from optiland.rays.ray_aiming.robust import RobustRayAimer
+    state = {"scan_seen": False}
+    scan = _calibration.scan_chief
 
-    state = {"scan_seen": False, "calls": 0}
-    march_orig = RobustRayAimer._march_chief
-    scan_orig = RobustRayAimer._scan_chief
-    solve_orig = IterativeRayAimer._solve_core
-
-    def scan(self, *args, **kwargs):
+    def counted_scan(*args):
         state["scan_seen"] = True
-        return scan_orig(self, *args, **kwargs)
+        return scan(*args)
 
-    def solve(self, x, *args, **kwargs):
-        result = solve_orig(self, x, *args, **kwargs)
-        if not state["scan_seen"]:
-            state["calls"] += 1
-            if state["calls"] > 1:
-                return _fail(result, len(be.as_array_1d(x)))
-        return result
-
-    RobustRayAimer._march_chief = lambda self, *a, **k: None
-    RobustRayAimer._scan_chief = scan
-    IterativeRayAimer._solve_core = solve
-    try:
+    calibration = _calibration.BatchCalibration
+    with (
+        patch.object(calibration, "_attempt", lambda self, *args: False),
+        patch.object(calibration, "_march", lambda self, longest: None),
+        patch.object(_calibration, "scan_chief", counted_scan),
+    ):
         yield state
-    finally:
-        RobustRayAimer._march_chief = march_orig
-        RobustRayAimer._scan_chief = scan_orig
-        IterativeRayAimer._solve_core = solve_orig
 
 
 class TestRobustReports:
@@ -579,36 +556,21 @@ class TestRobustReports:
         assert not field.fallback_used
 
     def test_marching_report(self, set_test_backend):
-        """Force the direct chief solve to fail once so the field-marching
-        fallback runs and is reported."""
-        from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+        """Without the solve from the paraxial seed, the chief ray is followed from
+        the axis, and this is reported."""
+        from optiland.rays.ray_aiming._calibration import BatchCalibration
         from optiland.rays.ray_aiming.robust import RobustRayAimer
 
-        optic = stop_mid_straight()
-        aimer = RobustRayAimer(optic)
+        aimer = RobustRayAimer(stop_mid_straight())
+        attempt = BatchCalibration._attempt
 
-        original = IterativeRayAimer._solve_core
-        state = {"target0_singles": 0}
+        def no_direct_chief(self, rows, seed, strategy):
+            if strategy == "direct_paraxial":
+                return False
+            return attempt(self, rows, seed, strategy)
 
-        def failing_direct_chief(self, x, y, z, L, M, N, *args, **kwargs):
-            result = original(self, x, y, z, L, M, N, *args, **kwargs)
-            n = len(be.as_array_1d(x))
-            tx, ty = args[3], args[4]
-            target = float(be.to_numpy(be.abs(tx) + be.abs(ty)).reshape(-1)[0])
-            if n == 1 and target == 0.0:
-                state["target0_singles"] += 1
-                # Call 1 is the stop-radius pupil-center solve; call 2 is
-                # the direct chief attempt -- fail exactly that one so the
-                # marching fallback must run.
-                if state["target0_singles"] == 2:
-                    return _fail(result, n)
-            return result
-
-        IterativeRayAimer._solve_core = failing_direct_chief
-        try:
+        with patch.object(BatchCalibration, "_attempt", no_direct_chief):
             aimer.aim_rays((0.0, 0.4), 0.55, _pupil_batch())
-        finally:
-            IterativeRayAimer._solve_core = original
 
         report = aimer.last_report
         field = report.field_reports[0]
@@ -618,54 +580,30 @@ class TestRobustReports:
         assert report.converged
 
     def test_edge_probe_fallbacks_are_counted(self, set_test_backend):
-        """Probes that fail to converge fall back to the chief launch and
-        the count is reported."""
-        from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+        """The slope at the chief ray replaces edge rays that are not solved, and
+        their number is reported."""
+        from optiland.rays.ray_aiming._stop_solver import StopSolver
         from optiland.rays.ray_aiming.robust import RobustRayAimer
 
-        optic = stop_mid_straight()
-        aimer = RobustRayAimer(optic)
+        aimer = RobustRayAimer(stop_mid_straight())
+        newton = StopSolver.newton
 
-        original = IterativeRayAimer._solve_core
+        def failing_edges(self, launch, wavelength, target, enough):
+            end = newton(self, launch, wavelength, target, enough)
+            # The four edge rays are the only batch of four here.
+            if launch.shape[1] == 4:
+                end = end._replace(miss=np.full(4, np.nan))
+            return end
 
-        def failing_probes(
-            self, x, y, z, L, M, N, wavelengths, stop_idx, is_inf, tx, ty,
-            **kwargs,
-        ):
-            result = original(
-                self, x, y, z, L, M, N, wavelengths, stop_idx, is_inf, tx, ty,
-                **kwargs,
-            )
-            # The four edge probes are solved as one batch with nonzero
-            # targets; the final polish (two rays here) is left alone.
-            n = len(be.as_array_1d(x))
-            target = float(be.to_numpy(be.abs(tx) + be.abs(ty)).max())
-            if n == 4 and target > 0.0:
-                x_, y_, z_, L_, M_, N_, conv, nan_flag, report = result
-                return (
-                    x_,
-                    y_,
-                    z_,
-                    L_,
-                    M_,
-                    N_,
-                    conv & (be.zeros(n) > 0.0),
-                    nan_flag,
-                    report,
-                )
-            return result
-
-        IterativeRayAimer._solve_core = failing_probes
-        try:
+        with patch.object(StopSolver, "newton", failing_edges):
             aimer.aim_rays(
                 (0.0, 0.2), 0.55, (be.array([0.0, 0.1]), be.array([0.0, 0.1]))
             )
-        finally:
-            IterativeRayAimer._solve_core = original
 
         field = aimer.last_report.field_reports[0]
         assert field.edge_probe_fallbacks == 4
         assert field.fallback_used
+        assert aimer.last_report.converged
 
     def test_failed_initial_guess_marks_fallback(self, set_test_backend):
         from optiland.rays.ray_aiming.robust import RobustRayAimer
@@ -702,85 +640,58 @@ class TestRobustReports:
         assert not report.field_reports[0].calibration_used
 
     def test_partial_per_ray_convergence_counts(self, set_test_backend):
-        """Non-converged rays surface as NaN with exact counts retained and
-        converged defined as num_converged == num_rays."""
-        from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+        """A ray that cannot reach its target is NaN, the counts are exact, and
+        ``converged`` means that all rays are solved."""
         from optiland.rays.ray_aiming.robust import RobustRayAimer
 
-        optic = stop_mid_straight()
-        aimer = RobustRayAimer(optic)
-
-        original = IterativeRayAimer._solve_core
-
-        def fail_last_ray_of_batch(self, x, y, z, L, M, N, *args, **kwargs):
-            result = original(self, x, y, z, L, M, N, *args, **kwargs)
-            n = len(be.as_array_1d(x))
-            if n == 3:
-                from dataclasses import replace
-
-                x_, y_, z_, L_, M_, N_, conv, nan_flag, report = result
-                keep = be.arange_indices(n) < n - 1
-                conv = conv & keep
-                report = replace(
-                    report,
-                    num_converged=int(be.to_numpy(conv).reshape(-1).sum()),
-                    converged=False,
-                )
-                return x_, y_, z_, L_, M_, N_, conv, nan_flag, report
-            return result
-
-        IterativeRayAimer._solve_core = fail_last_ray_of_batch
-        try:
-            x, y, z, L, M, N = aimer.aim_rays((0.0, 0.4), 0.55, _pupil_batch())
-        finally:
-            IterativeRayAimer._solve_core = original
+        aimer = RobustRayAimer(stop_mid_straight())
+        Px, Py = _pupil_batch()
+        Px = be.array([*be.to_numpy(Px)[:2], 50.0])
+        x, y, z, L, M, N = aimer.aim_rays((0.0, 0.4), 0.55, (Px, Py))
 
         report = aimer.last_report
         assert report.num_rays == 3
         assert report.num_converged == 2
         assert not report.converged
+        assert report.fallback_used
+        assert report.field_reports[0].final_polish.converged_mask.tolist() == [
+            True,
+            True,
+            False,
+        ]
         assert bool(be.isnan(x[2]))
         assert not bool(be.any(be.isnan(x[0:2])))
 
     def test_total_field_failure_sets_last_report_before_raising(
         self, set_test_backend
     ):
-        from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+        from optiland.rays.ray_aiming import _calibration
         from optiland.rays.ray_aiming.robust import RobustRayAimer
 
-        optic = stop_mid_straight()
-        aimer = RobustRayAimer(optic)
-
-        original = IterativeRayAimer._solve_core
-
-        def always_fail(self, x, y, z, L, M, N, *args, **kwargs):
-            result = original(self, x, y, z, L, M, N, *args, **kwargs)
-            x_, y_, z_, L_, M_, N_, conv, nan_flag, report = result
-            n = len(be.as_array_1d(x))
-            return (
-                x_,
-                y_,
-                z_,
-                L_,
-                M_,
-                N_,
-                conv & (be.zeros(n) > 0.0),
-                nan_flag,
-                report,
-            )
-
-        IterativeRayAimer._solve_core = always_fail
-        try:
-            with pytest.raises(ValueError):
-                aimer.aim_rays((0.0, 0.4), 0.55, _pupil_batch())
-        finally:
-            IterativeRayAimer._solve_core = original
+        aimer = RobustRayAimer(stop_mid_straight())
+        with (
+            _scan_only(),
+            patch.object(_calibration, "scan_chief", lambda *args: None),
+            pytest.raises(ValueError, match="chief ray failed to converge"),
+        ):
+            aimer.aim_rays((0.0, 0.4), 0.55, _pupil_batch())
 
         report = aimer.last_report
         assert report is not None
         assert not report.converged
         assert report.fallback_used
         assert report.field_reports[-1].chief_seed_strategy == "failed"
+
+    def test_reports_go_from_the_axis_outward(self, set_test_backend):
+        """One report per field and wavelength, whatever the order of the rays."""
+        from optiland.rays.ray_aiming.robust import RobustRayAimer
+
+        aimer = RobustRayAimer(stop_mid_straight())
+        zero = be.zeros(4)
+        aimer.aim_rays((zero, be.array([0.4, 0.0, -0.2, 0.4])), 0.55, (zero, zero))
+        reports = aimer.last_report.field_reports
+        assert [r.Hy for r in reports] == pytest.approx([0.0, -0.2, 0.4])
+        assert [r.final_polish.num_rays for r in reports] == [1, 1, 2]
 
 
 # ---------------------------------------------------------------------------
@@ -813,12 +724,10 @@ def fisheye_front():
 class TestSeedCenteredScan:
     @staticmethod
     def _seed_and_param(optic):
-        from optiland.rays.ray_aiming.robust import RobustRayAimer
-
-        aimer = RobustRayAimer(optic)
+        aimer = ParaxialRayAimer(optic)
         is_inf = bool(getattr(optic.object_surface, "is_infinite", False))
         param = LaunchParameterization.for_optic(optic, is_inf)
-        seed = aimer._paraxial.aim_rays(
+        seed = aimer.aim_rays(
             (be.array([0.0]), be.array([0.6])),
             be.array([0.55]),
             (be.array([0.0]), be.array([0.0])),
@@ -828,7 +737,7 @@ class TestSeedCenteredScan:
     @staticmethod
     def _candidates(optic, param, seed, Hx=0.0, Hy=0.6, n=41):
         from optiland.rays.ray_aiming.pupil_map import to_float
-        from optiland.rays.ray_aiming.robust import _scan_candidate_offsets
+        from optiland.rays.ray_aiming._chief_scan import _scan_candidate_offsets
 
         path = optic.surfaces.build_paraxial_path()
         anchor = path.vertices_gcs[1]

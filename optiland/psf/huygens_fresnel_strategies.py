@@ -20,11 +20,33 @@ import numpy as np
 from numba import njit, prange
 
 import optiland.backend as be
+from optiland.backend._torch import loaded_torch
+from optiland.wavefront.wavefront_data import WavefrontData, _BeyondImageWavefrontData
 
-try:
-    import torch
-except (ImportError, OSError):
-    torch = None
+
+def _require_sphere(data: WavefrontData) -> WavefrontData:
+    """Return the data if its reference is a sphere, where the sum starts."""
+    if data.reference_center is None:
+        raise ValueError(
+            "The Huygens PSF needs a wavefront on a reference sphere, but this "
+            "one was measured against a plane: either afocal=True was given, or "
+            "the exit pupil is too close to the image. Use FFTPSF with one "
+            "wavelength instead."
+        )
+    return data
+
+
+def _forward_inputs(data: WavefrontData, amplitude, opd) -> tuple:
+    """Return the pupil amplitude and OPD for a sum that runs toward the image.
+
+    Light reaches samples beyond the image only after it, so their sum has the
+    kernel ``exp(-ikR)``. Its complex conjugate has the usual ``exp(+ikR)`` and
+    the same intensity.
+    """
+    if isinstance(data, _BeyondImageWavefrontData):
+        # The factor makes PyTorch compute the conjugate now, not only mark it.
+        return 1.0 * be.conj(amplitude), -opd
+    return amplitude, opd
 
 
 class HuygensFresnelSummation(ABC):
@@ -195,7 +217,7 @@ class TorchSummation(HuygensFresnelSummation):
         Raises:
             ImportError: If the PyTorch backend is not available.
         """
-        if torch is None:
+        if loaded_torch() is None:
             raise ImportError("PyTorch backend is not available.")
         self.batch_size = batch_size
         self.device = be.get_device()
@@ -217,6 +239,7 @@ class TorchSummation(HuygensFresnelSummation):
         """
         Compute the PSF using the PyTorch Huygens-Fresnel summation.
         """
+        torch = loaded_torch()
         # Convert inputs to torch tensors and move to the correct device
         image_x = be.to_tensor(image_x, device=self.device)
         image_y = be.to_tensor(image_y, device=self.device)

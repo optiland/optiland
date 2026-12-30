@@ -26,18 +26,17 @@ _MATERIAL_ANGLE_DEG = 1e-9
 def _validate_unambiguous_field(field_x, field_y) -> None:
     """Reject two-dimensional angle fields whose direction is ambiguous.
 
-    The current component-angle representation composes ``tan(fx)`` and
-    ``tan(fy)`` with a hemisphere rule based on the total angle. That
-    uniquely defines a direction for one-dimensional fields at any angle
-    and for two-dimensional fields inside 90 degrees; a two-dimensional
-    field at or beyond 90 degrees has no unique three-dimensional direction
-    in this representation, so it is rejected rather than silently mapped.
+    A field with components ``(fx, fy)`` points along the normalized vector
+    ``(sign(fx)|tan fx|, sign(fy)|tan fy|, s)``, where ``s`` is -1 if either
+    component exceeds 90 degrees and +1 otherwise. Below ``|fx| + |fy| =
+    180`` degrees every field has its own direction. At or above that sum
+    different fields share a direction, so they are rejected rather than
+    silently mapped. One-dimensional fields are not restricted.
 
     Raises:
         UnsupportedParaxialGeometryError: With code
             ``AMBIGUOUS_WIDE_ANGLE_FIELD`` when both components are
-            materially nonzero and either component or the total field
-            angle crosses 90 degrees.
+            materially nonzero and ``|fx| + |fy|`` reaches 180 degrees.
     """
     fx = be.to_numpy(be.atleast_1d(be.array(field_x))).reshape(-1)
     fy = be.to_numpy(be.atleast_1d(be.array(field_y))).reshape(-1)
@@ -46,21 +45,35 @@ def _validate_unambiguous_field(field_x, field_y) -> None:
     if fy.size == 1 and fx.size > 1:
         fy = fy.repeat(fx.size)
     both = (abs(fx) > _MATERIAL_ANGLE_DEG) & (abs(fy) > _MATERIAL_ANGLE_DEG)
-    total = (fx**2 + fy**2) ** 0.5
-    wide = (abs(fx) >= 90.0) | (abs(fy) >= 90.0) | (total >= 90.0)
-    bad = both & wide
+    bad = both & (abs(fx) + abs(fy) >= 180.0)
     if bad.any():
         i = int(bad.nonzero()[0][0])
         raise UnsupportedParaxialGeometryError(
             f"[{AMBIGUOUS_WIDE_ANGLE_FIELD}] the two-dimensional angle "
-            f"field (fx={fx[i]:.6g} deg, fy={fy[i]:.6g} deg, total "
-            f"{total[i]:.6g} deg) reaches 90 degrees. The current "
-            "component-angle representation does not uniquely define a "
-            "three-dimensional direction in that regime; use a "
-            "one-dimensional field, or wait for an explicit wide-angle "
-            "field convention (polar angle + azimuth or direction "
-            "cosines)."
+            f"field (fx={fx[i]:.6g} deg, fy={fy[i]:.6g} deg) has "
+            "|fx| + |fy| >= 180 degrees. Different fields share one "
+            "direction there; use a two-dimensional field with a smaller "
+            "sum, or a one-dimensional field."
         )
+
+
+def _is_beyond_90(angle):
+    """Whether an angle in degrees (scalar or array) points backward."""
+    return be.cos(be.radians(angle)) < 0
+
+
+def _travels_backward(field_x, field_y):
+    """Whether the light of an angle field travels against the entry axis.
+
+    Args:
+        field_x: The x field angle in degrees (scalar or array).
+        field_y: The y field angle in degrees (scalar or array).
+
+    Returns:
+        Boolean, or boolean array, true where a component is beyond 90
+        degrees.
+    """
+    return _is_beyond_90(field_x) | _is_beyond_90(field_y)
 
 
 @BaseFieldDefinition.register("angle")
@@ -70,8 +83,9 @@ class AngleField(BaseFieldDefinition):
     For an object at infinity the field direction is composed from the two
     component angles against the entry axis; ``(u, v)`` pupil/field offsets
     use the entry frame's transverse basis for folded or off-axis-entered
-    systems. Two-dimensional fields at or beyond 90 degrees total are
-    ambiguous under this representation and are rejected (see
+    systems. The components are not polar angles. Two-dimensional fields
+    with ``|fx| + |fy|`` at or above 180 degrees are ambiguous under this
+    representation and are rejected (see
     :func:`_validate_unambiguous_field`).
     """
 
@@ -120,8 +134,17 @@ class AngleField(BaseFieldDefinition):
             # rather than upstream -- otherwise (L, M, N), which for
             # infinite conjugates is never refined past this seed, folds
             # back into (-90, 90) instead of reaching the true angle.
-            theta_total = be.sqrt(field_x**2 + field_y**2)
-            s = be.where(be.cos(be.radians(theta_total)) < 0, -1.0, 1.0)
+            backward_x = _is_beyond_90(field_x)
+            backward_y = _is_beyond_90(field_y)
+            s = be.where(backward_x | backward_y, -1.0, 1.0)
+
+            # The offsets below are s * tan, which must have the sign of the
+            # direction's transverse component times s. That needs the tangent
+            # negated for a component below 90 deg whose partner is beyond it.
+            tan_x = be.tan(be.radians(field_x))
+            tan_y = be.tan(be.radians(field_y))
+            tan_x = be.where(backward_y & (field_x != 0), -tan_x, tan_x)
+            tan_y = be.where(backward_x & (field_y != 0), -tan_y, tan_y)
 
             # field_runs accepts only 1-D float64 arrays, so Px and Py need
             # no copy.
@@ -133,8 +156,8 @@ class AngleField(BaseFieldDefinition):
             frame = optic.surfaces._entry_frame()
             if frame is None:
                 z_pupil = optic.paraxial.entrance_pupil_axial_position()
-                x = expand(-s * be.tan(be.radians(field_x)) * d)
-                y = expand(-s * be.tan(be.radians(field_y)) * d)
+                x = expand(-s * tan_x * d)
+                y = expand(-s * tan_y * d)
                 z = expand(z_pupil - s * d)
                 x0 = pupil_x * EPD / 2 * be.array(vx) + x
                 y0 = pupil_y * EPD / 2 * be.array(vy) + y
@@ -150,12 +173,8 @@ class AngleField(BaseFieldDefinition):
                 anchor, axial, d0, u0, v0 = frame
                 ep = optic.paraxial.entrance_pupil_axial_position()
                 back = expand(ep - axial - s * d)
-                tu = pupil_x * EPD / 2 * be.array(vx) - expand(
-                    s * be.tan(be.radians(field_x)) * d
-                )
-                tv = pupil_y * EPD / 2 * be.array(vy) - expand(
-                    s * be.tan(be.radians(field_y)) * d
-                )
+                tu = pupil_x * EPD / 2 * be.array(vx) - expand(s * tan_x * d)
+                tv = pupil_y * EPD / 2 * be.array(vy) - expand(s * tan_y * d)
                 x0 = anchor[0] + back * d0[0] + tu * u0[0] + tv * v0[0]
                 y0 = anchor[1] + back * d0[1] + tu * u0[1] + tv * v0[1]
                 z0 = anchor[2] + back * d0[2] + tu * u0[2] + tv * v0[2]

@@ -53,3 +53,11 @@ class BasePerturbation(ABC):
     @abstractmethod
     def reset(self) -> None:
         """Restore the optic to its nominal state for this perturbation."""
+
+    def rebind(self) -> None:
+        """Take the present state of the optic as the new nominal state.
+
+        Raises:
+            NotImplementedError: If the class does not support it.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support rebind().")

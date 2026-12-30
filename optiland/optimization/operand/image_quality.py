@@ -2,9 +2,9 @@
 
 This module provides operands that summarize the image quality of an optical
 system at a single field point and wavelength: RMS wavefront error, MTF at one
-spatial frequency, and boresight error. They are intended for optimization and,
-in particular, for tolerancing, where they are evaluated once per Monte Carlo
-trial or sensitivity step.
+spatial frequency, distortion, and boresight error. They are intended for
+optimization and, in particular, for tolerancing, where they are evaluated once
+per Monte Carlo trial or sensitivity step.
 
 Kramer Harrison, 2026
 """
@@ -12,14 +12,15 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import warnings
-from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 import optiland.backend as be
+from optiland.analysis.distortion_strategies import RotationalDistortionModel
 from optiland.distribution import GaussianQuadrature
 from optiland.paraxial_path import ParaxialDomainWarning
 from optiland.utils import resolve_wavelength
 from optiland.wavefront import Wavefront
+from optiland.wavefront._rms import weighted_rms
 
 if TYPE_CHECKING:
     from optiland._types import DistributionType
@@ -48,6 +49,7 @@ class ImageQualityOperand:
     Methods:
         rms_wavefront: RMS wavefront error (piston removed) in waves.
         mtf: Modulation transfer function at one spatial frequency.
+        distortion: Signed distortion of the chief ray in percent.
         boresight_x: Boresight error along the image x axis in milliradians.
         boresight_y: Boresight error along the image y axis in milliradians.
 
@@ -68,15 +70,13 @@ class ImageQualityOperand:
         The OPD is computed with :class:`optiland.wavefront.Wavefront` using
         its default chief-ray reference sphere, in waves at ``wavelength``.
         The RMS is taken about the weighted mean OPD, i.e. piston is always
-        removed (the "RMS referenced to the mean" convention). Note that
-        :class:`optiland.analysis.RmsWavefrontErrorVsField` instead reports
-        ``sqrt(mean(opd**2))`` about the chief-ray reference, which includes
-        piston, so the two agree only when the mean OPD is zero.
+        removed (the "RMS referenced to the mean" convention).
 
         Each pupil sample is weighted by its ray intensity, so vignetted or
         invalid rays (zero intensity) do not contribute, and additionally by
-        the quadrature weight when the distribution provides one (as for the
-        default ``'gaussian_quad'``). Otherwise samples are weighted equally.
+        the quadrature weight when the distribution provides one
+        (``'gaussian_quad'`` and ``'hexapolar'``). Otherwise samples are
+        weighted equally.
 
         Args:
             optic: The optic object.
@@ -102,26 +102,14 @@ class ImageQualityOperand:
 
         wf = Wavefront(optic, [(Hx, Hy)], [wavelength], num_rays, distribution)
         data = wf.get_data((Hx, Hy), wavelength)
-
-        weights = data.intensity
-        quad_weights = getattr(wf.distribution, "weights", None)
-        if quad_weights is not None and len(quad_weights) == len(weights):
-            weights = weights * quad_weights
-        weights = weights / be.sum(weights)
-
-        if remove_tilt:
-            weighted = replace(data, intensity=weights)
-            residual = Wavefront.fit_and_remove_tilt(weighted, remove_piston=True)
-        else:
-            residual = data.opd - be.sum(weights * data.opd)
-        return be.sqrt(be.sum(weights * residual**2))
+        return weighted_rms(data, wf.distribution, remove_tilt)
 
     @staticmethod
     def mtf(
         optic: Optic,
         Hx: float,
         Hy: float,
-        wavelength: str | float,
+        wavelength: str | float | list[float],
         frequency: float,
         azimuth: Literal["tangential", "sagittal"] = "tangential",
         method: Literal["sampled", "geometric"] = "sampled",
@@ -132,6 +120,9 @@ class ImageQualityOperand:
         Following Optiland's MTF analyses, the tangential MTF is evaluated for
         a frequency along the image y axis and the sagittal MTF for a
         frequency along the image x axis, independent of the field azimuth.
+
+        Several wavelengths give the polychromatic MTF. Their weights are used
+        inside it, so the operand itself is not weighted by wavelength.
 
         Two methods are available:
 
@@ -149,7 +140,9 @@ class ImageQualityOperand:
             optic: The optic object.
             Hx: The normalized x field coordinate.
             Hy: The normalized y field coordinate.
-            wavelength: The wavelength in µm, or 'primary'.
+            wavelength: The wavelength in µm, 'primary', 'all' for the
+                wavelengths and weights of the optic, or a list of values with
+                equal weights.
             frequency: The spatial frequency in cycles/mm in image space.
             azimuth: 'tangential' (frequency along image y) or 'sagittal'
                 (frequency along image x). Default is 'tangential'.
@@ -168,7 +161,6 @@ class ImageQualityOperand:
             raise ValueError(
                 f"Invalid azimuth '{azimuth}'. Must be 'tangential' or 'sagittal'."
             )
-        wavelength = resolve_wavelength(optic, wavelength)
 
         if method == "sampled":
             from optiland.mtf import SampledMTF
@@ -190,6 +182,44 @@ class ImageQualityOperand:
         raise ValueError(
             f"Invalid method '{method}'. Must be 'sampled' or 'geometric'."
         )
+
+    @staticmethod
+    def distortion(
+        optic: Optic,
+        Hx: float,
+        Hy: float,
+        wavelength: str | float,
+    ) -> be.ndarray:
+        """Calculates the signed distortion of the chief ray at one field.
+
+        The value matches the ``f-tan`` model of
+        :class:`~optiland.analysis.Distortion`. The image scale comes from a
+        chief ray near the axis of the lens as it is, so a change of focal
+        length or focus alone is not distortion.
+
+        Args:
+            optic: The optic to evaluate.
+            Hx: The normalized x field coordinate.
+            Hy: The normalized y field coordinate. The field must be off axis.
+            wavelength: The wavelength in microns, or ``"primary"``.
+
+        Returns:
+            The radial distortion in percent, positive for pincushion.
+
+        """
+        # In 32-bit floats a tiny step drowns in rounding once the image is off
+        # the axis. Distortion at a thousandth of the field is a millionth of
+        # the full one.
+        single = int(be.get_precision()) == 32
+        model = RotationalDistortionModel(**({"near_axis": 1e-3} if single else {}))
+        result = model.compute(
+            optic,
+            be.array([float(Hx)]),
+            be.array([float(Hy)]),
+            resolve_wavelength(optic, wavelength),
+        )
+        along = result.x_real * result.x_ideal + result.y_real * result.y_ideal
+        return 100 * (along / (result.x_ideal**2 + result.y_ideal**2) - 1)[0]
 
     @staticmethod
     def boresight_x(

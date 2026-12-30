@@ -28,6 +28,9 @@ class ParaxialRays(BaseRays):
         u: The slope of the rays.
         z: The z-coordinate of the rays.
         wavelength: The wavelength of the rays.
+        travel_sign: +1 if the rays travel towards +z of the frame that ``u`` is
+            in, else -1. It is the sign of N of the matching real ray, and each
+            reflection changes it.
 
     Methods:
         propagate(t): Propagates the rays by a given distance.
@@ -47,6 +50,7 @@ class ParaxialRays(BaseRays):
         self.x = be.zeros_like(self.y)
         self.i = be.ones_like(self.y)
         self.w = be.as_array_1d(wavelength)
+        self.travel_sign = 1
 
     def trace_on_surface(self, surface: Surface) -> ParaxialRays:
         """Dispatch to the surface's paraxial trace kernel.
@@ -58,7 +62,10 @@ class ParaxialRays(BaseRays):
             ParaxialRays: The traced paraxial rays.
 
         """
-        return surface._trace_paraxial(self)
+        rays = surface._trace_paraxial(self)
+        if surface.interaction_model.is_reflective:
+            rays.travel_sign = -rays.travel_sign
+        return rays
 
     def record_on_surface(self, surface: Surface) -> None:
         """Dispatch to the surface's paraxial record method.

@@ -57,6 +57,7 @@ from optiland.optimization._batched_rows import (
     _join_chunks,
 )
 from optiland.optimization.block.base import BlockContext, evaluate_blocks
+from optiland.optimization.failure import MACHINE_ERRORS
 from optiland.optimization.operand.operand import operand_registry
 
 if TYPE_CHECKING:
@@ -73,7 +74,8 @@ class BatchedRayEvaluator:
     compute all operand values efficiently.
 
     A bundle whose trace fails is retraced part by part, so a failure marks
-    only the operands of the failing part as non-finite (NaN); it never raises.
+    only the operands of the failing part as non-finite (NaN). The
+    ``MACHINE_ERRORS`` are raised instead.
 
     The evaluator is fully compatible with both NumPy and PyTorch backends.
     When using PyTorch, the autograd computation graph is preserved because
@@ -188,6 +190,8 @@ class BatchedRayEvaluator:
         """Execute a trace job and return ``None`` on trace failures."""
         try:
             return job.execute()
+        except MACHINE_ERRORS:
+            raise
         except Exception:
             return None
 

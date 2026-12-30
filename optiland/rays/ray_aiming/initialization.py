@@ -12,16 +12,59 @@ from __future__ import annotations
 import abc
 import math
 import warnings
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
+
+import numpy as np
 
 import optiland.backend as be
 from optiland.aperture import FloatByStopAperture
+from optiland.backend._torch import loaded_torch
 from optiland.geometries._derivatives import derivative_requested
 from optiland.rays import RealRays
+from optiland.rays.ray_aiming._stop_trace import trace_to_stop
+from optiland.rays.ray_aiming._warnings import (
+    RayAimingWarning,
+    aiming_warnings_silenced,
+)
 from optiland.rays.ray_aiming.pupil_map import to_float
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from optiland.optic import Optic
+
+# Rays from the pupil center to the marginal ray that show how far the pupil is
+# regular.
+_FAN_RAYS = 33
+
+# The aperture setting that each lens was last warned about. The filter of the
+# warnings module cannot remove the repetitions: it forgets what it has shown
+# whenever code enters ``warnings.catch_warnings``, as each trace of a plane does.
+_WARNED: WeakKeyDictionary[Optic, tuple[str, float]] = WeakKeyDictionary()
+
+# The center ray, the marginal ray and its height on the stop when the fan of a lens
+# was last found regular. A change of the lens before the stop moves these rays, so
+# the same numbers mean the same fan, and it is not traced again.
+_REGULAR: WeakKeyDictionary[Optic, tuple[float, ...]] = WeakKeyDictionary()
+
+# Set while a caller only reads the stop radius and must not warn about it.
+_QUIET: ContextVar[bool] = ContextVar("optiland_quiet_stop_radius", default=False)
+
+
+@contextmanager
+def _quiet_stop_radius() -> Iterator[None]:
+    """Compute stop radii without warnings.
+
+    A lens warned about in this scope still gets its warning outside it.
+    """
+    token = _QUIET.set(True)
+    try:
+        yield
+    finally:
+        _QUIET.reset(token)
 
 
 def _scalar(value: Any) -> Any:
@@ -128,46 +171,68 @@ class RealReferenceStrategy(StopSizeStrategy):
         try:
             return self._trace_real_marginal_ray()
         except Exception as e:
-            warnings.warn(
-                f"RealReferenceStrategy failed: {e}. "
-                "Falling back to ParaxialReferenceStrategy.",
-                stacklevel=2,
-            )
+            if not _QUIET.get():
+                warnings.warn(
+                    f"RealReferenceStrategy failed: {e}. "
+                    "Falling back to ParaxialReferenceStrategy.",
+                    stacklevel=2,
+                )
             fallback = ParaxialReferenceStrategy(self.optic)
             return fallback.calculate_stop_radius()
 
     def _trace_real_marginal_ray(self) -> float:
-        wavelength = self.optic.primary_wavelength
-        EPL = _scalar(self.optic.paraxial.entrance_pupil_axial_position())
-        EPD = _scalar(self.optic.paraxial.EPD())
+        return self._stop_height(*self._marginal_launch(self._solve_reference()))
 
-        stop_index = self.optic.surfaces.stop_index
-        obj_surf = self.optic.object_surface
-        is_inf = bool(obj_surf and obj_surf.is_infinite)
+    def _solve_reference(self) -> tuple:
+        """The entry frame and the launch state of the ray to the stop center.
 
-        frame = self._entry_frame_floats()
-
+        Returns:
+            tuple: ``(frame, center)``, see :meth:`_entry_frame_floats` and
+            :meth:`_solve_pupil_center`.
+        """
         # The entrance pupil is the image of the stop, so a decentered stop has
         # a decentered entrance pupil. Offsetting by EPD/2 from the axis would
         # then launch a ray that never goes near the pupil, and the height it
         # lands at is a distance from the stop center that has nothing to do
         # with the stop radius (issue #654). Locate the pupil center first and
         # offset from there.
-        cx, cy, cz, cL, cM, cN = self._solve_pupil_center(stop_index, is_inf, frame)
+        frame = self._entry_frame_floats()
+        obj_surf = self.optic.object_surface
+        is_inf = bool(obj_surf and obj_surf.is_infinite)
+        stop_index = self.optic.surfaces.stop_index
+        return frame, self._solve_pupil_center(stop_index, is_inf, frame)
+
+    def _marginal_launch(self, reference: tuple, fraction: float = 1.0) -> tuple:
+        """Launch of the ray at a fraction of the entrance pupil radius.
+
+        Args:
+            reference: The result of :meth:`_solve_reference`.
+            fraction: Distance from the pupil center in units of EPD / 2. The
+                default is the marginal ray.
+
+        Returns:
+            tuple: The origin ``(x, y, z)`` and the direction ``(L, M, N)``.
+        """
+        frame, (cx, cy, cz, cL, cM, cN) = reference
+        EPL = _scalar(self.optic.paraxial.entrance_pupil_axial_position())
+        offset = _scalar(self.optic.paraxial.EPD()) / 2.0 * fraction
+
+        obj_surf = self.optic.object_surface
+        is_inf = bool(obj_surf and obj_surf.is_infinite)
 
         if frame is None:
             if is_inf:
                 # Object-space rays run parallel to the axis, so the launch
                 # height is the entrance-pupil coordinate and can be offset
                 # directly.
-                origin = (cx, cy + EPD / 2.0, cz)
+                origin = (cx, cy + offset, cz)
                 direction = (cL, cM, cN)
             else:
                 # Offset the chief ray's pupil crossing, then re-aim at it
                 # from the same object point.
                 t = (EPL - cz) / cN
                 target_x = cx + cL * t
-                target_y = cy + cM * t + EPD / 2.0
+                target_y = cy + cM * t + offset
 
                 dx = target_x - cx
                 dy = target_y - cy
@@ -183,44 +248,64 @@ class RealReferenceStrategy(StopSizeStrategy):
             _anchor, axial, d0, _u0, v0 = frame
             if is_inf:
                 origin = (
-                    cx + EPD / 2.0 * v0[0],
-                    cy + EPD / 2.0 * v0[1],
-                    cz + EPD / 2.0 * v0[2],
+                    cx + offset * v0[0],
+                    cy + offset * v0[1],
+                    cz + offset * v0[2],
                 )
                 direction = (cL, cM, cN)
             else:
                 # Push the chief launch to the pupil plane (the plane through
                 # the apparent pupil point, perpendicular to the entry
-                # direction), offset there by EPD/2 along v, and re-aim.
+                # direction), offset there along v, and re-aim.
                 r_ep = tuple(_anchor[i] + (EPL - axial) * d0[i] for i in range(3))
                 c_pos = (cx, cy, cz)
                 c_dir = (cL, cM, cN)
                 denom = sum(c_dir[i] * d0[i] for i in range(3))
                 t = sum((r_ep[i] - c_pos[i]) * d0[i] for i in range(3)) / denom
                 target = tuple(
-                    c_pos[i] + t * c_dir[i] + EPD / 2.0 * v0[i] for i in range(3)
+                    c_pos[i] + t * c_dir[i] + offset * v0[i] for i in range(3)
                 )
                 delta = tuple(target[i] - c_pos[i] for i in range(3))
                 mag = _scalar(be.sqrt(be.array(sum(d**2 for d in delta))))
                 origin = c_pos
                 direction = tuple(d / mag for d in delta)
 
+        return origin, direction
+
+    def _stop_height(self, origin: tuple, direction: tuple) -> float:
+        """Distance from the stop center at which one ray hits the stop.
+
+        Raises:
+            ValueError: If the ray does not reach the stop.
+        """
+        x, y = self._trace_to_stop_plane(
+            [be.array([value]) for value in (*origin, *direction)]
+        )
+        if be.any(be.isnan(x)):
+            raise ValueError("Ray trace resulted in NaNs (TIR or missed surface).")
+        return _scalar(be.sqrt(x[0] ** 2 + y[0] ** 2))
+
+    def _trace_to_stop_plane(self, launch: list) -> tuple:
+        """Trace rays to the stop and return their local x and y there.
+
+        Args:
+            launch: The arrays ``[x, y, z, L, M, N]`` of the rays.
+        """
+        x, y, z, L, M, N = launch
+        stop_index = self.optic.surfaces.stop_index
         rays = RealRays(
-            x=be.array([origin[0]]),
-            y=be.array([origin[1]]),
-            z=be.array([origin[2]]),
-            L=be.array([direction[0]]),
-            M=be.array([direction[1]]),
-            N=be.array([direction[2]]),
-            wavelength=be.array([wavelength]),
-            intensity=be.array([1.0]),
+            x=x,
+            y=y,
+            z=z,
+            L=L,
+            M=M,
+            N=N,
+            wavelength=be.array([self.optic.primary_wavelength] * len(x)),
+            intensity=be.array([1.0] * len(x)),
         )
 
         # Trace from the first surface up to the stop surface
-        for i in range(1, stop_index + 1):
-            self.optic.surfaces[i].trace(rays)
-            if be.any(be.isnan(rays.x)):
-                raise ValueError("Ray trace resulted in NaNs (TIR or missed surface).")
+        trace_to_stop(self.optic, rays, 1, stop_index)
 
         # Localize rays to the stop surface's local frame so the radial height
         # is measured from the stop center, not the global origin. The pupil
@@ -238,9 +323,7 @@ class RealReferenceStrategy(StopSizeStrategy):
             wavelength=rays.w,
         )
         stop_cs.localize(local_rays)
-
-        # Return intersection radial height at Stop in local coords
-        return _scalar(be.sqrt(local_rays.x[0] ** 2 + local_rays.y[0] ** 2))
+        return local_rays.x, local_rays.y
 
     def _entry_frame_floats(self) -> tuple | None:
         """The optic's entry frame with components as plain floats.
@@ -287,7 +370,7 @@ class RealReferenceStrategy(StopSizeStrategy):
         from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 
         wavelength = self.optic.primary_wavelength
-        EPL = float(self.optic.paraxial.entrance_pupil_axial_position())
+        EPL = to_float(self.optic.paraxial.entrance_pupil_axial_position())
 
         if frame is None:
             # First-order seed: the pupil is the image of the stop, so the
@@ -310,7 +393,9 @@ class RealReferenceStrategy(StopSizeStrategy):
                 obj_z = to_float(self.optic.object_surface.geometry.cs.z)
                 dz = EPL - obj_z
                 mag = float(be.sqrt(be.array(ex**2 + ey**2 + dz**2)))
-                x0, y0, z0 = be.array([0.0]), be.array([0.0]), be.array([obj_z])
+                # The launch z keeps the object distance in the graph.
+                z0 = be.reshape(self.optic.object_surface.geometry.cs.z, (1,))
+                x0, y0 = be.array([0.0]), be.array([0.0])
                 L0 = be.array([ex / mag])
                 M0 = be.array([ey / mag])
                 N0 = be.array([dz / mag])
@@ -388,6 +473,111 @@ class RealReferenceStrategy(StopSizeStrategy):
         return float(para.EPD()) / 2.0 / y_stop
 
 
+class _RegularReferenceStrategy(RealReferenceStrategy):
+    """The real marginal ray, or the last regular ray before it.
+
+    A large aperture can ask for a marginal ray that does not reach the stop, or
+    that comes from behind a fold of the pupil, where the height on the stop
+    turns back. Such a ray does not mark the edge of the pupil. The radius is
+    then the height of the last ray before that point.
+    """
+
+    def _trace_real_marginal_ray(self) -> float:
+        reference = self._solve_reference()
+        marginal = self._marginal_launch(reference)
+        try:
+            radius = self._stop_height(*marginal)
+        except ValueError:
+            radius = None  # The fan finds the last ray that reaches the stop.
+        else:
+            values = (*reference[1], *marginal[0], *marginal[1], radius)
+            state = tuple(to_float(value) for value in values)
+            if _REGULAR.get(self.optic) == state:
+                return radius
+
+        fan = np.linspace(0.0, 1.0, _FAN_RAYS)
+        last, _ = self._last_regular(reference, marginal, fan)
+        if radius is not None and last == _FAN_RAYS - 1:
+            _REGULAR[self.optic] = state
+            return radius
+
+        # The height can turn on either side of the last regular ray.
+        fan = np.linspace(
+            fan[max(last - 1, 0)], fan[min(last + 1, _FAN_RAYS - 1)], _FAN_RAYS
+        )
+        last, turns_back = self._last_regular(reference, marginal, fan)
+        fraction = float(fan[last])
+        if fraction == 0.0:
+            raise ValueError("No ray near the pupil center reaches the stop.")
+        radius = self._stop_height(*self._marginal_launch(reference, fraction))
+        self._warn_reduced(fraction, to_float(radius), turns_back)
+        return radius
+
+    def _last_regular(
+        self, reference: tuple, marginal: tuple, fractions: np.ndarray
+    ) -> tuple[int, bool]:
+        """Find the last ray of a fan before the first failure or reversal.
+
+        Args:
+            reference: The result of :meth:`_solve_reference`.
+            marginal: Launch of the marginal ray.
+            fractions: Pupil fractions of the rays, in rising order.
+
+        Returns:
+            tuple: The index of the ray, and whether the height on the stop
+            turns back after it (False if the next ray fails or there is none).
+        """
+        frame, center = reference
+        center = np.array([to_float(value) for value in center])
+        edge = np.array([to_float(value) for part in marginal for value in part])
+        axis = np.array([0.0, 0.0, 1.0] if frame is None else frame[2])
+        # Per unit of length along the axis, the direction is linear in the
+        # position on the pupil plane.
+        for launch in (center, edge):
+            launch[3:] /= abs(launch[3:] @ axis)
+        fan = center[:, None] + (edge - center)[:, None] * fractions
+        fan[3:] /= np.sqrt(np.sum(fan[3:] ** 2, axis=0))
+
+        # Only the place of the last ray is needed here, no derivative.
+        on_torch = be.get_backend() == "torch"
+        with loaded_torch().no_grad() if on_torch else nullcontext():
+            x, y = self._trace_to_stop_plane([be.array(row) for row in fan])
+            height = np.hypot(be.to_numpy(x), be.to_numpy(y))
+        rise = np.diff(height)
+        irregular = np.flatnonzero(~(rise >= 0.0))
+        if len(irregular) == 0:
+            return len(fractions) - 1, False
+        last = int(irregular[0])
+        return last, bool(rise[last] < 0.0)
+
+    def _warn_reduced(self, fraction: float, radius: float, turns_back: bool) -> None:
+        """Warn that the pupil is smaller than requested.
+
+        A lens gets one warning per aperture setting. An optimizer changes the
+        lens in each step and would repeat the warning otherwise. Optimizers
+        and tolerancing runs are silent.
+        """
+        aperture = self.optic.aperture
+        setting = (aperture.ap_type, to_float(aperture.value))
+        silent = _QUIET.get() or aiming_warnings_silenced()
+        if silent or _WARNED.get(self.optic) == setting:
+            return
+        _WARNED[self.optic] = setting
+        problem = (
+            "land closer to the stop center again"
+            if turns_back
+            else "do not reach the stop"
+        )
+        warnings.warn(
+            "The aperture asks for more than the lens passes on axis: rays beyond "
+            f"{100 * fraction:.3g}% of the requested pupil {problem}. The stop "
+            f"radius is set to {radius:.4g} mm. Reduce the aperture, or use "
+            "float_by_stop_size.",
+            RayAimingWarning,
+            stacklevel=2,
+        )
+
+
 def get_stop_radius_strategy(optic: Optic, aiming_mode: str) -> StopSizeStrategy:
     """Factory function to select the appropriate stop size strategy.
 
@@ -401,7 +591,10 @@ def get_stop_radius_strategy(optic: Optic, aiming_mode: str) -> StopSizeStrategy
     if optic.aperture and isinstance(optic.aperture, FloatByStopAperture):
         return FloatByStopStrategy(optic)
 
-    if aiming_mode in ["iterative", "robust"]:
+    if aiming_mode == "robust":
+        return _RegularReferenceStrategy(optic)
+
+    if aiming_mode == "iterative":
         return RealReferenceStrategy(optic)
 
     return ParaxialReferenceStrategy(optic)

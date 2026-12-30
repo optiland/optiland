@@ -98,6 +98,19 @@ class Tolerance(BasePerturbation):
         self.type.reset()
         self.value = 0.0
 
+    def rebind(self) -> None:
+        """Take the present state of the optic as the new nominal state.
+
+        Raises:
+            RuntimeError: If a deviation is applied. Reset it first.
+        """
+        if self.value != 0.0:
+            raise RuntimeError(
+                f"{self.label} has a deviation of {self.value:g} applied, which "
+                "would become nominal. Reset the tolerance before rebind()."
+            )
+        self.type.rebind()
+
     def __str__(self) -> str:
         units = f" {self.type.units}" if self.type.units else ""
         return f"{self.label}: [{self.minus:+g}, {self.plus:+g}]{units}"

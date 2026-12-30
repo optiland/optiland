@@ -141,7 +141,7 @@ def test_sensitivity_bar_paints_after_a_run(qapp, panel):
 
 def test_presets_and_run_buttons(qapp, panel):
     assert not panel.btnSensitivity.isEnabled()
-    assert "criterion" in panel.lblReason.text()
+    assert "criterion" in panel.run_tab.lblReason.text()
     add_rows(panel, qapp, thickness("a"))
     panel.add_preset("spot")
     panel.add_preset("spot")  # no duplicates
@@ -209,17 +209,17 @@ def test_compensators_and_monte_carlo_settings(qapp, panel):
     assert "quick focus + 1 compensator" in panel.lblSummary.text()
     panel.compensators.chkQuickFocus.click()
     assert panel.setup.quick_focus is False
-    panel.spnTrials.setValue(500)
+    panel.run_tab.spnTrials.setValue(500)
     assert panel.setup.mc.trials == 500
-    assert "Run sensitivity" in panel.runtime_estimate()
+    assert "Run sensitivity" in panel.run_tab.runtime_estimate()
     panel.service.sensitivity_seconds_per_trial = 1.2
-    assert panel.runtime_estimate().startswith("≈ 10 min for 500 trials")
+    assert panel.run_tab.runtime_estimate().startswith("≈ 10 min for 500 trials")
     panel.service.last_seed = 7
     panel.refresh()
-    panel.btnPin.click()
+    panel.run_tab.btnPin.click()
     assert panel.setup.mc.seed == 7
-    panel.txtSeed.setText("")
-    panel.txtSeed.editingFinished.emit()
+    panel.run_tab.txtSeed.setText("")
+    panel.run_tab.txtSeed.editingFinished.emit()
     assert panel.setup.mc.seed is None
 
 

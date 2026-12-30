@@ -37,10 +37,13 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import importlib
 import math
 import numbers
 import os
-from typing import TYPE_CHECKING
+import sys
+from functools import cache
+from typing import TYPE_CHECKING, Any
 
 import numpy as _np
 
@@ -52,6 +55,7 @@ from optiland.backend.utils import is_torch_tensor, to_numpy  # noqa: F401
 if TYPE_CHECKING:
     from optiland._types import BEArrayT
     from optiland.backend.base import AbstractBackend
+    from optiland.backend.torch_backend import TorchBackend  # noqa: F401
 
 # ---------------------------------------------------------------------------
 # Backend-independent constants
@@ -65,16 +69,6 @@ newaxis = None  # equivalent to np.newaxis
 # ---------------------------------------------------------------------------
 # Type aliases
 # ---------------------------------------------------------------------------
-# ndarray: either a NumPy ndarray or a PyTorch Tensor
-try:
-    import torch as _torch
-
-    ndarray = (_np.ndarray, _torch.Tensor)
-    _torch_importable = True
-except (ImportError, OSError):
-    ndarray = _np.ndarray  # type: ignore[assignment]
-    _torch_importable = False
-
 # NumPy dtype aliases — for compatibility with callers that use be.float32 / be.float64
 float32 = _np.float32
 float64 = _np.float64
@@ -93,8 +87,8 @@ def array_equal(a: BEArrayT, b: BEArrayT) -> bool:
     Returns:
         bool: True if a and b are equal element-wise.
     """
-    if _current_backend == "torch" and _torch_importable:
-        return _torch.equal(a, b)
+    if _current_backend == "torch":
+        return importlib.import_module("torch").equal(a, b)
     return _np.array_equal(a, b)
 
 
@@ -105,20 +99,29 @@ _backends: dict[str, AbstractBackend] = {
     "numpy": NumpyBackend(),
 }
 
-try:
-    from optiland.backend.torch_backend import TorchBackend
-
-    _backends["torch"] = TorchBackend()
-    _torch_available = True
-except (ImportError, OSError):
-    _torch_available = False
-
 _current_backend: str = "numpy"
 
 
 # ---------------------------------------------------------------------------
 # Backend management
 # ---------------------------------------------------------------------------
+
+
+@cache
+def _register_torch() -> None:
+    """Register the PyTorch backend, if PyTorch can be imported.
+
+    Importing PyTorch takes seconds, so this waits until a caller needs it. Only
+    the import shows whether PyTorch works: a broken installation is found on
+    disk, but raises ``OSError``, and counts as missing.
+    """
+    try:
+        module = importlib.import_module("optiland.backend.torch_backend")
+        # setdefault: two threads can get here, and must share one instance.
+        _backends.setdefault("torch", module.TorchBackend())
+    except (ImportError, OSError):
+        return
+    globals()["TorchBackend"] = module.TorchBackend
 
 
 def set_backend(name: str) -> None:
@@ -138,6 +141,8 @@ def set_backend(name: str) -> None:
         supported.
     """
     global _current_backend
+    if name == "torch":
+        _register_torch()
     if name not in _backends:
         available = list_available_backends()
         raise ValueError(
@@ -162,7 +167,11 @@ def list_available_backends() -> list[str]:
 
     Returns:
         list[str]: Available backend names.
+
+    Note:
+        The first call imports PyTorch, to find out if it works.
     """
+    _register_torch()
     return list(_backends.keys())
 
 
@@ -239,6 +248,32 @@ def get_trace_threads() -> int:
 # ---------------------------------------------------------------------------
 
 
+def _lazy_attribute(name: str) -> Any:
+    """Resolve the module attributes that depend on PyTorch.
+
+    Args:
+        name: Attribute name that the active backend does not have.
+
+    Returns:
+        Any: For ``ndarray``, the array types: a NumPy array, or also a PyTorch
+        tensor once PyTorch is loaded, because no tensor exists before. For
+        ``TorchBackend`` and ``torch_backend``, the class and its module.
+
+    Raises:
+        AttributeError: If ``name`` is something else, or PyTorch is missing.
+    """
+    if name == "ndarray":
+        # The entry can be None (a blocked import), or a module whose import
+        # has not reached Tensor yet.
+        tensor = getattr(sys.modules.get("torch"), "Tensor", None)
+        return _np.ndarray if tensor is None else (_np.ndarray, tensor)
+    if name in ("TorchBackend", "torch_backend"):
+        _register_torch()
+        if name in globals():
+            return globals()[name]
+    raise AttributeError(f"Backend '{_current_backend}' has no attribute '{name}'.")
+
+
 def __getattr__(name: str) -> object:
     """Delegate attribute access to the active backend instance.
 
@@ -262,9 +297,9 @@ def __getattr__(name: str) -> object:
     try:
         return getattr(instance, name)
     except AttributeError:
-        raise AttributeError(
-            f"Backend '{_current_backend}' has no attribute '{name}'."
-        ) from None
+        pass
+    # Last, so that the calls of the numerical code do not pay for it.
+    return _lazy_attribute(name)
 
 
 def __dir__() -> list[str]:
@@ -274,4 +309,4 @@ def __dir__() -> list[str]:
         list[str]: Sorted list of all available names.
     """
     instance = _backends[_current_backend]
-    return sorted(set(globals().keys()) | set(dir(instance)))
+    return sorted({"ndarray"} | set(globals().keys()) | set(dir(instance)))

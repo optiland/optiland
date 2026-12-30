@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from optiland.optic import Optic
     from optiland.tolerancing.distributions import Distribution
 
-_STANDARD_PICKUP_ATTRS = ("radius", "conic", "thickness")
+STANDARD_PICKUPS = ("radius", "conic", "thickness")
 
 
 def _pickup_driver(optic: Optic, surface_number: int, attribute: str) -> Optic | None:
@@ -47,7 +47,7 @@ def _pickup_driver(optic: Optic, surface_number: int, attribute: str) -> Optic |
     """
     driver = None
     for pickup in optic.pickups.pickups:
-        if attribute in _STANDARD_PICKUP_ATTRS:
+        if attribute in STANDARD_PICKUPS:
             hit = (
                 pickup.attr_type == attribute
                 and pickup.target_surface_idx == surface_number
@@ -160,6 +160,17 @@ class ConfigurationGroupTolerance(ToleranceType):
             if direct:
                 member.reset()
         self._refresh_pickups()
+
+    def rebind(self) -> None:
+        """Not supported: the members share values of the old design.
+
+        Raises:
+            NotImplementedError: Always.
+        """
+        raise NotImplementedError(
+            "rebind() does not support multi-configuration tolerances. Create a "
+            "new MultiConfigTolerancing for the new design."
+        )
 
     def _refresh_pickups(self) -> None:
         if self._refresh:

@@ -1,5 +1,17 @@
-Starting-Point Design
-=====================
+Lens Design
+===========
+
+Requirements
+------------
+
+:class:`optiland.design.LensSpec` states what a lens must achieve and judges any
+lens against it. :func:`optiland.design.explore` searches for a lens that meets
+it, and :func:`optiland.design.as_built` estimates how many built lenses would.
+They need no extra package, unless ``explore`` has to generate its own starting
+lenses. See :doc:`/design_spec_guide`.
+
+Starting points
+---------------
 
 :func:`optiland.design.starting_points` generates ranked lens starting points
 from a first-order specification: F/#, half field of view and focal length.
@@ -24,8 +36,8 @@ example before going offline, run:
 
    protolens download
 
-Usage
------
+Usage of ``starting_points``
+----------------------------
 
 .. code-block:: python
 

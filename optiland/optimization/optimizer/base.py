@@ -11,6 +11,9 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
+
+from optiland.rays.ray_aiming._warnings import optimization_run
 
 
 class BaseOptimizer(ABC):
@@ -29,6 +32,12 @@ class BaseOptimizer(ABC):
             problem (OptimizationProblem): The optimization problem to be solved.
         """
         self.problem = problem
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Run the ``optimize`` of every optimizer without ray aiming warnings."""
+        super().__init_subclass__(**kwargs)
+        if "optimize" in cls.__dict__:
+            cls.optimize = optimization_run(cls.__dict__["optimize"])
 
     @abstractmethod
     def optimize(self, **kwargs):

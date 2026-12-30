@@ -7,12 +7,16 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from functools import wraps
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland._epoch import epoch_memo
-from optiland.geometries.even_asphere import EvenAsphere
-from optiland.geometries.odd_asphere import OddAsphere
+from optiland.aberrations._ignored_terms import (
+    is_even_asphere,
+    is_ideal_lens,
+    warn_ignored_terms,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,13 +32,31 @@ def _quartic_coefficient(geometry: Any) -> float:
     An r^2 term A2 moves the paraxial curvature from c to c' = c + 2 A2, so besides
     A4 the base conic gives (1 + K) (c^3 - c'^3) / 8.
     """
-    if not isinstance(geometry, EvenAsphere) or isinstance(geometry, OddAsphere):
+    if not is_even_asphere(geometry):
         return 0.0
     coefficients = geometry.coefficients
     quartic = coefficients[1] if len(coefficients) > 1 else 0.0
     base_curvature = 1 / geometry.radius
     paraxial_curvature = 1 / geometry.paraxial_radius
     return quartic + (1 + geometry.k) * (base_curvature**3 - paraxial_curvature**3) / 8
+
+
+def _zero_for_ideal_lens(term: Callable) -> Callable:
+    """Make a Seidel term 0 at an ideal lens (a ``paraxial`` surface).
+
+    An ideal lens changes the tangent of a ray's angle in proportion to the ray's
+    height, so it has no monochromatic aberrations. The terms are for a surface that
+    refracts or reflects, and would treat it as a flat one that bends the chief ray.
+    """
+
+    # The name is the key of the stored terms (see _compute_over_surfaces).
+    @wraps(term)
+    def wrapper(self: ThirdOrderAberrations, k: int) -> BEArray:
+        if is_ideal_lens(self._optic.surfaces[k]):
+            return be.zeros_like(self._ya[k])
+        return term(self, k)
+
+    return wrapper
 
 
 class ThirdOrderAberrations:
@@ -54,7 +76,7 @@ class ThirdOrderAberrations:
             A tuple of arrays: TSC, SC, CC, TCC, TAC, AC, TPC, PC, DC,
             TAchC, LchC, TchC, S.
         """
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         TSC = self._compute_over_surfaces(self._TSC_term)
         CC = self._compute_over_surfaces(self._CC_term)
         TAC = self._compute_over_surfaces(self._TAC_term)
@@ -89,18 +111,18 @@ class ThirdOrderAberrations:
 
     def TSC(self) -> BEArray:
         """Compute third-order transverse spherical aberration."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._TSC_term).flatten()
 
     def SC(self) -> BEArray:
         """Compute third-order longitudinal spherical aberration."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         TSC = self._compute_over_surfaces(self._TSC_term)
         return (-TSC / self._ua[-1]).flatten()
 
     def CC(self) -> BEArray:
         """Compute third-order sagittal coma."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._CC_term).flatten()
 
     def TCC(self) -> BEArray:
@@ -109,12 +131,12 @@ class ThirdOrderAberrations:
 
     def TAC(self) -> BEArray:
         """Compute third-order transverse astigmatism."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._TAC_term).flatten()
 
     def AC(self) -> BEArray:
         """Compute third-order longitudinal astigmatism."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         TAC = self._compute_over_surfaces(self._TAC_term)
         return (-TAC / self._ua[-1]).flatten()
 
@@ -131,7 +153,7 @@ class ThirdOrderAberrations:
 
     def DC(self) -> BEArray:
         """Compute third-order distortion."""
-        self._precalculations()
+        self._precalculations(check_shapes=True)
         return self._compute_over_surfaces(self._DC_term).flatten()
 
     def _signed_refractive_indices(self, wavelength: float) -> BEArray:
@@ -186,15 +208,22 @@ class ThirdOrderAberrations:
             return primary, primary
         return min(values), max(values)
 
-    def _precalculations(self) -> None:
+    def _precalculations(self, check_shapes: bool = False) -> None:
         """Set the paraxial values that all third-order terms use.
 
         The values are attributes of this object. In an evaluation epoch they
         are computed once per numeric context. A later call writes the stored
         values back, because a call under another numeric context (for
         example Torch without gradients) can have replaced them.
+
+        Args:
+            check_shapes: Also warn about surface shapes that the monochromatic
+                terms leave out. The Petzval and color terms depend on the
+                paraxial values only, so they do not ask for it.
         """
         self.__dict__.update(self._precalculated())
+        if check_shapes:
+            warn_ignored_terms(self._optic, self._ya, self._yb)
 
     @epoch_memo()
     def _precalculated(self) -> dict[str, Any]:
@@ -274,20 +303,24 @@ class ThirdOrderAberrations:
         spherical = term / (2 * self._n[k] * self._n[-1] * self._ua[-1])
         return spherical + self._get_conic_term(k, p_ya=4, p_yb=0)
 
+    @_zero_for_ideal_lens
     def _TSC_term(self, k: int) -> float:
         if self._on_axis:
             return self._TSC_on_axis_term(k)
         spherical = self._B[k - 1] * self._i[k - 1] ** 2 * self._hp
         return spherical + self._get_conic_term(k, p_ya=4, p_yb=0)
 
+    @_zero_for_ideal_lens
     def _CC_term(self, k: int) -> float:
         spherical = self._B[k - 1] * self._i[k - 1] * self._ip[k - 1] * self._hp
         return spherical + self._get_conic_term(k, p_ya=3, p_yb=1)
 
+    @_zero_for_ideal_lens
     def _TAC_term(self, k: int) -> float:
         spherical = self._B[k - 1] * self._ip[k - 1] ** 2 * self._hp
         return spherical + self._get_conic_term(k, p_ya=2, p_yb=2)
 
+    @_zero_for_ideal_lens
     def _TPC_term(self, k: int) -> BEArray:
         return (
             (self._n[k] - self._n[k - 1])
@@ -297,6 +330,7 @@ class ThirdOrderAberrations:
             / (2 * self._n[k] * self._n[k - 1])
         )
 
+    @_zero_for_ideal_lens
     def _DC_term(self, k: int) -> BEArray:
         spherical = self._hp * (
             self._Bp[k - 1] * self._i[k - 1] * self._ip[k - 1]

@@ -318,6 +318,7 @@ class MaterialsService(QObject):
             try:
                 entry = self.table().lookup(ref.name, ref.catalog)
             except Exception:
+                logger.debug("Glass not in the table.", exc_info=True)
                 return flags
             low = _scalar(entry.get("lambda_min"))
             high = _scalar(entry.get("lambda_max"))
@@ -331,6 +332,7 @@ class MaterialsService(QObject):
         try:
             variables = self._connector.get_optimization_variables()
         except Exception:
+            logger.debug("No optimization variables.", exc_info=True)
             return set()
         return {
             int(v["surface_number"])
@@ -639,6 +641,7 @@ class MaterialsService(QObject):
                 FINDER_TARGET, FINDER_HANDLER, snapshot, {"request": request}
             )
         except Exception as exc:
+            logger.debug("Could not start the glass finder.", exc_info=True)
             self._finder_job = None
             self.finder_error = str(exc)
             self.finderReady.emit([])
@@ -797,6 +800,7 @@ class MaterialsService(QObject):
         try:
             count = len(self._optic().surfaces)
         except Exception:
+            logger.debug("Surface count unknown.", exc_info=True)
             return
         if self._focus is not None and self._focus >= count:
             self._set_focus(None)

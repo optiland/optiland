@@ -11,13 +11,15 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from optiland.diagnostics import DiagnosticReport
 
@@ -26,6 +28,8 @@ EXIT_ERRORS = 1
 EXIT_UNREADABLE = 2
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
+
+_T = TypeVar("_T")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -69,6 +73,17 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("file", help="Optiland JSON file")
     check.set_defaults(handler=_check)
 
+    evaluate = commands.add_parser(
+        "evaluate",
+        parents=[common],
+        help="judge a saved lens file against a spec",
+        description="Judge a saved lens file against a saved LensSpec. Exit "
+        "code: 0 passed, 1 not passed, 2 a file could not be loaded.",
+    )
+    evaluate.add_argument("file", metavar="LENS", help="Optiland JSON file")
+    evaluate.add_argument("spec", metavar="SPEC", help="file written by LensSpec.save")
+    evaluate.set_defaults(handler=_evaluate)
+
     skill = commands.add_parser("skill", help="locate or install the agent skill")
     actions = skill.add_subparsers(required=True, metavar="action")
     path = actions.add_parser(
@@ -92,7 +107,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _emit(args: argparse.Namespace, data: dict[str, Any], text: str) -> None:
-    print(json.dumps(data, indent=2) if args.json else text)
+    output = json.dumps(data, indent=2) if args.json else text
+    # A redirected Windows stream cannot encode every file name; escape those
+    # characters instead of failing.
+    encoding = sys.stdout.encoding or "utf-8"
+    print(output.encode(encoding, "backslashreplace").decode(encoding))
 
 
 def _fail(args: argparse.Namespace, data: dict[str, Any], code: int) -> int:
@@ -102,6 +121,18 @@ def _fail(args: argparse.Namespace, data: dict[str, Any], code: int) -> int:
     else:
         print(f"error: {data['error']}", file=sys.stderr)
     return code
+
+
+def _attempt(action: Callable[[], _T]) -> tuple[_T | None, str | None]:
+    """Run ``action`` and return its result, or why it raised.
+
+    Anything it prints goes to stderr, so that stdout holds only the answer.
+    """
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            return action(), None
+    except Exception as exc:  # noqa: BLE001 - a message and exit code, no traceback
+        return None, f"{type(exc).__name__}: {exc}"
 
 
 # --------------------------------------------------------------------------
@@ -192,10 +223,9 @@ def _check(args: argparse.Namespace) -> int:
     from optiland.diagnostics import check_system
     from optiland.fileio import load_optiland_file
 
-    try:
-        lens = load_optiland_file(args.file)
-    except Exception as exc:  # noqa: BLE001 - any bad file means exit code 2
-        error = f"could not load {args.file}: {type(exc).__name__}: {exc}"
+    lens, problem = _attempt(partial(load_optiland_file, args.file))
+    if problem is not None:
+        error = f"could not load {args.file}: {problem}"
         data = {"file": args.file, "loaded": False, "error": error}
         return _fail(args, data, EXIT_UNREADABLE)
 
@@ -218,6 +248,40 @@ def _report_data(file: str, report: DiagnosticReport) -> dict[str, Any]:
             for finding in report
         ],
     }
+
+
+# --------------------------------------------------------------------------
+# evaluate
+# --------------------------------------------------------------------------
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    from optiland.design import LensSpec
+    from optiland.fileio import load_optiland_file
+
+    data = {"file": args.file, "spec_file": args.spec, "loaded": False}
+    loaded = []
+    for path, load in ((args.file, load_optiland_file), (args.spec, LensSpec.load)):
+        value, problem = _attempt(partial(load, path))
+        if problem is not None:
+            error = f"could not load {path}: {problem}"
+            return _fail(args, data | {"error": error}, EXIT_UNREADABLE)
+        loaded.append(value)
+    lens, spec = loaded
+    data["loaded"] = True
+
+    def judge() -> tuple[dict[str, Any], str]:
+        report = spec.evaluate(lens)
+        return report.to_dict(), str(report)
+
+    # A lens can load and still hold values that fail only when it is traced.
+    judged, problem = _attempt(judge)
+    if problem is not None:
+        error = f"could not evaluate {args.file}: {problem}"
+        return _fail(args, data | {"passed": False, "error": error}, EXIT_ERRORS)
+    report, text = judged
+    _emit(args, data | report, f"{args.file}\n{text}")
+    return EXIT_OK if report["passed"] else EXIT_ERRORS
 
 
 # --------------------------------------------------------------------------

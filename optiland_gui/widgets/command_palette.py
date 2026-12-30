@@ -19,6 +19,7 @@ Author: Manuel Fragata Mendes, 2025
 
 from __future__ import annotations
 
+import logging
 import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -46,6 +47,8 @@ from PySide6.QtWidgets import (
 )
 
 from optiland_gui.theme.engine import current_theme
+
+logger = logging.getLogger(__name__)
 
 _MAX_RESULTS = 20
 _MAX_RECENT = 5
@@ -252,7 +255,7 @@ class CommandPaletteWidget(QWidget):
         if self._visible:
             return
         self._visible = True
-        self._reposition()
+        self.reposition()
         self._overlay.setGeometry(self.parent().rect())
         self._overlay.show()
         self._overlay.raise_()
@@ -322,7 +325,10 @@ class CommandPaletteWidget(QWidget):
     # Positioning and animation
     # ------------------------------------------------------------------
 
-    def _reposition(self) -> None:
+    def reposition(self) -> None:
+        """Centre the open palette on its parent; a closed one stays put."""
+        if not self._visible:
+            return
         pw = self.parent().width()
         x = (pw - _PALETTE_WIDTH) // 2
         y = _PALETTE_TOP_OFFSET
@@ -439,7 +445,8 @@ class CommandPaletteWidget(QWidget):
         self._record_recent(item.command.name)
         try:
             item.command.callback()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
+            logger.debug("Command failed.", exc_info=True)
             print(f"CommandPalette: error executing '{item.command.name}': {exc}")
 
     def _record_recent(self, name: str) -> None:

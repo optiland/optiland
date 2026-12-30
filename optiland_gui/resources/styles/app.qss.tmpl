@@ -1239,7 +1239,8 @@ QCheckBox:focus {
     border-color: ${accent-hover};
 }
 
-QCheckBox::indicator {
+QCheckBox::indicator,
+QFrame#LinkPopover QListWidget::indicator {
     width: 18px;
     height: 18px;
     border: 1px solid ${text-muted};
@@ -1251,11 +1252,13 @@ QCheckBox::indicator:unchecked {
     image: none;
 }
 
-QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate {
+QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate,
+QFrame#LinkPopover QListWidget::indicator:checked {
     background-color: ${accent-solid};
 }
 
-QCheckBox::indicator:checked {
+QCheckBox::indicator:checked,
+QFrame#LinkPopover QListWidget::indicator:checked {
     image: url(:/icons/checkbox-tick.svg);
 }
 
@@ -2409,7 +2412,7 @@ QToolButton[objectName^="rail-btn-"] {
     background-color: transparent;
     border: 1px solid transparent;
     border-radius: ${radius-md};
-    padding: 6px 0px 2px 0px;
+    padding: 4px 0px 2px 0px;
     font-size: ${font-size-sm};
 }
 
@@ -2624,6 +2627,68 @@ QLabel#LayoutPopoverEmpty {
     color: ${text-muted};
     padding: 2px 8px;
     background-color: transparent;
+}
+
+/* Link editor of the lens table */
+QFrame#LinkPopover {
+    background-color: ${surface-popover};
+    border: 1px solid ${border-strong};
+}
+
+QFrame#LinkPopover QFrame#RequirementForm {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame#LinkPopover QLineEdit {
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-md};
+    color: ${text-primary};
+    min-height: 22px;
+    padding: 3px 7px;
+}
+
+QFrame#LinkPopover QLineEdit:focus {
+    border-color: ${focus-ring};
+}
+
+QFrame#LinkPopover QCheckBox {
+    background-color: transparent;
+    color: ${text-primary};
+}
+
+/* Without this the list is white in the dark theme. */
+QFrame#LinkPopover QListWidget {
+    color: ${text-primary};
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-md};
+}
+
+QFrame#LinkPopover QListWidget::indicator {
+    width: 14px;
+    height: 14px;
+}
+
+QLabel#LinkPreview {
+    background-color: ${surface-1};
+    border-radius: ${radius-md};
+    color: ${text-muted};
+    padding: 6px 8px;
+}
+
+QLabel#LinkPreview[status="ok"] {
+    color: ${text-primary};
+}
+
+QLabel#LinkPreview[status="error"] {
+    color: ${danger};
+}
+
+QLabel#LinkNote {
+    background-color: transparent;
+    color: ${text-secondary};
 }
 
 /* == W1.4 panels == */
@@ -2870,4 +2935,291 @@ QComboBox[invalid="true"]:focus {
 
 QPushButton[invalid="true"] {
     border: 1px solid ${danger};
+}
+
+/* ===== Requirements panel ===== */
+QWidget#RequirementsPanel {
+    background-color: ${surface-0};
+}
+
+QWidget#RequirementsPlain,
+QScrollArea#RequirementsScroll,
+QScrollArea#RequirementsScroll > QWidget#qt_scrollarea_viewport,
+QWidget#RequirementsPanel QLabel {
+    background: transparent;
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+QFrame#RequirementsCard,
+QFrame#RequirementsEmpty {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+}
+
+QLabel#RequirementsVerdict {
+    font-size: ${font-size-xl};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#RequirementsVerdictDetail,
+QLabel#RequirementsEmptyText {
+    font-size: ${font-size-md};
+    color: ${text-secondary};
+}
+
+QLabel#RequirementsGoals {
+    font-size: ${font-size-md};
+    color: ${text-primary};
+}
+
+QLabel#RequirementsNote {
+    font-size: ${font-size-sm};
+    color: ${text-muted};
+}
+
+QFrame#RequirementsNotice {
+    background-color: ${danger-bg};
+    border-radius: ${radius-md};
+}
+
+QLabel#RequirementsNoticeText {
+    color: ${danger-text};
+}
+
+QWidget#RequirementsPanel QPushButton:disabled {
+    color: ${text-disabled};
+}
+
+QToolButton#RequirementsMenu::menu-indicator {
+    image: none;
+}
+
+QFrame#RequirementRow {
+    background-color: transparent;
+    border: none;
+    border-top: 1px solid ${border};
+}
+
+QFrame#RequirementRow[first="true"] {
+    border-top: 1px solid transparent;
+}
+
+QFrame#RequirementRow:hover {
+    background-color: ${fill-ghost};
+}
+
+QFrame#RequirementRow[selected="true"] {
+    background-color: ${selection-bg};
+}
+
+QFrame#RequirementRow:focus {
+    border: 1px solid ${focus-ring};
+}
+
+QLabel#RequirementTitle,
+QLabel#RequirementValue {
+    font-size: ${font-size-lg};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#RequirementLimit,
+QLabel#RequirementMargin,
+QLabel#RequirementMessage {
+    font-size: ${font-size-md};
+    color: ${text-secondary};
+}
+
+QLabel#RequirementMessage {
+    color: ${text-primary};
+}
+
+QLabel#RequirementDetail {
+    font-size: ${font-size-md};
+    color: ${text-muted};
+}
+
+QFrame#RequirementRow[selected="true"] QLabel#RequirementDetail,
+QFrame#RequirementRow[selected="true"] QLabel#RequirementLimit,
+QFrame#RequirementRow[selected="true"] QLabel#RequirementMargin {
+    color: ${text-primary};
+}
+
+QLabel#RequirementMargin[status="fail"] {
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QFrame#RequirementRow[stale="true"] QLabel#RequirementValue,
+QFrame#RequirementRow[stale="true"] QLabel#RequirementMargin,
+QFrame#RequirementRow[stale="true"] QLabel#RequirementDetail,
+QFrame#RequirementRow[stale="true"] QLabel#RequirementMessage {
+    color: ${text-muted};
+}
+
+QFrame#RequirementForm {
+    background-color: ${surface-2};
+    border: 1px solid ${border-strong};
+    border-radius: ${radius-md};
+}
+
+QLabel#RequirementCaption,
+QLabel#RequirementUnit {
+    font-size: ${font-size-sm};
+    color: ${text-secondary};
+}
+
+QLabel#RequirementFieldError {
+    font-size: ${font-size-sm};
+    color: ${danger-text};
+}
+
+QFrame#RequirementForm QLineEdit[invalid="true"],
+QFrame#RequirementForm QLineEdit[invalid="true"]:focus {
+    border: 1px solid ${danger};
+}
+
+QComboBox#RequirementChoice::drop-down,
+QComboBox#TuneChoice::drop-down {
+    border: none;
+    background-color: transparent;
+    width: 20px;
+}
+
+QComboBox#RequirementChoice::down-arrow,
+QComboBox#TuneChoice::down-arrow {
+    image: none;
+    border: none;
+    background-color: transparent;
+}
+
+/* ===== Live Tune panel ===== */
+QWidget#TunePanel {
+    background-color: ${surface-0};
+}
+
+QWidget#TunePlain,
+QWidget#TunePanel QLabel {
+    background: transparent;
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+QFrame#TuneEmpty {
+    background-color: ${surface-1};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+}
+
+QLabel#TuneTitle {
+    font-size: ${font-size-lg};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#TuneText {
+    font-size: ${font-size-md};
+    color: ${text-secondary};
+}
+
+QFrame#TuneRow {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame#TuneRow:hover {
+    background-color: ${fill-ghost};
+    border-radius: ${radius-sm};
+}
+
+QLabel#TuneSurface,
+QLabel#TuneUnit,
+QLabel#TuneCaption {
+    font-size: ${font-size-sm};
+    color: ${text-muted};
+}
+
+QLabel#TuneLabel {
+    font-size: ${font-size-md};
+    color: ${text-primary};
+}
+
+QLabel#TuneMetric {
+    font-size: ${font-size-lg};
+    font-weight: 600;
+    color: ${text-primary};
+}
+
+QLabel#TuneNote {
+    font-size: ${font-size-sm};
+    color: ${text-secondary};
+    padding: 0px 8px;
+}
+
+QLabel#TuneNote[state="error"] {
+    color: ${danger-text};
+}
+
+/* ---- Configurations ---- */
+QTableView#ConfigurationTable {
+    background-color: ${surface-0};
+    color: ${text-primary};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    selection-background-color: ${selection-bg};
+    selection-color: ${text-primary};
+}
+
+QTableView#ConfigurationTable QLineEdit {
+    border: 1px solid ${accent};
+    border-radius: 2px;
+    padding: 0px 4px;
+    background-color: ${surface-0};
+    color: ${text-primary};
+}
+
+QLabel#ActiveConfigurationLabel {
+    border: 1px solid ${accent};
+    border-radius: ${radius-md};
+    background-color: ${selection-bg};
+    color: ${text-primary};
+    font-size: ${font-size-sm};
+    font-weight: normal;
+    padding: 1px 10px;
+}
+
+QTabBar#ConfigurationStrip {
+    background: transparent;
+}
+
+QTabBar#ConfigurationStrip::tab {
+    background-color: transparent;
+    color: ${text-secondary};
+    border: 1px solid ${border};
+    border-radius: ${radius-md};
+    font-size: ${font-size-sm};
+    font-weight: normal;
+    margin: 0px 2px;
+    padding: 2px 10px;
+    min-width: 0px;
+}
+
+QTabBar#ConfigurationStrip::tab:hover:!selected {
+    background-color: ${fill-ghost};
+    color: ${text-primary};
+}
+
+QTabBar#ConfigurationStrip::tab:selected {
+    background-color: ${selection-bg};
+    border: 1px solid ${accent};
+    color: ${text-primary};
+}
+
+QTabBar#ConfigurationStrip::tab:disabled {
+    color: ${text-muted};
 }

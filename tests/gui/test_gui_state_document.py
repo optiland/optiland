@@ -270,27 +270,27 @@ def test_panel_follows_restored_definitions_and_optimizer(connector, tmp_path):
     from optiland_gui.optimization_panel import OptimizationPanel
 
     panel = OptimizationPanel(connector)
-    panel.cmbAlgorithm.setCurrentIndex(2)
-    panel._optimizer_param_widgets["maxiter"].setValue(17)
+    panel.optimizer_form.cmbAlgorithm.setCurrentIndex(2)
+    panel.optimizer_form.param_widgets["maxiter"].setValue(17)
     setup_both(connector)
     path = str(tmp_path / "lens.json")
     connector.save_optic_to_file(path)
     connector.new_system()
-    assert panel.cmbAlgorithm.currentIndex() == 1
+    assert panel.optimizer_form.cmbAlgorithm.currentIndex() == 1
     assert panel.tblOperands.rowCount() == 0
 
     connector.load_optic_from_file(path)
 
-    assert panel.cmbAlgorithm.currentIndex() == 2
-    assert panel._collect_optimizer_kwargs()["maxiter"] == 17
+    assert panel.optimizer_form.cmbAlgorithm.currentIndex() == 2
+    assert panel.optimizer_form.settings()["maxiter"] == 17
     assert panel.tblVariables.rowCount() == 1
     assert panel.tblOperands.rowCount() == 1
 
     # The algorithm is a preference: undo leaves the current choice alone.
     connector.add_optimization_variable({"surface_number": 1, "type": "radius"})
-    panel.cmbAlgorithm.setCurrentIndex(3)
+    panel.optimizer_form.cmbAlgorithm.setCurrentIndex(3)
     connector.undo()
-    assert panel.cmbAlgorithm.currentIndex() == 3
+    assert panel.optimizer_form.cmbAlgorithm.currentIndex() == 3
     assert panel.tblVariables.rowCount() == 1
     panel.deleteLater()
 
@@ -301,13 +301,13 @@ def test_surface_remap_keeps_the_optimizer_choice(connector, edit):
 
     panel = OptimizationPanel(connector)
     connector.add_optimization_variable({"surface_number": 2, "type": "radius"})
-    panel.cmbAlgorithm.setCurrentIndex(2)
-    panel._optimizer_param_widgets["maxiter"].setValue(17)
+    panel.optimizer_form.cmbAlgorithm.setCurrentIndex(2)
+    panel.optimizer_form.param_widgets["maxiter"].setValue(17)
 
     getattr(connector, edit)(1)
 
-    assert panel.cmbAlgorithm.currentIndex() == 2
-    assert panel._collect_optimizer_kwargs()["maxiter"] == 17
+    assert panel.optimizer_form.cmbAlgorithm.currentIndex() == 2
+    assert panel.optimizer_form.settings()["maxiter"] == 17
     panel.deleteLater()
 
 

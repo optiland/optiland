@@ -233,8 +233,8 @@ def spec_line(optic: Any) -> str:
         kind = type(optic.fields.field_definition).__name__.lower()
         unit = "\u00b0" if "angle" in kind else " mm"
         parts.append(f"field {field:.1f}{unit}")
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        logger.debug("No field value.", exc_info=True)
     return " · ".join(parts)
 
 
@@ -367,7 +367,8 @@ def _sag(surface, y: float) -> float:
 
     try:
         return float(be.to_numpy(surface.geometry.sag(0.0, y)))
-    except Exception:  # noqa: BLE001
+    except Exception:
+        logger.debug("No sag at the edge.", exc_info=True)
         return 0.0
 
 
@@ -381,7 +382,8 @@ def _is_glass(surface, optic) -> bool:
         index = float(
             np.ravel(be.to_numpy(surface.material_post.n(optic.primary_wavelength)))[0]
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
+        logger.debug("No refractive index.", exc_info=True)
         return False
     return index > 1.0001
 
@@ -442,8 +444,10 @@ def run_job(
         return result(MISSING, message=str(exc))
     except OSError as exc:
         return result(MISSING, message=str(exc))
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Thumbnail source %s unusable: %s", source.ident, exc)
+    except Exception as exc:
+        logger.debug(
+            "Thumbnail source %s unusable: %s", source.ident, exc, exc_info=True
+        )
         return result(FAILED, message=str(exc))
     key = thumbnail_key(identity, mode, palette)
     cached = cache.get(key)
@@ -451,14 +455,18 @@ def run_job(
         return result(OK, image=cached[0], spec=cached[1])
     try:
         optic = build()
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Thumbnail build failed for %s: %s", source.ident, exc)
+    except Exception as exc:
+        logger.debug(
+            "Thumbnail build failed for %s: %s", source.ident, exc, exc_info=True
+        )
         return result(CORRUPT if source.kind == "file" else FAILED, message=str(exc))
     try:
         image = render_optic_image(optic, resolve_tokens(mode, palette))
         spec = spec_line(optic)
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Thumbnail render failed for %s: %s", source.ident, exc)
+    except Exception as exc:
+        logger.debug(
+            "Thumbnail render failed for %s: %s", source.ident, exc, exc_info=True
+        )
         return result(FAILED, message=str(exc))
     cache.put(key, image, spec)
     return result(OK, image=image, spec=spec)

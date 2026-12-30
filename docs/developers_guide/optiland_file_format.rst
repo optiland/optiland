@@ -21,6 +21,15 @@ The Optiland file format is implemented through the recursive use of `to_dict` a
 associated components. These methods convert the internal structure of an `Optic` instance into a nested dictionary format that can be
 directly serialized to JSON.
 
+Format version
+--------------
+
+Every file has a ``"version"`` entry, and a file without one counts as version 1.0. Loading a file with a higher major
+version raises a ``ValueError`` that says to upgrade Optiland. A higher minor version still loads. A change that older
+versions of Optiland cannot load must therefore raise the major version, and the same change must add the migration from
+the previous format and a new frozen file. The frozen files are saved lenses in ``tests/test_fileio/optiland_files``. Never
+regenerate them: if one stops loading or gives other values, the change broke the files of users.
+
 Example Workflow
 ----------------
 

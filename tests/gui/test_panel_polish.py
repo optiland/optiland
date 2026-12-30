@@ -132,9 +132,9 @@ def test_tolerancing_hierarchy(qapp, tmp_path):
         assert panel.btnTable.property("variant") == "secondary"
         assert panel.btnDrawing.property("variant") == "secondary"
         assert panel.btnStop.property("variant") == "secondary"
-        panel._refresh_run_buttons(0, [])
+        panel.run_tab._refresh_buttons(0, [])
         panel.service.state = "running"
-        panel._refresh_run_buttons(0, [])
+        panel.run_tab._refresh_buttons(0, [])
         assert panel.btnStop.property("variant") == "danger"
     finally:
         panel.deleteLater()
@@ -227,7 +227,7 @@ def test_no_preserve_zoom_checkbox_but_attribute_and_keyword_remain(qapp, viewer
     assert not [c for c in viewer.findChildren(QCheckBox) if "zoom" in c.text().lower()]
     assert viewer.preserve_zoom is False
     viewer.plot_optic(preserve_zoom=True)
-    assert viewer._preserve_next is True
+    assert viewer.scene.preserve_next is True
 
 
 def test_fit_view_pill_follows_manual_view_changes(qapp, viewer):

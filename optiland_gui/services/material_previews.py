@@ -10,12 +10,17 @@ throttles itself to 4 Hz when the last coarse trace was slow.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
+from optiland_gui.configurations.active import active_goals
+
 from .job_records import OpticSnapshot
 from .materials_model import PreviewRequest, PreviewResult
+
+logger = logging.getLogger(__name__)
 
 HANDLER = "optiland_gui.services.material_preview_worker:prepare_material_preview"
 DEBOUNCE_MS = 80
@@ -140,11 +145,9 @@ class MaterialPreviews(QObject):
             return
         try:
             snapshot = OpticSnapshot.capture(optic)
-            operands = self.connector.get_optimization_operands()
+            operands = active_goals(self.connector)
             metadata = (
-                self.connector._optimization_service.OPERAND_METADATA
-                if operands
-                else {}
+                self.connector.optimization_service.OPERAND_METADATA if operands else {}
             )
             self._request = self.jobs.submit(
                 self.target,
@@ -158,6 +161,7 @@ class MaterialPreviews(QObject):
                 context=request.generation,
             )
         except Exception as error:
+            logger.debug("Could not submit the material preview.", exc_info=True)
             self._emit_error(request, f"{type(error).__name__}: {error}")
             return
         self._last_submit = time.monotonic()

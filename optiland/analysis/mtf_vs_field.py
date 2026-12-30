@@ -94,8 +94,8 @@ class MTFvsField(BaseAnalysis):
         # Pre-build list of frequencies to calculate at once
         freqs_to_calc = []
         for freq in self.frequencies:
-            freqs_to_calc.append((freq, 0.0))
-            freqs_to_calc.append((0.0, freq))
+            freqs_to_calc.append((0.0, freq))  # along image y: tangential
+            freqs_to_calc.append((freq, 0.0))  # along image x: sagittal
 
         results = []
         for wp in self.wavelengths:

@@ -121,7 +121,7 @@ class EvenAsphereConfig(GeometryConfig):
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -134,7 +134,7 @@ class OddAsphereConfig(GeometryConfig):
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -147,7 +147,7 @@ class PolynomialConfig(GeometryConfig):
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -173,7 +173,7 @@ class ChebyshevConfig(GeometryConfig):
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
     norm_x: float | None = None
     norm_y: float | None = None
@@ -188,7 +188,7 @@ class ZernikeConfig(GeometryConfig):
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
     norm_radius: float | None = None
     zernike_type: ZernikeType = "fringe"
@@ -204,7 +204,7 @@ class BiconicConfig(GeometryConfig):
     radius_y: float = be.inf
     conic_x: float = 0.0
     conic_y: float = 0.0
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -218,7 +218,7 @@ class ToroidalConfig(GeometryConfig):
     radius_y: float = be.inf
     conic: float = 0.0
     toroidal_coeffs_poly_y: list[float] = field(default_factory=list)
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -232,7 +232,7 @@ class ForbesQbfsConfig(GeometryConfig):
     conic: float = 0.0
     radial_terms: dict[int, float] = field(default_factory=dict)
     norm_radius: float | None = None
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -246,7 +246,7 @@ class ForbesQ2dConfig(GeometryConfig):
     conic: float = 0.0
     freeform_coeffs: dict[tuple[str, int, int], float] = field(default_factory=dict)
     norm_radius: float | None = None
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
 
 
@@ -270,7 +270,7 @@ class NurbsConfig(GeometryConfig):
     v_degree: int = 3
     n_points_u: int = 5
     n_points_v: int = 5
-    tol: float = 1e-6
+    tol: float = 1e-10
     max_iter: int = 100
     # Kept in step with NurbsGeometry's own default -- without this field the
     # factory cannot pass one, and every surface on a bench took the constructor's
@@ -286,6 +286,8 @@ class GridSagConfig(GeometryConfig):
     x_coordinates: list[float] = field(default_factory=list)
     y_coordinates: list[float] = field(default_factory=list)
     sag_values: list[list[float]] = field(default_factory=list)
+    # GridSagGeometry has its own loop, without a round-off floor: a tighter
+    # tolerance would run it to max_iter in float32, and adds no accuracy.
     tol: float = 1e-6
     max_iter: int = 100
 

@@ -34,6 +34,7 @@ _LOADERS = {
     ".seq": load_codev_file,
     ".len": load_oslo_file,
 }
+_MAX_LENSES = 64
 
 
 def _json_safe(value: Any) -> Any:
@@ -79,6 +80,7 @@ class LensSession:
         self._given_root = Path(os.path.abspath(root))
         self.root = self._given_root.resolve()
         self._lenses: dict[str, Optic] = {}
+        self._handles_given = 0
 
     def load_lens(
         self, path: str | None = None, sample: str | None = None
@@ -110,9 +112,7 @@ class LensSession:
                     f"Available: {', '.join(samples.__all__)}."
                 )
             lens = getattr(samples, sample)()
-        handle = f"lens-{len(self._lenses) + 1}"
-        self._lenses[handle] = lens
-        return {"handle": handle, "num_surfaces": len(lens.surfaces)}
+        return {"handle": self._add(lens), "num_surfaces": len(lens.surfaces)}
 
     def describe_lens(self, handle: str) -> dict[str, Any]:
         """Return the prescription, aperture, fields and wavelengths of a lens.
@@ -199,16 +199,41 @@ class LensSession:
             return Distortion(lens, num_points=num_points).to_dict()
         raise ValueError("kind must be 'spot', 'rayfan' or 'distortion'.")
 
+    def _add(self, lens: Optic) -> str:
+        """Keep a lens and return its handle. A closed handle is not reused."""
+        self._require_room(1)
+        self._handles_given += 1
+        handle = f"lens-{self._handles_given}"
+        self._lenses[handle] = lens
+        return handle
+
+    def _require_room(self, count: int) -> None:
+        """Raise ValueError unless ``count`` more lenses can be kept."""
+        if len(self._lenses) + count > _MAX_LENSES:
+            raise ValueError(
+                f"{len(self._lenses)} lenses are open and {_MAX_LENSES} are allowed, "
+                f"but this call needs room for {count} more. Free some with "
+                "close_lens(handle)."
+            )
+
     def _get(self, handle: str) -> Optic:
         try:
             return self._lenses[handle]
         except KeyError:
             raise ValueError(
-                f"Unknown handle '{handle}'. Call load_lens first."
+                f"Unknown handle '{handle}'. Open handles: "
+                f"{', '.join(self._lenses) or 'none, call load_lens first'}."
             ) from None
 
     def _resolve(self, path: str) -> Path:
         """Return the file for ``path``, refusing anything outside the root."""
+        resolved = self._inside_root(path)
+        if not resolved.is_file():
+            raise ValueError(f"No such file: {path}")
+        return resolved
+
+    def _inside_root(self, path: str) -> Path:
+        """Resolve ``path``, which need not exist, and require it in the root."""
         outside = ValueError(f"'{path}' is outside the root directory {self.root}.")
         # Compare as text first, so that an outside path (such as a network
         # share) is refused without being accessed.
@@ -221,6 +246,4 @@ class LensSession:
         resolved = lexical.resolve()
         if not resolved.is_relative_to(self.root):
             raise outside
-        if not resolved.is_file():
-            raise ValueError(f"No such file: {path}")
         return resolved

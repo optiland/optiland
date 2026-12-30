@@ -8,12 +8,12 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 import numpy as np  # noqa: TC002
-import vtk
 
 import optiland.backend as be
 
 # Kept importable from here: this was its home.
 from optiland.coordinate_system import transform  # noqa: F401
+from optiland.visualization import _vtk as vtk
 
 
 def transform_3d(actor, surface):

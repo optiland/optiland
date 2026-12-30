@@ -191,6 +191,13 @@ then the sign-preserving paraxial diagonal (reported as
 non-convergence -- a step is never fabricated. The Broyden update is
 skipped for zero or round-off-level accepted steps.
 
+The stop radius is a single number, taken from one marginal ray in the
+``y`` direction of the pupil. A powered mirror at oblique incidence focuses
+its two sections differently, so with an aperture such as ``"EPD"`` the
+beam on a stop behind it is an ellipse, and the radius depends on the
+direction of the fold. For such a system, set the stop size itself with
+``optic.set_aperture("float_by_stop_size", diameter)``.
+
 Robust aiming reports
 ---------------------
 
@@ -198,16 +205,18 @@ Robust aiming reports
 :class:`~optiland.rays.ray_aiming.robust.RobustSolveReport` for the most
 recent call: per-field
 :class:`~optiland.rays.ray_aiming.robust.RobustFieldReport` entries (the
-final polish :class:`SolveReport`, the chief seed strategy --
+:class:`SolveReport` of the solve of the rays, the chief seed strategy --
 ``initial_guess`` / ``cached_map`` / ``warm_map`` / ``direct_paraxial`` /
 ``marching`` / ``scan`` -- cached-map reuse, the edge-probe fallback
 count, and a per-field fallback flag) plus aggregate ray counts, worst
-seed/final residuals, and the largest polish iteration count. Robust
+seed/final residuals (distances on the stop in mm), and the largest number
+of steps of a ray. There is one entry per field and wavelength, from the axis
+outward. Robust
 aiming may return NaN for individual vignetted/unreachable rays;
 ``converged`` is defined as ``num_converged == num_rays`` with exact
 counts retained. On a total field failure, ``last_report`` is published
-*before* the ``ValueError`` propagates. A cached map reused as a normal
-warm start is reported via ``used_cached_map``/``chief_seed_strategy``,
+*before* the ``ValueError`` propagates. A cached or earlier map used as a
+normal start is reported via ``used_cached_map``/``chief_seed_strategy``,
 not as a fallback. Reading the report::
 
     aimer = RobustRayAimer(optic)
@@ -219,8 +228,7 @@ not as a fallback. Reading the report::
         print(field.chief_seed_strategy, field.final_polish.final_residual)
 
 The last-resort chief **scan** (used when the warm/direct solves and field
-marching all fail, e.g. one-dimensional fields beyond 90 degrees) sweeps
-candidates along the transverse line **through the fresh paraxial seed**:
+marching all fail) sweeps candidates along the transverse line **through the fresh paraxial seed**:
 the zero-offset candidate is exactly the seed, every displacement is
 transverse to the entry direction, the sweep direction follows the field
 coordinates, and the candidate set is invariant under rigid translation of
@@ -246,19 +254,21 @@ Explicitly unsupported (rejected, not approximated)
 - transversely decentered vertex chains on folded paths
   (``NONCOLLINEAR_VERTEX_CHAIN``);
 - non-object surfaces at infinity on a folded arm (``NONOBJECT_INFINITY``);
-- object-space telecentric aiming for non-``+z`` entry;
 - ``paraxial_image_height`` and ``real_image_height`` field types on
   folded/off-axis paths: their defining coordinate lives on the image-side
   leg, which a fold moves off the global z axis;
 - ``object_height`` field types on systems entered off global ``+z``: the
-  heights are global (x, y) coordinates on the object surface and match the
+  heights are (x, y) coordinates on the object surface and match the
   entry frame only for ``+z`` entry. A ``+z``-entered system folded
   downstream of the object keeps ``object_height`` support (subject to the
-  usual scalar-domain diagnostics for any first-order quantity involved);
-- ambiguous two-dimensional angle fields at or beyond 90 degrees total
-  (``AMBIGUOUS_WIDE_ANGLE_FIELD``): the component-angle representation does
-  not uniquely define a 3-D direction there. One-dimensional wide-angle
-  fields keep working;
+  usual scalar-domain diagnostics for any first-order quantity involved). So
+  does an object-space telecentric system, for any entry direction that does
+  not lie in the object plane: its heights are local (x, y) coordinates on the
+  object surface, and its launch cones follow the entry direction;
+- ambiguous two-dimensional angle fields with ``|fx| + |fy|`` at or above
+  180 degrees (``AMBIGUOUS_WIDE_ANGLE_FIELD``): different fields share one
+  direction there. One-dimensional wide-angle fields keep working. See
+  :ref:`two-dimensional-angle-fields`;
 - component field angles at an odd multiple of 90 degrees
   (``SINGULAR_ANGLE_TANGENT``): floating-point ``tan`` returns a huge
   finite number at the pole instead of failing, so every tangent
@@ -267,6 +277,42 @@ Explicitly unsupported (rejected, not approximated)
   precision-derived width (:math:`90\sqrt{\varepsilon}` degrees: ~1.3e-6
   in float64, ~0.031 in float32) of the pole. Nonsingular wide angles
   such as 89, 91, 95 or 105 degrees remain supported.
+
+.. _two-dimensional-angle-fields:
+
+Two-dimensional angle fields
+----------------------------
+
+For an object at infinity, a field with component angles ``(fx, fy)`` in
+degrees travels along the normalized direction
+
+.. math::
+
+   (L, M, N) \propto
+   (\operatorname{sgn} f_x\,|\tan f_x|,\;
+   \operatorname{sgn} f_y\,|\tan f_y|,\; s),
+
+with :math:`s = -1` if :math:`|f_x| > 90` or :math:`|f_y| > 90`, and
+:math:`s = +1` otherwise. Every field with ``|fx| + |fy| < 180`` has its own
+direction. A component of exactly 90 degrees raises
+``SINGULAR_ANGLE_TANGENT``; use 89.999 or 90.001.
+
+The components are not polar angles, so the angle between the field direction
+and the axis is not :math:`\sqrt{f_x^2 + f_y^2}`:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``(fx, fy)``
+     - angle from the axis
+   * - (30, 40)
+     - 45.5
+   * - (80, 80)
+     - 82.9
+   * - (100, 30)
+     - 99.9
+   * - (100, 0)
+     - 100
 
 z-bound geometry mutations (rejected before any state changes)
 ---------------------------------------------------------------

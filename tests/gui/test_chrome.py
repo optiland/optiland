@@ -51,7 +51,7 @@ def main_window(qapp, tmp_path_factory):
         recents.set_recent_files(recents.RecentFiles(isolated_settings))
         window = MainWindow()
         window.settings = isolated_settings
-        window._layout_store = None
+        window.layouts._store = None
         window.show()
         qapp.processEvents()
         yield window
@@ -297,7 +297,7 @@ def test_named_layouts_save_restore_rename_delete(main_window, monkeypatch, qapp
     assert "Optics review" in popover.layout_rows
     assert set(popover.command_buttons) == {"reset", "dock_all", "save_as"}
     monkeypatch.setattr(
-        "optiland_gui.main_window.QInputDialog.getText",
+        "optiland_gui.layout_controller.QInputDialog.getText",
         lambda *a, **k: ("Second", True),
     )
     main_window.prompt_save_named_layout()
@@ -310,10 +310,10 @@ def test_named_layouts_save_restore_rename_delete(main_window, monkeypatch, qapp
 def test_palette_layout_ids_map_to_migrated_workspace_names(main_window):
     am = main_window.action_manager
     main_window.toast_manager = None
-    name = main_window._workspace_name(1)
+    name = main_window.layouts.slot_name(1)
     main_window.save_named_layout(name)
     assert am.get_action("load_layout_1").isEnabled()
-    assert main_window._load_layout_from_slot(1)
+    assert main_window.layouts.load_layout_slot(1)
     main_window.delete_named_layout(name)
     assert not am.get_action("load_layout_1").isEnabled()
 

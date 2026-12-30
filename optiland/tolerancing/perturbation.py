@@ -181,3 +181,14 @@ class Perturbation(BasePerturbation):
         """Reset the perturbation to its original value."""
         self.variable.reset()
         self.value = self.variable.variable.get_value()
+
+    def rebind(self) -> None:
+        """Take the present value of the variable as the new nominal value."""
+        take_as_nominal(self.variable)
+
+
+def take_as_nominal(variable: Variable) -> None:
+    """Make the present value of a variable the one that ``reset`` restores."""
+    value = variable.value
+    # a constant: not part of the graph of the optimization that found it
+    variable.initial_value = value.detach() if hasattr(value, "detach") else value

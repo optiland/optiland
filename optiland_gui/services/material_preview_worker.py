@@ -14,6 +14,7 @@ colour in lens units, ``wfe_after`` in waves RMS at the primary wavelength.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,8 @@ from .materials_model import Compensation, PreviewRequest, PreviewResult
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
+
+logger = logging.getLogger(__name__)
 
 COARSE_RINGS = 3
 FULL_RINGS = 6
@@ -165,6 +168,7 @@ def _measure(
         try:
             out["merit"] = _merit(optic, operands, metadata)
         except Exception as error:
+            logger.debug("Merit unavailable.", exc_info=True)
             out["note"] = f"merit unavailable ({type(error).__name__}); showing spot"
     if out["merit"] is None:
         out["spot"] = spot_rms(optic, fields, wls, rings)
@@ -249,5 +253,6 @@ def prepare_material_preview(snapshot, parameters, progress, cancelled) -> dict:
     except CalculationCancelled:
         raise
     except Exception as error:
+        logger.debug("Material preview failed.", exc_info=True)
         result.error = f"{type(error).__name__}: {error}"[:2000]
     return {"result": result}

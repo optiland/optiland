@@ -91,6 +91,12 @@ _ENTRIES: dict[str, HelpEntry] = {
         "unless an aperture is set.",
         "mm",
     ),
+    "lde.link": _e(
+        "Linked value",
+        "Follows another surface, or is solved so that a marginal or chief ray has "
+        "the height or angle you set. Right-click a radius, thickness or conic to "
+        "add, edit or remove a link.",
+    ),
     "lde.focal_length": _e(
         "Focal length",
         "Focal length of the paraxial lens. "
@@ -234,6 +240,52 @@ _ENTRIES: dict[str, HelpEntry] = {
     "sysprops.polarization.phase_y": _e(
         "Phase of Ey", "Phase of the y component.", "degrees"
     ),
+    # ---- Requirements ------------------------------------------------------
+    "requirements.panel": _e(
+        "Requirements",
+        "Limits that the lens must meet, checked again after every change. "
+        "They are saved with the lens.",
+    ),
+    "requirements.row": _e(
+        "Requirement",
+        "The thick side of the gauge is allowed and the tick is the limit. "
+        "A disc meets the limit, a diamond misses it and an arrowhead is off "
+        "the scale.",
+    ),
+    "requirements.form": _e(
+        "Edit requirement",
+        "Press Enter to accept the values or Escape to leave them unchanged.",
+    ),
+    "requirements.add": _e(
+        "Add requirement",
+        "Choose what to limit, such as spot size, MTF or distortion, and set "
+        "the lowest or highest value allowed.",
+    ),
+    "requirements.start": _e(
+        "Start from this lens",
+        "Uses the focal length, F-number and field of the open lens as the first "
+        "requirements. Add image quality limits next.",
+    ),
+    # ---- Live Tune -----------------------------------------------------------
+    "tune.panel": _e(
+        "Live Tune",
+        "Drag a parameter and see the layout, the spots and the key values "
+        "follow. Releasing the slider changes the lens as one undo step.",
+    ),
+    "tune.slider": _e(
+        "Slider",
+        "The mark is the starting value. Hold Shift to move ten times finer, "
+        "double-click the handle to return to the start.",
+    ),
+    "tune.hold_focus": _e(
+        "Hold focus",
+        "Moves the image surface so that it keeps its distance from the "
+        "paraxial focus.",
+    ),
+    "tune.hold_efl": _e(
+        "Hold focal length",
+        "Changes one more radius so that the focal length stays the same.",
+    ),
     # ---- Rail ---------------------------------------------------------------
     "rail.home": _e(
         "Home", "Recent files, the sample gallery and getting started links."
@@ -244,6 +296,10 @@ _ENTRIES: dict[str, HelpEntry] = {
     ),
     "rail.design": _e(
         "Design", "Edit surfaces and system properties, and see the layout."
+    ),
+    "rail.configurations": _e(
+        "Configurations",
+        "Zoom positions, scan angles or conjugates of one lens, in one table.",
     ),
     "rail.analysis": _e(
         "Analysis", "Run spot, wavefront, PSF, MTF and aberration analyses."
@@ -269,6 +325,52 @@ _ENTRIES: dict[str, HelpEntry] = {
     "action.dash_reset_baseline": _e(
         "Reset baseline",
         "Uses the current system as the reference for change indicators.",
+    ),
+    "action.configuration_add": _e(
+        "Add configuration", "Adds a copy of the open configuration at the end."
+    ),
+    "action.configuration_duplicate": _e(
+        "Duplicate", "Copies the open configuration and puts the copy beside it."
+    ),
+    "action.configuration_delete": _e(
+        "Delete", "Deletes the open configuration and opens its neighbour."
+    ),
+    "action.configuration_parameter": _e(
+        "Add parameter", "Lets one more value differ between the configurations."
+    ),
+    "action.configuration_next": _e(
+        "Next configuration", "Opens the next configuration in the editor."
+    ),
+    "action.configuration_previous": _e(
+        "Previous configuration", "Opens the previous configuration in the editor."
+    ),
+    "configurations.strip": _e(
+        "Configurations",
+        "Click a name to open that configuration. All draws them stacked and "
+        "changes nothing.",
+    ),
+    "configurations.table": _e(
+        "Configuration table",
+        "One column per configuration. Click a header to open it, double-click "
+        "to rename, right-click for more.",
+    ),
+    "configurations.align": _e(
+        "Align at",
+        "The surface at which the stacked layouts have the same z position.",
+    ),
+    "configurations.zoom": _e(
+        "Set up zoom",
+        "Makes positions in which the checked gaps can differ and be optimized, "
+        "with one focal length target to set per position.",
+    ),
+    "configurations.bounds": _e(
+        "Bounds",
+        "Limits of a free value in one configuration. An empty field is no limit.",
+    ),
+    "configurations.weight": _e(
+        "Weight",
+        "Multiplies the weight of the operands. Weight 2 counts four times in the "
+        "merit, because the merit adds squares.",
     ),
     "action.surface_add": _e("Add surface", "Appends a surface after the last one."),
     "action.surface_insert_before": _e(
@@ -356,6 +458,7 @@ _OPERANDS: dict[str, tuple[str, str | None]] = {
     "f1": ("Front focal length of the system.", "mm"),
     "f2": ("Back focal length of the system.", "mm"),
     "rms_wavefront": ("RMS wavefront error of a field and wavelength.", "waves"),
+    "distortion": ("Signed f-tan distortion of a field and wavelength.", "%"),
     "OPD_difference": ("Optical path difference against a reference ray.", "waves"),
     "AOI": ("Angle of incidence of a ray on a surface.", "radians"),
     "EPD": ("Entrance pupil diameter.", "mm"),

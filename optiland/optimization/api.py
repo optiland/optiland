@@ -26,6 +26,7 @@ from optiland.optimization.managed import (
 from optiland.optimization.managed.base import RunMonitor
 from optiland.optimization.observers.console import ConsoleObserver
 from optiland.optimization.state import OptimizationResult
+from optiland.rays.ray_aiming._warnings import optimization_run
 
 if TYPE_CHECKING:
     from optiland.optimization.observers.base import Observer
@@ -46,6 +47,7 @@ _LEAST_SQUARES_OPTIONS = frozenset({"on_failure", "method_choice"})
 _TORCH_OPTIONS = frozenset({"lr", "gamma"})
 
 
+@optimization_run
 def minimize(
     problem: OptimizationProblem,
     method: str = "auto",
@@ -100,7 +102,8 @@ def minimize(
     Returns:
         An :class:`~optiland.optimization.state.OptimizationResult`, a SciPy
         ``OptimizeResult`` with ``x`` (scaled variables), ``fun`` (final
-        merit), ``success``, ``message``, ``nfev``, ``nit``, plus
+        merit), ``success`` (False if the merit of the final lens is not
+        finite), ``message``, ``nfev``, ``nit``, plus
         ``stop_reason``, ``n_evals``, ``history`` (None without a
         ``HistoryObserver``) and ``method`` (the resolved method). ``"dls"``
         also reports ``multipliers``, ``active_set``,

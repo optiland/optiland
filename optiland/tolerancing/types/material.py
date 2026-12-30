@@ -13,12 +13,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from optiland.materials.offset import OffsetMaterial
+import optiland.backend as be
+from optiland.materials.offset import (
+    WAVELENGTH_C,
+    WAVELENGTH_D,
+    WAVELENGTH_F,
+    OffsetMaterial,
+)
 from optiland.tolerancing.base import Phase
 from optiland.tolerancing.registry import ToleranceType
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.optic import Optic
+    from optiland.tolerancing.ray_path import RayPath
 
 
 class MaterialTolerance(ToleranceType):
@@ -69,6 +77,11 @@ class MaterialTolerance(ToleranceType):
         """Restore the nominal material object."""
         self.optic.updater.set_material(self.nominal, self.surface_number)
 
+    def _index(self, wavelength: float) -> BEArray:
+        """Return the present index of the material at a wavelength in µm."""
+        material = self.optic.surfaces[self.surface_number].material_post
+        return material.n(wavelength)
+
 
 class IndexTolerance(MaterialTolerance):
     """Deviation of the d-line refractive index of the material after a
@@ -77,6 +90,18 @@ class IndexTolerance(MaterialTolerance):
     offset = "delta_nd"
     units = "Δn_d"
     name = "Index"
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the index offset."""
+        n_d = self._index(WAVELENGTH_D)
+        # the slope of the index of an OffsetMaterial at zero offset, which is
+        # the same at every wavelength if there is no dispersion
+        n_f, n_c = self._index(WAVELENGTH_F), self._index(WAVELENGTH_C)
+        if be.isclose(n_f, n_c, rtol=0.0, atol=1e-12):
+            return path.change_index(self.surface_number, be.ones_like)
+        return path.change_index(
+            self.surface_number, lambda n: 1 + (n - n_d) / (n_d - 1)
+        )
 
 
 class AbbeTolerance(MaterialTolerance):
@@ -95,3 +120,12 @@ class AbbeTolerance(MaterialTolerance):
         super().__init__(optic, surface_number)
         # fails early for a non-dispersive material
         OffsetMaterial(self.nominal, delta_vd=1.0)
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the Abbe number offset."""
+        n_d = self._index(WAVELENGTH_D)
+        dispersion = self._index(WAVELENGTH_F) - self._index(WAVELENGTH_C)
+        # the slope of the index of an OffsetMaterial at zero offset
+        return path.change_index(
+            self.surface_number, lambda n: -(n - n_d) * dispersion / (n_d - 1)
+        )

@@ -11,11 +11,15 @@ Kramer Harrison, 2023
 
 from __future__ import annotations
 
+import warnings
+from functools import cached_property
+
 import numpy as np
 
 import optiland.backend as be
-from optiland.psf._fft_sampling import pupil_frequency_steps
+from optiland.psf._fft_sampling import max_adjacent_opd_step, pupil_frequency_steps
 from optiland.psf.base import BasePSF
+from optiland.rays.ray_aiming._warnings import aiming_warnings_silenced
 
 
 def calculate_grid_size(num_rays) -> tuple[int, int]:
@@ -54,13 +58,21 @@ class ScalarFFTPSF(BasePSF):
     emulated by scaling down the number of rays in the pupil and using a
     grid size of `num_rays * 2`.
 
+    The pixel pitch of an FFT is proportional to the wavelength, so the FFTs of
+    several wavelengths cannot be added. Their fields are evaluated by matrix
+    DFTs instead, on one grid of `grid_size` samples per axis. Its extent is the
+    largest that holds no alias of any wavelength, which the shortest wavelength
+    and the lateral color limit.
+
     Args:
         optic (Optic): The optical system object, containing properties like
             paraxial data and surface information.
         field (tuple): The field point (e.g., (Hx, Hy) in normalized field
             coordinates) at which to compute the PSF.
-        wavelength (str | float): The wavelength of light in micrometers. Can be
-            'primary' or a float value.
+        wavelength (str | float | list[float]): 'all' (the wavelengths and
+            weights of the optic), 'primary', a value in micrometers, or a list
+            of values with equal weights. Several wavelengths give the
+            polychromatic PSF, see `BasePSF`.
         num_rays (int, optional): The number of rays used to sample the pupil
             plane along one dimension. The pupil will be a grid of
             `num_rays` x `num_rays`. Defaults to 128.
@@ -71,14 +83,14 @@ class ScalarFFTPSF(BasePSF):
         strategy (str): The calculation strategy to use. Supported options are
             "chief_ray", "centroid_sphere", and "best_fit_sphere".
             Defaults to "chief_ray".
-        remove_tilt (bool): If True, removes tilt and piston from the OPD data.
-            Defaults to False.
+        remove_tilt (bool): If True, removes tilt from the OPD data. The
+            piston stays. Defaults to False.
         **kwargs: Additional keyword arguments passed to the strategy.
 
     Attributes:
         pupils (list[be.ndarray]): A list of complex-valued pupil functions,
-            one for each wavelength used in the `Wavefront` parent. Each pupil
-            is a 2D array.
+            one for each wavelength used in the `Wavefront` parent, in the
+            order of `wavelengths`. Each pupil is a 2D array.
         psf (be.ndarray): The computed Point Spread Function. This is a 2D
             array representing the intensity distribution in the image plane,
             normalized such that a diffraction-limited system has a peak of 100.
@@ -92,7 +104,7 @@ class ScalarFFTPSF(BasePSF):
         self,
         optic,
         field,
-        wavelength: str | float,
+        wavelength: str | float | list[float],
         num_rays=128,
         grid_size=None,
         strategy="chief_ray",
@@ -109,8 +121,8 @@ class ScalarFFTPSF(BasePSF):
             optic (Optic): The optical system.
             field (tuple): Field point (e.g. ``(Hx, Hy)``) at which to compute
                 the PSF.
-            wavelength (str | float): Wavelength in micrometers, or
-                ``'primary'``.
+            wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128. Must be at least 32 when ``grid_size`` is
                 omitted.
@@ -118,8 +130,8 @@ class ScalarFFTPSF(BasePSF):
                 Defaults to a value derived from ``num_rays``.
             strategy (str): Wavefront reference strategy. Defaults to
                 ``"chief_ray"``.
-            remove_tilt (bool): If True, remove tilt and piston from OPD.
-                Defaults to False.
+            remove_tilt (bool): If True, remove tilt from the OPD. The
+                piston stays. Defaults to False.
             **kwargs: Extra keyword arguments forwarded to the strategy.
 
         Raises:
@@ -149,6 +161,7 @@ class ScalarFFTPSF(BasePSF):
         )
         self.grid_size = grid_size
         self.pupils = self._generate_pupils()
+        self._warn_if_undersampled()
         self.psf = self._compute_psf()
 
     def _generate_pupils(self):
@@ -191,6 +204,35 @@ class ScalarFFTPSF(BasePSF):
 
         return pupils
 
+    def _warn_if_undersampled(self) -> None:
+        """Warns if the pupil grid is too coarse for the wavefront.
+
+        Skipped in optimization and tolerancing runs, which silence warnings.
+        """
+        if aiming_warnings_silenced():
+            return
+        field = self.fields[0]
+        steps = []
+        for wl in self.wavelengths:
+            data = self.get_data(field, wl)
+            step = max_adjacent_opd_step(data.opd, data.intensity, self.num_rays)
+            steps.append((step, wl.value))
+
+        step, wavelength = max(steps)
+        if step <= 0.5:
+            return
+        hx, hy = (float(be.to_numpy(h)) for h in field.coord)
+        warnings.warn(
+            f"FFT pupil sampling is too coarse for field ({hx}, {hy}) at "
+            f"{wavelength:.4f} um: the OPD changes by up to {step:.2f} waves "
+            f"between adjacent samples (limit 0.5), with an effective pupil "
+            f"sampling of {self.num_rays} rays. The result may be aliased. "
+            "Use a higher num_rays, or HuygensPSF/HuygensMTF.",
+            UserWarning,
+            # The caller of the FFTPSF factory.
+            stacklevel=4,
+        )
+
     def _compute_psf(self):
         """Computes the PSF from the generated pupil functions via FFT.
 
@@ -215,6 +257,8 @@ class ScalarFFTPSF(BasePSF):
             raise ValueError(
                 "Pupil functions have not been generated prior to _compute_psf call."
             )
+        if len(self.wavelengths) > 1:
+            return self._compute_polychromatic_psf()
 
         pupils = self._pad_pupils()
         norm_factor = self._get_normalization()
@@ -226,6 +270,33 @@ class ScalarFFTPSF(BasePSF):
         psf = be.stack(psf)
 
         return be.real(be.sum(psf, axis=0)) / norm_factor * 100
+
+    def _compute_polychromatic_psf(self):
+        """Computes the PSF of several wavelengths on one grid by matrix DFTs.
+
+        Returns:
+            be.ndarray: The computed 2D PSF (shape: `grid_size` x `grid_size`),
+            normalized so that a diffraction-limited system's peak is 100.
+        """
+        # The grid keeps the ratio of the x and y extents of the FFT at the
+        # reference wavelength.
+        matrix = self._spectrum.matrices[self._spectrum.reference_index]
+        # The steps are proportional to the column norms, see
+        # `pupil_direction_matrix`. Only their ratio matters here.
+        step_x, step_y = be.sqrt(be.sum(matrix**2, axis=0))
+        aspect = (1 / step_x, 1 / step_y)
+        scale = self._spectrum.alias_free_scale(self.num_rays, aspect)
+        self._grid_pitch = [scale * extent / self.grid_size for extent in aspect]
+
+        samples = be.arange(self.grid_size) - self.grid_size // 2
+        x, y = (samples * pitch for pitch in self._grid_pitch)
+        psf = self._spectrum.image(self._pupils_by_wavelength(), x, y)
+        return psf / self._get_normalization() * 100
+
+    def _pupils_by_wavelength(self) -> list[list]:
+        """Groups `pupils`, which holds equally many entries per wavelength."""
+        size = len(self.pupils) // len(self.wavelengths)
+        return [self.pupils[i : i + size] for i in range(0, len(self.pupils), size)]
 
     def _pad_pupils(self):
         """Pads the pupil functions with zeros to match `self.grid_size`.
@@ -277,10 +348,38 @@ class ScalarFFTPSF(BasePSF):
         binary-valued aperture, this is the same as just counting all the non-zero
         pixels (summation) and taking the square of the value (to go from field to PSF)
 
+        With several wavelengths it is the sum of their peaks, weighted like the
+        PSF itself.
+
         Returns:
             float: The normalization factor.
         """
-        return be.sum(be.abs(self.pupils[0]) > 0) ** 2
+        peaks = [self._ideal_peak(pupils) for pupils in self._pupils_by_wavelength()]
+        return self._spectrum.total(peaks)
+
+    def _ideal_peak(self, pupils):
+        """Peak of the unaberrated PSF of one wavelength.
+
+        Args:
+            pupils (list[be.ndarray]): The pupil functions of the wavelength.
+
+        Returns:
+            float: The number of transmitting pupil samples, squared.
+        """
+        return be.sum(be.abs(pupils[0]) > 0) ** 2
+
+    @cached_property
+    def _frequency_steps(self):
+        """Image-plane frequency of one pupil sample along pupil Y and X.
+
+        Cached, so that its warnings appear once for each PSF.
+        """
+        return pupil_frequency_steps(
+            self.optic,
+            self.fields[0].coord,
+            self.wavelengths[0].value,
+            self.num_rays,
+        )
 
     def _get_psf_units(self, image):
         """Calculates the physical extent (units) of the PSF image for plotting.
@@ -299,7 +398,8 @@ class ScalarFFTPSF(BasePSF):
         same calibration as the FFT MTF frequency axes. On axis, for a
         rotationally symmetric system, both reduce to
         ``wavelength * FNO_w / Q``, with ``FNO_w`` the working F-number and
-        ``Q = grid_size / (num_rays - 1)``.
+        ``Q = grid_size / (num_rays - 1)``. With several wavelengths the pitches
+        are those of the common grid.
 
         Args:
             image (be.ndarray): The PSF image data (often a
@@ -312,15 +412,13 @@ class ScalarFFTPSF(BasePSF):
             These are returned as NumPy arrays as `BasePSF.view` expects them
             for Matplotlib's `extent` argument.
         """
-        step_y, step_x = pupil_frequency_steps(
-            self.optic,
-            self.fields[0].coord,
-            self.wavelengths[0].value,
-            self.num_rays,
-        )
-        # Frequency steps are in cycles/mm; pitches are in micrometers.
-        dx = 1e3 / (self.grid_size * step_x)
-        dy = 1e3 / (self.grid_size * step_y)
+        if len(self.wavelengths) > 1:
+            dx, dy = (pitch * 1e3 for pitch in self._grid_pitch)  # mm --> um
+        else:
+            step_y, step_x = self._frequency_steps
+            # Frequency steps are in cycles/mm; pitches are in micrometers.
+            dx = 1e3 / (self.grid_size * step_x)
+            dy = 1e3 / (self.grid_size * step_y)
 
         x = be.to_numpy(image.shape[1] * dx)
         y = be.to_numpy(image.shape[0] * dy)
@@ -338,7 +436,8 @@ class FFTPSF:
     Args:
         optic (Optic): The optical system object.
         field (tuple): The field point.
-        wavelength (str | float): The wavelength of light.
+        wavelength (str | float | list[float]): 'all', 'primary', a wavelength
+            in micrometers or a list of them.
         num_rays (int, optional): The number of rays to trace. Defaults to 128.
         grid_size (int, optional): The FFT grid size. Defaults to None.
         strategy (str): The wavefront calculation strategy. Defaults to "chief_ray".
@@ -350,7 +449,7 @@ class FFTPSF:
         cls,
         optic,
         field,
-        wavelength: str | float,
+        wavelength: str | float | list[float],
         num_rays=128,
         grid_size=None,
         strategy="chief_ray",
@@ -362,7 +461,8 @@ class FFTPSF:
         Args:
             optic (Optic): The optical system.
             field (tuple): Field point at which to compute the PSF.
-            wavelength (str | float): Wavelength of light.
+            wavelength (str | float | list[float]): ``'all'``, ``'primary'``,
+                a wavelength in micrometers or a list of them.
             num_rays (int, optional): Pupil samples along one dimension.
                 Defaults to 128.
             grid_size (int, optional): FFT grid size. Defaults to None.

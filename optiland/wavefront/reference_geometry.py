@@ -17,6 +17,27 @@ if TYPE_CHECKING:
     from optiland._types import BEArrayT, RealRaysT
 
 
+def _closest_approach(
+    rays: RealRaysT, center: tuple[float, float, float]
+) -> tuple[BEArrayT, BEArrayT]:
+    """Return where the line of each ray passes closest to a point.
+
+    Args:
+        rays: The rays at the image surface.
+        center: (x, y, z) coordinates of the point.
+
+    Returns:
+        The signed distance along the ray from its closest approach to its position,
+        and the squared distance of the closest approach from the point.
+    """
+    x, y, z = rays.x - center[0], rays.y - center[1], rays.z - center[2]
+    norm = be.sqrt(rays.L**2 + rays.M**2 + rays.N**2)
+    L, M, N = rays.L / norm, rays.M / norm, rays.N / norm
+    h = L * x + M * y + N * z
+    q = (M * z - N * y) ** 2 + (N * x - L * z) ** 2 + (L * y - M * x) ** 2
+    return h, q
+
+
 class ReferenceGeometry(ABC):
     """Abstract base class for reference geometries."""
 
@@ -125,20 +146,11 @@ class SphericalReference(ReferenceGeometry):
         """
         R = abs(self._radius)
 
-        x, y, z = (
-            rays.x - self.center[0],
-            rays.y - self.center[1],
-            rays.z - self.center[2],
-        )
-        norm = be.sqrt(rays.L**2 + rays.M**2 + rays.N**2)
-        L, M, N = rays.L / norm, rays.M / norm, rays.N / norm
-        h = L * x + M * y + N * z
+        h, q = _closest_approach(rays, self.center)
         if R == 0:
             # Both roots coincide at h after clamping the discriminant -q.
             return n_medium * h
-        q_over_R = (
-            (M * z - N * y) ** 2 + (N * x - L * z) ** 2 + (L * y - M * x) ** 2
-        ) / R
+        q_over_R = q / R
         root = be.sqrt(be.maximum(1 - q_over_R / R, 0))
         # Retain path_length's clamped discriminant and first-forward-root
         # convention for rays outside the reference sphere as well.
@@ -149,6 +161,31 @@ class SphericalReference(ReferenceGeometry):
     @property
     def radius(self) -> float:
         return self._radius
+
+
+class _BeyondImageSphericalReference(SphericalReference):
+    """Reference sphere of an exit pupil that lies beyond the image.
+
+    A ray line meets the sphere before and after the center. The exit pupil is on
+    the second crossing, which the ray reaches only after the image, so the path
+    back to it is negative.
+    """
+
+    def path_length(self, rays: RealRaysT, n_medium: float) -> BEArrayT:
+        """Return ``n_medium * t`` for the crossing after the center (``t < 0``)."""
+        h, q = _closest_approach(rays, self.center)
+        return n_medium * (h - be.sqrt(be.maximum(self._radius**2 - q, 0)))
+
+    def _relative_path_length(self, rays: RealRaysT, n_medium: float) -> BEArrayT:
+        """Return the path length plus ``n_medium * abs(radius)``.
+
+        Rationalized and clamped like the crossing before the center.
+        """
+        R = abs(self._radius)
+        h, q = _closest_approach(rays, self.center)
+        q_over_R = q / R
+        root = be.sqrt(be.maximum(1 - q_over_R / R, 0))
+        return n_medium * (h + be.minimum(q_over_R, R) / (1 + root))
 
 
 class TelecentricSphericalReference(SphericalReference):

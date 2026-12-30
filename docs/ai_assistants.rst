@@ -16,7 +16,8 @@ right:
 * **llms.txt** files, plain-text versions of this documentation that an
   assistant can read in one request, and
 * an experimental **MCP server** (:ref:`mcp_server`) that lets any MCP client
-  load a lens and run analyses through tool calls, without writing code.
+  load, analyze, change, optimize and save a lens through tool calls, without
+  writing code.
 
 Whatever an assistant writes, review it before you rely on the numbers: check
 the system with ``optiland.diagnostics.check_system(lens)``, draw it, and
@@ -34,8 +35,9 @@ read. It covers:
   tolerance it;
 * the conventions that cause most mistakes, such as units, the "after" rule
   for ``thickness`` and ``material``, and sign conventions;
-* reference files for building systems, analysis, optimization, tolerancing
-  and the PyTorch backend, which the assistant reads only when it needs them.
+* reference files for building systems, analysis, design to requirements,
+  optimization, tolerancing and the PyTorch backend, which the assistant reads
+  only when it needs them.
 
 Every code example in the skill runs in Optiland's test suite, so it stays in
 step with the API.
@@ -102,9 +104,10 @@ MCP server (experimental)
 Assistants that speak the `Model Context Protocol
 <https://modelcontextprotocol.io>`__ (MCP), such as Claude Desktop, Claude
 Code, Cursor or VS Code, can call Optiland directly. The assistant loads a
-lens, inspects it and runs analyses through tools, and gets structured numbers
-back, without writing or running any Python. This also works in chat clients
-that have no Python sandbox.
+lens, inspects and changes it, optimizes it towards your requirements and saves
+the result. It gets structured numbers and pictures back, without writing or
+running any Python. This also works in chat clients that have no Python
+sandbox.
 
 The server is **experimental**: its tools may change or be removed in any
 release.
@@ -118,15 +121,22 @@ The server is an optional extra:
 
    pip install "optiland[mcp]"
 
-It runs over stdio. Your MCP client starts it for you; you do not run it by
+One tool, ``explore``, generates new lenses and also needs the ``protolens``
+package. The other tools work without it:
+
+.. code-block:: bash
+
+   pip install "optiland[mcp,design]"
+
+The server runs over stdio. Your MCP client starts it for you; you do not run it by
 hand. To check that it is installed, run:
 
 .. code-block:: bash
 
    python -m optiland.mcp --help
 
-The only option is ``--root``, the directory lens files may be loaded from. It
-defaults to the directory the server starts in.
+The only option is ``--root``, the directory lens files may be loaded from and
+saved to. It defaults to the directory the server starts in.
 
 Connect a client
 ~~~~~~~~~~~~~~~~
@@ -159,6 +169,11 @@ backslash). Restart the client after editing its configuration.
 
 Tools
 ~~~~~
+
+A tool that changes a lens returns a **new handle** and leaves the old lens as
+it was. The assistant can compare two versions and go back.
+
+**Load and inspect**
 
 .. list-table::
    :header-rows: 1
@@ -196,6 +211,82 @@ Tools
      - The analysis's ``to_dict()`` over all fields and wavelengths: RMS and
        geometric spot radii, transverse ray errors, or distortion in percent
        against field. Units are given in the result.
+   * - ``render``
+     - ``handle``; ``kind``: ``"layout"``, ``"spot"``, ``"rayfan"`` or
+       ``"mtf"``.
+     - A PNG picture: the cross section with rays, the spot diagram, the ray
+       errors, or the FFT MTF at the primary wavelength.
+
+**Judge against requirements**
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 38 40
+
+   * - Tool
+     - Arguments
+     - Returns
+   * - ``list_metrics``
+     - none
+     - What a requirement can bound: the name, plain-English label, unit,
+       options and description of each metric.
+   * - ``evaluate_spec``
+     - ``handle``; ``spec``: the requirements, see below.
+     - ``passed``, and for each requirement the worst value, the limits, the
+       margin (negative if violated) and where in the field it occurs. The
+       verdict is the same as that of
+       :meth:`LensSpec.evaluate <optiland.design.LensSpec.evaluate>` in Python
+       and of ``python -m optiland evaluate`` on the
+       :doc:`command line <command_line>`.
+
+**Change, search and save**
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 38 40
+
+   * - Tool
+     - Arguments
+     - Returns
+   * - ``edit_surface``
+     - ``handle``; ``surface``: its index, 0 for the object; ``changes``: one
+       or more of ``radius``, ``thickness``, ``conic`` and ``material``.
+     - A new ``handle`` and the changed surface.
+   * - ``optimize``
+     - ``handle``; ``spec``; ``max_evaluations`` (1 to 2000, default 400).
+     - A new ``handle``, ``passed``, the merit before and after, a ``message``
+       that says what is missing, and the full ``report``. Radii and
+       thicknesses change. Glasses, aperture and fields do not.
+   * - ``explore``
+     - ``spec``; ``n``: how many lenses to generate (1 to 8, default 4);
+       ``seed``: a number that repeats a search.
+     - ``passed``, a ``message``, and the candidates, best first, each with its
+       own ``handle`` and ``report``. Needs ``protolens``.
+   * - ``save_lens``
+     - ``handle``; ``path``: a ``.json`` file under ``--root``; ``overwrite``
+       (default false).
+     - The ``path`` of the file. This is the only tool that writes a file.
+   * - ``close_lens``
+     - ``handle``
+     - The number of lenses still open. Unsaved changes are lost.
+
+A ``spec`` is the JSON form of a :class:`~optiland.design.LensSpec`. It has the
+focal length in mm, the F-number and the half field of view in degrees, and as
+many further requirements as you need:
+
+.. code-block:: json
+
+   {
+     "efl": 50,
+     "fno": 5,
+     "hfov": 20,
+     "requirements": [
+       {"metric": "rms_spot_um", "max": 20},
+       {"metric": "mtf", "min": 0.3, "options": {"frequency": 50}}
+     ]
+   }
+
+The :doc:`design_spec_guide` explains the metrics and how to read a report.
 
 Example session
 ~~~~~~~~~~~~~~~
@@ -226,21 +317,93 @@ like these (results shortened):
 * *"Load* ``designs/doublet.zmx`` *and check it for setup problems."*
 * *"Compare the distortion of two of the sample lenses."*
 * *"List the transverse ray errors at full field."*
+* *"Draw the layout and the MTF of this lens."*
 
 If a call fails, the tool returns the reason, for example an unknown sample
 name together with the list of available samples, and the assistant can
 correct itself.
 
+Example: design to requirements
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+*"Start from the Cooke triplet sample. I need a focal length of 52 mm at F/5.2,
+a half field of 20 degrees, and an RMS spot radius of at most 25 µm. Save the
+result."* The assistant makes these calls (results shortened, ``spec`` written
+once; the numbers of a search differ a little between computers):
+
+.. code-block:: text
+
+   spec = {"efl": 52, "fno": 5.2, "hfov": 20,
+           "requirements": [{"metric": "rms_spot_um", "max": 25}]}
+
+   load_lens(sample="CookeTriplet")
+   -> {"handle": "lens-1", "num_surfaces": 8}
+
+   evaluate_spec(handle="lens-1", spec=spec)
+   -> {"passed": false, "results": [
+        {"metric": "efl_mm", "status": "fail", "value": 50.0, "margin": -1.48},
+        {"metric": "fno", "status": "fail", "value": 5.0, "margin": -0.096},
+        {"metric": "hfov_deg", "status": "pass", "value": 20.0, ...},
+        {"metric": "rms_spot_um", "status": "pass", "value": 16.8, ...}]}
+
+   optimize(handle="lens-1", spec=spec)
+   -> {"handle": "lens-2", "passed": true,
+       "merit_before": 4.004, "merit_after": 0.002, "stopped_by": "evaluations",
+       "message": "The lens meets the spec. The limit of 400 evaluations
+                   ended the search before it converged.", ...}
+
+   save_lens(handle="lens-2", path="triplet-52mm.json")
+   -> {"path": "/path/to/lenses/triplet-52mm.json"}
+
+*"Can the spot be 10 µm?"* The assistant changes the limit in ``spec`` and
+continues from the new lens:
+
+.. code-block:: text
+
+   optimize(handle="lens-2", spec=spec)
+   -> {"handle": "lens-3", "passed": false,
+       "message": "The lens does not meet the spec: RMS spot radius
+                   (rms_spot_um) is 15 um, needs at most 10 um.", ...}
+
+The call worked, but the lens does not do what was asked. Check that the
+assistant tells you so. ``lens-2`` is still there, unchanged.
+
+What to expect from a search
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **explore often finds no lens that meets a demanding spec.** The result then
+  has ``"passed": false``. Its message and reports show what is missing and by
+  how much. Try more lenses, relax a requirement, or continue with ``optimize``
+  on the best candidate.
+* ``optimize`` is a local search. It improves a lens that is close to the
+  requirements and seldom rescues one that is not. One limit far out of reach
+  can keep it from meeting the others, so tighten a hard limit in steps.
+* ``optimize`` and ``explore`` take from seconds to minutes. MTF requirements
+  are the slowest. After 3 minutes the search ends and returns the best result
+  so far, with ``"stopped_by": "time"``. The step that is running is finished
+  first and the lenses are judged afterwards, so a call can take longer. If your
+  client gives up earlier, raise its time limit for tools, or ask for fewer
+  evaluations or lenses.
+* If the client cancels a search, it stops after the running step and keeps no
+  lens. Other calls wait until then.
+
 What the server can and cannot do
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* No tool runs code you give it, writes files, or uses the network.
+* No tool runs code you give it.
+* ``save_lens`` is the only tool that writes a lens or any other file you name.
+  It writes only ``.json`` files inside ``--root``, and replaces an existing
+  file only if it is asked to.
+* ``explore`` is the only tool that uses the network. Its first use downloads
+  the ``protolens`` model into the cache folder of that package. Your
+  requirements are not sent anywhere.
 * Lens files can only be loaded from ``--root`` or below it. A lens file may
   itself name material data files elsewhere, so load only files you trust.
 * Lenses live in memory for as long as the client keeps the server running.
-  Nothing is saved.
-* There are no tools yet to edit, optimize, save or plot a lens. For that,
-  have the assistant write Python with the agent skill above.
+  What you do not save is then lost. At most 64 lenses can be open.
+* The tools cannot add or remove surfaces, change the aperture, fields or
+  wavelengths, optimize mirror systems, or tolerance a lens. For that, have the
+  assistant write Python with the agent skill above.
 
 Troubleshooting
 ~~~~~~~~~~~~~~~
@@ -249,6 +412,8 @@ Troubleshooting
   in a terminal, for example ``/full/path/to/python -m optiland.mcp --help``.
   If it reports that the server needs an extra, install ``optiland[mcp]`` into
   that interpreter.
+* **explore reports that protolens is missing:** install ``optiland[design]``
+  into the same interpreter and restart the client.
 * **"outside the root directory":** start the server with ``--root`` set to a
   directory that contains your lens files.
 * **To try the tools without an assistant,** use the `MCP Inspector

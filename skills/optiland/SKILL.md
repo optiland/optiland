@@ -35,6 +35,10 @@ https://docs.optiland.org/llms.txt).
 4. **Optimize** it (see `references/optimization.md`).
 5. **Tolerance** it (see `references/tolerancing.md`).
 
+If the user gives requirements (focal length, F-number, field, MTF, size), write
+them down as a `LensSpec` first and judge every version of the lens with it (see
+`references/design.md`).
+
 A complete minimal example:
 
 ```python
@@ -97,6 +101,7 @@ print("RMS spot radius, on axis [mm]:", rms[0][0])
 | Build systems: surfaces, aspheres, mirrors, tilts, materials, samples, file import/export | `references/building-systems.md` |
 | First-order properties, aberrations, spot, ray fan, wavefront, PSF, MTF, ray tracing | `references/analysis.md` |
 | Variables, operands, default merit, constraints, `minimize()`, global search | `references/optimization.md` |
+| Requirements (`LensSpec`), pass or fail with margins, search for a lens, MCP tools | `references/design.md` |
 | Sensitivity, Monte Carlo, compensators, ISO 10110 | `references/tolerancing.md` |
 | PyTorch backend, GPU, gradients | `references/backends-and-gradients.md` |
 
@@ -113,6 +118,8 @@ Further documentation:
 
 ## Reporting results
 
+- If there are requirements, say whether the lens meets them, and name each one
+  it misses with its value and limit. A finished optimization is not a verdict.
 - State the wavelength, field and units of every number you report.
 - Say which approximation produced it: paraxial (`lens.paraxial`), third-order
   (`lens.aberrations`), geometric (spot, ray fan) or diffraction (PSF, MTF).

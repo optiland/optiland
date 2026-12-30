@@ -68,7 +68,7 @@ def viewer(qapp):
 
 
 def _settle(qapp, viewer):
-    state = viewer._preview_state
+    state = viewer.scene.preview
     wait_for(
         qapp,
         lambda: state.anim is None or state.anim.state() == state.anim.State.Stopped,
@@ -78,11 +78,11 @@ def _settle(qapp, viewer):
 def test_artists_persist_and_glide_to_the_new_frame(qapp, viewer):
     ghost = _scene()
     present_2d_preview(viewer, ghost, CONTEXT, ghost)
-    state = viewer._preview_state
+    state = viewer.scene.preview
     patch, line = state.polygons[0][0], state.lines[0][0]
     target = _scene(offset=3.0, slope=0.5)
     present_2d_preview(viewer, target, CONTEXT, ghost)
-    assert viewer._preview_state is state
+    assert viewer.scene.preview is state
     assert state.polygons[0][0] is patch and state.lines[0][0] is line
     # Halfway: strictly between the two frames, not at either end.
     from optiland_gui.layout_presenter import _apply_tween
@@ -101,7 +101,7 @@ def test_animation_runs_and_ends_on_the_target(qapp, viewer):
     present_2d_preview(viewer, ghost, CONTEXT, ghost)
     target = _scene(offset=2.0)
     present_2d_preview(viewer, target, CONTEXT, ghost)
-    state = viewer._preview_state
+    state = viewer.scene.preview
     assert state.anim.state() == state.anim.State.Running
     assert 120 <= state.anim.duration() <= 250
     _settle(qapp, viewer)
@@ -115,7 +115,7 @@ def test_new_frame_retargets_from_the_current_interpolated_state(qapp, viewer):
 
     ghost = _scene()
     present_2d_preview(viewer, ghost, CONTEXT, ghost)
-    state = viewer._preview_state
+    state = viewer.scene.preview
     present_2d_preview(viewer, _scene(offset=4.0), CONTEXT, ghost)
     state.anim.stop()
     _apply_tween(viewer, state, 0.5)
@@ -130,7 +130,7 @@ def test_new_frame_retargets_from_the_current_interpolated_state(qapp, viewer):
 def test_vignetted_ray_with_new_vertex_count_glides_and_lands_exactly(qapp, viewer):
     ghost = _scene()
     present_2d_preview(viewer, ghost, CONTEXT, ghost)
-    state = viewer._preview_state
+    state = viewer.scene.preview
     target = _scene(slope=0.3, points=5)
     present_2d_preview(viewer, target, CONTEXT, ghost)
     assert state.start["lines"][0].shape == (5, 2)
@@ -146,11 +146,11 @@ def test_vignetted_ray_with_new_vertex_count_glides_and_lands_exactly(qapp, view
 def test_changed_topology_rebuilds_instead_of_tweening(qapp, viewer):
     ghost = _scene()
     present_2d_preview(viewer, ghost, CONTEXT, ghost)
-    first = viewer._preview_state
+    first = viewer.scene.preview
     other = _scene()
     other["primitives"].append(_ray(1.0))
     present_2d_preview(viewer, other, CONTEXT, ghost)
-    assert viewer._preview_state is not first
+    assert viewer.scene.preview is not first
 
 
 def test_view_is_fitted_once_then_only_grows_smoothly(qapp, viewer):
@@ -163,7 +163,7 @@ def test_view_is_fitted_once_then_only_grows_smoothly(qapp, viewer):
     np.testing.assert_allclose(viewer.ax.get_xlim() + viewer.ax.get_ylim(), fitted)
     # Geometry leaving the view grows it, over a glide, and never shrinks it.
     present_2d_preview(viewer, _scene(offset=40.0), CONTEXT, ghost)
-    state = viewer._preview_state
+    state = viewer.scene.preview
     assert state.end_view is not None
     _settle(qapp, viewer)
     grown = viewer.ax.get_xlim()
@@ -189,8 +189,8 @@ def test_user_zoom_is_never_touched(qapp, viewer):
 def test_ghost_is_a_subtle_dashed_outline_under_the_rays(qapp, viewer):
     ghost = _scene()
     present_2d_preview(viewer, ghost, CONTEXT, ghost)
-    (outline,) = viewer._preview_state.ghost
+    (outline,) = viewer.scene.preview.ghost
     assert not outline.get_fill()
     assert outline.get_alpha() < 1.0
     assert outline.get_linestyle() != "-"
-    assert outline.get_zorder() < viewer._preview_state.lines[0][0].get_zorder()
+    assert outline.get_zorder() < viewer.scene.preview.lines[0][0].get_zorder()

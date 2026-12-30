@@ -419,7 +419,8 @@ def test_algorithm_without_convergence_status_is_retained_from_panel(
 
     connector, service = owned_service
     panel = OptimizationPanel(connector)
-    panel.cmbAlgorithm.setCurrentIndex(panel.cmbAlgorithm.findData(OrthogonalDescent))
+    algorithms = panel.optimizer_form.cmbAlgorithm
+    algorithms.setCurrentIndex(algorithms.findData(OrthogonalDescent))
     completed, errors = [], []
     service.completed.connect(completed.append)
     service.failed.connect(errors.append)

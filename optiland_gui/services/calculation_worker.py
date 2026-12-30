@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import pickle
 import queue
 import struct
@@ -12,6 +13,8 @@ import traceback
 from contextlib import redirect_stdout
 
 from optiland_gui.services.job_records import CalculationCancelled, check_cancelled
+
+logger = logging.getLogger(__name__)
 
 MAX_MESSAGE_BYTES = 256 * 1024 * 1024
 
@@ -158,6 +161,7 @@ def main() -> None:
         except CalculationCancelled:
             send({"event": "result", "job_id": job_id, "status": "cancelled"})
         except Exception:
+            logger.debug("Job failed.", exc_info=True)
             send(
                 {
                     "event": "result",

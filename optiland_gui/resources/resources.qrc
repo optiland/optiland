@@ -9,6 +9,7 @@
     <file alias="lucide/bug.svg">icons/lucide/bug.svg</file>
     <file alias="lucide/circle-check.svg">icons/lucide/circle-check.svg</file>
     <file alias="lucide/circle-question-mark.svg">icons/lucide/circle-question-mark.svg</file>
+    <file alias="lucide/copy.svg">icons/lucide/copy.svg</file>
     <file alias="lucide/external-link.svg">icons/lucide/external-link.svg</file>
     <file alias="lucide/fast-forward.svg">icons/lucide/fast-forward.svg</file>
     <file alias="lucide/file-down.svg">icons/lucide/file-down.svg</file>
@@ -19,6 +20,7 @@
     <file alias="lucide/keyboard.svg">icons/lucide/keyboard.svg</file>
     <file alias="lucide/layout-grid.svg">icons/lucide/layout-grid.svg</file>
     <file alias="lucide/library.svg">icons/lucide/library.svg</file>
+    <file alias="lucide/list-plus.svg">icons/lucide/list-plus.svg</file>
     <file alias="lucide/menu.svg">icons/lucide/menu.svg</file>
     <file alias="lucide/minus.svg">icons/lucide/minus.svg</file>
     <file alias="lucide/pencil.svg">icons/lucide/pencil.svg</file>
@@ -36,6 +38,7 @@
     <file alias="lucide/zap.svg">icons/lucide/zap.svg</file>
     <file alias="optics/analysis.svg">icons/optics/analysis.svg</file>
     <file alias="optics/asphere.svg">icons/optics/asphere.svg</file>
+    <file alias="optics/configurations.svg">icons/optics/configurations.svg</file>
     <file alias="optics/dash.svg">icons/optics/dash.svg</file>
     <file alias="optics/design.svg">icons/optics/design.svg</file>
     <file alias="optics/fit-view.svg">icons/optics/fit-view.svg</file>

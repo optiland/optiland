@@ -11,6 +11,7 @@ import pytest
 from matplotlib.colors import to_rgba
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QCheckBox
 
 import optiland.backend as be
 from optiland.physical_apertures import RadialAperture
@@ -50,6 +51,7 @@ def test_shared_presenter_needs_no_chief_checkbox(qapp, theme):
     from matplotlib.figure import Figure
 
     from optiland_gui.layout_presenter import present_2d
+    from optiland_gui.layout_scene import LayoutScene2D
 
     figure = Figure()
     canvas = FigureCanvasQTAgg(figure)
@@ -59,8 +61,7 @@ def test_shared_presenter_needs_no_chief_checkbox(qapp, theme):
         ax=figure.add_subplot(),
         current_theme=theme,
         toolbar=SimpleNamespace(finish_navigation=MagicMock()),
-        _preserve_next=False,
-        _user_initiated_view_change=False,
+        scene=LayoutScene2D(),
     )
     data = {
         "name": "Synthetic preview",
@@ -86,7 +87,7 @@ def test_shared_presenter_needs_no_chief_checkbox(qapp, theme):
         for restyle in (False, True):
             present_2d(viewer, data, context, restyle=restyle)
             assert len(viewer.ax.lines) == 1
-            line, normal_color, width, order = viewer._chief_ray_artists[0]
+            line, normal_color, width, order = viewer.scene.chief_rays[0]
             assert line.get_color() == normal_color
             assert line.get_linewidth() == width == 1
             assert line.get_zorder() == order
@@ -262,7 +263,12 @@ def test_checkbox_restyles_without_jobs_and_latest_choice_survives_result(
         state.set_selected_indices([1])
         serial, token = jobs._serial, connector.document_state.edit_token
         old_data = viewer.layout_job.data
-        line, normal_color, normal_width, order = viewer._chief_ray_artists[0]
+        line, normal_color, normal_width, order = viewer.scene.chief_rays[0]
+        assert line.get_visible() and not viewer.chief_ray_checkbox.isChecked()
+        assert line.get_color() == normal_color and line.get_zorder() == order
+        assert not viewer.findChildren(QCheckBox, "show_chief_ray")
+        viewer.chief_ray_checkbox.setChecked(True)
+        assert viewer.ax.get_xlim() == (0, 35) and viewer.ax.get_ylim() == (-4, 4)
         assert to_rgba(line.get_color()) == to_rgba(CHIEF_DARK)
         assert line.get_zorder() > order and line.get_linewidth() > normal_width
         trace = MagicMock(side_effect=AssertionError("Display toggle retraced"))
@@ -285,17 +291,17 @@ def test_checkbox_restyles_without_jobs_and_latest_choice_survives_result(
             len([p for p in viewer.layout_job.data["primitives"] if p["role"] == "ray"])
             == 5
         )
-        line = viewer._chief_ray_artists[0][0]
+        line = viewer.scene.chief_rays[0][0]
         assert to_rgba(line.get_color()) == to_rgba(CHIEF_DARK)
         viewer.update_theme("light")
-        assert to_rgba(viewer._chief_ray_artists[0][0].get_color()) == to_rgba(
+        assert to_rgba(viewer.scene.chief_rays[0][0].get_color()) == to_rgba(
             CHIEF_LIGHT
         )
         assert jobs._serial == serial + 1
         assert viewer.ax.get_xlim() == (0, 35)
         viewer.reset_view()
         assert viewer.ax.get_xlim() != (0, 35)
-        assert to_rgba(viewer._chief_ray_artists[0][0].get_color()) == to_rgba(
+        assert to_rgba(viewer.scene.chief_rays[0][0].get_color()) == to_rgba(
             CHIEF_LIGHT
         )
         assert jobs._serial == serial + 1
@@ -334,3 +340,20 @@ def test_cancelled_one_ray_layout_does_not_start_chief_trace(
     assert trace.call_count == int(cancel_after_probes)
     if cancel_after_probes:
         assert len(trace.call_args.kwargs["Px"]) == 4
+
+
+def test_a_bundle_of_one_ray_is_drawn(qapp, minimal_optic):
+    connector = OptilandConnector()
+    connector.load_optic_from_object(minimal_optic)
+    viewer = MatplotlibViewer(connector)
+    viewer.num_rays_spinbox.setValue(1)
+    viewer.show()
+    try:
+        wait_for(qapp, lambda: viewer.layout_job.data is not None, timeout=30)
+        (line, *_), *_others = viewer.scene.chief_rays
+        assert line.get_visible()
+    finally:
+        viewer.close()
+        connector.calculation_jobs.shutdown()
+        wait_for(qapp, lambda: connector.calculation_jobs._process is None)
+        viewer.deleteLater()

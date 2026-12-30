@@ -324,7 +324,7 @@ class TestFieldRuns:
 
 
 @pytest.mark.parametrize(
-    ("max_field", "field"), [(80.0, (0.9, 0.9)), (90.0, (0.0, 1.0))]
+    ("max_field", "field"), [(110.0, (0.9, 0.9)), (90.0, (0.0, 1.0))]
 )
 def test_field_errors_are_the_same(paths, max_field, field):
     """A wide two-dimensional field and a singular tangent raise as before."""
@@ -337,3 +337,17 @@ def test_field_errors_are_the_same(paths, max_field, field):
             _generate(optic, fields=[(0.0, 0.0), field])
         messages.append(str(error.value))
     assert messages[0] == messages[1]
+
+
+def test_wide_two_dimensional_fields_are_the_same(paths):
+    """Fields with one component beyond 90 degrees use the fast paths too."""
+    fields = [(0.0, 0.0), (0.72, 0.72), (1.0, 0.3), (-0.3, 1.0), (0.3, -1.0)]
+    optic = straight()
+    optic.fields.add(x=0.0, y=100.0)
+    paths(False)
+    expected = _generate(optic, fields=fields)
+    paths(True)
+    actual = _generate(optic, fields=fields)
+    assert paths.used["runs"] > 0
+    for name in RAY_ATTRS:
+        assert_bits_equal(actual[name], expected[name])

@@ -8,10 +8,16 @@ from optiland import backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.even_asphere import EvenAsphere
 from optiland.geometries.plane import Plane
+from optiland.geometries.standard import StandardGeometry
 from optiland.interactions.phase_interaction_model import PhaseInteractionModel
+from optiland.interactions.refractive_reflective_model import (
+    RefractiveReflectiveModel,
+)
 from optiland.materials.abbe import AbbeMaterial
 from optiland.materials.ideal import IdealMaterial
+from optiland.optic import Optic
 from optiland.phase.height_profile import HeightProfile
+from optiland.phase.linear_grating import LinearGratingPhaseProfile
 from optiland.phase.radial import RadialPhaseProfile
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.rays.real_rays import RealRays
@@ -109,9 +115,8 @@ def test_interact_paraxial_rays(mock_surface):
 
     # Expected paraxial angle: u_out = u_in - y/f (for n2=1)
     # With n2 != 1, u_out = u_in/n2 - y/(n2*f)
-    # The sign convention was changed to match the diffractive model.
     n2 = mock_surface.material_post.n(w)
-    expected_u = 1.0 / (n2 * f)
+    expected_u = -1.0 / (n2 * f)
 
     interacted_rays = model.interact_paraxial_rays(rays)
 
@@ -136,7 +141,7 @@ def test_height_profile_interact_paraxial_rays_uses_wavelength(mock_surface):
 
     n_pre = mock_surface.material_pre.n(wavelengths)
     n_post = mock_surface.material_post.n(wavelengths)
-    expected_u = -(n_post - n_pre) * slope / n_post
+    expected_u = (n_post - n_pre) * slope / n_post
 
     interacted_rays = model.interact_paraxial_rays(rays)
 
@@ -216,7 +221,7 @@ def test_unit_conversion_mm_microns(mock_surface):
 
 
 @pytest.mark.parametrize(
-    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, 0.04)]
+    "is_reflective, expected_u", [(False, -0.01 / 1.5), (True, -0.04)]
 )
 def test_interact_paraxial_rays_uses_asphere_r2_power(
     mock_surface, is_reflective, expected_u
@@ -234,3 +239,65 @@ def test_interact_paraxial_rays_uses_asphere_r2_power(
     interacted_rays = model.interact_paraxial_rays(rays)
 
     assert_allclose(interacted_rays.u, be.array([expected_u]), atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [1.0, 1.5])
+@pytest.mark.parametrize("radius", [be.inf, -100.0])
+def test_zero_phase_mirror_matches_plain_mirror_paraxially(mock_surface, radius, n):
+    """Without a phase gradient, the reflected slope is that of a plain mirror."""
+    mock_surface.geometry = StandardGeometry(CoordinateSystem(), radius=radius)
+    mock_surface.material_pre = IdealMaterial(n=n)
+    phase_profile = RadialPhaseProfile(coefficients=[0.0])
+
+    def reflected_slope(model):
+        rays = ParaxialRays(
+            y=be.array([1.0]), u=be.array([0.1]), z=be.array([0.0]), wavelength=0.5
+        )
+        return model.interact_paraxial_rays(rays).u
+
+    phase_mirror = PhaseInteractionModel(mock_surface, phase_profile, True)
+    plain_mirror = RefractiveReflectiveModel(mock_surface, is_reflective=True)
+
+    u_phase = reflected_slope(phase_mirror)
+    assert_allclose(u_phase, reflected_slope(plain_mirror), atol=1e-12)
+    assert_allclose(u_phase, be.array([-0.1 - 2 / radius]), atol=1e-12)
+
+
+@pytest.mark.parametrize("folds", [0, 1, 2])
+@pytest.mark.parametrize("material", ["mirror", IdealMaterial(n=1.5)])
+@pytest.mark.parametrize("kind", ["linear", "tilted", "radial", "height"])
+def test_paraxial_slope_is_the_limit_of_the_real_ray(
+    set_test_backend, kind, material, folds
+):
+    """The paraxial slope must be M / N of a real ray near the axis, also when
+    mirrors before the surface (folds) reverse the direction of travel."""
+    if kind == "radial":
+        profile = RadialPhaseProfile(coefficients=[-5.0])
+    elif kind == "height":
+        coords = be.linspace(-1.0, 1.0, 5)
+        height_map = 1e-4 * (coords[:, None] + 2 * coords[None, :])
+        profile = HeightProfile(coords, coords, height_map)
+    else:
+        angle = be.pi / 2 if kind == "linear" else 1.0
+        profile = LinearGratingPhaseProfile(period=2.0, angle=angle)
+
+    optic = Optic()
+    optic.surfaces.add(index=0, z=-10.0)
+    z, direction = 0.0, 1
+    for k in range(folds):
+        optic.surfaces.add(index=1 + k, z=z, material="mirror")
+        direction = -direction
+        z += 20.0 * direction
+    k = folds + 1
+    optic.surfaces.add(
+        index=k, z=z, material=material, is_stop=True, phase_profile=profile
+    )
+    direction = -direction if material == "mirror" else direction
+    optic.surfaces.add(index=k + 1, z=z + 20.0 * direction)
+
+    y = 0.1
+    optic.surfaces.trace(RealRays(0.0, y, -10.0, 0.0, 0.0, 1.0, 1.0, 0.6))
+    real = optic.surfaces.M[k] / optic.surfaces.N[k]
+    optic.surfaces.trace(ParaxialRays(y, 0.0, -10.0, 0.6))
+    # The slope is 3e-4 at most, so its cubic term is far below the tolerance.
+    assert_allclose(optic.surfaces.u[k], real, rtol=0, atol=1e-10)

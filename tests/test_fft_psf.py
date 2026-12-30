@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from contextlib import nullcontext as does_not_raise
 from unittest.mock import patch
 
@@ -13,7 +14,10 @@ import numpy as np
 import optiland.backend as be
 from optiland.mtf.fft import ScalarFFTMTF
 from optiland.psf import FFTPSF, HuygensPSF
+from optiland.psf._fft_sampling import max_adjacent_opd_step
 from optiland.psf.fft import calculate_grid_size
+from optiland.rays import PolarizationState
+from optiland.rays.ray_aiming._warnings import silence_aiming_warnings
 from optiland.samples.objectives import CookeTriplet
 from optiland.utils import get_working_FNO
 
@@ -337,3 +341,80 @@ def test_off_axis_fft_psf_matches_huygens_psf(set_test_backend):
     iso = 0.55 * fno * (fftpsf.num_rays - 1) / fftpsf.grid_size
     isotropic = _fft_psf_on_huygens_grid(fftpsf, huygens, iso, iso)
     assert _relative_residual(reference, isotropic) > 5e-2
+
+
+def _defocused_triplet(defocus):
+    """CookeTriplet with the image surface shifted by ``defocus`` mm."""
+    optic = CookeTriplet()
+    optic.updater.set_thickness(42.20778 + defocus, 6)
+    return optic
+
+
+def _sampling_warnings(build):
+    """Messages of the pupil sampling warnings raised by ``build``."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        build()
+    return [
+        str(w.message)
+        for w in caught
+        if w.category is UserWarning and "pupil sampling" in str(w.message)
+    ]
+
+
+@pytest.mark.parametrize("defocus", [0.0, 0.5])
+def test_no_sampling_warning_when_resolved(set_test_backend, defocus):
+    optic = _defocused_triplet(defocus)
+    assert not _sampling_warnings(lambda: FFTPSF(optic, (0, 0), 0.55, num_rays=128))
+
+
+@pytest.mark.parametrize("polarized", [False, True])
+def test_sampling_warning_when_aliased(set_test_backend, polarized):
+    optic = _defocused_triplet(2.0)
+    if polarized:
+        optic.updater.set_polarization(PolarizationState(is_polarized=False))
+    messages = _sampling_warnings(lambda: FFTPSF(optic, (0, 0), 0.55, num_rays=128))
+
+    assert len(messages) == 1
+    assert "field (0.0, 0.0)" in messages[0]
+    assert "0.55" in messages[0]
+    assert "effective pupil sampling of 64" in messages[0]
+    assert "HuygensPSF" in messages[0]
+
+
+def test_sampling_warning_names_worst_wavelength(set_test_backend):
+    optic = _defocused_triplet(2.0)
+    messages = _sampling_warnings(lambda: FFTPSF(optic, (0, 0), "all", num_rays=128))
+
+    assert len(messages) == 1
+    assert "0.4800" in messages[0]
+
+
+def test_sampling_warning_from_fft_mtf(set_test_backend):
+    optic = _defocused_triplet(2.0)
+    messages = _sampling_warnings(
+        lambda: ScalarFFTMTF(optic, fields=[(0, 0)], wavelength=0.55)
+    )
+
+    assert len(messages) == 1
+
+
+def test_sampling_check_skipped_when_silenced(set_test_backend):
+    optic = _defocused_triplet(2.0)
+    with (
+        silence_aiming_warnings(),
+        patch("optiland.psf.fft.max_adjacent_opd_step") as step,
+    ):
+        assert not _sampling_warnings(lambda: FFTPSF(optic, (0, 0), 0.55, num_rays=128))
+    step.assert_not_called()
+
+
+def test_max_adjacent_opd_step_ignores_invalid_rays(set_test_backend):
+    # A 3 x 3 grid holds five samples inside the unit circle: top, left,
+    # center, right and bottom.
+    opd = be.array([0.0, 0.1, 0.3, be.nan, 7.0])
+    intensity = be.array([1.0, 1.0, 1.0, 1.0, 0.0])
+
+    step = max_adjacent_opd_step(opd, intensity, 3)
+
+    assert_allclose(step, 0.3)

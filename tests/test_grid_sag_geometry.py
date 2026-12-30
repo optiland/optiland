@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import warnings
+
+import numpy as np
 import pytest
+from scipy.interpolate import RegularGridInterpolator
 
 import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.grid_sag import GridSagGeometry
+from optiland.optic import Optic
 from optiland.rays.real_rays import RealRays
+
+from .utils import assert_allclose
+
+GRID = np.linspace(-20.0, 20.0, 41)
+GRID_X, GRID_Y = np.meshgrid(GRID, GRID)
+CURVED_SAG = GRID_X**2 / 80 + GRID_Y**2 / 90 + 0.3 * np.sin(GRID_X / 2)
 
 
 @pytest.fixture
@@ -107,3 +118,184 @@ def test_grid_sag_flip(sample_grid_geometry):
     original_sag = be.copy(sample_grid_geometry.sag_grid)
     sample_grid_geometry.flip()
     assert be.array_equal(sample_grid_geometry.sag_grid, -original_sag)
+
+
+def _rays(origins, directions):
+    """Returns rays from (n, 3) arrays of origins and direction cosines."""
+    return RealRays(*np.transpose(origins), *np.transpose(directions), 1.0, 0.55)
+
+
+def _bisect_distance(origin, direction, sag_values):
+    """Finds the distance to the grid with SciPy interpolation and bisection."""
+    sag = RegularGridInterpolator((GRID, GRID), sag_values, bounds_error=False)
+
+    def gap(t):
+        x, y, z = (origin + np.atleast_1d(t)[:, None] * direction).T
+        return sag(np.column_stack([y, x])) - z
+
+    steps = np.linspace(0.0, 700.0, 14001)
+    values = gap(steps)
+    crossings = np.flatnonzero(values[:-1] * values[1:] < 0)
+    assert crossings.size == 1
+    low, high = steps[crossings[0]], steps[crossings[0] + 1]
+    for _ in range(60):
+        mid = 0.5 * (low + high)
+        if gap(mid)[0] * values[crossings[0]] > 0:
+            low = mid
+        else:
+            high = mid
+    return low
+
+
+def _count_iterations(geometry, rays):
+    """Returns how often ``distance`` interpolates the grid."""
+    calls = []
+    interpolate = geometry._interpolate
+
+    def counting(x, y):
+        calls.append(None)
+        return interpolate(x, y)
+
+    geometry._interpolate = counting
+    geometry.distance(rays)
+    geometry._interpolate = interpolate
+    return len(calls)
+
+
+def _fold_mirror(distance, **surface):
+    """Returns a 45 degree fold mirror behind a stop."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=distance, is_stop=True)
+    lens.surfaces.add(
+        index=2, material="mirror", rx=np.pi / 4, thickness=-20, **surface
+    )
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    lens.trace(Hx=0, Hy=0, wavelength=0.55, num_rays=6, distribution="hexapolar")
+    return lens.surfaces.y[2]
+
+
+@pytest.mark.parametrize("distance", [30, 50])
+def test_fold_mirror_loses_no_rays(set_test_backend, distance):
+    """Rays that start off the grid footprint must still hit a fold mirror."""
+    flat = _fold_mirror(distance)
+    grid = _fold_mirror(
+        distance,
+        surface_type="grid_sag",
+        x_coordinates=GRID,
+        y_coordinates=GRID,
+        sag_values=1e-3 * np.cos(GRID_X / 5),
+    )
+
+    assert not be.any(be.isnan(grid))
+    assert_allclose(grid, flat, atol=1e-2)
+
+
+def test_oblique_hits_match_bisection(set_test_backend):
+    """Distances agree with an independent solution for oblique rays."""
+    origins = np.array(
+        [
+            [2.0, -3.0, -10.0],  # starts over the grid
+            [-30.0, 4.0, -15.0],  # starts beside the grid
+            [-45.0, -38.0, -25.0],  # steep, starts beside a corner
+            [-24.0, 1.0, -4.0],  # meets the plane z = 0 beside the grid
+            [-300.0, 2.0, -400.0],  # starts far away
+        ]
+    )
+    targets = np.array(
+        [
+            [5.0, 1.0, 0.8],
+            [-12.0, 6.0, 2.0],
+            [-18.0, -15.0, 6.0],
+            [-18.0, 0.0, 4.0],
+            [3.0, -7.0, 0.6],
+        ]
+    )
+    directions = targets - origins
+    directions /= np.linalg.norm(directions, axis=1, keepdims=True)
+    geometry = GridSagGeometry(CoordinateSystem(), GRID, GRID, CURVED_SAG)
+
+    distance = geometry.distance(_rays(origins, directions))
+
+    expected = [
+        _bisect_distance(origin, direction, CURVED_SAG)
+        for origin, direction in zip(origins, directions, strict=True)
+    ]
+    assert_allclose(distance, expected, atol=1e-4)
+
+
+def test_missed_rays_are_nan(set_test_backend):
+    """A ray that does not meet the grid is lost, without a warning."""
+    origins = np.array([[60.0, 0.0, -10.0], [60.0, 60.0, -10.0], [0.0, 30.0, -10.0]])
+    directions = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    geometry = GridSagGeometry(CoordinateSystem(), GRID, GRID, CURVED_SAG)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        distance = geometry.distance(_rays(origins, directions))
+
+    assert be.all(be.isnan(distance))
+
+
+def test_unconverged_ray_from_off_the_grid_is_nan(set_test_backend):
+    """A ray that needs the edge sag has no distance until it converges."""
+    geometry = GridSagGeometry(CoordinateSystem(), GRID, GRID, CURVED_SAG, max_iter=1)
+    rays = _rays([[-30.0, 4.0, -15.0]], [[0.6, 0.0, 0.8]])
+
+    assert be.all(be.isnan(geometry.distance(rays)))
+
+
+def test_missed_ray_does_not_add_iterations(set_test_backend):
+    """One lost ray must not keep the solver running for the whole bundle."""
+    geometry = GridSagGeometry(CoordinateSystem(), GRID, GRID, CURVED_SAG)
+    hit, miss = [1.0, 2.0, -10.0], [60.0, 0.0, -10.0]
+    axis = [0.0, 0.0, 1.0]
+
+    alone = _count_iterations(geometry, _rays([hit], [axis]))
+    with_miss = _count_iterations(geometry, _rays([hit, miss], [axis, axis]))
+
+    assert alone < 10
+    assert with_miss <= alone + 1
+
+    distance = geometry.distance(_rays([hit, miss], [axis, axis]))
+    assert_allclose(distance[0], geometry.distance(_rays([hit], [axis]))[0], atol=1e-6)
+
+
+def test_gradients_with_a_missed_ray(set_test_backend):
+    """Torch gradients of valid rays stay finite when another ray misses."""
+    if be.get_backend() != "torch":
+        pytest.skip("Gradients require the torch backend")
+    be.grad_mode.enable()
+
+    def distance(sag_values, x0):
+        geometry = GridSagGeometry(CoordinateSystem(), GRID, GRID, sag_values)
+        rays = _rays(
+            [[0.4, 2.3, -10.0], [-30.0, 4.3, -15.0], [60.0, 0.0, -10.0]],
+            [[0.0, 0.0, 1.0], [0.6, 0.0, 0.8], [0.0, 0.0, 1.0]],
+        )
+        rays.x = rays.x + x0
+        return geometry.distance(rays)[:2].sum()
+
+    sag_values = be.asarray(CURVED_SAG).clone().requires_grad_(True)
+    x0 = be.zeros(3).requires_grad_(True)
+    distance(sag_values, x0).backward()
+
+    assert be.all(be.isfinite(sag_values.grad))
+    assert be.all(be.isfinite(x0.grad))
+
+    step = 1e-4
+    shift = be.asarray([step, step, step])
+    numeric_x = (distance(sag_values, shift) - distance(sag_values, -shift)) / (
+        2 * step
+    )
+    assert_allclose(x0.grad.sum(), numeric_x, rtol=1e-4, atol=1e-6)
+
+    change = be.asarray(np.full_like(CURVED_SAG, step))
+    numeric_sag = (
+        distance(sag_values + change, x0) - distance(sag_values - change, x0)
+    ) / (2 * step)
+    assert_allclose(sag_values.grad.sum(), numeric_sag, rtol=1e-4, atol=1e-6)

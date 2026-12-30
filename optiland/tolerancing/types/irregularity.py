@@ -30,14 +30,17 @@ from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland import _epoch
+from optiland.geometries.plane import Plane
 from optiland.geometries.sag_error import SagErrorGeometry
 from optiland.tolerancing.base import Phase
 from optiland.tolerancing.registry import ToleranceType
 from optiland.tolerancing.types.surface import default_semi_aperture
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.geometries.base import BaseGeometry
     from optiland.optic import Optic
+    from optiland.tolerancing.ray_path import RayPath
 
 _KINDS = {"B": "Irregularity", "C": "Rot. irregularity"}
 
@@ -141,3 +144,12 @@ class IrregularityTolerance(ToleranceType):
             self.optic.surfaces[self.surface_number].geometry = self._original
         self._original = None
         self._installed = None
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of the sag error."""
+        geometry = self.optic.surfaces[self.surface_number].geometry
+        error = SagErrorGeometry(
+            Plane(geometry.cs), be.array(self.coefficients(1.0)), self.semi_aperture
+        )
+        x, y = path.local_xy(self.surface_number)
+        return path.add_sag(self.surface_number, error.sag(x, y))

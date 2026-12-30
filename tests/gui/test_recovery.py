@@ -219,12 +219,12 @@ def test_prompt_text_with_edit_count(window_env, monkeypatch, tmp_path):
         return QMessageBox.StandardButton.Cancel
 
     monkeypatch.setattr(QMessageBox, "question", answer)
-    assert not window._confirm_discard_changes()
+    assert not window.files.confirm_discard_changes()
     assert seen == ["Save changes to t.json?\n\n3 edits since last save"]
     monkeypatch.setattr(
         QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Discard
     )
-    assert window._confirm_discard_changes()
+    assert window.files.confirm_discard_changes()
 
 
 def test_kill_leaves_file_and_next_launch_offers_it(window_env, qapp):

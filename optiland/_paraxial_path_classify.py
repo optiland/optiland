@@ -79,11 +79,6 @@ def _runs_negative_z(entry: tuple, to_float: Callable) -> bool:
     return not _off_axis(entry) and to_float(entry[2]) < 0.0
 
 
-def _leans_forward(entry: tuple, to_float: Callable) -> bool:
-    """Whether the entry direction leaves the z axis while heading toward +z."""
-    return _off_axis(entry) and to_float(entry[2]) > 0.0
-
-
 def _classify_global_z(
     surfaces: list, frame_of: Callable[[int], tuple], mirrors: list[bool]
 ) -> _GlobalZClassification:
@@ -124,11 +119,12 @@ def _classify_global_z(
                 entry = (be.array(0.0), be.array(0.0), be.array(1.0))
 
     # A transverse decenter of an untilted first surface tilts the vertex
-    # chord but does not steer the beam.
+    # chord but does not steer the beam. An on-axis chord is replaced too:
+    # same value, but without the chord's derivative.
     if (
         n >= 2
         and finite_readable_entry
-        and _leans_forward(entry, to_float)
+        and to_float(entry[2]) > 0.0
         and not (_off_axis(head[0][1]) or _off_axis(head[1][1]))
     ):
         entry = (be.array(0.0), be.array(0.0), be.array(1.0))

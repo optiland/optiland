@@ -367,7 +367,7 @@ def test_helper_has_no_side_effects_and_keeps_infinite_thickness(set_test_backen
     ("solve", "spacing"),
     [
         (("marginal_ray_height", 3, 0.0), 85.9211),
-        (("quick_focus",), 84.9433),
+        (("quick_focus",), 84.6329),
     ],
     ids=["marginal_ray_height", "quick_focus"],
 )
@@ -376,16 +376,15 @@ def test_solved_spacing_is_preserved_at_reference_temperature(
 ):
     """The thermal copy must use the spacing left by a thickness/quick-focus solve.
 
-    Those solves move the image surface through ``geometry.cs.z`` only, so the
-    stored ``surface.thickness`` keeps the pre-solve value. At the reference
-    temperature the copy must still have the solved spacing and image position.
+    At the reference temperature the copy must still have the solved spacing and
+    image position.
     """
     lens = _bk7_singlet()
     lens.updater.set_radius(80.0, 1)
     lens.solves.add(*solve)
 
-    # The solve moved the surfaces but left the stored thickness stale.
-    assert _scalar(lens.surfaces[2].thickness) == pytest.approx(98.0208, abs=1e-4)
+    # The solve stores the spacing it set.
+    assert _scalar(lens.surfaces[2].thickness) == pytest.approx(spacing, abs=1e-4)
     assert _scalar(lens.surfaces.get_thickness(2)) == pytest.approx(spacing, abs=1e-4)
     image_z = _scalar(lens.surfaces[3].geometry.cs.z)
 

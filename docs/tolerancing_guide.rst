@@ -74,8 +74,8 @@ compensators:
 - With ``min_val`` or ``max_val``, any value inside the range is acceptable and
   the compensators only act outside it.
 
-Tolerance specifications are often stated with these four operands. They are computed by real ray
-tracing at one field point and wavelength:
+Tolerance specifications are often stated with these operands. They are computed
+by real ray tracing at one field point and wavelength:
 
 .. list-table::
    :header-rows: 1
@@ -89,11 +89,14 @@ tracing at one field point and wavelength:
    * - ``"mtf"``
      - MTF at one spatial frequency (cycles/mm), ``azimuth="tangential"`` or
        ``"sagittal"``.
+   * - ``"distortion"``
+     - Signed f-tan distortion of the chief ray in percent, relative to the image
+       scale of the lens in its present state.
    * - ``"boresight_x"``, ``"boresight_y"``
      - Image position of the chief ray of a field point, as an angle in
        milliradians: the pointing error of the system.
 
-All four are in :mod:`optiland.optimization.operand.image_quality`.
+All of them are in :mod:`optiland.optimization.operand.image_quality`.
 
 Tolerances and perturbations
 ----------------------------
@@ -131,6 +134,30 @@ Both can be used in the same problem. The newer analysis features (the RSS
 estimate per tolerance limit, inverse sensitivity, seeded and parallel Monte
 Carlo) are built for tolerances; the notes below say where perturbations are
 not supported.
+
+.. _tolerancing_rebind:
+
+After the design changes
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Tolerances, perturbations and compensators store the nominal design at the
+moment they are added, and every analysis restores that design. If you optimize
+or edit the lens afterwards, call ``rebind()`` before the next analysis:
+
+.. code-block:: python
+
+   minimize(problem)        # the lens is now a different design
+   tolerancing.rebind()     # take it as the new nominal
+   MonteCarlo(tolerancing).run(500, seed=1)
+
+.. warning::
+
+   Without ``rebind()``, the analysis puts the old values of the toleranced and
+   compensated parameters back into the lens. It gives no error.
+
+Operand targets are kept, also those captured when ``add_operand`` got no
+``target``. A multi-configuration problem has no ``rebind()``: create a new
+``MultiConfigTolerancing``.
 
 Tolerance types
 ---------------
@@ -295,12 +322,11 @@ distance"``, the distance from the last surface to the image.
 
 .. caution::
 
-   ``QuickFocusSolve`` places the image at the mean of the axial positions
-   where each traced ray comes closest to the optical axis. This is close to,
-   but not exactly, the minimum RMS spot position, and it is measured from the
-   optical axis. It is meant for coaxial systems: when decenters or tilts move
-   the image off the axis, use an optimizer compensator, such as the
-   thickness of the last air gap.
+   ``QuickFocusSolve`` places the image where the RMS spot size of one field
+   and one wavelength about its centroid is smallest. It does not look at the
+   other fields: when field curvature, or the image tilt from decenters and
+   tilts, matters, use an optimizer compensator, such as the thickness of the
+   last air gap. If the output is collimated, the image stays where it is.
 
 Analyses
 --------
@@ -324,9 +350,8 @@ reference for the summaries:
   every tolerance, sorted with the largest on top.
 - ``view()`` plots each operand against each perturbation value.
 
-A sensitivity analysis takes at most six operands and six perturbations or
-tolerances, a limit of its plot grid. For a full tolerance set, split it over
-several runs, or use inverse sensitivity or Monte Carlo, which have no limit.
+``view()`` draws one subplot per operand and tolerance, so it grows large for a
+full tolerance set; ``rss_estimate()`` and ``view_tornado()`` summarize it.
 
 Inverse sensitivity
 ~~~~~~~~~~~~~~~~~~~
@@ -350,7 +375,9 @@ alone and compensated, and the search finds the largest deviation that keeps
 every listed operand within its change (bracketing from the current limit,
 then Brent's method). A side that still meets the budget at ``max_factor``
 (default 100) times the current limit is reported as ``capped``. Only
-tolerances are searched; perturbations stay at nominal.
+tolerances are searched; perturbations stay at nominal. A side is limited by
+``"ray failure"`` when larger deviations cannot be evaluated before any operand
+exceeds its change.
 
 Monte Carlo
 ~~~~~~~~~~~
@@ -382,6 +409,16 @@ each drawn from its distribution, compensates and evaluates, for
   serial run with the same seed. It needs the NumPy backend and tolerances
   only (no ``add_perturbation``), and on Windows and macOS the call must sit
   under ``if __name__ == "__main__":``, as for any Python multiprocessing.
+
+Trials with failed rays
+~~~~~~~~~~~~~~~~~~~~~~~
+
+A large perturbation can make rays fail. In a sensitivity or Monte Carlo run, a
+trial whose compensation or evaluation raises a ``ValueError`` gets NaN for
+every operand, and the run continues. One ``UserWarning`` reports how many
+trials have non-finite operand values. A failing nominal evaluation of a
+sensitivity analysis, or a Monte Carlo run in which every trial raises, still
+raises. Inverse sensitivity counts a failed trial as over the limit.
 
 Progress and cancellation
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -475,6 +512,104 @@ vendor and change with the part size and the process, and no standard defines
 them: ISO 10110 defines how a tolerance is written on a drawing, not its value.
 Built-in values would look authoritative without being so. Use the table your
 shop or vendor quotes, and keep it with your project.
+
+.. _tolerancing_as_built:
+
+Optimizing the as-built lens
+----------------------------
+
+.. note::
+
+   ``AsBuiltMeritBlock`` is **experimental**: its details may still change.
+
+The design with the best nominal performance is often not the one that performs
+best after it is built. :class:`~tolerancing.as_built_merit.AsBuiltMeritBlock`
+puts the tolerances and compensators of a ``Tolerancing`` problem into the
+optimization merit: the expected square of the RMS wavefront error of the lens
+as built.
+
+.. code-block:: python
+
+   from optiland.optimization import OptimizationProblem, minimize
+   from optiland.tolerancing import AsBuiltMeritBlock, Tolerancing
+
+   tolerancing = Tolerancing(lens)
+   tolerancing.add_default_tolerances(shop_table)
+   tolerancing.add_compensator("thickness", surface_number=6)   # refocus
+
+   block = AsBuiltMeritBlock(tolerancing)
+   print(block.estimate())            # before
+
+   problem = OptimizationProblem()
+   problem.add_residual_block(block)
+   ...                                # variables and constraints
+   minimize(problem, "dls")
+
+   print(block.estimate())            # after
+   tolerancing.rebind()               # before a Monte Carlo run
+
+``estimate()`` also works without an optimization. It gives the expected RMS
+wavefront error, its median and 90th percentile, and in ``contributions`` what
+each tolerance adds, without any trace of a perturbed lens.
+
+**The model.** With :math:`W` the nominal wavefront, :math:`D_j` its derivative
+by deviation :math:`j` (mean :math:`m_j`, standard deviation :math:`s_j`), and
+:math:`P` the removal of what the compensators can correct,
+
+.. math::
+
+   E\,|W|^2 = \Big|P\Big(W + \sum_j m_j D_j\Big)\Big|^2
+            + \sum_j s_j^2\,|P D_j|^2 .
+
+All :math:`D_j` come from the rays of the nominal lens, so no tolerance needs a
+trace of its own. In the merit, the first term keeps its focus error, so that
+the nominal design stays in focus. See Bauman and Schneider, *Design of optical
+systems that maximize as-built performance using tolerance/compensator-informed
+optimization*, Opt. Express 26, 13819 (2018).
+
+**What to know before you use it:**
+
+- Start from a good nominal design. The model leaves out a term that grows with
+  the aberrations of the nominal lens.
+- The gain depends on the lens. Where the nominal aberrations dominate, as in
+  many fast lenses, it can be a few percent only.
+- Check the final design with a denser pupil:
+  ``AsBuiltMeritBlock(tolerancing, rings=8, arms=16).estimate()``. If it is
+  clearly worse than the default ``rings=4, arms=8``, the optimizer has hidden
+  aberrations between the rays; optimize again with more rings.
+- The model is linear, and compensators have no travel limits. Always check the
+  final design with Monte Carlo.
+- Piston and tilt are removed for each field and wavelength. Distortion,
+  boresight and lateral color are not in the merit; add operands for them.
+- By default, each field point gets a mirror image (``fields="mirrored"``).
+  With fields on one side only, a tilted image surface looks like defocus, and
+  the focus compensator would remove it.
+  A lens that half a turn about the axis would change needs ``fields="all"``.
+- The pupil is evenly filled: apodization and clipping apertures have no effect.
+- ``tolerance_weight`` above 1 favors the worst lenses of a batch over the
+  typical one.
+- Not supported, with a ``ConfigurationError`` that names the cause:
+  ``add_perturbation``, multiple configurations, solves, pickups on toleranced
+  surfaces, gradient-index media, diffractive and phase surfaces, a curved image
+  surface, surfaces placed relative to another coordinate system,
+  ``quick_focus`` (use a ``"thickness"`` compensator), and power or form tolerances on surfaces other than spheres,
+  conics and aspheres on a conic base.
+
+**Without tolerances at hand**, a limit on the angles of incidence is a simple
+way to a less sensitive lens. It does not know which tolerances matter, and the
+limit and its weight must be found by trial:
+
+.. code-block:: python
+
+   for surface in range(1, 7):
+       for Py in (-1.0, 1.0):
+           problem.add_operand(
+               "AOI",
+               max_val=35.0,     # degrees
+               weight=0.01,
+               input_data={"optic": lens, "surface_number": surface, "Hx": 0.0,
+                           "Hy": 1.0, "Px": 0.0, "Py": Py, "wavelength": 0.55},
+           )
 
 .. _tolerancing_iso10110:
 

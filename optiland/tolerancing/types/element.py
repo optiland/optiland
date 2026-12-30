@@ -18,7 +18,9 @@ from optiland.tolerancing.base import Phase
 from optiland.tolerancing.registry import ToleranceType
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.optic import Optic
+    from optiland.tolerancing.ray_path import RayPath
 
 
 class ElementTolerance(ToleranceType):
@@ -82,6 +84,16 @@ class ElementTolerance(ToleranceType):
         if self._before is not None:
             self.element.restore(self._before)
             self._before = None
+
+    def path_change(self, path: RayPath) -> BEArray:
+        """Return the path change of a move of the element."""
+        element = self.element
+        axis = element.axis(self.axis)
+        if self.kind == "decenter":
+            return self.scale * path.translate(element.first, element.last, axis)
+        return self.scale * path.rotate(
+            element.first, element.last, axis, element.pivot_point()
+        )
 
 
 def _check_axis(axis: str) -> str:

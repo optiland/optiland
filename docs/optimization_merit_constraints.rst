@@ -74,6 +74,10 @@ handle image quality.
 
 ``problem.clear_residual_blocks()`` removes all blocks.
 
+To optimize the lens as it will be built, with its tolerances and compensators,
+use ``AsBuiltMeritBlock`` in place of the default merit: see
+:ref:`tolerancing_as_built`.
+
 Writing your own block
 ~~~~~~~~~~~~~~~~~~~~~~
 

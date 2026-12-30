@@ -52,7 +52,7 @@ def variable_arguments(optic: Optic, definition: dict) -> dict:
     values = {
         key: value
         for key, value in definition.items()
-        if key not in {"type", "optic"} and value is not None
+        if key not in {"type", "optic", "configuration"} and value is not None
     }
     if "wavelength" in values:
         values["wavelength"] = resolve_wavelength(optic, values["wavelength"])

@@ -413,6 +413,7 @@ class MaterialsPanel(QObject):
                 view = GlassMapView(autoload=False)
                 return view
             except Exception as exc:
+                logger.debug("WebGL glass map unavailable.", exc_info=True)
                 missing = getattr(exc, "name", None) or type(exc).__name__
                 notice = (
                     f"WebGL map unavailable (missing {missing}); using the basic map."

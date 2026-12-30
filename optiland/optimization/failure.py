@@ -3,16 +3,19 @@
 The shared non-finite / trace-failure policy of the optimization evaluators:
 
 * A ray failure or an exception inside one design evaluation yields ``NaN`` in
-  the affected residual rows, never an exception out of the evaluator. The
-  batched evaluator already isolates failed traces to their operands; an
-  exception from the whole evaluation turns every row into ``NaN``.
+  the affected residual rows. The batched evaluator already isolates failed
+  traces to their operands; an exception from the whole evaluation turns every
+  row into ``NaN``.
+* The :data:`MACHINE_ERRORS` are the exception: they are no fault of the design
+  and are raised, under every policy.
 * Native stepped optimizers treat a non-finite trial as a rejected trial.
 * ``on_failure="raise"`` raises :class:`OptimizationFailure` instead, for
   users who want to stop at the first failure.
 * A non-finite *initial* point raises :class:`ConfigurationError` naming the
   failing operands: an untraceable design cannot be optimized.
 
-SciPy adapters cannot consume ``NaN`` and keep their scale-aware penalty.
+SciPy adapters cannot consume ``NaN`` and keep their scale-aware penalty. A run whose
+final lens has no finite merit is no success, see :data:`FAILED_END`.
 
 Kramer Harrison, 2026
 """
@@ -30,9 +33,21 @@ if TYPE_CHECKING:
 #: Valid ``on_failure`` policies of the native evaluators.
 FAILURE_MODES: tuple[str, ...] = ("reject", "raise")
 
+#: Errors of the machine or the installation, not of a design. An evaluator raises
+#: them; a penalty would let the run end at another lens without a sign of it.
+MACHINE_ERRORS = (MemoryError, OSError, ImportError)
+
 #: Scale of the stand-in value SciPy adapters use for a failed evaluation,
 #: relative to the last finite residual norm (floored at 1).
 PENALTY_FACTOR = 10.0
+
+#: Begins the message of a run that is no success because its final lens has no
+#: finite merit. The solver's own message follows; a solver that only sees the
+#: stand-in value of the failed evaluation can take it for convergence.
+FAILED_END = (
+    "The merit of the final lens is not finite (its evaluation failed), so the "
+    "returned point is not a solution. The run ended with:"
+)
 
 
 class ConfigurationError(ValueError):

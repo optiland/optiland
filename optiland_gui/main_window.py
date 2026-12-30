@@ -16,10 +16,10 @@ import logging
 import os
 import re
 from collections import defaultdict
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
-    QByteArray,
     QEasingCurve,
     QEvent,
     QPropertyAnimation,
@@ -44,14 +44,11 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDockWidget,
-    QFileDialog,
-    QInputDialog,
     QLabel,
     QMenu,
     QMenuBar,
     QMessageBox,
     QPushButton,
-    QTabWidget,
     QToolBar,
     QVBoxLayout,
 )
@@ -70,6 +67,7 @@ from .config import (
     ORGANIZATION_NAME,
     THEME_DARK_PATH,
 )
+from .file_controller import FileController
 from .help import (
     ShortcutKeyFilter,
     ShortcutSheet,
@@ -78,9 +76,12 @@ from .help import (
     install_help_tooltips,
     release_help_tooltips,
 )
-from .layout_store import LayoutStore, clean_layout_name
+from .layout_controller import LAYOUT_VERSION as LAYOUT_VERSION
+from .layout_controller import LayoutController
 from .optiland_connector import OptilandConnector
+from .palette_commands import register_palette_commands
 from .panel_manager import PanelManager, default_window_size
+from .scripting_interface import OptilandInterface
 from .services import preferences as prefs
 from .services.preference_apply import PreferenceApplier
 from .services.size_class import SizeClass, available_geometry_for, resolve_size_class
@@ -91,7 +92,6 @@ from .utils.plot_theme import apply_plot_theme, set_active_palette
 from .widgets.command_palette import (
     CommandPaletteWidget,
     CommandRegistry,
-    PaletteCommand,
 )
 from .widgets.context_bar import ContextBar
 from .widgets.custom_title_bar import CustomTitleBar
@@ -103,6 +103,8 @@ from .widgets.toast import ToastManager
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from .layout_store import LayoutStore
+
 try:
     from .resources import resources_rc  # noqa: F401
 except ImportError as e:
@@ -111,10 +113,6 @@ except ImportError as e:
     _import_logging.getLogger(__name__).warning(
         "Could not import resources_rc.py: %s", e
     )
-
-# Bump when the dock arrangement changes incompatibly; saved workspace slots
-# from other versions are then ignored instead of restored.
-LAYOUT_VERSION = 3
 
 logger = logging.getLogger(__name__)
 
@@ -203,75 +201,7 @@ class MainWindow(FramelessWindow):
                                     window.
     """
 
-    class OptilandInterface:
-        """A high-level interface for controlling the Optiland GUI via scripting.
-
-        This object is made available in the integrated Python console as 'iface',
-        allowing users to programmatically interact with the main application
-        components, such as opening panels, refreshing views, and accessing data.
-
-        Args:
-            main_window (MainWindow): A reference to the main application window.
-        """
-
-        def __init__(self, main_window):
-            self._win = main_window
-
-        def get_main_window(self):
-            """Returns the main application window instance.
-
-            Returns:
-                MainWindow: The main QMainWindow instance.
-            """
-            return self._win
-
-        def get_analysis_panel(self):
-            """Returns the primary AnalysisPanel widget instance.
-
-            Returns:
-                AnalysisPanel: The main analysis panel widget.
-            """
-            return self._win.panel_manager.analysis_panel
-
-        def get_lens_editor(self):
-            """Returns the LensEditor widget instance.
-
-            Returns:
-                LensEditor: The lens data editor widget.
-            """
-            return self._win.panel_manager.lens_editor
-
-        def get_viewer_panel(self):
-            """Returns the ViewerPanel widget instance.
-
-            Returns:
-                ViewerPanel: The 2D/3D viewer panel widget.
-            """
-            return self._win.panel_manager.viewer_panel
-
-        def show_lens_editor(self):
-            """Brings the Lens Data Editor dock widget to the front."""
-            self._win.panel_manager.lens_editor_dock.show()
-            self._win.panel_manager.lens_editor_dock.raise_()
-
-        def show_analysis_panel(self):
-            """Brings the Analysis Panel dock widget to the front."""
-            dock = self._win.panel_manager.analysis_dock
-            dock.show()
-            dock.raise_()
-            # Also ensure its tab is selected
-            parent_tab_widget = dock.parentWidget()
-            if isinstance(parent_tab_widget, QTabWidget):
-                parent_tab_widget.setCurrentWidget(dock)
-
-        def refresh_all(self):
-            """Triggers a full refresh of all GUI panels.
-
-            This is a convenience method that emits the `opticChanged` signal from
-            the connector, prompting all connected widgets to reload their data.
-            """
-            print("GUI refresh requested via iface.refresh_all()")
-            self._win.connector.opticChanged.emit()
+    OptilandInterface = OptilandInterface
 
     DOCS_URL = "https://docs.optiland.org/"
     GITHUB_URL = "https://github.com/optiland/optiland"
@@ -501,7 +431,7 @@ class MainWindow(FramelessWindow):
         surfaces = issue.get("surfaces") or []
         if not surfaces:
             return
-        self._show_workspace("design")
+        self.show_workspace("design")
         dock = getattr(self.panel_manager, "lens_editor_dock", None)
         if dock is not None:
             dock.show()
@@ -556,7 +486,7 @@ class MainWindow(FramelessWindow):
         if not self._initial_narrow_check_done:
             self._initial_narrow_check_done = True
             self._connect_screen_signals()
-            self._fit_to_screen()
+            self.fit_to_screen()
             # The window now has its real size; re-classify if needed and
             # make dock proportions follow it.
             if not self.panel_manager.set_size_class(self._resolve_window_size_class()):
@@ -645,9 +575,9 @@ class MainWindow(FramelessWindow):
             am.get_actions("arrange_two_panes", "arrange_four_panes", "equalize_panes")
         )
         menu.addSeparator()
-        self._workspace_slot_menus = {}
+        self.workspace_slot_menus = {}
         for slot in (1, 2):
-            name = self._workspace_name(slot).replace("&", "&&")
+            name = self.layouts.slot_name(slot).replace("&", "&&")
             slot_menu = menu.addMenu(f"&{slot}: {name}")
             slot_menu.addActions(
                 am.get_actions(
@@ -656,7 +586,7 @@ class MainWindow(FramelessWindow):
                     f"rename_layout_{slot}",
                 )
             )
-            self._workspace_slot_menus[slot] = slot_menu
+            self.workspace_slot_menus[slot] = slot_menu
         menu.addSeparator()
         scripts = menu.addMenu("&Scripts Terminal")
         terminal = self.panel_manager.python_terminal
@@ -794,146 +724,54 @@ class MainWindow(FramelessWindow):
         """Re-emit :attr:`opticChanged` to refresh all connected panels."""
         self.connector.opticChanged.emit()
 
+    # ------------------------------------------------------------------
+    # File actions
+    # ------------------------------------------------------------------
+
+    @cached_property
+    def files(self) -> FileController:
+        """Runs the file actions."""
+        return FileController(self, self._update_project_name_in_title_bar)
+
     @Slot()
     def new_system_action(self) -> None:
         """Slot for the *New System* action."""
-        if not self._confirm_discard_changes():
-            return
-        self.connector.new_system()
-        self._update_project_name_in_title_bar()
-        logger.debug("New System action triggered")
+        self.files.new()
 
     @Slot()
     def open_system_action(self) -> None:
         """Slot for the *Open System* action — shows a file chooser dialog."""
-        if not self._confirm_discard_changes():
-            return
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open Optiland System",
-            "",
-            "Optiland JSON Files (*.json);;Zemax Files (*.zmx);;All Files (*)",
-        )
-        if filepath:
-            self.connector.file_operations.request_load(filepath)
-            self._update_project_name_in_title_bar()
-            logger.debug("Open System action triggered: %s", filepath)
+        self.files.open()
 
     @Slot()
     def save_system_action(self) -> None:
         """Slot for the *Save System* action — saves to the current file path."""
-        current_path = self.connector.get_current_filepath()
-        if current_path:
-            self.connector.save_optic_to_file(current_path)
-            self.home_controller.after_save(current_path)
-            self._update_project_name_in_title_bar()
-            logger.debug("Save System action triggered: %s", current_path)
-        else:
-            self.save_system_as_action()
+        self.files.save()
 
     @Slot()
     def save_system_as_action(self) -> None:
         """Slot for *Save System As* — prompts for a file path."""
-        filepath, selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Save Optiland System As...",
-            "",
-            "Optiland JSON Files (*.json);;All Files (*)",
-        )
-        if filepath:
-            if (
-                not filepath.lower().endswith(".json")
-                and "(*.json)" in selected_filter.split(";;")[0]
-            ):
-                filepath += ".json"
-            self.connector.save_optic_to_file(filepath)
-            self.home_controller.after_save(filepath)
-            self._update_project_name_in_title_bar()
-            logger.debug("Save System As action triggered: %s", filepath)
-
-    def _confirm_discard_changes(self) -> bool:
-        """Offer to save unsaved changes before they are replaced or closed.
-
-        Returns:
-            ``True`` if the caller may go on (saved, discarded or nothing to
-            save), ``False`` if the user cancelled or the save did not finish.
-        """
-        if not self.connector.is_modified():
-            return True
-        path = self.connector.get_current_filepath()
-        name = os.path.basename(path) if path else "Untitled"
-        edits = self.connector.edits_since_save()
-        buttons = QMessageBox.StandardButton
-        reply = QMessageBox.question(
-            self,
-            "Unsaved changes",
-            f"Save changes to {name}?\n\n"
-            f"{edits} edit{'s' if edits != 1 else ''} since last save",
-            buttons.Save | buttons.Discard | buttons.Cancel,
-            buttons.Save,
-        )
-        if reply == buttons.Save:
-            self.save_system_action()
-            return not self.connector.is_modified()
-        return reply == buttons.Discard
+        self.files.save_as()
 
     @Slot()
-    def import_zemax_action(self):
+    def import_zemax_action(self) -> None:
         """Show a file dialog and import a Zemax .zmx file."""
-        if not self._confirm_discard_changes():
-            return
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import Zemax File",
-            "",
-            "Zemax Files (*.zmx);;All Files (*)",
-        )
-        if filepath:
-            self.connector.file_operations.request_load(filepath, "zemax")
-            self._update_project_name_in_title_bar()
+        self.files.import_zemax()
 
     @Slot()
-    def import_codev_action(self):
+    def import_codev_action(self) -> None:
         """Show a file dialog and import a CODE V .seq file."""
-        if not self._confirm_discard_changes():
-            return
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import CODE V File",
-            "",
-            "CODE V Files (*.seq);;All Files (*)",
-        )
-        if filepath:
-            self.connector.file_operations.request_load(filepath, "codev")
-            self._update_project_name_in_title_bar()
+        self.files.import_codev()
 
     @Slot()
-    def export_zemax_action(self):
+    def export_zemax_action(self) -> None:
         """Show a file dialog and export the current system as a Zemax .zmx file."""
-        filepath, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export to Zemax",
-            "",
-            "Zemax Files (*.zmx);;All Files (*)",
-        )
-        if filepath:
-            if not filepath.lower().endswith(".zmx"):
-                filepath += ".zmx"
-            self.connector.export_zemax(filepath)
+        self.files.export_zemax()
 
     @Slot()
-    def export_codev_action(self):
+    def export_codev_action(self) -> None:
         """Show a file dialog and export the current system as a CODE V .seq file."""
-        filepath, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export to CODE V",
-            "",
-            "CODE V Files (*.seq);;All Files (*)",
-        )
-        if filepath:
-            if not filepath.lower().endswith(".seq"):
-                filepath += ".seq"
-            self.connector.export_codev(filepath)
+        self.files.export_codev()
 
     @Slot()
     def export_tolerance_report_action(self) -> None:
@@ -1013,225 +851,56 @@ class MainWindow(FramelessWindow):
     # Named layouts
     # ------------------------------------------------------------------
 
+    @cached_property
+    def layouts(self) -> LayoutController:
+        """Saves and restores the named layouts."""
+        return LayoutController(self)
+
     @property
     def layout_store(self) -> LayoutStore:
         """The named-layout store backed by this window's settings."""
-        store = getattr(self, "_layout_store", None)
-        if store is None:
-            store = self._layout_store = LayoutStore(self.settings)
-            store.migrate_legacy_slots(LAYOUT_VERSION)
-        return store
-
-    def _workspace_name(self, slot_number: int) -> str:
-        return self.settings.value(
-            f"Layouts/Config{slot_number}Name", f"Workspace {slot_number}", type=str
-        )
-
-    def _refresh_workspace_actions(self) -> None:
-        self.action_manager.update_layout_actions()
-        for slot, menu in getattr(self, "_workspace_slot_menus", {}).items():
-            name = self._workspace_name(slot).replace("&", "&&")
-            menu.setTitle(f"&{slot}: {name}")
-        if getattr(self, "command_registry", None) is not None:
-            self._register_workspace_commands()
+        return self.layouts.store
 
     def named_layout_names(self) -> list[str]:
         """Return the names of the saved layouts."""
-        return self.layout_store.names()
+        return self.layouts.named_layout_names()
 
     def save_named_layout(self, name: str) -> bool:
-        """Save the current window and script-dock layout under *name*.
-
-        Args:
-            name: Layout name; an existing layout of that name is replaced.
-
-        Returns:
-            ``True`` if the layout was saved.
-        """
-        name = clean_layout_name(name)
-        if not name:
-            return False
-        self.layout_store.write(
-            name,
-            self.saveGeometry(),
-            self.saveState(),
-            self.panel_manager.python_terminal.dock_area.saveState(),
-            LAYOUT_VERSION,
-        )
-        self._refresh_workspace_actions()
-        if self.toast_manager:
-            self.toast_manager.notify(f"Layout saved \u2014 {name}", "success")
-        return True
+        """See :meth:`LayoutController.save_named_layout`."""
+        return self.layouts.save_named_layout(name)
 
     def prompt_save_named_layout(self) -> None:
         """Ask for a name and save the current layout under it."""
-        name, accepted = QInputDialog.getText(
-            self, "Save Layout", "Name for this layout:"
-        )
-        if accepted and name.strip():
-            self.save_named_layout(name)
+        self.layouts.prompt_save_named_layout()
 
     def load_named_layout(self, name: str) -> bool:
-        """Restore the layout saved as *name*, rolling back a failed restore.
-
-        Args:
-            name: Layout name.
-
-        Returns:
-            ``True`` if the layout was restored.
-        """
-        return self._restore_stored_layout(name)
+        """See :meth:`LayoutController.load_named_layout`."""
+        return self.layouts.load_named_layout(name)
 
     def prompt_rename_named_layout(self, name: str) -> None:
         """Ask for a new name for the layout *name* and rename it."""
-        new, accepted = QInputDialog.getText(
-            self, "Rename Layout", f"New name for {name}:", text=name
-        )
-        if accepted:
-            self.rename_named_layout(name, new)
+        self.layouts.prompt_rename_named_layout(name)
 
     def rename_named_layout(self, old: str, new: str) -> bool:
-        """Rename a saved layout (and the legacy slot name that points at it).
-
-        Args:
-            old: Existing layout name.
-            new: New name; must be non-empty and unused.
-
-        Returns:
-            ``True`` if the layout was renamed.
-        """
-        new = clean_layout_name(new)
-        if not new or not self.layout_store.rename(old, new):
-            return False
-        for slot in (1, 2):
-            if self._workspace_name(slot) == old:
-                self.settings.setValue(f"Layouts/Config{slot}Name", new)
-        self._refresh_workspace_actions()
-        return True
+        """See :meth:`LayoutController.rename_named_layout`."""
+        return self.layouts.rename_named_layout(old, new)
 
     def delete_named_layout(self, name: str) -> None:
         """Delete the saved layout *name*."""
-        self.layout_store.delete(name)
-        self._refresh_workspace_actions()
+        self.layouts.delete_named_layout(name)
 
     def rename_layout_slot(self, slot_number: int) -> None:
         """Rename one of the two original workspace layouts."""
-        if slot_number not in (1, 2):
-            raise ValueError(f"Unknown workspace slot: {slot_number}")
-        old = self._workspace_name(slot_number)
-        name, accepted = QInputDialog.getText(
-            self,
-            "Rename Workspace",
-            f"Name for workspace {slot_number}:",
-            text=old,
-        )
-        name = clean_layout_name(name) if accepted else ""
-        if name:
-            self.settings.setValue(f"Layouts/Config{slot_number}Name", name)
-            self.layout_store.rename(old, name)
-            self._refresh_workspace_actions()
+        self.layouts.rename_layout_slot(slot_number)
 
     def save_named_layout_slot(self, slot_number: int) -> None:
         """Save to a specific workspace without changing the alternating save slot."""
-        if slot_number not in (1, 2):
-            raise ValueError(f"Unknown workspace slot: {slot_number}")
-        self.save_named_layout(self._workspace_name(slot_number))
+        self.layouts.save_named_layout_slot(slot_number)
 
     @Slot()
-    def save_layout_slot(self):
-        target_slot = self.next_save_slot_index
-        self.save_named_layout_slot(target_slot)
-        self.next_save_slot_index = 2 if target_slot == 1 else 1
-        self.settings.setValue("Layouts/NextSaveSlot", self.next_save_slot_index)
-        self._refresh_workspace_actions()
-        logger.debug(
-            "Layout saved to slot %d. Next save will be slot %d.",
-            target_slot,
-            self.next_save_slot_index,
-        )
-
-    def _load_layout_from_slot(self, slot_number):
-        """Restore the layout the legacy workspace slot now stands for."""
-        if slot_number not in (1, 2):
-            raise ValueError(f"Unknown workspace slot: {slot_number}")
-        return self._restore_stored_layout(self._workspace_name(slot_number))
-
-    def _restore_stored_layout(self, name: str) -> bool:
-        """Restore outer and optional nested layout, rolling back failed restores."""
-        stored = self.layout_store.read(name)
-        if stored is None:
-            if self.toast_manager:
-                self.toast_manager.notify(f"No saved layout for {name}.", "info")
-            return False
-        # Layouts saved before versioning have no version and stay restorable.
-        saved_version = LAYOUT_VERSION if stored.version is None else stored.version
-        if saved_version != LAYOUT_VERSION:
-            # Dock arrangements from older releases no longer match the
-            # current panels; ignore them rather than restore a broken layout.
-            if self.toast_manager:
-                self.toast_manager.notify(
-                    f"{name} was saved with an older layout and was skipped. "
-                    "Save it again to keep your arrangement.",
-                    "info",
-                )
-            return False
-        window_geometry = stored.geometry
-        dock_toolbar_state = stored.state
-        terminal_state = stored.terminal_state
-        if not (
-            isinstance(window_geometry, QByteArray)
-            and isinstance(dock_toolbar_state, QByteArray)
-            and (terminal_state is None or isinstance(terminal_state, QByteArray))
-        ):
-            if self.toast_manager:
-                self.toast_manager.notify(f"Invalid layout data for {name}.", "warning")
-            return False
-        terminal = self.panel_manager.python_terminal.dock_area
-        previous_geometry, previous_state = (
-            self.saveGeometry(),
-            self.saveState(),
-        )
-        previous_rectangle = self.geometry()
-        previous_window_state = self.windowState()
-        previous_normal_rectangle = self.normalGeometry()
-        previous_terminal = terminal.saveState()
-        updates_enabled = self.updatesEnabled()
-        self.setUpdatesEnabled(False)
-        try:
-            restored = self.restoreGeometry(window_geometry) and self.restoreState(
-                dock_toolbar_state
-            )
-            if restored and terminal_state is not None:
-                restored = terminal.restoreState(terminal_state)
-            if not restored:
-                self.restoreGeometry(previous_geometry)
-                self.restoreState(previous_state)
-                terminal.restoreState(previous_terminal)
-                # Retain the active state and the user's original normal
-                # rectangle; restoreGeometry can clamp that rectangle.
-                if previous_window_state & (Qt.WindowMaximized | Qt.WindowFullScreen):
-                    self.setWindowState(Qt.WindowNoState)
-                    self.setGeometry(previous_normal_rectangle)
-                    self.setWindowState(previous_window_state)
-                else:
-                    self.setGeometry(previous_rectangle)
-                logger.warning("Failed to restore layout %r.", name)
-                if self.toast_manager:
-                    self.toast_manager.notify(
-                        f"Could not restore {name}; the current workspace was kept.",
-                        "warning",
-                    )
-                return False
-            # A layout saved on a larger monitor must not leave the
-            # window taller or wider than this screen.
-            self._fit_to_screen()
-            if self.toast_manager:
-                self.toast_manager.notify(
-                    f"Workspace restored \u2014 {name}", "success"
-                )
-            return True
-        finally:
-            self.setUpdatesEnabled(updates_enabled)
+    def save_layout_slot(self) -> None:
+        """Save to the alternating workspace slot and advance it."""
+        self.layouts.save_layout_slot()
 
     def reset_workspace_action(self) -> None:
         """Re-dock and re-size the panels of the active workspace."""
@@ -1247,7 +916,7 @@ class MainWindow(FramelessWindow):
         anchor = self.panel_manager.sidebar_content_widget.layout_button
         self.layout_popover.popup_above(anchor)
 
-    def _fit_to_screen(self) -> None:
+    def fit_to_screen(self) -> None:
         """Keep the normal window geometry inside the screen's available area.
 
         Maximized and full-screen windows are left to the window manager.
@@ -1266,13 +935,13 @@ class MainWindow(FramelessWindow):
     def load_layout_1_slot(self) -> None:
         """Load the first workspace layout (the migrated legacy slot 1)."""
         logger.debug("Loading layout from slot 1.")
-        self._load_layout_from_slot(1)
+        self.layouts.load_layout_slot(1)
 
     @Slot()
     def load_layout_2_slot(self) -> None:
         """Load the second workspace layout (the migrated legacy slot 2)."""
         logger.debug("Loading layout from slot 2.")
-        self._load_layout_from_slot(2)
+        self.layouts.load_layout_slot(2)
 
     # ------------------------------------------------------------------
     # Run menu and help links
@@ -1286,7 +955,12 @@ class MainWindow(FramelessWindow):
         """
         QDesktopServices.openUrl(QUrl(url))
 
-    def _show_workspace(self, name: str) -> None:
+    def show_workspace(self, name: str) -> None:
+        """Open a workspace unless it is already shown.
+
+        Args:
+            name: Workspace key.
+        """
         manager = self.panel_manager
         if manager.current_workspace != name and name in manager.workspaces:
             manager.activate_workspace(name)
@@ -1294,13 +968,13 @@ class MainWindow(FramelessWindow):
     @Slot()
     def run_analysis_action(self) -> None:
         """Show the Analysis workspace and run the selected analysis (F5)."""
-        self._show_workspace("analysis")
+        self.show_workspace("analysis")
         self.panel_manager.analysis_panel.btnRun.click()
 
     @Slot()
     def run_optimize_action(self) -> None:
         """Show the Optimization workspace and start the optimizer (F6)."""
-        self._show_workspace("optimization")
+        self.show_workspace("optimization")
         self.panel_manager.optimization_panel.run_action.trigger()
 
     @Slot()
@@ -1309,7 +983,7 @@ class MainWindow(FramelessWindow):
         panel = getattr(self.panel_manager, "tolerancing_panel", None)
         if panel is None:
             return
-        self._show_workspace("tolerancing")
+        self.show_workspace("tolerancing")
         panel.btnSensitivity.click()
 
     @Slot()
@@ -1326,7 +1000,7 @@ class MainWindow(FramelessWindow):
             event.ignore()
             if (
                 not getattr(self, "_calculation_shutdown_requested", False)
-                and self._confirm_discard_changes()
+                and self.files.confirm_discard_changes()
             ):
                 self._calculation_shutdown_requested = True
                 lanes = [self.connector.calculation_jobs]
@@ -1407,197 +1081,21 @@ class MainWindow(FramelessWindow):
             for optic_class in sorted(classes, key=lambda c: c.__name__):
                 action = QAction(_display_name(optic_class), self)
                 action.triggered.connect(
-                    lambda checked=False, cls=optic_class: self._load_sample_action(cls)
+                    lambda checked=False, cls=optic_class: self.files.load_sample(cls)
                 )
                 submenu.addAction(action)
 
     def _register_palette_commands(self) -> None:
         """Populate the :class:`CommandRegistry` with app-level commands."""
-        reg = self.command_registry
-        am = self.action_manager
-
-        # --- File actions ---
-        _file_cmds = [
-            ("New", "Create a new optical system", "new", "Ctrl+N", "File"),
-            ("Open", "Open an existing system file", "open", "Ctrl+O", "File"),
-            ("Save", "Save the current system", "save", "Ctrl+S", "File"),
-            ("Save As", "Save to a new file", "save_as", "", "File"),
-        ]
-        for name, desc, action_key, shortcut, cat in _file_cmds:
-            action = am.get_action(action_key)
-            if action:
-                reg.register(
-                    PaletteCommand(
-                        name=name,
-                        description=desc,
-                        callback=action.trigger,
-                        shortcut=shortcut,
-                        category=cat,
-                    )
-                )
-
-        # --- View / theme ---
-        dark_action = am.get_action("dark_theme")
-        light_action = am.get_action("light_theme")
-        if dark_action:
-            reg.register(
-                PaletteCommand(
-                    "Dark Theme",
-                    "Switch to dark mode",
-                    dark_action.trigger,
-                    category="Settings",
-                )
-            )
-        if light_action:
-            reg.register(
-                PaletteCommand(
-                    "Light Theme",
-                    "Switch to light mode",
-                    light_action.trigger,
-                    category="Settings",
-                )
-            )
-
-        reset_action = am.get_action("reset_layout")
-        if reset_action:
-            reg.register(
-                PaletteCommand(
-                    "Reset Layout",
-                    "Reset to default dock layout",
-                    reset_action.trigger,
-                    category="Settings",
-                )
-            )
-
-        self._register_workspace_commands()
-        self._register_tolerancing_commands()
-
-        # --- Analysis types ---
-        if hasattr(self, "panel_manager") and self.panel_manager.analysis_panel:
-            ap = self.panel_manager.analysis_panel
-            for analysis_name in ap._analysis_class_map:
-                reg.register(
-                    PaletteCommand(
-                        name=f"Run {analysis_name}",
-                        description=f"Open Analysis panel and run {analysis_name}",
-                        callback=lambda n=analysis_name: (
-                            self._run_analysis_from_palette(n)
-                        ),
-                        keywords=["analysis", analysis_name.lower()],
-                        category="Analysis",
-                    )
-                )
-
-    def _register_tolerancing_commands(self) -> None:
-        """Add the tolerancing actions to the command palette."""
-        manager = getattr(self, "panel_manager", None)
-        if getattr(manager, "tolerancing_service", None) is None:
-            return
-        service, panel = manager.tolerancing_service, manager.tolerancing_panel
-
-        def open_then(action):
-            def run() -> None:
-                manager.activate_workspace("tolerancing")
-                action()
-
-            return run
-
-        for name, description, action in (
-            (
-                "Tolerancing: Run sensitivity",
-                "Perturb one tolerance at a time",
-                service.run_sensitivity,
-            ),
-            (
-                "Tolerancing: Run Monte Carlo",
-                "Simulate as-built lenses",
-                service.run_monte_carlo,
-            ),
-            (
-                "Tolerancing: Apply grade table…",
-                "Fill the setup from a table",
-                panel.open_apply_table_dialog,
-            ),
-            (
-                "Tolerancing: Export report…",
-                "HTML or PDF report",
-                self.export_tolerance_report_action,
-            ),
-        ):
-            self.command_registry.register(
-                PaletteCommand(
-                    name=name,
-                    description=description,
-                    callback=open_then(action),
-                    keywords=["tolerancing", "tolerance"],
-                    category="Tolerancing",
-                )
-            )
-
-    def _register_workspace_commands(self) -> None:
-        """Refresh searchable names while keeping workspace command IDs stable."""
-        reg, am = self.command_registry, self.action_manager
-        for key, name, description in (
-            (
-                "arrange_two_panes",
-                "Arrange Two Panes",
-                "Design/viewer and analysis/scripts",
-            ),
-            (
-                "arrange_four_panes",
-                "Arrange Four Panes",
-                "Design, viewer, analysis and scripts",
-            ),
-            ("equalize_panes", "Equalize Split Panes", "Balance visible panel sizes"),
-            ("load_layout_1", "Restore Workspace 1", "Restore saved workspace 1"),
-            ("load_layout_2", "Restore Workspace 2", "Restore saved workspace 2"),
-            (
-                "save_layout_1",
-                "Save Workspace 1",
-                "Save the current layout to workspace 1",
-            ),
-            (
-                "save_layout_2",
-                "Save Workspace 2",
-                "Save the current layout to workspace 2",
-            ),
-        ):
-            action = am.get_action(key)
-            if action:
-                slot = 1 if key.endswith("_1") else 2 if key.endswith("_2") else None
-                keywords = []
-                if slot is not None:
-                    workspace_name = self._workspace_name(slot)
-                    description = f"{description}: {workspace_name}"
-                    keywords.append(workspace_name)
-                reg.register(
-                    PaletteCommand(
-                        name,
-                        description,
-                        action.trigger,
-                        keywords=keywords,
-                        category="Workspace",
-                    )
-                )
-
-    def _run_analysis_from_palette(self, analysis_name: str) -> None:
-        """Show the analysis panel and run *analysis_name*."""
-        pm = self.panel_manager
-        if hasattr(pm, "analysis_dock") and pm.analysis_dock:
-            pm.analysis_dock.show()
-            pm.analysis_dock.raise_()
-        if hasattr(pm, "analysis_panel") and pm.analysis_panel:
-            ap = pm.analysis_panel
-            ap.analysisTypeCombo.setCurrentText(analysis_name)
-            ap.run_analysis_slot()
+        register_palette_commands(self)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Reposition toasts and schedule size-class reclassification on resize."""
         super().resizeEvent(event)
         if self.toast_manager:
             self.toast_manager.reposition()
-        if self.command_palette and self.command_palette._visible:
-            self.command_palette._reposition()
+        if self.command_palette:
+            self.command_palette.reposition()
         self._schedule_reclassify()
 
     def _resolve_window_size_class(self) -> SizeClass:
@@ -1650,31 +1148,6 @@ class MainWindow(FramelessWindow):
             self._reclassify_timer.start()
             return
         self.reapply_size_class()
-
-    def _load_sample_action(self, optic_class: type[Optic]) -> bool:
-        """Instantiate and load the selected sample class.
-
-        Args:
-            optic_class: The sample :class:`~optiland.optic.Optic` subclass to load.
-
-        Returns:
-            ``True`` if the sample was loaded, ``False`` if cancelled or failed.
-        """
-        if not self._confirm_discard_changes():
-            return False
-        try:
-            optic_instance = optic_class()
-            self.connector.load_optic_from_object(optic_instance)
-            print(f"Loaded sample: {optic_class.__name__}")
-            return True
-
-        except Exception as e:
-            msg = f"Could not load sample '{optic_class.__name__}': {e}"
-            if self.toast_manager:
-                self.toast_manager.notify(msg, "error")
-            else:
-                QMessageBox.critical(self, "Sample Load Error", msg)
-            return False
 
     @Slot(str, str)
     def _resolve_file_candidate(self, identifier, path):

@@ -32,6 +32,7 @@ from optiland._host_values import host_scope, on_scope_device
 from optiland.materials import BaseMaterial
 from optiland.propagation.homogeneous import HomogeneousPropagation
 from optiland.surfaces import _chunked_trace, _trace_plan
+from optiland.surfaces._trace_plan import _CLEARED
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -69,6 +70,38 @@ def trace_along(
     for path in paths:
         if path(surfaces, rays, record, final):
             return
+
+
+def capture_records(surfaces: Sequence[Surface]) -> list[dict[str, object]]:
+    """Return the records of the surfaces by name, one dict per surface.
+
+    A trace gives a surface new arrays and does not write into the old ones,
+    so the records are not copied.
+
+    Args:
+        surfaces: The surfaces to read.
+
+    Returns:
+        The records, for ``restore_records``.
+    """
+    return [
+        {name: getattr(surface, name) for name in _CLEARED if hasattr(surface, name)}
+        for surface in surfaces
+    ]
+
+
+def restore_records(
+    surfaces: Sequence[Surface], records: Sequence[dict[str, object]]
+) -> None:
+    """Give the surfaces the records that ``capture_records`` returned.
+
+    Args:
+        surfaces: The first surfaces of those that were captured.
+        records: The records, one dict per captured surface.
+    """
+    for surface, record in zip(surfaces, records, strict=False):
+        for name, value in record.items():
+            setattr(surface, name, value)
 
 
 # The fast paths are looked up in their modules at each call, so that tests can
@@ -179,5 +212,6 @@ FULL_TRACE: tuple[TracePath, ...] = (
     _loop_with_host_copies,
     _loop,
 )
-# A finite-difference trace that starts from a snapshot of the rays.
+# A trace through a part of the surfaces: a finite-difference trace that starts
+# from a snapshot of the rays, or a ray aiming trace that ends at the stop.
 RESUMED_TRACE: tuple[TracePath, ...] = (_compiled_plan, _loop)

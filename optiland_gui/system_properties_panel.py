@@ -10,6 +10,8 @@ with a live one-line summary per page switches between the editors.
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -70,13 +72,17 @@ from .property_summaries import (
     wavelengths_summary,
 )
 from .services.history_service import same_state
+from .services.surface_links import LinkError
 from .theme.engine import current_theme
 from .widgets.field_map import FieldMap
+from .widgets.ray_aiming_section import RayAimingSection
 from .widgets.spectrum_strip import SpectrumStrip, wavelength_swatch
 from .widgets.spinbox_hit_areas import DoubleSpinBox
 
 if TYPE_CHECKING:
     from .optiland_connector import OptilandConnector
+
+logger = logging.getLogger(__name__)
 
 _FIELD_TYPE_MAP: dict[type, str] = {
     AngleField: "angle",
@@ -524,10 +530,6 @@ class PropertyEditorBase(QWidget):
         self._burst_timer.timeout.connect(self.commit_pending)
         self.init_ui()
 
-    def _notify_optical_edit(self):
-        self.connector.set_modified(True)
-        self.connector.notify_change("optical")
-
     def _commit(self, mutate) -> None:
         """Run ``mutate(optic)`` as one undoable edit and publish it once.
 
@@ -537,19 +539,20 @@ class PropertyEditorBase(QWidget):
         Args:
             mutate: Callable taking the active optic and changing it.
         """
-        connector = self.connector
-        old = connector._capture_optic_state()
-        with connector.change_transaction():
+        document = self.connector.document
+        old = document.capture()
+        with document.transaction():
             try:
-                mutate(connector.get_optic())
+                mutate(document.optic)
             except Exception:
                 # A rejected value usually fails before touching anything;
                 # only roll back when the system really changed.
-                if not same_state(connector._capture_optic_state(), old):
-                    connector._restore_optic_state(old)
+                if not same_state(document.capture(), old):
+                    document.restore(old)
                 raise
-            connector._undo_redo_manager.add_state(old)
-            self._notify_optical_edit()
+            # The document has restored the lens and told the user.
+            with contextlib.suppress(LinkError):
+                document.commit(old)
 
     @staticmethod
     def _set_invalid(widget: QWidget, reason: str | None, tip: str = "") -> None:
@@ -701,6 +704,9 @@ class ApertureEditor(PropertyEditorBase):
         self.spnApertureValue.setKeyboardTracking(False)
         layout.addRow("Value:", self.spnApertureValue)
 
+        self.rayAiming = RayAimingSection(self.connector, self._commit, BURST_MS)
+        outer.addRow(self.rayAiming)
+
         caption = QLabel("DERIVED")
         caption.setObjectName("SysPropCaption")
         self._derived_caption = caption
@@ -797,7 +803,8 @@ class ApertureEditor(PropertyEditorBase):
         self.lblDerivedNote.setVisible(shown > 0)
         try:
             wavelength = float(optic.primary_wavelength)
-        except Exception:  # noqa: BLE001 - note is decorative
+        except Exception:  # note is decorative
+            logger.debug("No primary wavelength.", exc_info=True)
             self.lblDerivedNote.setText("")
             return
         if is_rotationally_symmetric(optic):
@@ -824,6 +831,7 @@ class ApertureEditor(PropertyEditorBase):
             self.spnApertureValue.setValue(10.0)
         self.is_loading = False
         self._set_invalid(self.spnApertureValue, None)
+        self.rayAiming.load()
         self.refresh_derived()
 
     @Slot()

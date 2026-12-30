@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import pickle
 import struct
 import sys
@@ -27,6 +28,8 @@ from optiland_gui.services.job_records import (
 
 if TYPE_CHECKING:
     from optiland_gui.services.job_records import OpticSnapshot
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentState(QObject):
@@ -381,6 +384,7 @@ class CalculationJobs(QObject):
         try:
             self._send(request.worker_message())
         except Exception as exc:
+            logger.debug("Could not send the job to the worker.", exc_info=True)
             self._active = None
             self._terminal(request, "failed", error=str(exc), infrastructure_error=True)
             QTimer.singleShot(0, self._dispatch)
@@ -434,6 +438,7 @@ class CalculationJobs(QObject):
                 del self._buffer[: 4 + size]
                 self._message(message)
         except Exception as exc:
+            logger.debug("Unreadable worker message.", exc_info=True)
             self._stderr = str(exc)
             self._kill_worker()
 

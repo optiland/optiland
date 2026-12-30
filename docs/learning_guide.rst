@@ -49,6 +49,7 @@ requirements to finished prescription.
    Tutorial 1d: Saving and Loading <examples/Tutorial_1d_Saving_and_Loading>
    Tutorial 1e: Design a Doublet, End to End <examples/Tutorial_1e_Design_a_Doublet_End_to_End>
    Tutorial 1f: Paraxial Gaussian Beams and Resonators <examples/Tutorial_1f_Paraxial_Gaussian_Beams>
+   Tutorial 1g: From Spec to Verified Lens <examples/Tutorial_1g_From_Spec_to_Verified_Lens>
 
 Interested in propagating a Gaussian beam with diffraction, not only
 paraxially? See the :doc:`Gaussian beam propagation example

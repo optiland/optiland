@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.geometries.biconic import BiconicGeometry
@@ -17,45 +17,23 @@ from optiland.materials import IdealMaterial
 from optiland.materials import Material as OptilandMaterial
 from optiland.physical_apertures import RadialAperture
 from optiland.physical_apertures.radial import configure_aperture
-from optiland.surfaces.factories.geometry_configs import (
-    descriptor_for_geometry,
-    descriptor_for_type,
-)
+from optiland.surfaces.factories.geometry_configs import descriptor_for_geometry
 from optiland.surfaces.factories.geometry_factory import (
     GeometryFactory,
     config_registry,
 )
+from optiland_gui.services.link_service import LinkService
 from optiland_gui.services.materials_model import GlassKind, GlassRef
 from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
+from optiland_gui.services.shape_columns import shape_column, write_shape_role
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from optiland.surfaces.factories.geometry_descriptors import ScalarParameter
     from optiland_gui.services.document import Document
     from optiland_gui.services.optimization_service import OptimizationService
 
 logger = logging.getLogger(__name__)
-
-#: Attributes that are written through the optic's updater, by updater method.
-_UPDATER_METHODS = {"radius": "set_radius", "k": "set_conic"}
-
-
-def _shape_column(surface: Any, role: str) -> tuple[Any, ScalarParameter | None]:
-    """Find what the radius or conic column of the lens table shows.
-
-    Args:
-        surface: The surface of one table row.
-        role: ``"radius"`` or ``"conic"``.
-
-    Returns:
-        The object that stores the value, and the parameter. The parameter is
-        ``None`` if the surface type has no such value.
-    """
-    described = descriptor_for_type(surface.surface_type or "")
-    owner = surface.interaction_model if described.by_interaction else surface.geometry
-    vertex = described.vertex or descriptor_for_type("standard").vertex
-    return owner, next((p for p in vertex if p.role == role), None)
 
 
 class SurfaceService:
@@ -78,6 +56,7 @@ class SurfaceService:
     COL_MATERIAL = 4
     COL_CONIC = 5
     COL_SEMI_DIAMETER = 6
+    _LINK_COLUMNS = {2: "radius", 3: "thickness", 5: "conic"}
 
     def __init__(
         self,
@@ -88,6 +67,8 @@ class SurfaceService:
         self._document = document
         self._optimization = optimization
         self._notify = notify
+        #: Pickups and solves of the lens table.
+        self.links = LinkService(document, optimization, notify)
 
     # ------------------------------------------------------------------
     # Column header helpers
@@ -116,7 +97,7 @@ class SurfaceService:
 
         surface = self._document.optic.surfaces.surfaces[row]
         for column, role in ((self.COL_RADIUS, "radius"), (self.COL_CONIC, "conic")):
-            _, parameter = _shape_column(surface, role)
+            _, parameter = shape_column(surface, role)
             label = "N/A" if parameter is None else parameter.label
             headers[column] = " ".join(w[:1].upper() + w[1:] for w in label.split())
         return headers
@@ -252,7 +233,7 @@ class SurfaceService:
         Returns:
             A formatted radius string, or ``"inf"``.
         """
-        owner, parameter = _shape_column(surface, "radius")
+        owner, parameter = shape_column(surface, "radius")
         val = float("inf")
         if parameter is not None:
             val = float(be.to_numpy(getattr(owner, parameter.attribute, val)))
@@ -267,7 +248,7 @@ class SurfaceService:
         Returns:
             A formatted conic string, or ``"N/A"`` if the type has no conic.
         """
-        owner, parameter = _shape_column(surface, "conic")
+        owner, parameter = shape_column(surface, "conic")
         if parameter is None:
             return "N/A"
         val = getattr(owner, parameter.attribute, 0.0)
@@ -285,8 +266,8 @@ class SurfaceService:
         optic = self._document.optic
         row = optic.surfaces.surfaces.index(surface)
         if row < self.get_surface_count() - 1:
-            t = optic.surfaces.get_thickness(row)
-            return f"{float(t[0]):.4f}" if t is not None and len(t) > 0 else "N/A"
+            positions = optic.surfaces.positions
+            return self._spacing_text(positions, row, self.get_surface_count())
         return "N/A"
 
     # ------------------------------------------------------------------
@@ -354,7 +335,9 @@ class SurfaceService:
         """Format the vertex spacing after *row*, or ``N/A`` for the last row."""
         if row >= count - 1:
             return "N/A"
-        return f"{float(positions[row + 1][0] - positions[row][0]):.4f}"
+        # Adding 0.0 turns the "-0" of a solved gap of zero into "0".
+        gap = round(float(positions[row + 1][0] - positions[row][0]), 4) + 0.0
+        return f"{gap:.4f}"
 
     # ------------------------------------------------------------------
     # Write helpers (private)
@@ -451,6 +434,7 @@ class SurfaceService:
                 columns=(self.COL_MATERIAL,),
             )
         except Exception as exc:
+            logger.debug("Glass rejected.", exc_info=True)
             logger.warning(
                 "SurfaceService: Error applying glass %s to surface %d: %s",
                 ref.label(),
@@ -471,7 +455,12 @@ class SurfaceService:
         optic = self._document.optic
         row = optic.surfaces.surfaces.index(surface)
         if row < self.get_surface_count() - 1:
-            optic.updater.set_thickness(float(value), row)
+            thickness = float(value)
+            # An object at -inf is still at infinity and the table shows "inf",
+            # but the paraxial trace reads the sign and flips the focal length.
+            if row == 0 and thickness == float("-inf"):
+                thickness = float("inf")
+            optic.updater.set_thickness(thickness, row)
 
     def _set_semi_diameter_data(self, surface: object, value: str) -> None:
         """Set the semi-diameter aperture on *surface*.
@@ -505,18 +494,8 @@ class SurfaceService:
 
     def _set_shape_column(self, surface: object, role: str, value: float) -> None:
         """Write the radius or conic column; do nothing if the type has none."""
-        owner, parameter = _shape_column(surface, role)
-        if parameter is None:
-            return
-        attribute = parameter.attribute
-        if parameter.write is not None:
-            parameter.write(owner, value)
-        elif attribute not in _UPDATER_METHODS:
-            setattr(owner, attribute, be.array(value))
-        elif role == "radius" or hasattr(owner, attribute):  # a plane has no conic
-            optic = self._document.optic
-            row = optic.surfaces.surfaces.index(surface)
-            getattr(optic.updater, _UPDATER_METHODS[attribute])(value, row)
+        optic = self._document.optic
+        write_shape_role(optic, optic.surfaces.surfaces.index(surface), role, value)
 
     # ------------------------------------------------------------------
     # Public write API
@@ -534,6 +513,8 @@ class SurfaceService:
             value_str: The new value as entered by the user.
         """
         if not (0 <= row < self.get_surface_count()):
+            return
+        if self.links.refuse_edit(row, self._LINK_COLUMNS.get(col_idx)):
             return
         self._ensure_types()
         if col_idx == self.COL_COMMENT and not (
@@ -567,6 +548,7 @@ class SurfaceService:
                 old_state, "optical", surface_indices=(row,), columns=(col_idx,)
             )
         except Exception as exc:
+            logger.debug("Cell value rejected.", exc_info=True)
             logger.warning(
                 "SurfaceService: Error setting data at (%d, %d) to '%s': %s",
                 row,
@@ -665,10 +647,13 @@ class SurfaceService:
             if hasattr(new_geo, "fit_surface") and getattr(new_geo, "P", 1) is None:
                 new_geo.fit_surface()
 
+            dropped = self.links.drop_unusable(row)
             optic.updater.update()
             self._document.commit(old_state, "structure", surface_indices=(row,))
+            self.links.report_dropped(dropped)
             return True
         except Exception as exc:
+            logger.debug("Surface type rejected.", exc_info=True)
             logger.warning("SurfaceService: Error setting surface type: %s", exc)
             self._document.restore(old_state)
             label = new_type.replace("_", " ")
@@ -688,21 +673,21 @@ class SurfaceService:
         if insert_idx <= 0:
             insert_idx = 1
 
-        self._document.optic.surfaces.add(
-            surface_type="standard",
-            radius=float("inf"),
-            thickness=0.0,
-            material="Air",
-            comment="New Surface",
-            index=insert_idx,
-        )
+        mapping = {old: old + 1 for old in range(insert_idx, num_rows)}
+        with self.links.following(mapping) as dropped:
+            self._document.optic.surfaces.add(
+                surface_type="standard",
+                radius=float("inf"),
+                thickness=0.0,
+                material="Air",
+                comment="New Surface",
+                index=insert_idx,
+            )
         self._document.optic.updater.update()
         self._document.commit(
-            old_state,
-            "structure",
-            surface_indices=(insert_idx,),
-            remap={old: old + 1 for old in range(insert_idx, num_rows)},
+            old_state, "structure", surface_indices=(insert_idx,), remap=mapping
         )
+        self.links.report_dropped(dropped)
 
     def remove_surface(self, lde_row_index: int) -> None:
         """Remove a surface by its LDE row index.
@@ -723,12 +708,15 @@ class SurfaceService:
         }
         mapping[lde_row_index] = None
         try:
-            self._document.optic.surfaces.remove(lde_row_index)
+            with self.links.following(mapping) as dropped:
+                self._document.optic.surfaces.remove(lde_row_index)
             self._document.optic.updater.update()
             self._document.commit(
                 old_state, "structure", surface_indices=(lde_row_index,), remap=mapping
             )
+            self.links.report_dropped(dropped)
         except Exception:
+            logger.debug("Could not remove surface %d.", lde_row_index, exc_info=True)
             self._document.restore(old_state)
 
     def set_stop_surface(self, row: int) -> None:
@@ -750,6 +738,7 @@ class SurfaceService:
             # The old stop label and system aperture information also change.
             self._document.commit(old_state)
         except Exception as exc:
+            logger.debug("Stop surface rejected.", exc_info=True)
             logger.warning("SurfaceService: Error setting stop surface: %s", exc)
             self._document.restore(old_state)
 
@@ -877,6 +866,7 @@ class SurfaceService:
             self._document.commit(old_state, "optical", surface_indices=(row,))
 
         except Exception as exc:
+            logger.debug("Geometry parameters rejected.", exc_info=True)
             logger.warning("SurfaceService: Error setting geometry params: %s", exc)
             self._document.restore(old_state)
 
@@ -981,6 +971,7 @@ class SurfaceService:
             self._document.commit(old_state, "optical", surface_indices=(row,))
             return True
         except Exception as exc:
+            logger.debug("Parameter edit rejected.", exc_info=True)
             logger.warning("SurfaceService: Error editing parameter: %s", exc)
             self._document.restore(old_state)
             return False

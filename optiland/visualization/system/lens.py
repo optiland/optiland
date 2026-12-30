@@ -12,7 +12,6 @@ from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
-import vtk
 from matplotlib.patches import Polygon
 
 import optiland.backend as be
@@ -22,6 +21,7 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
 )
+from optiland.visualization import _vtk as vtk
 from optiland.visualization.system.face_color import FaceColored
 from optiland.visualization.system.utils import revolve_contour, transform, transform_3d
 

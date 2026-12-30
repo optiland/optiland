@@ -44,7 +44,14 @@ if TYPE_CHECKING:
 # DrawingSpec.set_title() independently of the ISO 10110 optical-quality
 # fields settable via set_element()/set_material().
 _TITLE_BLOCK_FIELDS = frozenset(
-    {"part_number", "revision", "drawn_by", "approved_by", "notes"}
+    {
+        "part_number",
+        "revision",
+        "drawn_by",
+        "approved_by",
+        "notes",
+        "general_tolerances",
+    }
 )
 
 
@@ -123,7 +130,8 @@ class DrawingSpec:
         - ``diameter``, ``diameter_tolerance``, ``ct_tolerance`` — dimensions
         - ``matched_pair`` — True adds "M" marker to CT dimension
         - ``part_number``, ``revision``, ``drawn_by``, ``approved_by``,
-          ``notes`` — title block fields (see also :meth:`set_title`)
+          ``notes``, ``general_tolerances`` — title block fields (see also
+          :meth:`set_title`)
 
         For cemented lenses where each glass component has its own quality
         requirements, use :meth:`set_material` to set per-component specs.
@@ -154,6 +162,9 @@ class DrawingSpec:
         - ``drawn_by`` — drafter initials/name
         - ``approved_by`` — approver initials/name
         - ``notes`` — free-text note shown in the title block
+        - ``general_tolerances`` — general-tolerance note; ``None`` keeps the
+          built-in ISO 10110-11 note, ``""`` draws none, any other text
+          replaces it
 
         This call is additive: it merges into any spec already set by
         :meth:`set_element` for the same *element_index*, rather than

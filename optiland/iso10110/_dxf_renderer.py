@@ -206,11 +206,18 @@ class _DxfRenderer(_BaseRenderer):
 
         if role == "title_general_tol":
             # DXF TEXT has no multi-line support: split on the shared "\n"
-            # into two single-line entities, offset ±1.2mm around the same
-            # anchor the matplotlib renderer centers its one multi-line
-            # text block on.
-            line1, line2 = s.split("\n")
-            for line, dy, line_va in ((line1, 1.2, "bottom"), (line2, -1.2, "top")):
+            # into one single-line entity per line, stacked 2.4 mm apart
+            # around the same anchor the matplotlib renderer centers its one
+            # multi-line text block on.
+            lines = s.split("\n")
+            for i, line in enumerate(lines):
+                dy = ((len(lines) - 1) / 2 - i) * 2.4
+                if dy > 0:
+                    line_va = "bottom"
+                elif dy < 0:
+                    line_va = "top"
+                else:
+                    line_va = "center"
                 p = (pos[0], pos[1] + dy)
                 self._msp.add_text(
                     line,

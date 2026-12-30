@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+import optiland.backend as be
 from optiland.analysis import ThroughFocusMTF
+from optiland.mtf import FFTMTF
 from optiland.samples.objectives import CookeTriplet
 
 
@@ -160,3 +163,18 @@ class TestThroughFocusMTF:
         assert isinstance(fig, Figure)
         assert isinstance(ax, Axes)
         plt.close(fig)
+
+
+def test_azimuths_match_fft_mtf(set_test_backend):
+    """Tangential is the frequency along image y, as in the FFT MTF."""
+    lens = CookeTriplet()
+    analysis = ThroughFocusMTF(lens, 20.0, num_steps=1, fields=[(0, 1)])
+    fft = FFTMTF(lens, fields=[(0, 1)], wavelength=0.55, num_rays=256, grid_size=1024)
+    tangential, sagittal = (
+        np.interp(20.0, be.to_numpy(freq[0]), be.to_numpy(mtf))
+        for freq, mtf in zip((fft.freq_tang, fft.freq_sag), fft.mtf[0], strict=True)
+    )
+    result = analysis.results[0][0]
+    assert abs(tangential - sagittal) > 0.05
+    assert float(result["tangential"]) == pytest.approx(tangential, abs=0.003)
+    assert float(result["sagittal"]) == pytest.approx(sagittal, abs=0.003)

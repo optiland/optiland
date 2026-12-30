@@ -19,14 +19,10 @@ import numpy as np
 import optiland.backend as be
 from optiland import _epoch, _instrument
 from optiland._suggest import options_hint
+from optiland.backend._torch import loaded_torch
+from optiland.backend.utils import is_torch_tensor
 from optiland.propagation.base import BasePropagationModel
 from optiland.propagation.homogeneous import HomogeneousPropagation
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
-
 
 _TYPE_STR_CACHE: dict = {}
 _TYPE_STR_CACHE_MAX = 256
@@ -93,13 +89,13 @@ def _uniform_scalar(value) -> float | None:
     the property caches store a single value instead of an N-element result.
     """
     try:
-        if torch is not None and isinstance(value, torch.Tensor):
+        if is_torch_tensor(value):
             # The key only needs the numeric value; detaching avoids the
             # scalar-conversion warning for grad-attached bundles and keeps
             # the uniformity probe off the autograd graph.
             detached = value.detach()
             first = detached.reshape(-1)[0]
-            if bool(torch.eq(detached, first).all()):
+            if bool((detached == first).all()):
                 return float(first)
             return None
         array = np.asarray(value)
@@ -292,9 +288,7 @@ class BaseMaterial(ABC):
             return tuple(items)
         if isinstance(value, str | int | float | bool | type(None)):
             return (type(value), value)
-        if isinstance(value, np.ndarray) or (
-            torch is not None and isinstance(value, torch.Tensor)
-        ):
+        if isinstance(value, np.ndarray) or is_torch_tensor(value):
             if cls._array_size(value) <= cls._MAX_VALUE_KEY_ARRAY_SIZE:
                 # Small live parameter arrays need a snapshot, not a uniformity
                 # reduction or digest. Copy bytes so subsequent alias writes
@@ -310,7 +304,7 @@ class BaseMaterial(ABC):
         backend = be.get_backend()
         device = be.get_device() if backend == "torch" else "cpu"
         gradients = be.grad_mode.requires_grad if backend == "torch" else False
-        inference = torch.is_inference_mode_enabled() if backend == "torch" else False
+        inference = backend == "torch" and loaded_torch().is_inference_mode_enabled()
         return backend, be.get_precision(), device, gradients, inference
 
     @staticmethod
@@ -349,6 +343,7 @@ class BaseMaterial(ABC):
         this evaluation is recorded; the caller's ``no_grad`` scope still
         applies to everything downstream.
         """
+        torch = loaded_torch()
         if torch is not None and be.get_backend() == "torch":
             with torch.enable_grad():
                 return calculate(wavelength, **kwargs)
@@ -379,7 +374,7 @@ class BaseMaterial(ABC):
     @staticmethod
     def _uniform_representative(wavelength):
         """A 1-element view of a constant wavelength array (same dtype/device)."""
-        if torch is not None and isinstance(wavelength, torch.Tensor):
+        if is_torch_tensor(wavelength):
             return wavelength.reshape(-1)[:1]
         return np.asarray(wavelength).reshape(-1)[:1]
 
@@ -390,7 +385,7 @@ class BaseMaterial(ABC):
         The expansion allocates no memory (stride-0 view), so a property
         evaluated once per wavelength serves bundles of any size for free.
         """
-        if torch is not None and isinstance(value, torch.Tensor):
+        if is_torch_tensor(value):
             return value.reshape(1).expand(tuple(np.shape(wavelength)))
         return np.broadcast_to(np.asarray(value).reshape(1), np.shape(wavelength))
 

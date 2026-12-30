@@ -40,8 +40,8 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
         optic: The optiland.optic.Optic object to analyze.
         spatial_frequency (float): The single spatial frequency (in cycles/mm)
             at which to calculate MTF. The calculation will be performed
-            for both tangential (fx = spatial_frequency, fy = 0) and
-            sagittal (fx = 0, fy = spatial_frequency) orientations.
+            for both tangential (fx = 0, fy = spatial_frequency) and
+            sagittal (fx = spatial_frequency, fy = 0) orientations.
         delta_focus (float, optional): The increment of focal shift in mm.
             Defaults to 0.1.
         num_steps (int, optional): The number of focal planes to analyze
@@ -50,9 +50,10 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
         fields (list[tuple[float, float]] | str, optional): Fields for
             analysis. If "all", uses all fields from `optic.fields`.
             Defaults to "all".
-        wavelength (float | str, optional): The wavelength (in µm) for
-            analysis. If "primary", uses the primary wavelength from
-            `optic.primary_wavelength`. Defaults to "primary".
+        wavelength (float | str | list[float], optional): The wavelength (in µm)
+            for analysis. If "primary", uses the primary wavelength from
+            `optic.primary_wavelength`. "all" or a list gives the polychromatic
+            MTF, see `SampledMTF`. Defaults to "primary".
         num_rays (int, optional): The number of rays across the pupil in 1D
             for the SampledMTF calculation. Defaults to 64.
     """
@@ -67,7 +68,7 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
         delta_focus: float = 0.1,
         num_steps: int = 5,
         fields: list[tuple[float, float]] | str = "all",
-        wavelength: float | str = "primary",
+        wavelength: float | str | list[float] = "primary",
         num_rays: int = 128,
     ):
         self.spatial_frequency = spatial_frequency
@@ -83,7 +84,9 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
             delta_focus=delta_focus,
             num_steps=num_steps,
             fields=fields,
-            wavelengths=[self.wavelength],
+            wavelengths=self.wavelength
+            if isinstance(self.wavelength, str | list)
+            else [self.wavelength],
         )
 
     def _perform_analysis_at_focus(self):
@@ -114,8 +117,8 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
                 zernike_type="fringe",
             )
 
-            freq_tan = (self.spatial_frequency, 0.0)
-            freq_sag = (0.0, self.spatial_frequency)
+            freq_tan = (0.0, self.spatial_frequency)
+            freq_sag = (self.spatial_frequency, 0.0)
 
             mtf_t = sampled_mtf.calculate_mtf([freq_tan])[0]
             mtf_s = sampled_mtf.calculate_mtf([freq_sag])[0]
@@ -259,9 +262,10 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
                     label=f"Hx: {Hx:.1f}, Hy: {Hy:.1f}, Sagittal",
                 )
 
+        wavelengths = ", ".join(f"{point.value:.3f}" for point in self.wavelengths)
         ax.set_title(
             f"Through-Focus MTF at {self.spatial_frequency} "
-            f"cycles/mm, λ={self.wavelength:.3f} µm"
+            f"cycles/mm, λ={wavelengths} µm"
         )
 
         ax.set_xlabel("Defocus (mm)")

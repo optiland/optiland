@@ -8,12 +8,15 @@ import pytest
 
 import optiland.backend as be
 from optiland.optimization import glass_expert, optimization
+from optiland.optimization.optimizer.scipy import least_squares as scipy_least_squares
 from optiland.samples.microscopes import (
     Microscope20x,
     Objective60x,
     UVReflectingMicroscope,
 )
 from optiland.samples.objectives import CookeTriplet
+
+from .utils import assert_allclose
 
 
 class TestOptimizationProblem:
@@ -354,13 +357,62 @@ class TestLeastSquares:
             input_data=input_data,
         )
         optimizer = optimization.LeastSquares(problem)
-        with pytest.warns(UserWarning, match="bounds will be ignored") as record:
+        with pytest.warns(UserWarning, match="does not support bounds") as record:
             optimizer.optimize(method_choice="lm", maxiter=5)
         # normcase: Windows may report the drive letter in either case
         assert any(
             os.path.normcase(w.filename) == os.path.normcase(__file__) for w in record
         )
-        assert "bounds will be ignored" not in capsys.readouterr().out
+        assert "does not support bounds" not in capsys.readouterr().out
+
+    @staticmethod
+    def _cooke_with_radius_bounds(min_val, max_val):
+        lens = CookeTriplet()
+        problem = optimization.OptimizationProblem()
+        problem.add_variable(
+            lens, "radius", surface_number=1, min_val=min_val, max_val=max_val
+        )
+        # two residuals for one variable, so 'lm' is not rejected for m < n
+        for _ in range(2):
+            problem.add_operand(
+                operand_type="f2",
+                target=80,
+                weight=1.0,
+                input_data={"optic": lens},
+            )
+        return lens, optimization.LeastSquares(problem)
+
+    @pytest.mark.parametrize(
+        "min_val, max_val", [(21.5, 22.5), (None, 22.5), (21.5, None)]
+    )
+    def test_default_method_respects_bounds(self, set_test_backend, min_val, max_val):
+        lens, optimizer = self._cooke_with_radius_bounds(min_val, max_val)
+        with pytest.warns(UserWarning, match="Switching to 'trf' method"):
+            result = optimizer.optimize()
+        assert result.success
+        radius = float(be.to_numpy(lens.surfaces[1].geometry.radius))
+        if min_val is not None:
+            assert radius >= min_val - 1e-6
+        if max_val is not None:
+            assert radius <= max_val + 1e-6
+
+    def test_default_method_without_bounds_stays_lm(
+        self, set_test_backend, monkeypatch
+    ):
+        _, optimizer = self._cooke_with_radius_bounds(None, None)
+        methods = []
+        solve = scipy_least_squares.optimize.least_squares
+
+        def spy(*args, **kwargs):
+            methods.append(kwargs["method"])
+            return solve(*args, **kwargs)
+
+        monkeypatch.setattr(scipy_least_squares.optimize, "least_squares", spy)
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            optimizer.optimize()
+        assert methods == ["lm"]
+        assert not any("trf" in str(w.message) for w in record)
 
     def test_lm_too_few_residuals_warning(self, capsys):
         lens = Microscope20x()
@@ -761,6 +813,55 @@ class TestGlassExpert:
                 verbose=False,
             )
             assert result.success
+
+    @staticmethod
+    def _glass_problem():
+        """Returns a Cooke triplet problem with a thickness and a glass."""
+        lens = CookeTriplet()
+        problem = optimization.OptimizationProblem()
+        problem.add_variable(lens, "thickness", surface_number=2)
+        problem.add_variable(
+            lens, "material", surface_number=1, glass_selection=["N-SK16", "N-BK7"]
+        )
+        problem.add_operand(
+            operand_type="f2", target=52, weight=1, input_data={"optic": lens}
+        )
+        return lens, problem
+
+    def test_run_keeps_the_variables_of_the_problem(self, set_test_backend):
+        """The problem must stay usable after a run."""
+        lens, problem = self._glass_problem()
+        manager, before = problem.variables, list(problem.variables)
+
+        optimizer = glass_expert.GlassExpert(problem)
+        optimizer.run(num_neighbours=2, maxiter=5, disp=False, verbose=False)
+
+        assert problem.variables is manager
+        assert list(problem.variables) == before
+        problem.add_variable(lens, "radius", surface_number=1)
+        assert len(problem.variables) == 3
+
+    def test_failed_run_keeps_the_variables_of_the_problem(self, set_test_backend):
+        """An error during a run must not drop the glass variables."""
+        _, problem = self._glass_problem()
+        manager = problem.variables
+
+        optimizer = glass_expert.GlassExpert(problem)
+        with pytest.raises(AssertionError):  # more neighbours than glasses
+            optimizer.run(num_neighbours=3, maxiter=5, disp=False, verbose=False)
+
+        assert problem.variables is manager
+        assert len(problem.variables) == 2
+
+    def test_run_optimizes_the_continuous_variables(self, set_test_backend):
+        """The lens dimensions must change on both backends."""
+        lens, problem = self._glass_problem()
+
+        optimizer = glass_expert.GlassExpert(problem)
+        result = optimizer.run(num_neighbours=2, maxiter=30, disp=False, verbose=False)
+
+        assert len(result.x) == 1
+        assert_allclose(lens.paraxial.f2(), 52.0, atol=0.05)
 
     def test_vprint_verbose_true(self, capsys):
         """vprint should print when verbose=True."""

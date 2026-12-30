@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import vtk
 from matplotlib.patches import Polygon
 
 import optiland.backend as be
 from optiland.physical_apertures import RadialAperture
+from optiland.visualization import _vtk as vtk
 from optiland.visualization.system.surface import Surface2D, Surface3D
 from optiland.visualization.system.utils import (
     revolve_contour,

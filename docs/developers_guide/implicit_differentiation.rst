@@ -12,8 +12,8 @@ differentiable ray-tracing path:
    whose traced chief ray lands on a requested image height
    (:class:`RealImageHeightField`).
 3. **Ray aiming**: finding the launch point or direction of a ray that lands
-   on a requested point of the stop (:class:`IterativeRayAimer`, which the
-   robust aimer also uses for its final solve).
+   on a requested point of the stop (:class:`IterativeRayAimer`, whose
+   derivative the robust aimer also gives to its launches).
 
 All three are root-finding problems. Differentiating them naively (by letting
 autograd record every Newton iteration) makes the graph grow linearly with
@@ -110,12 +110,14 @@ correction is added, so the launch values do not change.
 Chief-ray and coordinate conventions of the field solve
 -------------------------------------------------------
 
-The chief ray of :class:`RealImageHeightField` is constructed by aiming at
-the **paraxial entrance-pupil center**. This is not exact stop-center aiming:
-in systems with strong pupil aberration or a tilted/decentered stop, the
-traced ray does not necessarily cross the physical stop at its center. Exact
-nested stop-center aiming is a separate problem handled by the ray-aiming
-machinery.
+The chief ray of :class:`RealImageHeightField` follows the ray aiming mode of the
+system. With paraxial aiming it is aimed at the **paraxial entrance-pupil
+center**: in systems with strong pupil aberration or a tilted/decentered stop,
+the traced ray does not necessarily cross the physical stop at its center. With
+any other mode, such as iterative or robust, the field solve aims each trial
+chief ray with that mode, so the ray that is traced lands at the requested
+height. The aiming solve is then nested in the field solve, and its implicit
+derivative is part of the field Jacobian.
 
 The requested image height :math:`(h_x, h_y)` is defined in the **global**
 ``x``/``y`` coordinates of the chief ray's traced intercept on the image

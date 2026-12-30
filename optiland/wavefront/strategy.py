@@ -20,13 +20,16 @@ from ..fields.field_types import (
     ParaxialImageHeightField,
     RealImageHeightField,
 )
+from ._beam_reference import on_pupil_side, reference_for_beam
+from ._strategy_options import warn_unknown_options
 from .reference_geometry import (
     PlanarReference,
     ReferenceGeometry,
     SphericalReference,
     TelecentricSphericalReference,
+    _BeyondImageSphericalReference,
 )
-from .wavefront_data import WavefrontData
+from .wavefront_data import WavefrontData, _BeyondImageWavefrontData
 
 if TYPE_CHECKING:
     from optiland._types import BEArrayT, ScalarOrArray
@@ -288,12 +291,7 @@ class ChiefRayStrategy(ReferenceStrategy):
         )
         geometry = self._create_reference_geometry(self._chief_ray)
 
-        # 2. Use relative paths so a large common geometric term cancels
-        # before floating-point subtraction of chief and sample OPDs.
-        opd_img_ref = geometry._relative_path_length(self._chief_ray, self.n_image)
-        opd_ref = self._chief_ray.opd - opd_img_ref
-
-        # 3. Trace the full grid of rays for the field
+        # 2. Trace the full grid of rays for the field
         rays = self.optic.trace(
             *field,
             wavelength,
@@ -302,8 +300,12 @@ class ChiefRayStrategy(ReferenceStrategy):
             retain_launch=True,
         )
         intensity = self.optic.surfaces.intensity[-1, :]
+        geometry = reference_for_beam(geometry, self._chief_ray, rays, intensity, field)
 
-        # 4. Compute OPD for all rays
+        # 3. Compute the OPDs with relative paths, so a large common geometric term
+        # cancels before the chief and sample OPDs are subtracted.
+        opd_img_ref = geometry._relative_path_length(self._chief_ray, self.n_image)
+        opd_ref = self._chief_ray.opd - opd_img_ref
         opd_img = geometry.path_length(rays, self.n_image)
         opd = rays.opd - geometry._relative_path_length(rays, self.n_image)
 
@@ -311,7 +313,7 @@ class ChiefRayStrategy(ReferenceStrategy):
         rays._launch_state = None
         self._chief_ray._launch_state = None
 
-        # 5. Normalize OPD and calculate pupil coordinates
+        # 4. Normalize OPD and calculate pupil coordinates
         opd_wv = (opd_ref - opd) / (wavelength * 1e-3)
         t = opd_img / self.n_image
         pupil_x = rays.x - t * rays.L
@@ -333,7 +335,7 @@ class ChiefRayStrategy(ReferenceStrategy):
         pupil_z = be.where(valid_mask, pupil_z, be.zeros_like(pupil_z))
         intensity = be.where(valid_mask, intensity, be.zeros_like(intensity))
 
-        # 6. Handle polarization data if available
+        # 5. Handle polarization data if available
         kwargs = {}
         prt_matrix = getattr(rays, "p", None)
         exit_fields = getattr(rays, "get_exit_fields", None)
@@ -342,7 +344,9 @@ class ChiefRayStrategy(ReferenceStrategy):
             kwargs["prt_matrix"] = prt_matrix
             kwargs["E_exits"] = exit_fields(self.optic.polarization_state)
 
-        return WavefrontData(
+        beyond_image = isinstance(geometry, _BeyondImageSphericalReference)
+        data_type = _BeyondImageWavefrontData if beyond_image else WavefrontData
+        return data_type(
             pupil_x=pupil_x,
             pupil_y=pupil_y,
             pupil_z=pupil_z,
@@ -364,7 +368,14 @@ class ChiefRayStrategy(ReferenceStrategy):
             raise ValueError("Chief ray cannot be determined. It must be traced alone.")
 
         if self.reference_type == "sphere":
-            return self._create_spherical_ref(x, y, z, rays.opd)
+            sphere = self._create_spherical_ref(x, y, z, rays.opd)
+            if self._chief_ray is None:
+                # Not reached from compute_wavefront_data, which sets the chief ray
+                # first. On a new strategy, the legacy wrapper below comes here for
+                # the center and radius only, so the side is not chosen.
+                return sphere
+            direction = rays.L, rays.M, rays.N
+            return on_pupil_side(sphere, self.exit_pupil_point, direction)
         elif self.reference_type == "plane":
             return self._create_planar_ref(x, y, z, rays.L, rays.M, rays.N)
         else:
@@ -807,6 +818,8 @@ def create_strategy(
         optic (Optic): The optical system.
         distribution (Distribution): The pupil sampling distribution.
         reference_type (str): "sphere" or "plane".
+        **kwargs: Options of the strategy: `robust_trim_std` for "centroid" and
+            "best_fit". Any other name is ignored with a `UserWarning`.
 
     Returns:
         ReferenceStrategy: An instance of the requested strategy.
@@ -817,6 +830,8 @@ def create_strategy(
     strategy_class = STRATEGIES.get(strategy_name)
 
     if strategy_class:
+        if kwargs:
+            warn_unknown_options(strategy_name, strategy_class, kwargs)
         return strategy_class(
             optic, distribution, reference_type=reference_type, **kwargs
         )

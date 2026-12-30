@@ -441,6 +441,7 @@ def test_native_delegate_spinboxes_get_editor_local_guards(qapp, value, expected
     owner = SimpleNamespace(
         tableWidget=table,
         connector=SimpleNamespace(COL_MATERIAL=-1),
+        links=SimpleNamespace(intercept=lambda index: False),
         hover_presentation=SimpleNamespace(
             register_editor=lambda widget, index: registered.append(widget),
             unregister_editor=lambda widget: registered.remove(widget),
@@ -492,7 +493,7 @@ def test_optimization_numeric_controls_are_protected(
         styled_app.processEvents()
         if dialog_kind != "automatic":
             create = (
-                window._create_optimizer_widget
+                window.optimizer_form._create_widget
                 if dialog_kind == "optimizer"
                 else window._create_widget
             )

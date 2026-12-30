@@ -15,6 +15,7 @@ from optiland.analysis._plotting import finalize_figure, prepare_axes
 from optiland.analysis.base import BaseAnalysis
 from optiland.analysis.spot_diagram import SpotDiagram
 from optiland.wavefront import Wavefront
+from optiland.wavefront._rms import weighted_rms
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -155,7 +156,8 @@ class RmsWavefrontErrorVsField(_FieldSeriesViewMixin, Wavefront):
     """RMS Wavefront Error versus Field Coordinate.
 
     This class is used to analyze the RMS wavefront error versus field
-    coordinate of an optical system.
+    coordinate of an optical system. Each value is the RMS about the mean OPD
+    (piston removed), as in :meth:`optiland.wavefront.OPD.rms`.
 
     Args:
         optic (Optic): the optical system.
@@ -199,8 +201,7 @@ class RmsWavefrontErrorVsField(_FieldSeriesViewMixin, Wavefront):
             cols = []
             for wp in self.wavelengths:
                 wavefront_data = self.get_data(field, wp.value)
-                rms_ij = be.sqrt(be.mean(wavefront_data.opd**2))
-                cols.append(rms_ij)
+                cols.append(weighted_rms(wavefront_data, self.distribution))
             # turn this row into a backend array/tensor
             rows.append(be.stack(cols, axis=0))
         # stack all rows into the final 2D result

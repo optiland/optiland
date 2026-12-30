@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import optiland.backend as be
+from optiland.diagnostics._range_warning import warn_if_outside_material_range
+from optiland.rays.ray_aiming._check import warn_if_paraxial_aiming_fails
 from optiland.utils import resolve_wavelengths
 
 if TYPE_CHECKING:
@@ -60,6 +62,8 @@ class BaseAnalysis(abc.ABC):
     def __init__(self, optic: Optic, wavelengths: str | list = "all"):
         self.optic = optic
         self.wavelengths = resolve_wavelengths(optic, wavelengths)
+        warn_if_paraxial_aiming_fails(optic)
+        warn_if_outside_material_range(optic, [w.value for w in self.wavelengths])
         self.data = self._generate_data()
 
     @abc.abstractmethod

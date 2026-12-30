@@ -9,6 +9,7 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+from optiland.rays.ray_aiming._warnings import RayAimingWarning
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
 from optiland.rays.ray_aiming.paraxial import ParaxialRayAimer
@@ -20,6 +21,7 @@ __all__ = [
     "ParaxialRayAimer",
     "IterativeRayAimer",
     "RobustRayAimer",
+    "RayAimingWarning",
     "create_ray_aimer",
     "register_aimer",
 ]

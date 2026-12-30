@@ -226,12 +226,15 @@ class _BaseRenderer:
                 role="axis_label",
             )
 
-        # Surface labels for cement interfaces below the axis
-        # (front / rear labels are placed near their callout symbols below)
+        # Surface labels for cement interfaces, below the lower lens edge at
+        # the end of the interface: on the axis they would sit on the cement
+        # line and the hatching (front / rear labels sit near their callout
+        # symbols instead).
+        sa_e = geo.sa_max
         for si in range(1, n - 1):
-            lbl_x = geo.pt(_surf_z(surfs[si]), 0)[0]
+            lbl_x, lbl_y = geo.rim_at(si, -1.0, sa_e)
             self._prim_text(
-                (lbl_x, ax_y0 - 2.5),
+                (lbl_x, lbl_y - 1.0),
                 f"S{si + 1}",
                 ha="center",
                 va="top",
@@ -285,6 +288,14 @@ class _BaseRenderer:
             self._prim_vline(tick_x1, ca_y_bot, ca_y_top, role="aperture_bracket")
             label_x = tick_x1 + side * 1.0
             label_ha = "right" if si == 0 else "left"
+            # On a convex outer surface the bracket sits behind the vertex, so
+            # starting the label at the bracket would run it over the glass.
+            # Start it beyond the vertex instead, on the side it reads from.
+            vertex_x, _ = geo.pt(_surf_z(surf), 0)
+            if side < 0:
+                label_x = min(label_x, vertex_x - 1.0)
+            else:
+                label_x = max(label_x, vertex_x + 1.0)
             # Keep the diameter labels clear of the optical axis. Alternate
             # sides so each label remains close to its bracket without
             # colliding with the axis line.
@@ -595,9 +606,6 @@ class _BaseRenderer:
         std_w = ttl_x1 - notes_split
         sym_zone = notes_split + std_w * 0.60
         std_text_cx = (notes_split + sym_zone) / 2
-        # ISO 10110-11 §4.1: defaults are based on the largest dimension of
-        # the element — for a lens that is its physical outer diameter.
-        defs = _iso10110_11_defaults(phys_d)
         self._prim_text(
             (std_text_cx, r2_y1 - 1.5),
             "DIM. IN mm",
@@ -605,15 +613,25 @@ class _BaseRenderer:
             va="top",
             role="title_label_muted",
         )
-        self._prim_text(
-            (std_text_cx, cy_r2),
-            f"GENERAL TOL. PER ISO 10110-11\n"
-            f"Ø±{defs['diameter']:.2f}  CT±{defs['thickness']:.2f}  "
-            f"{defs['form_error']}  {defs['centration']}  {defs['imperfections']}",
-            ha="center",
-            va="center",
-            role="title_general_tol",
-        )
+        general_tol = espec.general_tolerances
+        if general_tol is None:
+            # ISO 10110-11 §4.1: defaults are based on the largest dimension of
+            # the element — for a lens that is its physical outer diameter.
+            defs = _iso10110_11_defaults(phys_d)
+            general_tol = (
+                f"GENERAL TOL. PER ISO 10110-11\n"
+                f"Ø±{defs['diameter']:.2f}  CT±{defs['thickness']:.2f}  "
+                f"{defs['form_error']}  {defs['centration']}  "
+                f"{defs['imperfections']}"
+            )
+        if general_tol:
+            self._prim_text(
+                (std_text_cx, cy_r2),
+                general_tol,
+                ha="center",
+                va="center",
+                role="title_general_tol",
+            )
 
         # First-angle projection symbol
         sym_cy = cy_r2

@@ -26,16 +26,26 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from optiland_gui.theme.fonts import load_fonts, make_app_font
 from optiland_gui.theme.icons import icon
+from optiland_gui.theme.tokens import DEFAULT_DENSITY, SIZING
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QHideEvent
+    from PySide6.QtGui import QFont, QHideEvent
 
 #: The rail has one fixed width.
 RAIL_WIDTH = 86
 SIDEBAR_MIN_WIDTH = RAIL_WIDTH
 SIDEBAR_MAX_WIDTH = RAIL_WIDTH
 ICON_PX = 20
+
+
+def _label_font() -> QFont:
+    """The bundled UI font at the size the stylesheet gives rail labels."""
+    load_fonts()
+    font = make_app_font()
+    font.setPixelSize(int(SIZING[DEFAULT_DENSITY]["font-size-sm"].removesuffix("px")))
+    return font
 
 
 class SidebarButton(QToolButton):
@@ -144,6 +154,7 @@ class SidebarWidget(QWidget):
         ("home", "Home", "home", False),
         ("dash", "Dash", "dash", True),
         ("design", "Design", "design", True),
+        ("configurations", "Configs", "configurations", True),
         ("analysis", "Analysis", "analysis", True),
         ("optimization", "Optimize", "optimization", True),
         ("materials", "Materials", "materials", True),
@@ -153,6 +164,7 @@ class SidebarWidget(QWidget):
 
     #: Full names for tooltips where the rail label is abbreviated.
     TITLES: dict[str, str] = {
+        "configurations": "Configurations",
         "optimization": "Optimization",
     }
 
@@ -165,6 +177,9 @@ class SidebarWidget(QWidget):
         self._last_checked_button: QToolButton | None = None
         self.setObjectName("SidebarWidget")
         self.setFixedWidth(RAIL_WIDTH)
+        # The labels must fit the fixed width even before the stylesheet is
+        # applied, when an inherited system or fallback font could be wider.
+        self.setFont(_label_font())
 
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(True)
@@ -222,7 +237,7 @@ class SidebarWidget(QWidget):
         button.setIconSize(QSize(ICON_PX, ICON_PX))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        button.setFixedHeight(47)
+        button.setFixedHeight(45)
 
     def _bottom_button(
         self, key: str, text: str, glyph: str, tooltip: str

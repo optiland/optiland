@@ -29,7 +29,7 @@ Vector = list["BEArray"]
 _AXES = {"x": 0, "y": 1, "z": 2}
 
 
-def _euler_matrix(rx, ry, rz) -> Matrix:
+def euler_matrix(rx, ry, rz) -> Matrix:
     """Return ``Rz @ Ry @ Rx``, the orientation of a coordinate system."""
     cx, sx = be.cos(rx), be.sin(rx)
     cy, sy = be.cos(ry), be.sin(ry)
@@ -42,7 +42,7 @@ def _euler_matrix(rx, ry, rz) -> Matrix:
 
 
 def _euler_angles(m: Matrix) -> tuple[BEArray, BEArray, BEArray]:
-    """Return ``(rx, ry, rz)`` such that ``_euler_matrix(rx, ry, rz) == m``.
+    """Return ``(rx, ry, rz)`` such that ``euler_matrix(rx, ry, rz) == m``.
 
     Exact for ``|ry| < 90°``.
     """
@@ -155,7 +155,7 @@ class RigidElement:
         global coordinates."""
         cs = self.coordinate_systems()[0]
         column = _AXES[name]
-        return [row[column] for row in _euler_matrix(cs.rx, cs.ry, cs.rz)]
+        return [row[column] for row in euler_matrix(cs.rx, cs.ry, cs.rz)]
 
     def pivot_point(self) -> Vector:
         """Return the pivot point in global coordinates."""
@@ -196,7 +196,7 @@ class RigidElement:
         for cs in self.coordinate_systems():
             offset = [cs.x - p[0], cs.y - p[1], cs.z - p[2]]
             x, y, z = (a + b for a, b in zip(p, _apply(rotation, offset), strict=True))
-            orientation = _matmul(rotation, _euler_matrix(cs.rx, cs.ry, cs.rz))
+            orientation = _matmul(rotation, euler_matrix(cs.rx, cs.ry, cs.rz))
             cs.x, cs.y, cs.z = x, y, z
             cs.rx, cs.ry, cs.rz = _euler_angles(orientation)
 

@@ -3,17 +3,37 @@
 from __future__ import annotations
 
 import gc
+import importlib
+import sys
 from typing import Any
 
 import matplotlib
 import matplotlib.pyplot as plt
 
-try:
-    from IPython.display import display
-except ImportError:  # IPython optional; only needed for the Jupyter inline backend
-    display = None
-
 import optiland.backend as be
+
+
+def __getattr__(name: str) -> Any:
+    """Load ``IPython.display.display`` on first access.
+
+    Args:
+        name: The attribute that is not in the module yet.
+
+    Returns:
+        Any: The ``display`` function, or None if IPython is not installed. Only
+        the Jupyter inline backend needs it.
+
+    Raises:
+        AttributeError: If ``name`` is not ``display``.
+    """
+    if name != "display":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    try:
+        display = importlib.import_module("IPython.display").display
+    except ImportError:
+        display = None
+    globals()[name] = display
+    return display
 
 
 class LiveOptimizationPlotter:
@@ -190,6 +210,8 @@ class LiveOptimizationPlotter:
         assert self._merit_fig is not None
 
         if self._is_inline_backend:
+            # Through the module, because a bare global name skips __getattr__.
+            display = sys.modules[__name__].display
             if self._optical_system_handle is None:
                 self._optical_system_handle = display(self._system_fig, display_id=True)
             else:

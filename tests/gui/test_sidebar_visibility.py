@@ -181,6 +181,7 @@ def test_rail_has_fixed_width_visible_labels_and_bottom_buttons(qapp):
     assert [i["name"] for i in items] == [
         "dash",
         "design",
+        "configurations",
         "analysis",
         "optimization",
         "materials",
@@ -370,7 +371,9 @@ def test_production_sidebar_enables_native_visibility_action(
 
     def viewer(*args):
         widget = QWidget()
-        widget.viewer2D = SimpleNamespace(set_interaction_state=MagicMock())
+        widget.viewer2D = SimpleNamespace(
+            set_interaction_state=MagicMock(), follow_tuning=MagicMock()
+        )
         widget.viewer3D = None
         return widget
 
@@ -388,6 +391,7 @@ def test_production_sidebar_enables_native_visibility_action(
         "PythonTerminalWidget",
     ):
         monkeypatch.setattr(panels, name, content)
+    monkeypatch.setattr("optiland_gui.configurations_dock.StackView", MagicMock())
     window = QMainWindow()
     window.iface = object()
     manager = PanelManager(window, workspace.connector)

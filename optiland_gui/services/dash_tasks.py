@@ -9,6 +9,7 @@ card alone and never hides the others.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from threading import Event
 
     from optiland_gui.services.job_records import OpticSnapshot
+
+logger = logging.getLogger(__name__)
 
 
 SECTIONS = (
@@ -52,6 +55,7 @@ def _scalar(value) -> float | None:
     try:
         result = float(np.asarray(be.to_numpy(value)).ravel()[0])
     except Exception:
+        logger.debug("Not a scalar.", exc_info=True)
         return None
     return result if math.isfinite(result) else None
 
@@ -81,6 +85,7 @@ def first_order_summary(optic) -> dict:
         try:
             result[key] = _scalar(getter())
         except Exception:
+            logger.debug("No first-order value.", exc_info=True)
             result[key] = None
     result["ttl"] = _scalar(optic.total_track)
     # Back focal length: last real surface to the image surface.
@@ -88,6 +93,7 @@ def first_order_summary(optic) -> dict:
         z = np.asarray(be.to_numpy(optic.surfaces.positions)).ravel()
         result["bfl"] = float(z[-1] - z[-2]) if len(z) > 2 else None
     except Exception:
+        logger.debug("No back focal length.", exc_info=True)
         result["bfl"] = None
     # Image-space numerical aperture from the paraxial marginal-ray slope.
     try:
@@ -97,11 +103,13 @@ def first_order_summary(optic) -> dict:
         )
         result["na"] = abs(n_image * float(np.asarray(be.to_numpy(ua))[-1].ravel()[0]))
     except Exception:
+        logger.debug("No numerical aperture.", exc_info=True)
         result["na"] = None
     try:
         y_chief, _ = paraxial.chief_ray()
         result["image_height"] = abs(_scalar(y_chief[-1]))
     except Exception:
+        logger.debug("No image height.", exc_info=True)
         result["image_height"] = None
     result["max_field"] = _scalar(optic.fields.max_field)
     return result
@@ -133,7 +141,11 @@ def system_summary(optic) -> dict:
 
 
 def spot_summary(optic, num_rings: int = 5) -> dict:
-    """Return primary-wavelength spot points per field, in micrometres."""
+    """Return primary-wavelength spot points per field, in micrometres.
+
+    The RMS radius of a field that lost rays is NaN. Its readers do not see the
+    warning of the analysis, and the remaining rays can look better than the lens.
+    """
     from optiland.analysis import SpotDiagram
 
     analysis = SpotDiagram(
@@ -149,7 +161,9 @@ def spot_summary(optic, num_rings: int = 5) -> dict:
                 "field": tuple(float(v) for v in field.coord),
                 "x": np.asarray(be.to_numpy(data.x), dtype=float) * 1000.0,
                 "y": np.asarray(be.to_numpy(data.y), dtype=float) * 1000.0,
-                "rms": float(rms[index][0]) * 1000.0,
+                "rms": float("nan")
+                if analysis.lost_rays[index][0]
+                else float(rms[index][0]) * 1000.0,
             }
         )
     return {"fields": fields}
@@ -289,6 +303,7 @@ def prepare_dash(
 
             if isinstance(error, CalculationCancelled):
                 raise
+            logger.debug("Dash card %s failed.", name, exc_info=True)
             result[name] = None
             result["errors"][name] = f"{type(error).__name__}: {error}"[:300]
     return result

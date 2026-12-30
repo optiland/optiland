@@ -15,9 +15,10 @@ from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.even_asphere import EvenAsphere
 from optiland.geometries.standard import StandardGeometry
 from optiland.rays import RealRays
+from optiland.rays.ray_aiming._aiming_call import AimingStop
+from optiland.rays.ray_aiming._calibration import _EDGE_PROBES, BatchCalibration
+from optiland.rays.ray_aiming._stop_solver import StopSolver
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
-from optiland.rays.ray_aiming.parameterization import LaunchParameterization
-from optiland.rays.ray_aiming.robust import _EDGE_PROBES, RobustRayAimer
 from optiland.samples.objectives import CookeTriplet
 
 # Front surface of the fifth lens of US 10,001,627 B2, Example 1 (R, k = 0,
@@ -140,23 +141,16 @@ class TestStalledAimingSolve:
 class TestBatchedEdgeProbes:
     def test_batch_matches_one_probe_at_a_time(self, set_test_backend):
         optic = CookeTriplet()
-        aimer = RobustRayAimer(optic, max_iter=50, tol=1e-9)
-        stop = optic.surfaces.stop_index
-        param = LaunchParameterization.for_optic(optic, True)
-        seed = aimer._chief_seed(0.0, 1.0, be.array([0.55]))
-        chief, _, _ = aimer._solve_chief(
-            0.0, 1.0, 0.55, stop, True, None, param, seed=seed
-        )
-        r_stop = 1.0
-        batched = aimer._solve_probes(0.55, stop, True, r_stop, chief, param)
-        single = [
-            aimer._solve_probe(0.55, stop, True, px, py, r_stop, chief, param)
-            for px, py in _EDGE_PROBES
-        ]
-        assert [fb for _, fb in batched] == [fb for _, fb in single]
-        np.testing.assert_allclose(
-            np.array([p for p, _ in batched]),
-            np.array([p for p, _ in single]),
-            rtol=0.0,
-            atol=1e-12,
-        )
+        solver = StopSolver(optic, AimingStop.for_optic(optic), max_iter=50, tol=1e-10)
+        field = np.array([0.0]), np.array([1.0]), np.array([0.55])
+        calibration = BatchCalibration(solver, *field).run()
+        assert calibration.edges_converged.all()
+        radius = float(be.to_numpy(solver.stop.radius))
+        for edge, (px, py) in enumerate(_EDGE_PROBES):
+            single, converged = solver.solve(
+                calibration.chief, field[2], np.array([[px], [py]]) * radius
+            )
+            assert converged.all()
+            np.testing.assert_allclose(
+                calibration.edges[:, 0, edge], single[:, 0], rtol=0.0, atol=1e-9
+            )

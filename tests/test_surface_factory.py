@@ -11,10 +11,31 @@ from optiland.optic import Optic
 from optiland.phase.radial import RadialPhaseProfile
 from optiland.samples.objectives import TessarLens
 from optiland.surfaces import SurfaceFactory
+from optiland.surfaces.factories.geometry_configs import config_registry
 from optiland.surfaces.object_surface import ObjectSurface
 from optiland.surfaces.standard_surface import Surface
 
 from .utils import assert_allclose
+
+
+@pytest.mark.parametrize(
+    ("surface_type", "tol"),
+    [
+        ("even_asphere", 1e-10),
+        ("odd_asphere", 1e-10),
+        ("polynomial", 1e-10),
+        ("chebyshev", 1e-10),
+        ("zernike", 1e-10),
+        ("biconic", 1e-10),
+        ("toroidal", 1e-10),
+        ("forbes_qbfs", 1e-10),
+        ("forbes_q2d", 1e-10),
+        ("nurbs", 1e-10),
+        ("grid_sag", 1e-6),
+    ],
+)
+def test_default_solver_tolerance(surface_type, tol):
+    assert config_registry[surface_type]().tol == tol
 
 
 class TestSurfaceFactory:

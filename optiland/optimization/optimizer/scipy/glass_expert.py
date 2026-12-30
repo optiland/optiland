@@ -28,6 +28,7 @@ from optiland.materials import (
     get_neighbour_glasses,
     plot_glass_map,
 )
+from optiland.rays.ray_aiming._warnings import optimization_run
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
@@ -266,6 +267,7 @@ class GlassExpert(OptimizerGeneric):
         # Ensure optics reflect the final selection
         self.problem.update_optics()
 
+    @optimization_run
     def run(
         self,
         num_neighbours: int = 7,
@@ -344,12 +346,11 @@ class GlassExpert(OptimizerGeneric):
         )
 
         # Identify variables
+        all_variables = self.problem.variables
         continuous_variables = [
-            var for var in self.problem.variables if isinstance(var.value, float)
+            var for var in all_variables if not isinstance(var.value, str)
         ]
-        glass_variables = [
-            var for var in self.problem.variables if isinstance(var.value, str)
-        ]
+        glass_variables = [var for var in all_variables if isinstance(var.value, str)]
 
         if not glass_variables:
             self.vprint("No glass variables — skipping GlassExpert.")
@@ -360,26 +361,29 @@ class GlassExpert(OptimizerGeneric):
 
         # Remove the categorical variables for the local optimization
         self.problem.variables = continuous_variables
+        try:
+            # Broad search across the glass catalogue
+            self.global_exploration(
+                glass_variables=glass_variables,
+                pool_size=num_neighbours,
+            )
 
-        # Broad search across the glass catalogue
-        self.global_exploration(
-            glass_variables=glass_variables,
-            pool_size=num_neighbours,
-        )
+            # Focused search around chosen materials
+            self.local_exploration(
+                glass_variables=glass_variables,
+                num_neighbours=num_neighbours,
+            )
 
-        # Focused search around chosen materials
-        self.local_exploration(
-            glass_variables=glass_variables,
-            num_neighbours=num_neighbours,
-        )
+            # Final local-only optimization (on continuous variables only)
+            result = self.optimize(**self.opt_params)
 
-        # Final local-only optimization (on continuous variables only)
-        result = self.optimize(**self.opt_params)
-
-        # Update all continuous variables to final values
-        for var, val in zip(self.problem.variables, result.x, strict=False):
-            var.update(val)
-        self.problem.update_optics()
+            # Update all continuous variables to final values
+            for var, val in zip(self.problem.variables, result.x, strict=False):
+                var.update(val)
+            self.problem.update_optics()
+        finally:
+            # The caller's problem keeps its glass variables, also after an error
+            self.problem.variables = all_variables
 
         if live_plotter is not None:
             live_plotter.update()

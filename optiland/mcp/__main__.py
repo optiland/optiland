@@ -31,7 +31,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--root",
         type=Path,
         default=Path.cwd(),
-        help="directory lens files may be loaded from (default: current)",
+        help="directory lens files are loaded from and saved to (default: current)",
     )
     args = parser.parse_args(argv)
     if not args.root.is_dir():

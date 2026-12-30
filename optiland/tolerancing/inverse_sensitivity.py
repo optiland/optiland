@@ -11,6 +11,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
@@ -18,6 +19,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
+from optiland.rays.ray_aiming._warnings import silent_aiming
+from optiland.tolerancing._failed_trials import compensate_and_evaluate
 from optiland.tolerancing.tolerance import Tolerance
 
 if TYPE_CHECKING:
@@ -27,6 +30,14 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
     from optiland.tolerancing.core import Tolerancing
+
+
+class _RayFailure(Exception):
+    """Stops Brent's method at a deviation that cannot be evaluated."""
+
+    def __init__(self, x: float) -> None:
+        super().__init__(x)
+        self.x = x
 
 
 class InverseSensitivity:
@@ -51,6 +62,12 @@ class InverseSensitivity:
     3. Refine the crossing inside the bracket with Brent's method
        (``scipy.optimize.brentq``), to within ``xtol = rtol * x0``, with at most
        ``max_iter`` iterations.
+
+    A trial that raises a ``ValueError``, or gives a non-finite value for an
+    operand in ``max_change`` (typically because rays fail), counts as over the
+    limit. While the upper end of the bracket is such a trial, the bracket is
+    bisected. If it shrinks to ``rtol * x0`` first, the result is its lower end
+    and the side is limited by ``"ray failure"``.
 
     The response is not assumed monotonic beyond the bracket: the result is the
     first crossing found as described, so a response that leaves and re-enters
@@ -83,7 +100,8 @@ class InverseSensitivity:
         ValueError: If there are no operands or tolerances, if ``max_change``
             is empty, names an unknown operand or holds a non-positive value,
             if ``max_factor`` is not greater than 1, or if a tolerance has two
-            zero limits.
+            zero limits. ``run`` also raises it if an operand in ``max_change``
+            is not finite at nominal.
     """
 
     def __init__(
@@ -109,6 +127,7 @@ class InverseSensitivity:
         self._results = pd.DataFrame()
         self._validate()
 
+    @silent_aiming
     def run(
         self,
         *,
@@ -117,7 +136,7 @@ class InverseSensitivity:
         """Run the inverse sensitivity search for every tolerance.
 
         The tolerancing system is reset to nominal on exit, including when a
-        trial raises an exception or is interrupted. If a run fails, results
+        run raises an exception or is interrupted. If a run fails, results
         and ``nominal`` from the last completed run remain available and the
         exception propagates.
 
@@ -135,7 +154,15 @@ class InverseSensitivity:
         rows = []
         total = 2 * len(self._tolerances)
         try:
-            nominal = self._trial(None, 0.0)
+            nominal, error = self._trial(None, 0.0)
+            if error is not None:
+                raise error
+            for k in self.max_change:
+                if not math.isfinite(nominal[k]):
+                    raise ValueError(
+                        f"The nominal value of operand {self.operand_names[k]} "
+                        "is not finite."
+                    )
             for tolerance in self._tolerances:
                 row = {
                     "tolerance": tolerance.label,
@@ -164,28 +191,41 @@ class InverseSensitivity:
         finally:
             self.tolerancing.reset()
 
-    def _trial(self, tolerance: Tolerance | None, delta: float) -> list[float]:
-        """Apply one deviation from nominal, compensate and evaluate."""
+    def _trial(
+        self, tolerance: Tolerance | None, delta: float
+    ) -> tuple[list[float], ValueError | None]:
+        """Apply one deviation from nominal, compensate and evaluate.
+
+        Returns:
+            The operand values and the ``ValueError`` raised, or None.
+        """
         self.tolerancing.reset()
         if tolerance is not None:
             tolerance.apply_value(delta)
-        self.tolerancing.apply_compensators()
-        return self.tolerancing.evaluate()
+        _, values, error = compensate_and_evaluate(self.tolerancing)
+        return values, error
 
     def _search(
         self, tolerance: Tolerance, sign: float, x0: float, nominal: list[float]
     ) -> tuple[float, str | None, bool]:
         """Return the deviation magnitude, limiting operand and capped flag."""
-        ratios: dict[float, list[float]] = {}
+        # None marks a failed trial
+        ratios: dict[float, list[float] | None] = {}
 
         def g(x: float) -> float:
             if x not in ratios:
-                values = self._trial(tolerance, sign * x)
-                ratios[x] = [
-                    abs(values[k] - nominal[k]) / limit
-                    for k, limit in self.max_change.items()
-                ]
-            return max(ratios[x]) - 1.0
+                values, _ = self._trial(tolerance, sign * x)
+                # check each value, as max() with NaN depends on the order
+                finite = all(math.isfinite(values[k]) for k in self.max_change)
+                ratios[x] = (
+                    [
+                        abs(values[k] - nominal[k]) / limit
+                        for k, limit in self.max_change.items()
+                    ]
+                    if finite
+                    else None
+                )
+            return math.inf if ratios[x] is None else max(ratios[x]) - 1.0
 
         cap = self.max_factor * x0
         lo, hi = 0.0, x0
@@ -199,11 +239,59 @@ class InverseSensitivity:
                     return cap, None, True
                 lo = hi
 
-        x = brentq(g, lo, hi, xtol=self.rtol * x0, maxiter=self.max_iter)
-        g(x)
+        x, failed = self._refine(g, ratios, lo, hi, self.rtol * x0)
+        if failed:
+            return x, "ray failure", False
         # the operand closest to (or furthest past) its bound at the result
         operand = list(self.max_change)[int(np.argmax(ratios[x]))]
-        return float(x), self.operand_names[operand], False
+        return x, self.operand_names[operand], False
+
+    def _refine(
+        self,
+        g: Callable[[float], float],
+        ratios: dict[float, list[float] | None],
+        lo: float,
+        hi: float,
+        xtol: float,
+    ) -> tuple[float, bool]:
+        """Find the crossing of ``g`` between ``lo`` and ``hi``.
+
+        Args:
+            g: The function of ``_search``, with ``g(lo) <= 0 < g(hi)``.
+            ratios: The cache of ``g``, which holds None for a failed trial.
+            lo: Lower end of the bracket.
+            hi: Upper end of the bracket, which may be a failed trial.
+            xtol: Absolute tolerance on the result.
+
+        Returns:
+            The deviation magnitude, and True if it is limited by failed
+            trials and not by an operand.
+        """
+
+        def g_finite(x: float) -> float:
+            value = g(x)
+            if ratios[x] is None:
+                raise _RayFailure(x)
+            return value
+
+        while True:
+            g(hi)
+            if ratios[hi] is None:
+                mid = 0.5 * (lo + hi)
+                # mid equals an end when no float is left between them
+                if hi - lo <= xtol or mid in (lo, hi):
+                    return float(lo), True
+                if g(mid) <= 0.0:
+                    lo = mid
+                else:
+                    hi = mid
+                continue
+            try:
+                x = brentq(g_finite, lo, hi, xtol=xtol, maxiter=self.max_iter)
+                g_finite(x)
+                return float(x), False
+            except _RayFailure as failure:
+                hi = failure.x
 
     def get_results(self) -> pd.DataFrame:
         """Return the results of the last completed run.
@@ -212,7 +300,8 @@ class InverseSensitivity:
             pd.DataFrame: One row per tolerance with columns ``tolerance``,
             ``minus``, ``plus`` (current limits), ``inverse_minus``,
             ``inverse_plus`` (limits found), ``limiting_minus``,
-            ``limiting_plus`` (name of the operand that sets each limit, or
+            ``limiting_plus`` (name of the operand that sets each limit,
+            ``"ray failure"`` when larger deviations cannot be evaluated, or
             None when capped) and ``capped_minus``, ``capped_plus`` (True when
             the search stopped at ``max_factor`` times the start).
         """

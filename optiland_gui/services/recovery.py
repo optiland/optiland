@@ -176,7 +176,8 @@ class _Task(QRunnable):
         """Run the work, reporting failures instead of raising."""
         try:
             self._work()
-        except Exception as exc:  # noqa: BLE001 - never kill the pool thread
+        except Exception as exc:  # never kill the pool thread
+            logger.debug("Recovery task failed.", exc_info=True)
             with contextlib.suppress(RuntimeError):
                 if self._is_write:
                     self._emitter.write_failed.emit(str(exc))

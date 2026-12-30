@@ -25,7 +25,7 @@ class FileWindow(QWidget):
     save_system_as_action = MainWindow.save_system_as_action
     export_zemax_action = MainWindow.export_zemax_action
     export_codev_action = MainWindow.export_codev_action
-    _confirm_discard_changes = MainWindow._confirm_discard_changes
+    files = MainWindow.files
     _resolve_file_candidate = MainWindow._resolve_file_candidate
 
 

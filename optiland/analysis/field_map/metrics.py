@@ -50,6 +50,16 @@ class FieldMapMetric(ABC):
         """
 
 
+class _QuietSpotDiagram(SpotDiagram):
+    """SpotDiagram without the lost-ray warning.
+
+    A field map shows a failed point as NaN, so one warning per cell is noise.
+    """
+
+    def _warn_lost_rays(self) -> None:
+        """Emits nothing."""
+
+
 class RmsSpotMetric(FieldMapMetric):
     """RMS geometric spot radius about the monochromatic centroid, in µm.
 
@@ -75,7 +85,7 @@ class RmsSpotMetric(FieldMapMetric):
         self, optic: Optic, Hx: float, Hy: float, wavelength: float
     ) -> MetricValue:
         """Use the existing spot analysis for this field and wavelength."""
-        spot = SpotDiagram(
+        spot = _QuietSpotDiagram(
             optic,
             fields=[(Hx, Hy)],
             wavelengths=[wavelength],
@@ -83,16 +93,13 @@ class RmsSpotMetric(FieldMapMetric):
             distribution=self.distribution,
             reference="centroid",
         )
-        rays = spot.data[0][0]
-        if be.size(rays.x) == 0 or not be.all(
-            be.isfinite(rays.x) & be.isfinite(rays.y)
-        ):
+        if spot.lost_rays[0][0] or be.size(spot.data[0][0].x) == 0:
             return MetricValue(float("nan"))
         return MetricValue(spot.rms_spot_radius()[0][0].item() * 1e3)
 
 
 class RmsWavefrontMetric(FieldMapMetric):
-    """RMS OPD in waves using the chief-ray reference and valid pupil samples.
+    """RMS OPD about its mean, in waves, on the chief-ray reference sphere.
 
     Args:
         num_rings: Number of hexapolar pupil rings to trace.

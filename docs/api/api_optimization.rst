@@ -32,6 +32,7 @@ Core Functionalities
    optimization.optimizer.scipy.shgo
    optimization.optimizer.scipy.glass_expert
    optimization.optimizer.custom.iterated_local_search
+   optimization.multistart
    optimization.optimizer.torch.base
    optimization.optimizer.torch.adam
    optimization.optimizer.torch.sgd

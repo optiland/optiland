@@ -16,7 +16,9 @@ from typing import TYPE_CHECKING
 from optiland.tolerancing.base import Phase
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.optic import Optic
+    from optiland.tolerancing.ray_path import RayPath
 
 
 class ToleranceType(ABC):
@@ -37,8 +39,42 @@ class ToleranceType(ABC):
     phase: Phase = Phase.STRUCTURE
     units: str = ""
 
+    def __new__(cls, *args, **kwargs):
+        """Keep the arguments, so that ``rebind`` can read the nominal again."""
+        self = super().__new__(cls)
+        self._arguments = args, kwargs
+        return self
+
     def __init__(self, optic: Optic, **kwargs) -> None:
         self.optic = optic
+
+    def rebind(self) -> None:
+        """Take the present state of the optic as the new nominal state.
+
+        Runs ``__init__`` again with the original arguments. Call it at
+        nominal only: a deviation that is applied would become nominal.
+        Attributes that were changed after creation get their original values,
+        or the defaults for the new design.
+        """
+        args, kwargs = self._arguments
+        self.__init__(*args, **kwargs)
+
+    def path_change(self, path: RayPath) -> BEArray | None:
+        """Return the change of optical path per unit deviation, to first order.
+
+        Used by ``AsBuiltMeritBlock``, which cannot use a type without it.
+        Implementations read the design from ``path`` and from the optic, not
+        from the nominal state stored in ``__init__``: the design changes
+        during an optimization.
+
+        Args:
+            path: The nominal rays, with methods for the common deviations.
+
+        Returns:
+            The path change of each ray in lens units, or None (the default)
+            if the type has no analytic form.
+        """
+        return None
 
     @property
     @abstractmethod

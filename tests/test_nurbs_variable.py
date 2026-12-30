@@ -27,7 +27,8 @@ def optic(backend):
     sg = SurfaceGroup([surf])
     optic = Optic()
     optic.surfaces = sg
-    return optic
+    yield optic
+    be.set_backend("numpy")
 
 
 @pytest.mark.parametrize("backend", be.list_available_backends())

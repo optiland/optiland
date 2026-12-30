@@ -44,15 +44,11 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import optiland.backend as be
+from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.geometries.standard import _is_radius_infinite
 from optiland.zernike import ZernikeFringe, ZernikeNoll, ZernikeStandard
-
-try:
-    import torch
-except (ImportError, ModuleNotFoundError):
-    torch = None
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -172,7 +168,7 @@ def _backend_tables(zernike_type: type[BaseZernike], num_terms: int) -> tuple[An
     backend = be.get_backend()
     key = (zernike_type, num_terms, backend, be.get_precision())
     if backend == "torch":
-        key += (be.get_device(), torch.is_inference_mode_enabled())
+        key += (be.get_device(), loaded_torch().is_inference_mode_enabled())
     tables = _BACKEND_TABLES.get(key)
     if tables is None:
         layout = _zernike_layout(zernike_type, num_terms)

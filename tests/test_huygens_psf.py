@@ -779,3 +779,34 @@ def test_center_falls_back_to_spot_mean_without_chief_ray():
         cx, cy = psf._chief_ray_intercept(rx, ry)
     assert_allclose(cx, be.mean(rx))
     assert_allclose(cy, be.mean(ry))
+
+
+def _obscured_parabola():
+    """Perfect on-axis paraboloid with a central obscuration of half the radius."""
+    from optiland.optic import Optic
+    from optiland.physical_apertures import RadialAperture
+
+    optic = Optic()
+    optic.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+    optic.surfaces.add(index=1, thickness=0, is_stop=True)
+    optic.surfaces[1].aperture = RadialAperture(r_max=5, r_min=2.5)
+    optic.surfaces.add(
+        index=2, radius=-200, conic=-1.0, thickness=-100, material="mirror"
+    )
+    optic.surfaces.add(index=3)
+    optic.set_aperture("EPD", 10)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def test_obscured_perfect_mirror_has_unit_strehl(set_test_backend):
+    """Blocked rays do not count in the ideal peak of the Strehl ratio."""
+    from optiland.psf import FFTPSF
+
+    huygens = HuygensPSF(_obscured_parabola(), (0, 0), 0.55, num_rays=32, image_size=33)
+    fft = FFTPSF(_obscured_parabola(), (0, 0), 0.55)
+
+    assert_allclose(huygens.strehl_ratio(), 1.0, rtol=1e-9, atol=0)
+    assert_allclose(huygens.strehl_ratio(), fft.strehl_ratio(), rtol=1e-6, atol=0)

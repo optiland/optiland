@@ -216,6 +216,25 @@ step, the optic holds the best design so far, and ``result.stop_reason`` ends wi
    threading.Timer(30.0, token.cancel).start()      # give up after 30 s
    result = minimize(problem, "dls", cancel_token=token)
 
+Many starting lenses
+--------------------
+
+:func:`~optiland.optimization.multi_start` runs the same optimization from
+several lenses and ranks the results. It needs a function that builds the
+problem for one lens. The lenses you pass in are not changed. Give the problem
+thickness limits (:meth:`~optiland.optimization.OptimizationProblem.add_physical_constraints`),
+or the best merit can belong to a lens whose surfaces cross.
+
+.. code-block:: python
+
+   from optiland.optimization import multi_start, perturbed_starts
+
+   starts = perturbed_starts(lens, build_problem, n=8, spread=0.1, seed=0)
+   result = multi_start(starts, build_problem)
+   best = result.best.optic
+
+:doc:`gallery/optimization/multi_start` shows a complete example.
+
 Making it fast
 --------------
 
@@ -268,13 +287,17 @@ treats this the same way everywhere:
   restored at the end of the run.
 * **SciPy-based methods** cannot digest ``NaN``, so failed rows are replaced by
   a penalty that scales with the last finite residual norm, which keeps their
-  finite-difference Jacobians usable. The best finite design seen is
-  restored if the final point is non-finite.
+  finite-difference Jacobians usable. The least-squares methods restore the
+  best finite design seen if the final point is non-finite.
 * **The starting design must be traceable.** A non-finite initial residual
   raises ``ConfigurationError`` naming the failing operands or blocks.
 * ``on_failure="raise"`` (``"dls"``, SciPy local solvers) raises
   ``OptimizationFailure`` at the first failure instead. Use it to find out
   *which* operand fails.
+* ``MemoryError``, ``OSError`` and ``ImportError`` say nothing about the design.
+  They are raised, and the run stops.
+* **A run whose final lens could not be evaluated is no success.** The result
+  has ``success=False``, and ``message`` gives this reason.
 
 If a run keeps rejecting steps and ends with ``success=False``: loosen
 variable bounds that allow impossible geometry, check the starting design with
@@ -302,6 +325,11 @@ opt-in: pass ``method_choice="dls"`` (or use ``minimize``). The default will
 change to ``"dls"`` only after it is at least as fast and as good as SciPy on
 the whole benchmark set; until then, nothing changes for existing scripts.
 Pin ``method_choice="lm"`` if you want to be unaffected when it does.
+
+**Bounded ``"lm"`` runs now use ``"trf"``.** SciPy's ``"lm"`` does not support
+bounds, and ``LeastSquares`` used to warn and ignore them. If any variable is
+bounded it now warns and switches to ``"trf"``, so the result respects the
+bounds and differs from earlier releases. Runs without bounds are unchanged.
 
 **``maxiter`` for ``"dls"`` counts residual evaluations**, Jacobian columns
 included, the same as ``maxiter`` of ``"lm"`` and ``"trf"``.

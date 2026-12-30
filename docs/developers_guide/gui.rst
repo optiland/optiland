@@ -59,7 +59,18 @@ The `MainWindow` class is the entry point and central hub of the GUI. It uses an
 *   **Theme Handling**: Supports light and dark themes, rendering the token-based stylesheet and propagating theme changes to child widgets and plots.
 *   **Window Control**: Implements a custom title bar for a modern look and feel, handling minimize, maximize, and close operations.
 *   **Settings Persistence**: Uses `QSettings` to save and load window geometry and layout configurations.
-*   **Dialogs**: Manages application-level dialogs like "About" and file open/save.
+*   **Dialogs**: Manages application-level dialogs like "About".
+
+The window delegates three jobs. Its public methods and slots stay the entry points:
+
+*   ``window.files`` (``FileController`` in ``file_controller.py``) asks for paths and
+    confirmations for new, open, save, import, export and samples.
+*   ``window.layouts`` (``LayoutController`` in ``layout_controller.py``) saves, restores,
+    renames and deletes named layouts, and puts the current layout back if a restore fails.
+*   ``palette_commands.py`` lists what the command palette offers.
+
+The ``iface`` object of the Python console is ``OptilandInterface`` in
+``scripting_interface.py``.
 
 Optiland Connector (`optiland_connector.py`)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -95,6 +106,17 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Allows users to view and edit surface parameters like radius, thickness, material, conic constant, and semi-diameter.
     *   Interacts with `OptilandConnector` to fetch data and commit changes, triggering updates in other relevant panels.
     *   Supports adding and removing surfaces.
+    *   Links (core pickups and solves) are split in layers. ``services/surface_links.py``
+        describes and checks them, and its ``SOLVE_KINDS`` registry lists the solves the table
+        can create. ``services/link_solver.py`` applies them until no value changes any more,
+        ``services/link_remap.py`` renumbers them after structural edits, and
+        ``services/link_service.py`` (``connector.link_service``) makes undoable edits that
+        are tried on a detached copy first. ``Document.commit`` updates linked values after
+        every optical edit and takes the edit back if that fails.
+        ``surface_links.is_linked(optic, surface, parameter)`` tells whether a value is set by
+        a link. A thickness solve of core surface ``k`` belongs to the cell of row ``k - 1``.
+    *   ``lens_links.py`` connects links with table cells, and ``widgets/link_popover.py`` is
+        their editor.
 
 *   **Viewer Panel (`viewer_panel.py`)**:
 
@@ -135,6 +157,19 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Displays results, typically as Matplotlib plots, in an embedded canvas.
     *   Supports multiple analysis "pages" (tabs or similar) and cloning of analyses.
     *   Includes features like saving/loading analysis settings.
+    *   The panel is split in three, and is the pattern for other panels:
+
+        *   ``panel.settings_form`` (``AnalysisSettingsForm`` in
+            ``widgets/analysis_settings_form.py``) turns parameters into input widgets and
+            back into values. It reports user edits with one signal, ``edited``. Which
+            parameters an analysis has, and how their text is parsed, is in
+            ``_analysis_params.py``, which uses no widgets.
+        *   ``panel.pages`` (``AnalysisPages`` in ``services/analysis_pages.py``) holds the
+            pages as typed dicts and the rules about them: which page is current, when a
+            result is out of date, when an analysis reruns by itself, the status text and
+            the memory limit. It uses no widgets, so its tests need no window.
+        *   ``AnalysisPanel`` is the view: layout, canvas, dialogs and signals. It asks the
+            other two and draws the answer.
 
 *   **Optimization Panel (`optimization_panel.py`)**:
 
@@ -142,6 +177,13 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
         against the current `Optic` instance.
     *   Lets users add/edit variables and operands (with dialogs for adding and auto-generating
         operands), choose an optimizer and its settings, and run/stop the optimization.
+    *   ``panel.tblOperands`` (``OperandTable`` in ``widgets/operand_table.py``) knows which
+        operand each row shows and fills in preview values a bounded number of rows at a time.
+        ``panel.optimizer_form`` (``OptimizerSettingsForm`` in
+        ``widgets/optimizer_settings_form.py``) turns optimizer settings into widgets and back.
+        The panel is the view that connects them to ``OptimizationService``.
+    *   The operand categories, required keys and descriptions are tables in
+        ``services/_optimization_catalog.py``.
     *   ``widgets/optimization_monitor.py`` provides ``OptimizationMonitor`` (merit history and
         a variables table with sparklines, updated in place from
         ``OptimizationService.progressChanged``) and ``OptimizationResultBar``.
@@ -180,6 +222,12 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   Summary cards computed in one background job (``services/dash_tasks.py``) on the shared
         calculation worker, debounced after document changes. A hidden Dash submits no work.
 
+*   **Requirements Panel (`requirements_panel.py`)**:
+
+    *   Shows the ``LensSpec`` of the document with the value and margin of each limit.
+        ``services/requirements_service.py`` owns the spec as the ``requirements`` section of the
+        GUI state and evaluates it on the calculation worker. A hidden panel submits no work.
+
 *   **System Properties Panel (`system_properties_panel.py`)**:
 
     *   Manages system-wide settings that are not tied to individual surfaces.
@@ -188,6 +236,20 @@ These are the primary QDockWidget or QWidget instances that provide specific fun
     *   **Fields Editor**: Defines field points (e.g., angle or object height) and their vignetting factors.
     *   **Wavelengths Editor**: Manages the wavelengths used for analysis and their weights, including setting the primary wavelength.
     *   Changes made here are applied to the `Optic` object through the `OptilandConnector`.
+
+*   **Tolerancing Panel (`tolerancing_panel.py`)**:
+
+    *   Edits the criteria, tolerances and compensators of a ``TolerancingService``.
+    *   ``panel.run_tab`` (``TolerancingRunTab`` in ``widgets/tolerancing_run_tab.py``) holds
+        the Monte Carlo settings, the run buttons and the reason why a run is not possible.
+
+Error Handling
+~~~~~~~~~~~~~~
+
+Name the exceptions you expect. A handler that must catch everything, because user code or
+an optical model may raise anything, logs the traceback with
+``logger.debug("What failed.", exc_info=True)``. Use the debug level: the log handler shows
+every warning and error as a toast, and the user has usually been told already.
 
 Workspaces
 ~~~~~~~~~~
@@ -210,6 +272,23 @@ To add a workspace, create its dock and register both:
 
 Name the workspace after the sidebar button that opens it, then remove that
 name from ``SidebarWidget._wip_buttons`` and call ``refresh_wip_state()``.
+
+Configurations
+~~~~~~~~~~~~~~
+
+The document is one ``Optic``, the open configuration, plus a table of the values
+that differ (``optiland_gui/configurations/``). Every change goes through
+``connector.configurations``, which makes it one undo step and announces it with
+``changed``. Panels do not write the table themselves.
+
+*   ``configurations_panel.py`` and ``widgets/configuration_table.py`` are the
+    table, ``configurations/zoom.py`` is **Set up zoom**.
+*   ``configuration_marks.py`` marks the values that differ in the Lens Editor,
+    the Surface Inspector and Live Tune, and adds their menu entries.
+*   ``configuration_stack.py`` draws **All** in the 2D viewer. It only swaps the
+    handler of the viewer's layout job for
+    ``services.configuration_tasks:prepare_stack``, so the layouts are traced in
+    the worker and drawn by the same presenter as a single layout.
 
 Key Widgets
 ~~~~~~~~~~~~~~

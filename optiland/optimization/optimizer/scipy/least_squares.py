@@ -11,7 +11,11 @@ from scipy import optimize
 
 import optiland.backend as be
 from optiland import _epoch
-from optiland.optimization.failure import reject_hard_constraints
+from optiland.optimization.failure import (
+    FAILED_END,
+    MACHINE_ERRORS,
+    reject_hard_constraints,
+)
 
 from ..live_plotter import LiveOptimizationPlotter
 from .base import OptimizerGeneric
@@ -68,6 +72,8 @@ class LeastSquares(OptimizerGeneric):
                 ).reshape(-1)
         except _epoch.EpochViolationError:
             raise  # debug guard: a contract breach is a bug, not a bad design
+        except MACHINE_ERRORS:
+            raise
         except Exception:
             # e.g. critical ray failure: no usable rows at all
             self._last_finite = False
@@ -114,8 +120,11 @@ class LeastSquares(OptimizerGeneric):
                                          evaluations including Jacobian
                                          columns). The only choice that
                                          enforces hard constraints.
-                                         'lm': Levenberg-Marquardt (DLS,
-                                         does not support bounds).
+                                         'lm': Levenberg-Marquardt (DLS).
+                                         SciPy's 'lm' does not support bounds,
+                                         so 'trf' is used, with a warning, if
+                                         any variable is bounded or there are
+                                         fewer residuals than variables.
                                          'trf': Trust Region Reflective
                                          (supports bounds).
                                          'dogbox': Dogleg algorithm
@@ -149,13 +158,10 @@ class LeastSquares(OptimizerGeneric):
 
         # Determine actual_bounds_for_scipy and adjust x0 if needed based on
         # the *final* method_choice
-        if (
-            method_choice == "lm"
-        ):  # 'lm' was originally chosen and conditions for switching were not met
+        if method_choice == "lm":  # only reached without any variable bounds
             actual_bounds_for_scipy = (-be.inf, be.inf)
         else:
-            # method_choice is 'trf' or 'dogbox' (either originally or
-            # after adjustment)
+            # 'trf' or 'dogbox', either requested or switched to
             actual_bounds_for_scipy = (lower_bounds_np, upper_bounds_np)
             self._clamp_start(x0_numpy, lower_bounds_np, upper_bounds_np)
 
@@ -191,6 +197,9 @@ class LeastSquares(OptimizerGeneric):
             )
 
         self._apply_solution(result.x)
+        if self._best_x is None:  # no evaluation succeeded
+            result.success = False
+            result.message = f"{FAILED_END} {result.message}"
 
         if live_plotter is not None:
             live_plotter.update()
@@ -224,8 +233,9 @@ class LeastSquares(OptimizerGeneric):
     ) -> str:
         """Validate ``method_choice`` and switch to 'trf' where SciPy requires it.
 
-        Warns when 'lm' cannot honor the problem (fewer residuals than
-        variables, or bounds) and when the method is unknown.
+        Switches from 'lm' to 'trf' when 'lm' cannot honor the problem (fewer
+        residuals than variables, or bounds). Warns on every switch, including
+        the one for an unknown method.
 
         Args:
             method_choice: The method requested by the caller.
@@ -244,23 +254,23 @@ class LeastSquares(OptimizerGeneric):
                     f"chosen, but number of residuals ({num_residuals}) is less "
                     f"than number of variables ({num_variables}). "
                     "This is not supported by 'lm'. Switching to 'trf' method.",
-                    stacklevel=3,
+                    stacklevel=4,
                 )
                 return "trf"
             if be.any(lower_bounds_np != -be.inf) or be.any(upper_bounds_np != be.inf):
-                # This warning is for 'lm' when bounds are present but m >= n
                 warnings.warn(
                     "Method 'lm' (Levenberg-Marquardt) chosen, "
                     "but variable bounds are set. "
-                    "SciPy's 'lm' method does not support bounds; bounds will "
-                    "be ignored.",
-                    stacklevel=3,
+                    "SciPy's 'lm' method does not support bounds. "
+                    "Switching to 'trf' method.",
+                    stacklevel=4,
                 )
+                return "trf"
             return method_choice
         if method_choice not in ["trf", "dogbox"]:
             warnings.warn(
                 f"Unknown method_choice '{method_choice}'. Defaulting to 'trf' method.",
-                stacklevel=3,
+                stacklevel=4,
             )
             return "trf"
         return method_choice

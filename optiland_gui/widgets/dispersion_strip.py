@@ -7,6 +7,7 @@ colour and the candidate in the teal accent.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -26,6 +27,8 @@ from optiland_gui.theme.tokens import MODES, resolve_tokens
 
 if TYPE_CHECKING:
     from optiland_gui.services.materials_service import MaterialsService
+
+logger = logging.getLogger(__name__)
 
 SAMPLES = 80
 BAND_MARGIN = 0.20
@@ -49,6 +52,7 @@ def sample_curve(material, wavelengths: np.ndarray, derivative: bool):
         try:
             value = _scalar(material.n(float(wl)))
         except Exception:
+            logger.debug("No refractive index.", exc_info=True)
             value = None
         if value is not None:
             n[i] = value

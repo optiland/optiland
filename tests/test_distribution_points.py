@@ -39,6 +39,13 @@ def count_unique_points(x_coords, y_coords, tol=1e-9):
     return unique_points.shape[0]
 
 
+@pytest.fixture(autouse=True)
+def reset_backend():
+    """Leave the NumPy backend active for the tests that run next."""
+    yield
+    be.set_backend("numpy")
+
+
 @pytest.mark.parametrize("backend", be.list_available_backends())
 class TestDistributionPoints:
     def test_cross_distribution_odd_points(self, backend):

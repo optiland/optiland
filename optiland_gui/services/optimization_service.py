@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from . import _optimization_catalog
 from ._optimization_definitions import (
     is_valid_setup,
     operand_extra_data,
@@ -23,12 +24,12 @@ from ._optimization_definitions import (
     removal_messages,
     run_summary,
 )
+from ._optimization_scope import ProblemScope, bounds_problem, run_details
 from .job_records import JobRequest, JobResult, OpticSnapshot
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
-    from optiland.optic import Optic
     from optiland_gui.services.calculation_jobs import CalculationJobs
     from optiland_gui.services.document import Document
 
@@ -50,14 +51,22 @@ class CandidatePreview:
     Args:
         snapshot: The run's starting design.
         variables: The run's variable definitions.
+        positions: Where ``x`` holds each variable, see
+            :meth:`ProblemScope.positions`.
     """
 
-    def __init__(self, snapshot: OpticSnapshot, variables: list[dict]) -> None:
+    def __init__(
+        self,
+        snapshot: OpticSnapshot,
+        variables: list[dict],
+        positions: Sequence[int | None] | None = None,
+    ) -> None:
         from optiland.optimization.variable.variable import Variable
 
         from .optimization_jobs import variable_arguments
 
         self.optic = snapshot.restore()
+        self._positions = positions
         self._variables = [
             Variable(
                 self.optic,
@@ -71,13 +80,16 @@ class CandidatePreview:
         """Write a scaled variable vector to the copy.
 
         Args:
-            x: Scaled values, one per variable, in definition order.
+            x: Scaled values, one per variable of the run.
 
         Returns:
-            The resulting physical variable values.
+            The resulting physical variable values, in definition order.
         """
+        if self._positions is not None:
+            x = [None if i is None else x[i] for i in self._positions]
         for variable, value in zip(self._variables, x, strict=True):
-            variable.update(value)
+            if value is not None:
+                variable.update(value)
         return [float(variable.variable.get_value()) for variable in self._variables]
 
 
@@ -105,6 +117,8 @@ class OptimizationService(QObject):
     #: :meth:`remove_variables` dropped entries. The single-entry methods do not
     #: emit; their caller does.
     variablesRemoved = Signal()
+    #: The same for :meth:`add_variables`.
+    variablesAdded = Signal()
 
     #: Section of the GUI state saved with the lens.
     name = "optimization"
@@ -114,146 +128,12 @@ class OptimizationService(QObject):
     # Catalog constants
     # ------------------------------------------------------------------
 
-    OPERAND_CATEGORIES: dict[str, list[str]] = {
-        "Paraxial": [
-            "f1",
-            "f2",
-            "F1",
-            "F2",
-            "P1",
-            "P2",
-            "N1",
-            "N2",
-            "EPD",
-            "EPL",
-            "XPD",
-            "XPL",
-            "magnification",
-            "total_track",
-        ],
-        "Aberration": [
-            "seidel",
-            "TSC",
-            "SC",
-            "CC",
-            "TCC",
-            "TAC",
-            "AC",
-            "TPC",
-            "PC",
-            "DC",
-            "TAchC",
-            "LchC",
-            "TchC",
-            "TSC_sum",
-            "SC_sum",
-            "CC_sum",
-            "TCC_sum",
-            "TAC_sum",
-            "AC_sum",
-            "TPC_sum",
-            "PC_sum",
-            "DC_sum",
-            "TAchC_sum",
-            "LchC_sum",
-            "TchC_sum",
-        ],
-        "Ray": [
-            "real_x_intercept",
-            "real_y_intercept",
-            "real_z_intercept",
-            "real_x_intercept_lcs",
-            "real_y_intercept_lcs",
-            "real_z_intercept_lcs",
-            "clearance",
-            "real_L",
-            "real_M",
-            "real_N",
-            "rms_spot_size",
-            "OPD_difference",
-            "AOI",
-        ],
-        "Lens": ["edge_thickness"],
-    }
-
-    COMMON_VARIABLE_TYPES: list[tuple[str, str]] = [
-        ("Radius", "radius"),
-        ("Thickness", "thickness"),
-        ("Conic", "conic"),
-        ("Asphere Coeff", "asphere_coeff"),
-        ("Index", "index"),
-        ("Tilt", "tilt"),
-        ("Decenter", "decenter"),
-    ]
-
-    # Required extra keys (beyond 'optic') per operand type.
-    # Deprecated: use OPERAND_METADATA instead.
-    _REQUIRED_KEYS: dict[str, list[str]] = {
-        "clearance": ["surface_number"],
-        "edge_thickness": ["surface_number"],
-        "real_x_intercept": ["surface_number"],
-        "real_y_intercept": ["surface_number"],
-        "real_z_intercept": ["surface_number"],
-        "real_x_intercept_lcs": ["surface_number"],
-        "real_y_intercept_lcs": ["surface_number"],
-        "real_z_intercept_lcs": ["surface_number"],
-        "real_L": ["surface_number"],
-        "real_M": ["surface_number"],
-        "real_N": ["surface_number"],
-        "AOI": ["surface_number"],
-        "seidel": ["seidel_number", "surface_number"],
-    }
-
-    # Default extra input_data (JSON string, optic excluded) per operand type.
-    # Deprecated: use OPERAND_METADATA instead.
-    _DEFAULT_INPUT_DATA: dict[str, str] = {
-        **dict.fromkeys(
-            (
-                "clearance",
-                "edge_thickness",
-                "real_x_intercept",
-                "real_y_intercept",
-                "real_z_intercept",
-                "real_x_intercept_lcs",
-                "real_y_intercept_lcs",
-                "real_z_intercept_lcs",
-                "real_L",
-                "real_M",
-                "real_N",
-                "AOI",
-            ),
-            '{"surface_number": 1}',
-        ),
-        "seidel": '{"seidel_number": 0, "surface_number": 1}',
-    }
-
-    # Graphical configuration metadata for variables.
-    # Maps variable type -> dict of parameter name -> metadata.
-    VARIABLE_METADATA: dict[str, dict] = {
-        "radius": {},
-        "thickness": {},
-        "conic": {},
-        "asphere_coeff": {
-            "coeff_number": {"type": "int", "default": 0, "min": 0, "max": 20}
-        },
-        "index": {"wavelength": {"type": "wavelength", "default": "primary"}},
-        "tilt": {"axis": {"type": "choice", "options": ["x", "y"], "default": "x"}},
-        "decenter": {"axis": {"type": "choice", "options": ["x", "y"], "default": "x"}},
-        "polynomial_coeff": {"coeff_index": {"type": "int", "default": 0}},
-        "chebyshev_coeff": {"coeff_index": {"type": "int", "default": 0}},
-        "zernike_coeff": {"coeff_index": {"type": "int", "default": 0}},
-        "reciprocal_radius": {},
-        "forbes_qbfs_coeff": {"coeff_number": {"type": "int", "default": 0}},
-        "forbes_qnormalslope_coeff": {"coeff_number": {"type": "int", "default": 0}},
-        "forbes_q2d_coeff": {"coeff_number": {"type": "int", "default": 0}},
-        "norm_radius": {},
-        "nurbs_control_point": {"coeff_index": {"type": "int", "default": 0}},
-        "nurbs_weight": {"coeff_index": {"type": "int", "default": 0}},
-    }
-
-    # Graphical configuration metadata for operands.
-    # Maps operand type -> dict of parameter name -> metadata.
-    OPERAND_METADATA: dict[str, dict] = {}  # Populated below
+    OPERAND_CATEGORIES = _optimization_catalog.OPERAND_CATEGORIES
+    COMMON_VARIABLE_TYPES = _optimization_catalog.COMMON_VARIABLE_TYPES
+    _REQUIRED_KEYS = _optimization_catalog.REQUIRED_KEYS
+    _DEFAULT_INPUT_DATA = _optimization_catalog.DEFAULT_INPUT_DATA
+    VARIABLE_METADATA = _optimization_catalog.VARIABLE_METADATA
+    OPERAND_METADATA = _optimization_catalog.OPERAND_METADATA
 
     # ------------------------------------------------------------------
     # Construction
@@ -277,6 +157,8 @@ class OptimizationService(QObject):
         self._candidate_edit_token = None
         self._applied_edit_token = None
         self._preview: CandidatePreview | None = None
+        #: What a run covers. Replaced when the lens can have configurations.
+        self.scope = ProblemScope(document)
         self._callbacks = (None, None, None)
         #: ``frequency`` is the live-layout refresh rate in frames per second.
         self.preview_options = {"enabled": False, "frequency": 3}
@@ -286,98 +168,7 @@ class OptimizationService(QObject):
         jobs.progress.connect(self._on_progress)
         jobs.finished.connect(self._on_finished)
         jobs.state_changed.connect(self._on_state_changed)
-        self._init_operand_metadata()
         self._init_optimizer_metadata()
-
-    def _init_operand_metadata(self) -> None:
-        """Initialize the OPERAND_METADATA dictionary."""
-        # Common parameter groups
-        std_ray = {
-            "surface_number": {"type": "int", "default": 1},
-            "Hx": {"type": "float", "default": 0.0},
-            "Hy": {"type": "float", "default": 0.0},
-            "Px": {"type": "float", "default": 0.0},
-            "Py": {"type": "float", "default": 0.0},
-            "wavelength": {"type": "wavelength", "default": "primary"},
-        }
-        dist_ray = {
-            "surface_number": {"type": "int", "default": 1},
-            "Hx": {"type": "float", "default": 0.0},
-            "Hy": {"type": "float", "default": 0.0},
-            "num_rays": {"type": "int", "default": 6},
-            "wavelength": {"type": "wavelength", "default": "primary"},
-            "distribution": {
-                "type": "choice",
-                "options": ["hexapolar", "grid", "uniform", "random"],
-                "default": "hexapolar",
-            },
-        }
-
-        meta = self.OPERAND_METADATA
-
-        # Aberrations
-        for op in [
-            "TSC",
-            "SC",
-            "CC",
-            "TCC",
-            "TAC",
-            "AC",
-            "TPC",
-            "PC",
-            "DC",
-            "TAchC",
-            "LchC",
-            "TchC",
-        ]:
-            meta[op] = {"surface_number": {"type": "int", "default": 1}}
-
-        meta["seidel"] = {
-            "seidel_number": {"type": "int", "default": 1, "min": 1, "max": 5},
-            "surface_number": {"type": "int", "default": 1},
-        }
-
-        # Ray Intercepts and Cosines
-        for op in [
-            "real_x_intercept",
-            "real_y_intercept",
-            "real_z_intercept",
-            "real_x_intercept_lcs",
-            "real_y_intercept_lcs",
-            "real_z_intercept_lcs",
-            "real_L",
-            "real_M",
-            "real_N",
-            "AOI",
-        ]:
-            meta[op] = std_ray.copy()
-
-        # Others
-        meta["rms_spot_size"] = dist_ray.copy()
-        meta["OPD_difference"] = {
-            "Hx": {"type": "float", "default": 0.0},
-            "Hy": {"type": "float", "default": 0.0},
-            "num_rays": {"type": "int", "default": 6},
-            "wavelength": {"type": "wavelength", "default": "primary"},
-            "distribution": {
-                "type": "choice",
-                "options": ["gaussian_quad", "hexapolar", "grid"],
-                "default": "gaussian_quad",
-            },
-        }
-
-        meta["edge_thickness"] = {"surface_number": {"type": "int", "default": 1}}
-
-        # Clearance is special
-        meta["clearance"] = {
-            "line_ray_surface_idx": {"type": "int", "default": 1},
-            "line_ray_field_coords": {"type": "tuple", "default": [0.0, 0.0]},
-            "line_ray_pupil_coords": {"type": "tuple", "default": [0.0, 0.0]},
-            "point_ray_surface_idx": {"type": "int", "default": 1},
-            "point_ray_field_coords": {"type": "tuple", "default": [0.0, 0.0]},
-            "point_ray_pupil_coords": {"type": "tuple", "default": [0.0, 0.0]},
-            "wavelength": {"type": "wavelength", "default": "primary"},
-        }
 
     def _init_optimizer_metadata(self) -> None:
         """Populate the OPTIMIZER_METADATA dictionary."""
@@ -489,6 +280,17 @@ class OptimizationService(QObject):
         if indices:
             self.variablesRemoved.emit()
 
+    def add_variables(self, definitions: list[dict]) -> None:
+        """Add variables as part of another edit's undo step.
+
+        Args:
+            definitions: See :meth:`add_variable`.
+        """
+        for definition in definitions:
+            self.add_variable(definition)
+        if definitions:
+            self.variablesAdded.emit()
+
     def get_variables(self) -> list[dict]:
         """Return a shallow copy of the variable list."""
         return list(self._variables)
@@ -539,6 +341,7 @@ class OptimizationService(QObject):
             )
             return float(v.variable.get_value())
         except Exception:
+            logger.debug("No current value of a variable.", exc_info=True)
             return None
 
     # ------------------------------------------------------------------
@@ -651,12 +454,21 @@ class OptimizationService(QObject):
             len(self._variables) - len(variables),
             len(self._operands) - len(operands),
         )
-        self._variables, self._operands = variables, operands
         if changed or removals:
-            # Listeners reapply the optimizer choice: hand them the current one.
-            self._optimizer = self.optimizer_state()
-            self.definitionsRestored.emit()
+            self.replace_definitions(variables, operands)
         return removals
+
+    def replace_definitions(
+        self, variables: list[dict] | None = None, operands: list[dict] | None = None
+    ) -> None:
+        """Replace all variables or operands as part of another edit."""
+        if variables is not None:
+            self._variables = variables
+        if operands is not None:
+            self._operands = operands
+        # Listeners reapply the optimizer choice: hand them the current one.
+        self._optimizer = self.optimizer_state()
+        self.definitionsRestored.emit()
 
     def _resolve_wavelength(self, wave_val: str | float) -> float | str:
         """Resolve 'primary' to the actual wavelength float."""
@@ -692,6 +504,7 @@ class OptimizationService(QObject):
             op_inst = Operand(operand_type=op_dict["type"], input_data=input_data)
             return float(op_inst.value)
         except Exception:
+            logger.debug("No current value of an operand.", exc_info=True)
             return None
 
     def get_operand_metadata(self, op_type: str) -> dict:
@@ -790,6 +603,7 @@ class OptimizationService(QObject):
                 **extra,
             )
         except Exception as exc:
+            logger.debug("Variable rejected.", exc_info=True)
             logger.warning(
                 "OptimizationService: skipping variable %s surface %s: %s",
                 vd.get("type"),
@@ -810,6 +624,7 @@ class OptimizationService(QObject):
                 input_data=input_data,
             )
         except Exception as exc:
+            logger.debug("Operand rejected.", exc_info=True)
             logger.warning(
                 "OptimizationService: skipping operand %s: %s", od.get("type"), exc
             )
@@ -914,29 +729,8 @@ class OptimizationService(QObject):
                     bounds_mode = mode
                     break
 
-        if bounds_mode == "none":
-            return None
-
-        has_all_bounds = all(
-            v.get("min_val") is not None and v.get("max_val") is not None
-            for v in self._variables
-        )
-        has_any_bounds = any(
-            v.get("min_val") is not None or v.get("max_val") is not None
-            for v in self._variables
-        )
-
-        if bounds_mode == "required" and not has_all_bounds:
-            return (
-                f"{optimizer_cls.__name__} requires bounds on all variables. "
-                "Set Min/Max for each variable."
-            )
-        if bounds_mode == "rejected" and has_any_bounds:
-            return (
-                f"{optimizer_cls.__name__} does not accept bounds. "
-                "Remove Min/Max from all variables."
-            )
-        return None
+        planned = self.scope.planned_variables(self._variables)
+        return bounds_problem(optimizer_cls.__name__, bounds_mode, planned)
 
     # ------------------------------------------------------------------
     # Owned process execution
@@ -986,10 +780,14 @@ class OptimizationService(QObject):
             snapshot = OpticSnapshot.capture(optic)
             self._preview = None
             try:
-                self._preview = CandidatePreview(snapshot, self._variables)
+                self._preview = CandidatePreview(
+                    snapshot, self._variables, self.scope.positions(self._variables)
+                )
             except Exception as exc:
                 # The run validates the same definitions and reports the error.
-                logger.debug("OptimizationService: no candidate preview: %s", exc)
+                logger.debug(
+                    "OptimizationService: no candidate preview: %s", exc, exc_info=True
+                )
             self._request = self._jobs.submit(
                 "optimization",
                 "optiland_gui.services.optimization_jobs:optimize",
@@ -1003,12 +801,14 @@ class OptimizationService(QObject):
                     ),
                     "optimizer_kwargs": optimizer_kwargs,
                     "preview": self._preview_parameters(),
+                    **self.scope.parameters(),
                 },
                 cancel_on_document_change=False,
                 context={"edit_token": self._document.state.edit_token},
             )
             self.stateChanged.emit("queued")
         except Exception as exc:
+            logger.debug("Could not start the optimization.", exc_info=True)
             self._emit_error(str(exc))
 
     def _preview_parameters(self) -> dict:
@@ -1018,7 +818,9 @@ class OptimizationService(QObject):
             try:
                 layout = dict(self.layout_options_provider())
             except Exception as exc:
-                logger.debug("OptimizationService: no layout options: %s", exc)
+                logger.debug(
+                    "OptimizationService: no layout options: %s", exc, exc_info=True
+                )
         wanted = {k: layout[k] for k in ("num_rays", "distribution") if k in layout}
         return {**wanted, **self.preview_options}
 
@@ -1108,9 +910,12 @@ class OptimizationService(QObject):
             try:
                 candidate = data["candidate"].restore()
             except Exception as exc:
+                logger.debug(
+                    "Could not restore the optimized candidate.", exc_info=True
+                )
                 self._emit_error(f"Could not restore the optimized candidate: {exc}")
                 return None
-            self._commit(candidate, pickle.loads(request.snapshot.data))
+            self.scope.adopt(candidate, pickle.loads(request.snapshot.data), data)
             self._applied_edit_token = self._document.state.edit_token
             self.outcomeChanged.emit(self._outcome("applied", data))
             return "Optimization converged and was applied."
@@ -1127,16 +932,13 @@ class OptimizationService(QObject):
             "Optimization stopped without convergence; candidate retained for review."
         )
 
-    def _commit(self, candidate: Optic, previous: dict) -> None:
-        self._document.optic = candidate
-        self._document.commit(previous, "replacement")
-
     def _outcome(self, state: str, data: dict) -> dict:
         return {
             "state": state,
             "initial_merit": data["initial_merit"],
             "final_merit": data["final_merit"],
             "stale": self.candidate_is_stale,
+            **run_details(data),
         }
 
     def _definitions_match(self, request: JobRequest) -> bool:
@@ -1181,11 +983,12 @@ class OptimizationService(QObject):
             candidate = data["candidate"].restore()
             previous = self._document.capture()
         except Exception as exc:
+            logger.debug("Could not restore the candidate.", exc_info=True)
             logger.warning("OptimizationService: cannot apply candidate: %s", exc)
             return False
         self._candidate = None
         self.candidateAvailable.emit(False)
-        self._commit(candidate, previous)
+        self.scope.adopt(candidate, previous, data)
         self._applied_edit_token = self._document.state.edit_token
         self.outcomeChanged.emit(self._outcome("applied", data))
         return True

@@ -15,6 +15,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from optiland.rays.ray_aiming._warnings import silent_aiming
+from optiland.tolerancing._failed_trials import (
+    compensate_and_evaluate,
+    warn_failed_trials,
+)
 from optiland.tolerancing._plotting import plot_sensitivity_grid
 from optiland.tolerancing.perturbation import BaseSampler, RangeSampler
 from optiland.tolerancing.tolerance import Tolerance
@@ -59,6 +64,7 @@ class SensitivityAnalysis:
         self._row_owner: list[int] = []
         self._validate()
 
+    @silent_aiming
     def run(
         self,
         *,
@@ -72,8 +78,12 @@ class SensitivityAnalysis:
         evaluates operands, and saves the results. The results are stored in a
         pandas DataFrame in the _results attribute.
 
+        A trial whose compensation or evaluation raises a ``ValueError``
+        (which includes ``LinAlgError``) gets NaN for every operand and no
+        compensator values, and the run continues.
+
         Registered perturbations and compensators are reset to their nominal
-        values on exit, including when a trial raises an exception or is
+        values on exit, including when a run raises an exception or is
         interrupted. Results retain the trial values. If a run fails before
         publishing its DataFrame, results from the last completed run remain
         available and the exception propagates. Samplers are not rewound.
@@ -96,11 +106,15 @@ class SensitivityAnalysis:
 
         Raises:
             ValueError: If a perturbation sampler other than RangeSampler is
-                used.
+                used, or if the nominal evaluation raises it.
+
+        Warns:
+            UserWarning: Once, if any trial has a non-finite operand value.
 
         """
         results = []
         row_owner = []
+        first_error = None
 
         try:
             steps = [self._trial_steps(p) for p in self.tolerancing.perturbations]
@@ -114,11 +128,11 @@ class SensitivityAnalysis:
                     # apply perturbation
                     apply()
 
-                    # apply compensators & save results
-                    compensator_result = self.tolerancing.apply_compensators()
-
-                    # evaluate operands
-                    operand_values = self.tolerancing.evaluate()
+                    # apply compensators and evaluate operands
+                    compensator_result, operand_values, error = compensate_and_evaluate(
+                        self.tolerancing
+                    )
+                    first_error = first_error or error
 
                     # save results - perturbation type & value
                     result = {
@@ -154,6 +168,7 @@ class SensitivityAnalysis:
             self._row_owner = row_owner
         finally:
             self.tolerancing.reset()
+        warn_failed_trials(results, self.operand_names, first_error)
 
     @staticmethod
     def _trial_steps(perturbation):
@@ -315,8 +330,6 @@ class SensitivityAnalysis:
             ValueError: If no operands are found in the tolerancing system.
             ValueError: If no perturbations are found in the tolerancing
                 system.
-            ValueError: If the number of operands exceeds 6.
-            ValueError: If the number of perturbations exceeds 6.
 
         """
         if not self.tolerancing.operands:
@@ -324,9 +337,3 @@ class SensitivityAnalysis:
 
         if not self.tolerancing.perturbations:
             raise ValueError("No perturbations found in the tolerancing system.")
-
-        if len(self.tolerancing.operands) > 6:
-            raise ValueError("Sensitivity analysis is limited to 6 operands.")
-
-        if len(self.tolerancing.perturbations) > 6:
-            raise ValueError("Sensitivity analysis is limited to 6 perturbations.")
