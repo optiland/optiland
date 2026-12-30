@@ -18,6 +18,10 @@ from optiland.geometries import (
     StandardGeometry,
     StandardGratingGeometry,
 )
+from optiland.interactions.abbe_lens_interaction_model import (
+    AbbeLensInteractionModel,
+)
+from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
 from optiland.paraxial_path import UnsupportedParaxialGeometryError
 from optiland.samples.objectives import CookeTriplet
 from optiland.solves import ChiefRayHeightThicknessSolve
@@ -436,3 +440,150 @@ def test_scale_rejected_folded_system_keeps_links(set_test_backend):
 
     assert lens.pickups.pickups[0].offset == 5.0
     assert solve.height == 0.5
+
+
+def _singlet(object_distance=be.inf, field_type="angle", **front):
+    """Return a lens with one powered element and a stop on its front."""
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=object_distance)
+    if "surface_type" in front:
+        lens.surfaces.add(index=1, thickness=100.0, is_stop=True, **front)
+        lens.surfaces.add(index=2)
+    else:
+        lens.surfaces.add(
+            index=1,
+            radius=60.0,
+            thickness=6.0,
+            material="N-BK7",
+            is_stop=True,
+            **front,
+        )
+        lens.surfaces.add(index=2, radius=-60.0, thickness=55.0)
+        lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type(field_type)
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _abbe_lens():
+    lens = _singlet(surface_type="paraxial", f=100.0)
+    surface = lens.surfaces[1]
+    surface.interaction_model = AbbeLensInteractionModel(surface, 100.0)
+    return lens
+
+
+def _decentered_lens():
+    lens = _singlet(dx=0.5, dy=1.0, rx=0.02, ry=-0.01)
+    lens.surfaces[-1].geometry.cs.y = 0.3
+    return lens
+
+
+def _decentered_object():
+    lens = _singlet(object_distance=200.0, field_type="object_height")
+    lens.surfaces[0].geometry.cs.x = 0.4
+    lens.surfaces[0].geometry.cs.y = -0.7
+    return lens
+
+
+def _trace(lens, field_scale=1.0):
+    """Trace one skew real ray and return its data on the image surface."""
+    if field_scale != 1.0:
+        for field in lens.fields.fields:
+            field.y = field.y * field_scale
+    rays = lens.trace_generic(Hx=0.0, Hy=1.0, Px=0.3, Py=0.6, wavelength=0.55)
+    return [
+        be.to_numpy(getattr(rays, name))
+        for name in ("x", "y", "z", "opd", "L", "M", "N")
+    ]
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: _singlet(surface_type="paraxial", f=100.0),
+        _abbe_lens,
+        _decentered_lens,
+        _decentered_object,
+    ],
+    ids=["paraxial", "abbe", "decentered_tilted", "decentered_object"],
+)
+def test_scale_traces_a_similar_system(set_test_backend, build):
+    factor = 2.5
+    lens = build()
+    before = _trace(lens)
+    ya, ua = lens.paraxial.marginal_ray()
+    ya, ua = be.to_numpy(ya), be.to_numpy(ua)
+
+    lens.updater.scale_system(factor)
+
+    # Object heights are field values, which the caller scales.
+    object_height = lens.fields.field_definition.__class__.__name__ != "AngleField"
+    after = _trace(lens, factor if object_height else 1.0)
+    for old, new in zip(before[:4], after[:4], strict=True):
+        assert_allclose(new, old * factor)
+    for old, new in zip(before[4:], after[4:], strict=True):
+        assert_allclose(new, old)
+    new_ya, new_ua = lens.paraxial.marginal_ray()
+    assert_allclose(new_ya, ya * factor)
+    assert_allclose(new_ua, ua)
+
+
+def test_scale_user_semi_aperture_once(set_test_backend):
+    lens = _singlet()
+    lens.surfaces[1].set_semi_aperture(7.0)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(lens.surfaces[1].semi_aperture, 14.0)
+    assert not lens.surfaces[1].semi_aperture_is_derived
+    lens.updater.update_paraxial()
+    assert_allclose(lens.surfaces[1].semi_aperture, 14.0)
+
+
+def test_scale_derived_semi_aperture_stays_derived(set_test_backend):
+    lens = _singlet()
+    lens.updater.update_paraxial()
+
+    lens.updater.scale_system(2.0)
+
+    surface = lens.surfaces[2]
+    assert surface.semi_aperture_is_derived
+    scaled = be.to_numpy(surface.semi_aperture)
+    lens.updater.update_paraxial()
+    assert_allclose(surface.semi_aperture, scaled)
+
+
+def test_scale_third_party_interaction_model_is_kept(set_test_backend):
+    class NoLengthModel(RefractiveReflectiveModel):
+        interaction_type = "no_length_test"
+
+    lens = _singlet()
+    surface = lens.surfaces[1]
+    surface.interaction_model = NoLengthModel(surface, is_reflective=False)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(surface.geometry.radius, 120.0)
+
+
+def test_scale_keeps_gradients(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("Gradients need the torch backend")
+    import torch
+
+    lens = _singlet(surface_type="paraxial", f=100.0)
+    focal_length = torch.tensor(100.0, dtype=torch.float64, requires_grad=True)
+    decenter = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+    lens.surfaces[1].interaction_model.f = focal_length
+    lens.surfaces[1].geometry.cs.y = decenter
+
+    lens.updater.scale_system(2.0)
+    height = lens.trace_generic(Hx=0.0, Hy=1.0, Px=0.0, Py=0.6, wavelength=0.55).y
+    height.sum().backward()
+
+    for value in (focal_length, decenter):
+        assert torch.isfinite(value.grad)
+        assert value.grad != 0

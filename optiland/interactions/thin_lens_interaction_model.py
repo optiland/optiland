@@ -104,6 +104,14 @@ class ThinLensInteractionModel(BaseInteractionModel):
         data["focal_length"] = self.f.item()
         return data
 
+    def scale(self, scale_factor: float) -> None:
+        """Scale the focal length.
+
+        Args:
+            scale_factor: The factor by which the focal length is scaled.
+        """
+        self.f = self.f * scale_factor
+
     def flip(self):
         """Flip the interaction model."""
         pass
