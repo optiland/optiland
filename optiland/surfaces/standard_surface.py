@@ -26,6 +26,7 @@ from optiland.physical_apertures import BaseAperture
 from optiland.physical_apertures.radial import configure_aperture
 from optiland.scatter import BaseBSDF
 from optiland.surfaces._detached_copy import seed_detached_copies
+from optiland.surfaces._saved_state import restore_state, saved_state
 from optiland.surfaces.observer import ObserverMixin
 
 if TYPE_CHECKING:
@@ -386,7 +387,7 @@ class Surface(ObserverMixin):
 
         return {
             "type": self.__class__.__name__,
-            "thickness": self.thickness,
+            **saved_state(self),
             "geometry": self.geometry.to_dict(),
             "material_post": self.material_post.to_dict(),
             "is_stop": self.is_stop,
@@ -460,5 +461,5 @@ class Surface(ObserverMixin):
             interaction_model=interaction_model,
         )
         interaction_model.parent_surface = surface
-        surface.thickness = data.get("thickness", 0.0)
+        restore_state(surface, data)
         return surface

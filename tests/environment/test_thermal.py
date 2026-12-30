@@ -275,12 +275,8 @@ def test_input_optic_is_not_modified(set_test_backend):
 def test_user_semi_aperture_is_preserved_across_backends(set_test_backend):
     """A user-set semi-aperture reaches the hot copy on every backend.
 
-    ``copy.deepcopy`` fails on the torch backend once a paraxial update has
-    left non-leaf tensors, so the copy is made through the ``to_dict`` /
-    ``from_dict`` serializers, which drop ``semi_aperture``. The hot copy
-    then recomputed it from paraxial ray heights, and both the preserved
-    semi-aperture and the resulting thicknesses silently diverged from
-    the numpy result.
+    It also sets the height at which the mount holds the air gaps, so the
+    thicknesses must agree with the numpy result too.
     """
     if len(be.list_available_backends()) < 2:
         pytest.skip("requires both backends to compare")
