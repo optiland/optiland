@@ -1,6 +1,7 @@
 """Tests for BSplineSagGeometry: bicubic B-spline freeform sag on a conic."""
 
 from __future__ import annotations
+import warnings
 
 import numpy as np
 import pytest
@@ -207,3 +208,14 @@ def test_gradient_wrt_coefficients_torch():
         assert_allclose(c.grad.sum().item(), 2.0, atol=1e-6)
     finally:
         be.set_backend("numpy")
+
+
+def test_axis_handles_nan(set_test_backend):
+    geo = _geo()
+    mx, _ = geo._num_spans
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        idx, basis, dbasis = geo._axis(be.array([np.nan]), DOMAIN[0], DOMAIN[1], mx)
+    assert be.to_numpy(idx)[0] == 0
+    assert np.isnan(be.to_numpy(basis)).all()
+    assert np.isnan(be.to_numpy(dbasis)).all()
