@@ -501,6 +501,188 @@ class TestCodeVDataParser:
                 parser.parse()
 
 
+# ---------------------------------------------------------------------------
+# CodeVToOpticConverter
+# ---------------------------------------------------------------------------
+
+
+class TestCodeVToOpticConverter:
+    def test_read_returns_optic(self):
+        conv = CodeVToOpticConverter({})
+        optic = conv.read(_seq("cooke_triplet.seq"))
+        assert isinstance(optic, Optic)
+
+    def test_optic_name(self):
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        assert optic.name == "Cooke Triplet"
+
+    def test_wavelengths_count(self):
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        assert optic.wavelengths.num_wavelengths == 3
+
+    def test_primary_wavelength(self):
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        assert_allclose(float(optic.primary_wavelength), 0.5876, atol=1e-4)
+
+    def test_fields_count(self):
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        assert optic.fields.num_fields == 3
+
+    def test_surface_count(self):
+        """Cooke triplet has 6 real glass surfaces."""
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        # surfaces includes object + image, so num_surfaces depends on Optic
+        assert optic.surface_group.num_surfaces >= 6
+
+    def test_aperture_epd(self):
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        assert optic.aperture is not None
+        assert optic.aperture.ap_type == "EPD"
+        assert_allclose(float(optic.aperture.value), 10.0)
+
+    def test_aperture_fno(self):
+        optic = CodeVToOpticConverter({}).read(_seq("fno_fields.seq"))
+        assert optic.aperture is not None
+        assert optic.aperture.ap_type == "imageFNO"
+        assert_allclose(float(optic.aperture.value), 4.0)
+
+    def test_stop_surface_marked(self):
+        optic = CodeVToOpticConverter({}).read(_seq("cooke_triplet.seq"))
+        # At least one surface should be marked as stop
+        stops = [s for s in optic.surfaces if s.is_stop]
+        assert len(stops) == 1
+
+    def test_asphere_coefficients(self):
+        optic = CodeVToOpticConverter({}).read(_seq("asphere.seq"))
+        # asphere.seq: SO(0) + S asphere(1) + S standard(2) + SI(3)
+        # Surface at index 1 should be even_asphere
+        asph = list(optic.surfaces)[1]
+        geom = asph.geometry
+        assert hasattr(geom, "coefficients")
+        # CODE V letter A is r^4, Optiland's coefficients[0] is r^2.
+        assert list(map(float, geom.coefficients)) == [0.0, 1.5e-6, -2.3e-9]
+
+    def test_init_with_model(self):
+        from optiland.fileio.codev.model import CodeVDataModel
+
+        model = CodeVDataModel(name="TestModel")
+        converter = CodeVToOpticConverter(model)
+        assert converter.data["name"] == "TestModel"
+
+    def test_implicit_object_insertion(self):
+        # Create data with NO object surface (index 0)
+        data = {
+            "surfaces": {
+                1: {"type": "standard", "radius": 50.0, "thickness": 5.0},
+                2: {"type": "image", "radius": 0.0, "thickness": 0.0},
+            },
+            "sto_surface_index": 1,
+            "aperture": {"EPD": 10.0},
+        }
+        converter = CodeVToOpticConverter(data)
+        optic = converter.convert()
+        # Should now have 3 surfaces: 0 (Obj), 1 (Lens), 2 (Img)
+        assert optic.surfaces.num_surfaces == 3
+        assert optic.surfaces[0].geometry.radius == float(be.inf)
+        # Sto index was 1, should be shifted to 2 locally?
+        # Converter shifts it: sto_index += 1
+        assert optic.surfaces[2].is_stop
+
+    def test_configure_aperture_fail(self):
+        # Must have data but no recognized keys to raise
+        converter = CodeVToOpticConverter(
+            {"surfaces": {}, "aperture": {"UNKNOWN": 10.0}}
+        )
+        converter.optic = Optic()
+        with pytest.raises(ValueError, match="No valid aperture type found"):
+            converter._configure_aperture()
+
+    def test_aperture_na_raises(self):
+        converter = CodeVToOpticConverter(
+            {"surfaces": {}, "aperture": {"NA": 0.1}}
+        )
+        converter.optic = Optic()
+        with pytest.raises(NotImplementedError, match="image-space numerical aperture"):
+            converter._configure_aperture()
+
+
+class TestCodeVAsphereLetters:
+    _VALUES = [1.5e-6, -2.3e-9, 3.1e-12, -4.7e-15, 5.3e-18]
+    _VALUES += [-6.1e-21, 7.9e-24, -8.3e-27, 9.7e-30]
+
+    def test_reader_letters_land_on_codev_powers(self, set_test_backend, tmp_path):
+        lines = ["  ASP", "  K -0.5"]
+        lines += [f"  {k} {v!r}" for k, v in zip(_LETTERS, self._VALUES, strict=True)]
+        path = _write_asphere_seq(tmp_path / "all_letters.seq", lines)
+
+        geom = load_codev_file(path).surfaces[1].geometry
+
+        coeffs = [float(c) for c in geom.coefficients]
+        assert len(coeffs) == 10
+        assert coeffs[0] == 0.0
+        assert coeffs[1:] == self._VALUES
+        assert float(geom.k) == -0.5
+        for r in (2.5, 5.0, 10.0):
+            expected = _codev_sag(50.0, -0.5, self._VALUES, r)
+            assert_allclose(geom.sag(0.0, r), expected, rtol=1e-12, atol=0.0)
+
+    @pytest.mark.parametrize("j", range(9))
+    def test_reader_single_letters_only_set_their_slot(
+        self, set_test_backend, tmp_path, j
+    ):
+        lines = ["  ASP", f"  {_LETTERS[j]} 1.25e-7"]
+        path = _write_asphere_seq(tmp_path / f"letter_{j}.seq", lines)
+
+        geom = load_codev_file(path).surfaces[1].geometry
+
+        coeffs = [float(c) for c in geom.coefficients]
+        coeffs += [0.0] * (10 - len(coeffs))
+        assert len(coeffs) == 10
+        assert coeffs[j + 1] == 1.25e-7
+        assert [i for i, c in enumerate(coeffs) if c != 0.0] == [j + 1]
+
+    def test_reader_tolerates_missing_asp(self, set_test_backend, tmp_path):
+        with_letters = _write_asphere_seq(
+            tmp_path / "no_asp.seq", ["  K -0.5", "  A 1.5E-6"]
+        )
+        conic_only = _write_asphere_seq(tmp_path / "conic_only.seq", ["  K -0.5"])
+
+        geom = load_codev_file(with_letters).surfaces[1].geometry
+        assert [c for c in map(float, geom.coefficients) if c != 0.0] == [1.5e-6]
+        assert float(geom.k) == -0.5
+
+        geom = load_codev_file(conic_only).surfaces[1].geometry
+        assert not hasattr(geom, "coefficients")
+        assert float(geom.k) == -0.5
+
+
+# ---------------------------------------------------------------------------
+# load_codev_file public API
+# ---------------------------------------------------------------------------
+
+
+class TestLoadCodeVFile:
+    def test_load_returns_optic(self):
+        optic = load_codev_file(_seq("cooke_triplet.seq"))
+        assert isinstance(optic, Optic)
+
+    def test_load_asphere(self):
+        optic = load_codev_file(_seq("asphere.seq"))
+        assert isinstance(optic, Optic)
+
+    def test_load_fno(self):
+        optic = load_codev_file(_seq("fno_fields.seq"))
+        assert isinstance(optic, Optic)
+
+    def test_load_mirror(self):
+        optic = load_codev_file(_seq("mirror.seq"))
+        assert isinstance(optic, Optic)
+
+    def test_nonexistent_file_raises(self):
+        with pytest.raises(FileNotFoundError):
+            load_codev_file("nonexistent.seq")
+
+
 def test_round_trip_keeps_private_glass(tmp_path):
     """A glass the writer can only express privately survives a round trip."""
     from optiland.fileio import save_codev_file
