@@ -108,6 +108,8 @@ jobs:
           uv sync --dev --all-extras
 
       - name: Run tests
+        # Ends before the job limit: a job that hits its own limit loses its log.
+        timeout-minutes: 55
         env:
           QT_QPA_PLATFORM: offscreen
           # Python 3.12+ measures coverage through sys.monitoring, far cheaper
@@ -116,7 +118,9 @@ jobs:
         run: |
           # One worker per CPU; pyproject's --dist loadfile keeps each file on
           # one worker, so module-level fixtures are built once.
-          args=(-n auto --durations=50)
+          # A test that runs for 10 minutes prints its stack and goes on, so that
+          # the log of a stuck run names the test.
+          args=(-n auto --durations=50 -o faulthandler_timeout=600)
           if [ "${{ matrix.coverage }}" = "true" ]; then
             args+=(--cov --cov-report=xml)
           fi
