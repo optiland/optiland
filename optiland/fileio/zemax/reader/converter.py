@@ -394,6 +394,9 @@ class ZemaxToOpticConverter(BaseOpticReader):
     def _configure_fields(self) -> None:
         """Configure the field group on the optic."""
         self.optic.fields.set_type(field_type=self.data["fields"]["type"])
+        self.optic.fields.set_telecentric(
+            self.data["fields"].get("object_space_telecentric", False)
+        )
 
         field_x = self.data["fields"]["x"]
         field_y = self.data["fields"]["y"]

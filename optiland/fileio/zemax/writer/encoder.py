@@ -237,7 +237,8 @@ class ZemaxFileEncoder:
         num_wl = self._model.wavelengths.get(
             "num_wavelengths", len(self._model.wavelengths.get("data", []))
         )
-        lines.append(f"FTYP {ftyp_int} 0 {n} {num_wl} 0 0 0")
+        telecentric = int(fields.get("object_space_telecentric", False))
+        lines.append(f"FTYP {ftyp_int} {telecentric} {n} {num_wl} 0 0 0")
 
     def _encode_wavelengths(self, lines: list[str]) -> None:
         wl_data = self._model.wavelengths
@@ -250,8 +251,9 @@ class ZemaxFileEncoder:
             raise ValueError("Primary wavelength index must be an integer.") from exc
         if not 0 <= primary_index < len(data):
             raise ValueError("Primary wavelength is not present in the active data.")
-        for i, w in enumerate(data):
-            lines.append(f"WAVM {i + 1} {_fmt(w)} 1")
+        weights = wl_data.get("weights") or [1.0] * len(data)
+        for i, (w, weight) in enumerate(zip(data, weights, strict=True)):
+            lines.append(f"WAVM {i + 1} {_fmt(w)} {_fmt(weight)}")
         lines.append(f"PWAV {primary_index + 1}")
 
     # ------------------------------------------------------------------
