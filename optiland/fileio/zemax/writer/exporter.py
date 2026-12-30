@@ -28,15 +28,18 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
 
     - Glasses with no Zemax catalog entry (written as MODEL glass).
     - Pickups or solves that cannot be represented (resolved values exported).
+    - Surface coatings (not exported).
+    - Pupil apodization other than uniform or Gaussian (not exported).
 
     Args:
         optic: The optic to export.
         filepath: Destination path (should end in ``.zmx``).
 
     Raises:
-        NotImplementedError: If the optic contains a surface type or a surface
-            aperture not yet supported by the writer, or more than 8 aspheric
-            coefficients on a surface.
+        NotImplementedError: If the optic contains a surface type, surface
+            aperture, or interaction model (such as a phase profile) not yet
+            supported by the writer, or more than 8 aspheric coefficients on
+            a surface.
         ValueError: If a coordinate system cannot be decomposed into
             COORDBRK surfaces.
     """

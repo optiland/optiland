@@ -185,3 +185,23 @@ class TestOsloWriter:
         assert len(optic2.surfaces) == 4  # obj + 2 surfaces + image
         assert_allclose(optic2.surfaces[1].geometry.radius, 100.0)
         assert optic2.surfaces[1].is_stop is True
+
+    def test_apodization_warns(self, tmp_path, set_test_backend):
+        from optiland.apodization import GaussianApodization
+
+        optic = _make_simple_optic()
+        optic.updater.set_apodization(GaussianApodization(sigma=0.7))
+        with pytest.warns(UserWarning, match="Pupil apodization"):
+            save_oslo_file(optic, str(tmp_path / "apodized.len"))
+
+    def test_uniform_apodization_does_not_warn(self, tmp_path, set_test_backend):
+        import warnings
+
+        from optiland.apodization import UniformApodization
+
+        optic = _make_simple_optic()
+        optic.updater.set_apodization(UniformApodization())
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            save_oslo_file(optic, str(tmp_path / "uniform.len"))
+        assert [w for w in caught if issubclass(w.category, UserWarning)] == []

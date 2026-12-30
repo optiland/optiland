@@ -14,6 +14,7 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.apodization.uniform import UniformApodization
 from optiland.materials.base import BaseMaterial
 from optiland.materials.ideal import IdealMaterial
 from optiland.propagation.homogeneous import HomogeneousPropagation
@@ -150,3 +151,54 @@ def warn_pickups_solves(optic: Optic, file_kind: str, stacklevel: int = 3) -> No
                 UserWarning,
                 stacklevel=stacklevel + 1,
             )
+
+
+def _warn_unsupported_apodization(
+    optic: Optic, file_kind: str, stacklevel: int = 3
+) -> None:
+    """Warn that pupil apodization is not exported to the target format.
+
+    Uniform apodization (or ``None``) needs no warning.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".seq"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+    """
+    apod = optic.apodization
+    if apod is None or type(apod) is UniformApodization:
+        return
+    warnings.warn(
+        f"Pupil apodization ({type(apod).__name__}) cannot be represented "
+        f"in a {file_kind} file; it will not be exported.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+    )
+
+
+def _warn_unsupported_coatings(
+    optic: Optic, file_kind: str, stacklevel: int = 3
+) -> None:
+    """Warn that surface coatings are not exported to the target format.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".zmx"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+    """
+    coated = [
+        i
+        for i, surface in enumerate(optic.surfaces)
+        if getattr(getattr(surface, "interaction_model", None), "coating", None)
+        is not None
+    ]
+    if coated:
+        indices = ", ".join(map(str, coated))
+        warnings.warn(
+            f"Surface(s) {indices}: coatings cannot be represented "
+            f"in a {file_kind} file; they will not be exported.",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
