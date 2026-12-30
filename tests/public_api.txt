@@ -1603,6 +1603,7 @@ optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.__ini
 optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.flip: (self)
 optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.interact_paraxial_rays: (self, rays)
 optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.interact_real_rays: (self, rays)
+optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.scale: (self, scale_factor)
 optiland.interactions.abbe_lens_interaction_model.AbbeLensInteractionModel.to_dict: (self)
 optiland.interactions.base.BaseInteractionModel: class(ABC)
 optiland.interactions.base.BaseInteractionModel.__init__: (self, parent_surface, is_reflective, coating=None, bsdf=None)
@@ -1613,6 +1614,7 @@ optiland.interactions.base.BaseInteractionModel.interact_paraxial_rays: (self, r
 optiland.interactions.base.BaseInteractionModel.interact_real_rays: (self, rays)
 optiland.interactions.base.BaseInteractionModel.material_post: property (self)
 optiland.interactions.base.BaseInteractionModel.material_pre: property (self)
+optiland.interactions.base.BaseInteractionModel.scale: (self, scale_factor)
 optiland.interactions.base.BaseInteractionModel.to_dict: (self)
 optiland.interactions.diffractive_model.DiffractiveInteractionModel: class(RefractiveReflectiveModel)
 optiland.interactions.diffractive_model.DiffractiveInteractionModel.interact_paraxial_rays: (self, rays)
@@ -1634,6 +1636,7 @@ optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.__ini
 optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.flip: (self)
 optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.interact_paraxial_rays: (self, rays)
 optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.interact_real_rays: (self, rays)
+optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.scale: (self, scale_factor)
 optiland.interactions.thin_lens_interaction_model.ThinLensInteractionModel.to_dict: (self)
 optiland.iso10110.DrawingSpec: class()
 optiland.iso10110.DrawingStyle: class() strict_dataclass [axis_label_scale, surface_label_scale, symbol_annotation_scale, dimension_scale, component_dimension_scale, table_header_scale, table_body_scale, lambda_symbol_scale, reference_note_scale, efl_annotation_scale, title_label_scale, title_value_scale, title_notes_scale, title_general_tol_scale, border_margin]
