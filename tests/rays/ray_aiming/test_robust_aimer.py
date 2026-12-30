@@ -72,7 +72,7 @@ class TestRobustRayAimer(unittest.TestCase):
         for i in range(self.optic.surfaces.stop_index + 1):
             self.optic.surfaces[i].trace(rays)
 
-        stop_r = self.optic.surfaces[2].aperture.r_max
+        stop_r = self.optic.aperture.value / 2
         target_y = stop_r
         error = np.abs(rays.y - target_y)
 
