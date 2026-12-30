@@ -241,8 +241,10 @@ class PolarizedRays(RealRays):
         s = be.cross(k0, k1)
         mag = be.linalg.norm(s, axis=1)
 
-        # handle case when mag = 0 (i.e., k0 parallel to k1)
-        mask = mag == 0
+        # Handle k0 parallel to k1. Rounding can leave a tiny cross product here,
+        # whose direction is noise and not perpendicular to the rays.
+        eps = be.finfo(f"float{be.get_precision()}").eps
+        mask = mag < eps**0.5
         if be.any(mask):
             x = be.broadcast_to(be.array([1.0, 0.0, 0.0]), k0[mask].shape)
             p_fallback = be.cross(k0[mask], x)
