@@ -8,6 +8,7 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import inspect
 from typing import TYPE_CHECKING
 
 from optiland._suggest import options_hint
@@ -120,6 +121,27 @@ _INTERACTION_REGISTRY: dict[str, Callable] = {
     "phase": _build_phase,
     "abbe_lens": _build_abbe_lens,
 }
+
+
+def _builder_options(interaction_type: str) -> set[str]:
+    """Return which options the builder of an interaction type uses.
+
+    Args:
+        interaction_type: The key of the interaction type.
+
+    Returns:
+        The used names out of "focal_length" and "phase_profile".
+    """
+    options = {"focal_length", "phase_profile"}
+    builder = _INTERACTION_REGISTRY.get(interaction_type)
+    if builder is None:
+        return options  # `create` raises the error for an unknown type
+    parameters = inspect.signature(builder).parameters.values()
+    # The builders above drop extra options as `**_`. A registered builder with
+    # `**kwargs` can read them, so it counts as using all.
+    if any(p.kind is p.VAR_KEYWORD and p.name != "_" for p in parameters):
+        return options
+    return options & {p.name for p in parameters}
 
 
 class InteractionModelFactory:

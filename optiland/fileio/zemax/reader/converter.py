@@ -16,6 +16,7 @@ from typing import Any
 import optiland.backend as be
 from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
+from optiland.fileio._surface_common import remove_paraxial_shape
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax._tilts import reorder_tilts
 from optiland.fileio.zemax.model import ZemaxDataModel
@@ -203,7 +204,6 @@ class ZemaxToOpticConverter(BaseOpticReader):
             "conic": surf.get("conic"),
             "is_stop": surf.get("is_stop", False),
             "material": surf.get("material"),
-            "coefficients": coeffs,
         }
 
         if surf.get("aperture") is not None:
@@ -222,6 +222,9 @@ class ZemaxToOpticConverter(BaseOpticReader):
             surface_params["radius_x"] = radius_x
         else:
             surface_params["radius"] = surf["radius"]
+            if coeffs is not None:
+                surface_params["coefficients"] = coeffs
+        remove_paraxial_shape(surface_params)
 
         thickness = surf.get("thickness", 0.0)
         if be.isinf(float(thickness)):
@@ -278,7 +281,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
 
         if data["type"] == "toroidal":
             surface_params["toroidal_coeffs_poly_y"] = coefficients
-        else:
+        elif coefficients is not None:
             surface_params["coefficients"] = coefficients
 
         if data["type"] == "coordinate_break":
@@ -298,6 +301,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
             surface_params["radius_x"] = radius_x
         else:
             surface_params["radius"] = data["radius"]
+        remove_paraxial_shape(surface_params)
 
         self.optic.surfaces.add(**surface_params)
 

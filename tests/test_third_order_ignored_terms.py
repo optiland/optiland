@@ -21,7 +21,8 @@ TEXT = "use only the base conic"
 def _lens(**front) -> Optic:
     optic = Optic()
     optic.surfaces.add(index=0, thickness=np.inf)
-    front.setdefault("radius", 50)
+    if front.get("surface_type") not in ("biconic", "toroidal", "paraxial"):
+        front.setdefault("radius", 50)
     optic.surfaces.add(index=1, thickness=5, material="N-BK7", is_stop=True, **front)
     optic.surfaces.add(index=2, radius=-50, thickness=45)
     optic.surfaces.add(index=3)

@@ -715,10 +715,10 @@ class SurfaceGroup:
                 Default is 'air'.
             **kwargs: Additional keyword arguments for surface-specific
                 parameters such as radius, conic, dx, dy, rx, ry, rz, aperture,
-                bsdf, x, y, z, mirror_thickness.
+                bsdf, x, y, z, mirror_thickness. One without effect gives a warning.
 
         Raises:
-            ValueError: If a new surface is provided and no index is given.
+            ValueError: If no index is given, or the name of the coating is unknown.
             IndexError: If the index is out of bounds for insertion, or negative.
 
         """

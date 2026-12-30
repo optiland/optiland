@@ -9,10 +9,9 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import inspect
-import warnings
 from typing import TYPE_CHECKING
 
-from optiland._suggest import did_you_mean
+from optiland._suggest import did_you_mean, warn_caller
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -81,19 +80,3 @@ def warn_unknown_options(
             message += did_you_mean(name, [*sorted(options), *_ANALYSIS_OPTIONS], n=1)
 
     warn_caller(message)
-
-
-def warn_caller(message: str) -> None:
-    """Give a `UserWarning` that points at the caller's own line.
-
-    Args:
-        message: The text of the warning.
-    """
-    # The depth of the call differs between the analyses, so look for the first line
-    # outside the package: that is the one to look at.
-    stacklevel = 1
-    frame = inspect.currentframe()
-    while frame and frame.f_globals.get("__name__", "").startswith("optiland."):
-        frame = frame.f_back
-        stacklevel += 1
-    warnings.warn(message, UserWarning, stacklevel=stacklevel)

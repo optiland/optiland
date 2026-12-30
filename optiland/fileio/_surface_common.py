@@ -21,6 +21,16 @@ if TYPE_CHECKING:
 
     from optiland.surfaces.standard_surface import Surface
 
+# Keywords of ``optic.surfaces.add()`` that the readers use for the shape.
+_SHAPE_KEYWORDS = (
+    "radius",
+    "radius_x",
+    "radius_y",
+    "conic",
+    "coefficients",
+    "toroidal_coeffs_poly_y",
+)
+
 
 class SurfaceHandlerBase(ABC):
     """Private common base of the per-format ``BaseSurfaceHandler`` classes.
@@ -151,6 +161,18 @@ def parse_surface_kwargs(
     if coefficients is not None:
         kwargs["coefficients"] = list(coefficients)
     return kwargs
+
+
+def remove_paraxial_shape(params: dict[str, Any]) -> None:
+    """Remove the shape from the kwargs of a paraxial surface, which is flat.
+
+    Args:
+        params: Kwargs for ``optic.surfaces.add()``, changed in place. Nothing
+            happens for other surface types.
+    """
+    if params["surface_type"] == "paraxial":
+        for name in _SHAPE_KEYWORDS:
+            params.pop(name, None)
 
 
 def radius_and_conic(surface: Surface) -> tuple[float, float]:
