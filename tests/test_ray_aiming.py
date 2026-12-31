@@ -1524,3 +1524,80 @@ def test_finite_object_opd_gradient_first_surface_decenter_zero(
         return _finite_object_lens(decenter=p, field_type=field_type)
 
     _central_difference_check(build, _rms_opd, aiming, 0.0, 1e-3)
+
+
+def _infinite_object_lens(first=0.0, second=0.0, field_type="angle", axis="y"):
+    """The lens of `_finite_object_lens` for an object at infinity.
+
+    ``first`` and ``second`` decenter the surfaces of the first element.
+    """
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(index=1, radius=40.0, thickness=4.0, material="N-BK7")
+    optic.surfaces.add(index=2, radius=-200.0, thickness=3.0)
+    optic.surfaces.add(index=3, thickness=3.0, is_stop=True)
+    optic.surfaces.add(index=4, radius=-50.0, thickness=2.0, material="N-SF11")
+    optic.surfaces.add(index=5, radius=-120.0, thickness=40.0)
+    optic.surfaces.add(index=6)
+    optic.set_aperture("EPD", 8.0)
+    optic.fields.set_type(field_type)
+    optic.fields.add(y=0)
+    optic.fields.add(y=4)
+    optic.wavelengths.add(value=0.5876, is_primary=True)
+    setattr(optic.surfaces[1].geometry.cs, axis, first)
+    setattr(optic.surfaces[2].geometry.cs, axis, second)
+    return optic
+
+
+@pytest.mark.parametrize("aiming", ["paraxial", "iterative", "robust"])
+@pytest.mark.parametrize("element", [False, True])
+@pytest.mark.parametrize("decenter", [0.0, 0.01])
+def test_infinite_object_gradient_first_surface_decenter(
+    set_test_backend, aiming, element, decenter
+):
+    """The beam follows the first vertex, also in the gradient at zero decenter."""
+    if be.get_backend() != "torch":
+        pytest.skip("Autograd check only applies to the torch backend.")
+
+    def build(p):
+        return _infinite_object_lens(p, p if element else 0.0)
+
+    def mean_y(optic):
+        rays = optic.trace(0.3, 0.7, 0.5876, num_rays=6, distribution="hexapolar")
+        return be.mean(rays.y)
+
+    _central_difference_check(build, mean_y, aiming, decenter, 1e-3)
+    _central_difference_check(build, _rms_opd, aiming, decenter, 1e-3)
+
+
+@pytest.mark.parametrize("field_type", ["angle", "paraxial_image_height"])
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_infinite_object_gradient_first_surface_decenter_by_field_type(
+    set_test_backend, field_type, axis
+):
+    if be.get_backend() != "torch":
+        pytest.skip("Autograd check only applies to the torch backend.")
+
+    def build(p):
+        return _infinite_object_lens(p, field_type=field_type, axis=axis)
+
+    def height_on_second_surface(optic):
+        optic.trace_generic(0.3, 0.7, 0.3, 0.5, 0.5876)
+        return be.sum(getattr(optic.surfaces, axis)[2])
+
+    _central_difference_check(build, height_on_second_surface, "paraxial", 0.0, 1e-3)
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_axial_chief_ray_moves_with_the_first_vertex(set_test_backend, axis):
+    """It meets the decentered vertex at normal incidence and is not deviated."""
+    if be.get_backend() != "torch":
+        pytest.skip("Autograd check only applies to the torch backend.")
+    import torch
+
+    decenter = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+    optic = _infinite_object_lens(decenter, axis=axis)
+    optic.trace_generic(0.0, 0.0, 0.0, 0.0, 0.5876)
+    height = getattr(optic.surfaces, axis)[2, 0]
+    (gradient,) = torch.autograd.grad(height, decenter)
+    assert_allclose(gradient, 1.0)

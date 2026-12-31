@@ -253,7 +253,10 @@ class ElementVariableBehavior(VariableBehavior):
             new_value: The new decenter (lens units) or angle (radians).
         """
         self.element.move(self.kind, self._axis, new_value - self._value)
-        self._value = new_value
+        # A Torch optimizer steps its parameter in place. Without a copy, the next
+        # change would be the difference of the parameter to itself. The copy
+        # stays in the graph, so that the gradient of the total move is 1.
+        self._value = new_value.clone() if hasattr(new_value, "clone") else new_value
 
     def release_graph(self) -> None:
         """Drop the autograd graph of the last step from the element."""

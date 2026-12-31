@@ -21,6 +21,7 @@ except ImportError:
     nn = None
 
 import optiland.backend as be
+from optiland.optimization.variable.base import constant_copy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -70,10 +71,11 @@ class OpticalSystemModule(nn.Module if nn is not None else object):
         self.optic = optic
         self.problem = problem
 
-        # Initialize parameters as torch.nn.Parameter objects
+        # Initialize parameters as torch.nn.Parameter objects. They get their own
+        # memory, because the optimizer steps them in place.
         initial_params = [var.value for var in self.problem.variables]
         self.params = nn.ParameterList(
-            [torch.nn.Parameter(be.array(p)) for p in initial_params]
+            [torch.nn.Parameter(constant_copy(be.array(p))) for p in initial_params]
         )
 
         # Store the original variable definitions

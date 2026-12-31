@@ -159,8 +159,12 @@ class AngleField(BaseFieldDefinition):
                 x = expand(-s * tan_x * d)
                 y = expand(-s * tan_y * d)
                 z = expand(z_pupil - s * d)
-                x0 = pupil_x * EPD / 2 * be.array(vx) + x
-                y0 = pupil_y * EPD / 2 * be.array(vy) + y
+                # The first vertex is on the z axis here (within the path
+                # tolerance). The beam follows its decenter, as in the entry
+                # frame below; adding it keeps that decenter in the graph.
+                vertex_x, vertex_y, _ = optic.surfaces[1].geometry.cs.position_in_gcs
+                x0 = pupil_x * EPD / 2 * be.array(vx) + x + vertex_x
+                y0 = pupil_y * EPD / 2 * be.array(vy) + y + vertex_y
                 z0 = be.zeros_like(Px) + z
             else:
                 # The beam path is folded off the z axis: launch on the

@@ -25,6 +25,7 @@ except (ImportError, ModuleNotFoundError):
 
 import optiland.backend as be
 from optiland.optimization.failure import reject_hard_constraints
+from optiland.optimization.variable.base import constant_copy
 
 from ..base import BaseOptimizer
 from ..live_plotter import LiveOptimizationPlotter
@@ -107,9 +108,12 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
             be.grad_mode.enable()
 
         # Initialize parameters as torch.nn.Parameter objects
-        # Use var.value (scaled) to match the scaled bounds from var.bounds
+        # Use var.value (scaled) to match the scaled bounds from var.bounds.
+        # They get their own memory, because the optimizer steps them in place.
         initial_params = [var.value for var in self.problem.variables]
-        self.params = [torch.nn.Parameter(be.array(p)) for p in initial_params]
+        self.params = [
+            torch.nn.Parameter(constant_copy(be.array(p))) for p in initial_params
+        ]
 
     @abstractmethod
     def _create_optimizer_and_scheduler(
