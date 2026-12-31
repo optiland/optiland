@@ -104,7 +104,14 @@ def test_stop_size_marginal_ray_continuous_with_near_telecentric(
     _, exact = _relay(aperture="float_by_stop_size").paraxial.marginal_ray()
     near = _relay(shift=shift, telecentric=False, aperture="float_by_stop_size")
     _, ua = near.paraxial.marginal_ray()
-    assert_allclose(exact[0], ua[0], rtol=1e-6)
+    # The slope keeps its size. With the stop just past the focus the entrance
+    # pupil is upside down, so the marginal ray goes to the other edge of the stop.
+    sign = -1 if shift > 0 else 1
+    assert_allclose(sign * exact[0], ua[0], rtol=1e-6)
+    # The same lens set up with an EPD aperture of that size gives the same slope.
+    near.set_aperture("EPD", _scalar(near.paraxial.EPD()))
+    _, ua_epd = near.paraxial.marginal_ray()
+    assert_allclose(ua_epd[0], ua[0], rtol=1e-6)
 
 
 def test_stop_size_slope_is_none_for_object_at_infinity(set_test_backend):
