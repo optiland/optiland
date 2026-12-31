@@ -140,12 +140,13 @@ def _master_slopes(geometry, x, y):
         derivative_y = dz_drho * drho_dy + dz_dphi * dphi_dy
         if abs(m) == 1:
             slope = zernike._radial_derivative(n, m, be.zeros_like(rho)) / norm_radius
+            slope = zernike._norm_constant(n, m) * slope
             if m > 0:
                 derivative_x = be.where(center, slope, derivative_x)
             else:
                 derivative_y = be.where(center, slope, derivative_y)
-        dzdx = dzdx + zernike._norm_constant(n, m) * c * derivative_x
-        dzdy = dzdy + zernike._norm_constant(n, m) * c * derivative_y
+        dzdx = dzdx + c * derivative_x
+        dzdy = dzdy + c * derivative_y
     return dzdx, dzdy
 
 

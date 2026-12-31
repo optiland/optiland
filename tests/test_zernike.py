@@ -614,6 +614,59 @@ class TestZernikeNoll:
             assert z._index_to_number(*idx) == i
 
 
+class TestZernikeDerivative:
+    """Slopes of the normalized polynomials, differentiated by hand."""
+
+    R, PHI = 0.6, 0.4
+
+    @pytest.mark.parametrize(
+        "zernike_type, defocus, astigmatism, coma",
+        [
+            (zernike.ZernikeStandard, 3**0.5, 6**0.5, 8**0.5),
+            (zernike.ZernikeNoll, 3**0.5, 6**0.5, 8**0.5),
+            (zernike.ZernikeFringe, 1.0, 1.0, 1.0),
+        ],
+    )
+    def test_derivative_includes_the_normalization(
+        self, set_test_backend, zernike_type, defocus, astigmatism, coma
+    ):
+        z = zernike_type()
+        r, phi = self.R, self.PHI
+        # defocus: 2 r^2 - 1; astigmatism: r^2 sin(2 phi);
+        # coma: (3 r^3 - 2 r) cos(phi)
+        expected = {
+            (2, 0): (defocus * 4 * r, 0.0),
+            (2, -2): (
+                astigmatism * 2 * r * np.sin(2 * phi),
+                astigmatism * 2 * r**2 * np.cos(2 * phi),
+            ),
+            (3, 1): (
+                coma * (9 * r**2 - 2) * np.cos(phi),
+                -coma * (3 * r**3 - 2 * r) * np.sin(phi),
+            ),
+        }
+        for (n, m), (radial, azimuthal) in expected.items():
+            dz_dr, dz_dphi = z.get_derivative(n, m, be.array([r]), be.array([phi]))
+            assert_allclose(dz_dr, [radial], atol=1e-6)
+            assert_allclose(dz_dphi, azimuthal, atol=1e-6)
+
+    @pytest.mark.parametrize(
+        "zernike_type",
+        [zernike.ZernikeStandard, zernike.ZernikeNoll, zernike.ZernikeFringe],
+    )
+    def test_derivative_is_the_slope_of_get_term(self, set_test_backend, zernike_type):
+        z = zernike_type(num_terms=15)
+        r, phi, h = be.array([self.R]), be.array([self.PHI]), 1e-5
+        for n, m in z.indices.tolist():
+            dz_dr, dz_dphi = z.get_derivative(n, m, r, phi)
+            slope_r = z.get_term(1, n, m, r + h, phi) - z.get_term(1, n, m, r - h, phi)
+            slope_phi = z.get_term(1, n, m, r, phi + h) - z.get_term(
+                1, n, m, r, phi - h
+            )
+            assert_allclose(dz_dr, slope_r / (2 * h), atol=1e-6)
+            assert_allclose(dz_dphi, slope_phi / (2 * h), atol=1e-6)
+
+
 class TestZernikeFit:
     def setup_method(self):
         coeffs = [0.1, 0.2, 0.8, -0.2, 0.4, 0.6, 0.0, 0.0, 0.5, 0.1, -0.3]
