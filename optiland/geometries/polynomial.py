@@ -325,6 +325,11 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
     def __str__(self):
         return "Polynomial XY"
 
+    def _vertex_curvature(self):
+        """Return the curvature of the y^2 term."""
+        x0_row = self.coefficients[0] if len(self.coefficients) > 0 else []
+        return 2 * x0_row[2] if len(x0_row) > 2 else 0.0
+
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.
 

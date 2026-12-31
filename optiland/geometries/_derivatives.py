@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import sys
 
+import optiland.backend as be
+
 # How the terms of zero coefficients get their derivative in one evaluation (see
 # ``forbes._zero_terms``, which needs torch; NumPy evaluations compare with these).
 REVERSE = "reverse"
@@ -42,6 +44,27 @@ def derivative_requested(value) -> bool:
     if value.requires_grad and torch.is_grad_enabled():
         return True
     return _is_wrapped(value, torch) or _has_tangent(value, torch)
+
+
+def radius_with_curvature(radius, curvature):
+    """Return the vertex radius of a base surface with a curvature added to it.
+
+    Args:
+        radius: The radius of the base surface.
+        curvature: The curvature to add, a scalar. If it is zero, the radius
+            comes back unchanged.
+
+    Returns:
+        The radius of the sum of both curvatures.
+    """
+    if curvature == 0:
+        if not derivative_requested(curvature) or bool(be.isinf(radius)):
+            return radius
+        # A coefficient of value zero can still need its derivative.
+        # R / (1 + c R) is exactly R at c = 0, and its derivative there is
+        # -R^2. A flat base keeps its infinite radius.
+        return radius / (1 + curvature * radius)
+    return 1 / (1 / radius + curvature)
 
 
 def can_carry_derivative(value) -> bool:

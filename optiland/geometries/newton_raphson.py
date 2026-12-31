@@ -35,7 +35,11 @@ import optiland.backend as be
 from optiland import _trace_probe
 from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
-from optiland.geometries._derivatives import requires_grad_in, reverse_mode_only
+from optiland.geometries._derivatives import (
+    radius_with_curvature,
+    requires_grad_in,
+    reverse_mode_only,
+)
 from optiland.geometries.standard import StandardGeometry
 from optiland.utils import machine_eps
 
@@ -425,6 +429,11 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
 
     def __str__(self):
         return "Newton Raphson"  # pragma: no cover
+
+    @property
+    def paraxial_radius(self):
+        """Vertex radius in the y-z plane, with the terms added to the base conic."""
+        return radius_with_curvature(self.radius, self._vertex_curvature())
 
     def flip(self):
         """Flip the geometry.

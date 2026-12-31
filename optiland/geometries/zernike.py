@@ -382,6 +382,17 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
     def __str__(self) -> str:
         return "Zernike Polynomial"
 
+    def _vertex_curvature(self):
+        """Return d2z/dy2 of the polynomial at the vertex."""
+        center = be.array(0.0)
+        tables = self._point_tables(center, center)
+        # The terms of second order are u dQ/du of m = 0, and (X^2 - Y^2) Q of m = 2.
+        half = _derivative_sum(tables)
+        for m, cosine, _ in tables.layout.orders:
+            if m == 2 and cosine is not None:
+                half = _accumulate(half, -tables.radial[cosine])
+        return 0.0 if half is None else 2 * half / self.norm_radius**2
+
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.
 

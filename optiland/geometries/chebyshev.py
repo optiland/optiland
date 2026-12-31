@@ -129,6 +129,20 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
     def __str__(self):
         return "Chebyshev Polynomial"
 
+    def _vertex_curvature(self):
+        """Return d2z/dy2 of the polynomial at the vertex.
+
+        T_i(0) is 0 for odd i and (-1)^(i/2) for even i, and T_j''(0) is
+        -j^2 T_j(0), so only the terms with even i and even j > 0 add to it.
+        """
+        rows, columns = self.coefficients.shape
+        curvature = 0.0
+        for i in range(0, rows, 2):
+            for j in range(2, columns, 2):
+                sign = -1 if (i + j) // 2 % 2 == 0 else 1
+                curvature = curvature + sign * j**2 * self.coefficients[i, j]
+        return curvature / self.norm_y**2
+
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.
 

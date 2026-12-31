@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
-from optiland.geometries._derivatives import derivative_requested
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.geometries.standard import _is_radius_infinite
 
@@ -90,18 +89,13 @@ class EvenAsphere(NewtonRaphsonGeometry):
     @property
     def paraxial_radius(self):
         """Vertex radius including the curvature 2*C of the r^2 term."""
+        return super().paraxial_radius
+
+    def _vertex_curvature(self):
+        """Return the curvature 2*C of the r^2 term."""
         if len(self.coefficients) <= self._r2_index:
-            return self.radius
-        c2 = self.coefficients[self._r2_index]
-        if c2 == 0:
-            if not derivative_requested(c2) or bool(be.isinf(self.radius)):
-                return self.radius
-            # A derivative with respect to c2 can be requested (for example,
-            # c2 is an optimization variable that starts at zero).
-            # R / (1 + 2 c2 R) is exactly R at c2 = 0, and its derivative
-            # there is -2 R^2. A flat base keeps its infinite radius.
-            return self.radius / (1 + 2 * c2 * self.radius)
-        return 1 / (1 / self.radius + 2 * c2)
+            return 0.0
+        return 2 * self.coefficients[self._r2_index]
 
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.

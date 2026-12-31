@@ -31,6 +31,7 @@ from optiland.geometries import (
     EvenAsphere,
     OddAsphere,
 )
+from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from .nr_implicit_test_utils import backend_state
@@ -382,6 +383,44 @@ class TestParaxialRadius:
             assert float(radius.detach()) == -35.0  # exactly the base radius
             (grad,) = torch.autograd.grad(radius, leaf)
             assert float(grad) == pytest.approx(-2 * 35.0**2, rel=1e-15)
+
+    @pytest.mark.parametrize(
+        "surface_type, name, index, curvature",
+        [
+            ("polynomial", "coefficients", (0, 2), 2.0),
+            ("chebyshev", "coefficients", (0, 2), 4 / NORM**2),
+            ("zernike", "coefficients", 3, 4 / NORM**2),
+            ("forbes_qbfs", "radial_terms", 0, 2 / NORM**2),
+        ],
+    )
+    def test_zero_freeform_coefficient_gets_gradient(
+        self, surface_type, name, index, curvature
+    ):
+        """dR/dc = -R^2 d2z/dy2 of the term, although its coefficient is zero."""
+        with backend_state("torch", "float64"):
+            leaf = torch.zeros(3, 3, dtype=torch.float64, requires_grad=True)
+            shape = {"radius": -35.0, "norm_radius": NORM}
+            coefficients = leaf if isinstance(index, tuple) else leaf.reshape(9)
+            if surface_type == "chebyshev":
+                shape = {"radius": -35.0, "norm_x": NORM, "norm_y": NORM}
+            elif surface_type == "zernike":
+                shape["zernike_type"] = "fringe"
+            elif surface_type == "polynomial":
+                shape = {"radius": -35.0}
+            elif surface_type == "forbes_qbfs":
+                coefficients = {0: coefficients[0]}
+            optic = Optic()
+            optic.surfaces.add(index=0)
+            optic.surfaces.add(
+                index=1, surface_type=surface_type, **{name: coefficients}, **shape
+            )
+            radius = optic.surfaces[1].geometry.paraxial_radius
+            assert float(radius.detach()) == -35.0  # exactly the base radius
+            (grad,) = torch.autograd.grad(radius, leaf)
+            position = 2 if isinstance(index, tuple) else index
+            assert float(grad.reshape(9)[position]) == pytest.approx(
+                -(35.0**2) * curvature
+            )
 
     @pytest.mark.parametrize("backend", ["numpy", "torch"])
     def test_zero_r2_coefficient_without_derivative_returns_the_radius(self, backend):
