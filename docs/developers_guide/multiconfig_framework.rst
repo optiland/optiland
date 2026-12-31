@@ -25,21 +25,24 @@ To maintain the relationships required for a multi-configuration system (where m
 When a new configuration is added, the framework automatically establishes pickups for:
 - Surface Radii
 - Surface Conic Constants
+- Aspheric, polynomial, Chebyshev, Zernike and B-spline coefficients (the whole array of a surface)
 - Surface Thicknesses (except the last surface)
 - Material properties
 
-This means that by default, changing a parameter in the Base Configuration (Config 0) will propagate to all other configurations.
+This means that by default, changing one of these parameters in the Base Configuration (Config 0) will propagate to all other configurations.
 
 Derived Configurations
 ~~~~~~~~~~~~~~~~~~~~~~
 
 A configuration can be derived from any existing configuration, not only from Config 0
 (for example ``add_configuration(1)``). The new configuration is linked to its source for
-radius, conic and thickness. Pickups it inherits from the source keep pointing at their real
+radius, conic, coefficients and thickness. Pickups it inherits from the source keep pointing at their real
 source configurations: the deep copy does not duplicate the other configurations. An
 inherited pickup that drives the same surface attribute as one of the new links is dropped,
-so each attribute has exactly one driver. Other inherited links are kept, for example a
-material link to Config 0 created by ``set_material(..., configurations="all")``.
+so each attribute has exactly one driver. Other inherited links are kept. This includes
+material links: a material that the source picks up from Config 0 is also picked up from
+Config 0 in the new configuration, and only a material that the source has for itself is
+linked to the source.
 
 Breaking Links
 --------------
@@ -50,6 +53,10 @@ This is handled automatically by the :meth:`set_property` method (and its conven
 When a value is set for a specific configuration index (other than 0), the framework:
 1. Removes the existing Pickup for that parameter on that specific configuration.
 2. Sets the new value directly on the `Optic` instance of that configuration.
+
+The coefficients of a surface have one common link. Setting one coefficient of one configuration
+(``set_surface_property(1, "geometry.coefficients[0]", value, [1])``) therefore releases all of them;
+the others keep their current values.
 
 This allows for flexible definition of both shared and unique parameters.
 

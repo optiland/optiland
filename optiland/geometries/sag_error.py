@@ -62,6 +62,23 @@ class _BaseIntersectionSeed(StandardGeometry):
         return self.base.distance(rays)
 
 
+def _design_geometry(geometry: BaseGeometry) -> BaseGeometry:
+    """Return a geometry without the sag errors added to it.
+
+    The coefficients of a ``SagErrorGeometry`` are those of the error, not those
+    of the designed shape.
+
+    Args:
+        geometry: The geometry of a surface.
+
+    Returns:
+        The geometry that holds the designed shape.
+    """
+    while isinstance(geometry, SagErrorGeometry):
+        geometry = geometry.base
+    return geometry
+
+
 class SagErrorGeometry(NewtonRaphsonGeometry, _BaseIntersectionSeed):
     """A geometry with a Zernike sag error added to a base geometry.
 

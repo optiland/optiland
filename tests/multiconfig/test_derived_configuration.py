@@ -7,8 +7,7 @@ from optiland.multiconfig import MultiConfiguration
 from optiland.samples import CookeTriplet
 from tests.multiconfig.utils import deepcopy_safe
 
-MATERIAL_PATH = "surfaces.surfaces[3].material_post"
-STANDARD_ATTRS = ("radius", "conic", "thickness")
+STANDARD_ATTRS = ("radius", "conic", "thickness", "coefficients")
 
 
 def _driver_key(pickup):
@@ -43,7 +42,7 @@ def test_chained_configuration_links_to_its_source(set_test_backend):
         if pickup.attr_type in STANDARD_ATTRS:
             assert pickup.source_optic is config_1
         else:
-            assert pickup.attr_type == MATERIAL_PATH
+            assert pickup.attr_type.endswith(".material_post")
             assert pickup.source_optic is mc.configurations[0]
 
 

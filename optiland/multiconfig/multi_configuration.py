@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import matplotlib.pyplot as plt
 
+from optiland.geometries.sag_error import _design_geometry
 from optiland.utils import set_attr_by_path
 from optiland.visualization import OpticViewer
 from optiland.visualization.themes import get_active_theme
@@ -65,6 +66,7 @@ class MultiConfiguration:
     _LINKED_GEOMETRY_ATTRS = (
         ("radius", "radius"),
         ("k", "conic"),
+        ("coefficients", "coefficients"),
     )
 
     def __init__(self, base_optic: Optic):
@@ -74,8 +76,9 @@ class MultiConfiguration:
         """Creates a new configuration based on a source configuration.
 
         The new configuration is a deep copy of the source. By default,
-        Pickups are added to the new configuration that link all its
-        surface geometries and basic properties back to the source.
+        Pickups are added to the new configuration that link the radius,
+        conic, aspheric (polynomial, Zernike, ...) coefficients, thickness
+        and material of all its surfaces back to the source.
         This ensures that, initially, both configurations are identical
         and controlled by the source's variables.
 
@@ -83,8 +86,9 @@ class MultiConfiguration:
         configurations (the other configurations are not duplicated by the
         copy). An inherited pickup that drives the same surface attribute as
         one of the new links to the source is dropped, so every attribute
-        has exactly one driver. Other inherited links, such as a material
-        link to configuration 0, are kept.
+        has exactly one driver. Other inherited links are kept. This includes
+        the material links: a material that the source picks up from
+        configuration 0 is also picked up from configuration 0 here.
 
         Args:
             source_config_idx (int): The index of the configuration to copy.
@@ -120,23 +124,21 @@ class MultiConfiguration:
         """Internal method to link generic surface properties."""
         num_surfaces = len(source.surfaces)
         for i, surf_s in enumerate(source.surfaces):
-            for geometry_attr, attr_type in self._LINKED_GEOMETRY_ATTRS:
-                if hasattr(surf_s.geometry, geometry_attr):
-                    target.pickups.add(
-                        source_surface_idx=i,
-                        attr_type=attr_type,
-                        target_surface_idx=i,
-                        source_optic=source,
-                    )
-
+            attr_types = [
+                attr_type
+                for geometry_attr, attr_type in self._LINKED_GEOMETRY_ATTRS
+                if hasattr(_design_geometry(surf_s.geometry), geometry_attr)
+            ]
             # Thickness is linked for every surface except the last.
             if i < num_surfaces - 1:
-                target.pickups.add(
-                    source_surface_idx=i,
-                    attr_type="thickness",
-                    target_surface_idx=i,
-                    source_optic=source,
-                )
+                attr_types.append("thickness")
+            for attr_type in attr_types:
+                target.pickups.add(i, attr_type, i, source_optic=source)
+
+            # A material link inherited from the source stays the only driver.
+            path = self._full_attribute_path(i, "material_post")
+            if not any(p.attr_type == path for p in target.pickups.pickups):
+                target.pickups.add(0, path, 0, source_optic=source)
 
     def _resolve_configs(self, configurations) -> tuple[list[int], bool]:
         """Expand "all" to explicit indices; report whether it was "all"."""
@@ -412,6 +414,25 @@ class MultiConfiguration:
     ) -> None:
         full_path = self._full_attribute_path(surface_index, path)
         self._remove_pickups(config_idx, lambda p: p.attr_type == full_path)
+        if surface_index is not None:
+            self._remove_enclosing_pickup(config_idx, surface_index, path)
+
+    def _remove_enclosing_pickup(
+        self, config_idx: int, surface_index: int, path: str
+    ) -> None:
+        """Remove the automatic link of the object that ``path`` lies in.
+
+        One coefficient or one attribute of a material is only independent when
+        the link of the whole coefficient array or material is removed too. The
+        rest of the array or material keeps its current value.
+        """
+        if path.startswith("geometry.coefficients"):
+            self._remove_pickup(config_idx, surface_index, "coefficients")
+        elif path.startswith("material_post."):
+            self._remove_generic_pickup(config_idx, surface_index, "material_post")
+            # The link shared the material object of the source.
+            surface = self.configurations[config_idx].surfaces[surface_index]
+            surface.material_post = copy.deepcopy(surface.material_post)
 
     def current_config(self, index: int) -> Optic:
         """Returns the configuration at the given index."""
