@@ -33,6 +33,7 @@ from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries._derivatives import (
     derivative_requested,
     is_transformed,
+    own_copy,
     reverse_mode_only,
 )
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
@@ -116,7 +117,7 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
         if coefficients is None:
             coefficients = []
         super().__init__(coordinate_system, radius, conic, tol, max_iter)
-        self.coefficients = be.atleast_2d(coefficients)
+        self.coefficients = own_copy(be.atleast_2d(coefficients))
 
         self.normalization_mode = (
             "manual" if (norm_x is not None or norm_y is not None) else "auto"
@@ -555,6 +556,8 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
                 "norm_y": self.norm_y,
             },
         )
+        if self.normalization_mode == "auto":
+            geometry_dict["normalization_mode"] = "auto"
 
         return geometry_dict
 
@@ -578,7 +581,7 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
 
         cs = CoordinateSystem.from_dict(data["cs"])
 
-        return cls(
+        geometry = cls(
             cs,
             data["radius"],
             data.get("conic", 0.0),
@@ -588,3 +591,6 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
             data.get("norm_x", 1),
             data.get("norm_y", 1),
         )
+        # Files of earlier versions do not tell that the norms were automatic.
+        geometry.normalization_mode = data.get("normalization_mode", "manual")
+        return geometry

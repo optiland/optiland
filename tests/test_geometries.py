@@ -19,6 +19,7 @@ from optiland.geometries import (
 from optiland.materials import IdealMaterial
 from optiland.materials.material import Material
 from optiland.optic import Optic
+from optiland.optimization import OptimizationProblem
 from optiland.rays import RealRays
 
 from .utils import assert_allclose, assert_array_equal
@@ -3966,3 +3967,81 @@ class TestForbesValidation:
         assert be.allclose(rays_out_1, rays_zmx_1, rtol=1e-7, atol=1e-7)
         assert be.allclose(rays_out_2, rays_zmx_2, rtol=1e-7, atol=1e-7)
         assert be.allclose(rays_out_3, rays_zmx_3, rtol=1e-7, atol=1e-7)
+
+
+@pytest.mark.parametrize("surface_type", ["polynomial", "chebyshev"])
+class TestSurfacesFromOneCoefficientArray:
+    """Two surfaces built from one array are independent of each other."""
+
+    # z = 0.05 + 0.02 x + 0.01 y + 0.03 x y: the same in x^i y^j and T_i(x) T_j(y)
+    VALUES = ((0.05, 0.01), (0.02, 0.03))
+
+    def _lens(self, surface_type):
+        shared = be.array(np.array(self.VALUES))
+        if hasattr(shared, "detach"):
+            shared = shared.detach().clone()  # plain values, not a parameter
+        norms = {"norm_x": 1.0, "norm_y": 1.0} if surface_type == "chebyshev" else {}
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        for index in (1, 2):
+            lens.surfaces.add(
+                index=index,
+                surface_type=surface_type,
+                coefficients=shared,
+                thickness=1,
+                is_stop=index == 1,
+                **norms,
+            )
+        lens.surfaces.add(index=3)
+        return lens, shared
+
+    @staticmethod
+    def _sag(lens, index, x, y):
+        geometry = lens.surfaces[index].geometry
+        return geometry.sag(be.array([x]), be.array([y]))
+
+    def test_scaling_acts_once_on_each_surface(self, set_test_backend, surface_type):
+        """A surface scaled by 2 has twice the sag at twice the coordinates."""
+        lens, shared = self._lens(surface_type)
+        z = 0.05 + 0.02 * 0.4 + 0.01 * 0.3 + 0.03 * 0.4 * 0.3
+        for index in (1, 2):
+            assert_allclose(self._sag(lens, index, 0.4, 0.3), [z])
+            lens.surfaces[index].geometry.scale(2.0)
+        for index in (1, 2):
+            assert_allclose(self._sag(lens, index, 0.8, 0.6), [2 * z])
+        assert_allclose(shared, be.array(np.array(self.VALUES)))
+
+    def test_variable_changes_its_own_surface_only(
+        self, set_test_backend, surface_type
+    ):
+        lens, shared = self._lens(surface_type)
+        before = self._sag(lens, 2, 0.4, 0.3)
+        problem = OptimizationProblem()
+        problem.add_variable(
+            lens, f"{surface_type}_coeff", surface_number=1, coeff_index=(1, 0)
+        )
+        problem.variables[0].update(0.5)
+        # 0.02 x becomes 0.5 x on surface 1
+        assert_allclose(self._sag(lens, 1, 0.4, 0.3), before + 0.48 * 0.4)
+        assert_allclose(self._sag(lens, 2, 0.4, 0.3), before)
+        assert_allclose(shared, be.array(np.array(self.VALUES)))
+
+
+@pytest.mark.parametrize("cls", ["PolynomialGeometry", "ChebyshevPolynomialGeometry"])
+def test_coefficient_tensor_with_a_gradient_stays_the_parameter(cls):
+    """An optimizer that steps the caller's tensor in place moves the surface."""
+    torch = pytest.importorskip("torch")
+    previous = be.get_backend()
+    be.set_backend("torch")
+    try:
+        dtype = be.array(0.0).dtype
+        parameter = torch.tensor([[0.5, 0.0]], dtype=dtype, requires_grad=True)
+        geometry = getattr(geometries, cls)(
+            CoordinateSystem(), radius=be.inf, coefficients=parameter
+        )
+        with torch.no_grad():
+            parameter += 0.25
+        x, y = be.array([0.0]), be.array([0.0])
+        assert_allclose(geometry.sag(x, y), [0.75])
+    finally:
+        be.set_backend(previous)

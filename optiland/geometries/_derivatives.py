@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import sys
 
+import optiland.backend as be
+
 # How the terms of zero coefficients get their derivative in one evaluation (see
 # ``forbes._zero_terms``, which needs torch; NumPy evaluations compare with these).
 REVERSE = "reverse"
@@ -64,6 +66,27 @@ def can_carry_derivative(value) -> bool:
     if value.requires_grad:
         return True
     return _is_wrapped(value, torch) or _has_tangent(value, torch)
+
+
+def own_copy(coefficients):
+    """Return a copy of the coefficients that only one geometry holds.
+
+    ``scale`` and the coefficient variables write into the array of a geometry
+    in place. Without a copy, they would also change the array of the caller and
+    every other geometry that was built from it. A tensor that carries a
+    derivative is returned itself: it is the caller's parameter, and the
+    geometry must follow it.
+
+    Args:
+        coefficients: An array, a tensor or nested lists of numbers.
+
+    Returns:
+        The copy, or ``coefficients`` itself if it carries a derivative.
+    """
+    coefficients = be.asarray(coefficients)
+    if can_carry_derivative(coefficients):
+        return coefficients
+    return be.copy(coefficients)
 
 
 def reverse_mode_only() -> bool:
