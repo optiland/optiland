@@ -22,6 +22,8 @@ from optiland.fileio._surface_common import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from optiland.surfaces.standard_surface import Surface
 
 # ---------------------------------------------------------------------------
@@ -83,6 +85,9 @@ class BaseSurfaceHandler(SurfaceHandlerBase):
 # Helpers
 # ---------------------------------------------------------------------------
 
+# Polynomial coefficients of an EVENASPH, ODDASPHE or TOROIDAL surface.
+_NUM_TERMS = 8
+
 
 def _curvature(radius: float) -> float:
     """Return Zemax curvature (1/R), handling infinite radius as 0.0."""
@@ -98,6 +103,28 @@ def _radius(curvature: float) -> float:
     return 1.0 / curvature
 
 
+def _polynomial_terms(coefficients: Iterable[Any] | None) -> list[float]:
+    """The 8 polynomial coefficients of a Zemax asphere or toroid, zero-padded.
+
+    Args:
+        coefficients: The coefficients of the Optiland geometry, or None.
+
+    Returns:
+        Exactly 8 coefficients.
+
+    Raises:
+        NotImplementedError: If a coefficient after the 8th is not zero.
+    """
+    terms = [] if coefficients is None else [float(c) for c in coefficients]
+    if any(c != 0.0 for c in terms[_NUM_TERMS:]):
+        # Leaving them out would save a different surface shape.
+        raise NotImplementedError(
+            f"the Zemax writer supports {_NUM_TERMS} polynomial coefficients, "
+            f"but this surface has {len(terms)}"
+        )
+    return (terms + [0.0] * _NUM_TERMS)[:_NUM_TERMS]
+
+
 def _format_asphere(zemax_type: str, surface: Surface) -> dict[str, Any]:
     """Format an even/odd asphere surface to a Zemax operand dict.
 
@@ -109,19 +136,13 @@ def _format_asphere(zemax_type: str, surface: Surface) -> dict[str, Any]:
         Raw operand dict with ``CURV``, ``CONI`` and ``PARM_1``..``PARM_8``.
     """
     radius, conic = radius_and_conic(surface)
-    coeffs: list[float] = (
-        list(surface.geometry.coefficients) if surface.geometry.coefficients else []
-    )
-    # Pad to 8 terms
-    while len(coeffs) < 8:
-        coeffs.append(0.0)
     result: dict[str, Any] = {
         "TYPE": zemax_type,
         "CURV": _curvature(radius),
         "CONI": conic,
     }
-    for i, c in enumerate(coeffs[:8]):
-        result[f"PARM_{i + 1}"] = float(c)
+    for i, c in enumerate(_polynomial_terms(surface.geometry.coefficients)):
+        result[f"PARM_{i + 1}"] = c
     return result
 
 
@@ -364,19 +385,12 @@ class ToroidalSurfaceHandler(BaseSurfaceHandler):
         # PARM 1 is the radius of rotation itself; R_rot == inf -> PARM 1 = 0
         parm1 = 0.0 if math.isinf(r_rot) else r_rot
 
-        raw_coeffs = geom.coeffs_poly_y
-        coeffs: list[float] = (
-            [float(c) for c in raw_coeffs] if raw_coeffs is not None else []
-        )
-        while len(coeffs) < 8:
-            coeffs.append(0.0)
-
         result: dict[str, Any] = {
             "TYPE": self.zemax_type,
             "CURV": _curvature(r_yz),
             "CONI": float(getattr(geom, "k_yz", 0.0)),
             "PARM_1": parm1,
         }
-        for i, c in enumerate(coeffs[:8]):
-            result[f"PARM_{i + 2}"] = float(c)
+        for i, c in enumerate(_polynomial_terms(geom.coeffs_poly_y)):
+            result[f"PARM_{i + 2}"] = c
         return result

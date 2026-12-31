@@ -35,7 +35,8 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
 
     Raises:
         NotImplementedError: If the optic contains a surface type or a surface
-            aperture not yet supported by the writer.
+            aperture not yet supported by the writer, or more than 8 aspheric
+            coefficients on a surface.
         ValueError: If a coordinate system cannot be decomposed into
             COORDBRK surfaces.
     """
