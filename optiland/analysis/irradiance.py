@@ -34,7 +34,8 @@ if TYPE_CHECKING:
 
 class IncoherentIrradiance(BaseAnalysis):
     """Compute and visualise incoherent irradiance on the detector surface.
-    For simplification, we assume that the detector surface = image surface.
+    The detector is the image surface unless ``detector_surface`` selects another
+    surface.
 
     Attributes:
         optic (optiland.optic.Optic): Reference to the optical system - must
@@ -276,7 +277,9 @@ class IncoherentIrradiance(BaseAnalysis):
                 rays_traced = rays_to_trace
 
         surf = self.optic.surfaces[self.detector_surface]
-        if rays_traced is not None:
+        if rays_traced is not None and surf is self.optic.surfaces[-1]:
+            # The returned rays also carry the losses of a polarized trace, which
+            # the surfaces do not record.
             x_g, y_g, z_g, power = (
                 rays_traced.x,
                 rays_traced.y,
@@ -284,7 +287,8 @@ class IncoherentIrradiance(BaseAnalysis):
                 rays_traced.i,
             )
         else:
-            # Read from cache (assumes trace was done externally or skipping)
+            # The returned rays are at the last surface, so any other detector
+            # needs the data recorded on it (also when the trace is skipped).
             x_g, y_g, z_g, power = surf.x, surf.y, surf.z, surf.intensity
 
         from optiland.coordinate_system import transform

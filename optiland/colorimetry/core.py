@@ -252,7 +252,8 @@ def xyz_to_srgb(
     def clip_and_scale(v):
         # Clip to 0-1
         v_clipped = be.where(v < 0.0, 0.0, be.where(v > 1.0, 1.0, v))
-        scaled = v_clipped * 255
+        # IEC 61966-2-1 rounds to the nearest 8-bit code value
+        scaled = be.round(v_clipped * 255)
         # Try to cast to int if backend supports it (like numpy)
         try:
             return scaled.astype(int)
@@ -294,7 +295,7 @@ def wavelength_to_srgb(wavelength: float) -> tuple[float, float, float]:
         for cmf in zip(*CIE_1931_2DEG, strict=True)
     )
 
-    # xyz_to_srgb clips at 1 and truncates to 8 bits, so the raw data would come out
+    # xyz_to_srgb clips at 1 and rounds to 8 bits, so the raw data would come out
     # black near the ends of the spectrum, and too large a scale would clip the peak
     # channel and shift the hue. No coefficient of its matrix exceeds 3.25, so with
     # this sum every channel stays below 1 and well above the 8-bit step.

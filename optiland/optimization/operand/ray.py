@@ -414,6 +414,9 @@ class RayOperand:
         """Calculates the mean optical path difference (OPD) difference for a
             given ray distribution.
 
+        This is the mean of ``|OPD - mean(OPD)|`` over the pupil. For
+        'gaussian_quad', both means use the quadrature weights.
+
         Args:
             optic: The optic object.
             Hx: The normalized x field coordinate.
@@ -445,8 +448,11 @@ class RayOperand:
         wavefront_data = wf.get_data((Hx, Hy), wavelength)
         opd = wavefront_data.opd
         if weights is None:
+            mean_opd = be.mean(opd)
             weights = 1.0 / len(wf.distribution.x)
-        delta = be.abs(opd - be.mean(opd)) * weights
+        else:
+            mean_opd = be.sum(opd * weights) / be.sum(weights)
+        delta = be.abs(opd - mean_opd) * weights
         return be.sum(delta)
 
     @staticmethod

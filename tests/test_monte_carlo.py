@@ -55,6 +55,28 @@ def test_run(monte_carlo):
     assert set(monte_carlo._results.columns) == res
 
 
+def test_reciprocal_radius_perturbation_has_one_column():
+    optic = ReverseTelephoto()
+    tolerancing = Tolerancing(optic)
+    tolerancing.add_operand(operand_type="f2", input_data={"optic": optic})
+    curvature = 1 / float(optic.surfaces.radii[1])
+    sampler = DistributionSampler(
+        "uniform", seed=1, low=0.99 * curvature, high=1.01 * curvature
+    )
+    tolerancing.add_perturbation("reciprocal_radius", sampler, surface_number=1)
+    monte_carlo = MonteCarlo(tolerancing)
+    monte_carlo.run(4)
+
+    results = monte_carlo.get_results()
+    label = "Reciprocal Radius of Curvature, Surface 1"
+    assert list(results.columns) == [label, "0: f2"]
+    # Every trial has its own value: the label holds none of them.
+    assert results[label].nunique() == 4
+    assert not results.isna().any().any()
+    # The perturbation is not summarized as if it were an operand.
+    assert list(monte_carlo.percentiles().columns) == ["0: f2"]
+
+
 def test_run_no_compensator(monte_carlo_no_compensator):
     num_iterations = 10
     monte_carlo_no_compensator.run(num_iterations)

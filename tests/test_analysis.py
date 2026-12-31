@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from unittest.mock import MagicMock, patch
 
 import matplotlib
@@ -12,9 +13,11 @@ from matplotlib.figure import Figure
 import optiland.backend as be
 from optiland import analysis
 from optiland.analysis import ThroughFocusSpotDiagram
+from optiland.distribution import create_distribution
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures import RectangularAperture
-from optiland.rays import RealRays
+from optiland.rays import PolarizationState, RealRays
 from optiland.samples.objectives import CookeTriplet, TripletTelescopeObjective
 from optiland.sources import SMFSource
 from optiland.utils import FieldPoint, WavelengthPoint
@@ -585,6 +588,37 @@ class TestTelescopeTripletGridDistortion:
     def test_invalid_distortion_type(self, set_test_backend, telescope_objective):
         with pytest.raises(ValueError):
             analysis.GridDistortion(telescope_objective, distortion_type="invalid")
+
+    def test_all_wavelengths_shows_the_primary_and_warns(
+        self, set_test_backend, cooke_triplet
+    ):
+        # The wavelengths are 0.48, 0.55 (primary) and 0.65 um.
+        with pytest.warns(UserWarning, match="primary wavelength, 0.5500"):
+            dist = analysis.GridDistortion(cooke_triplet, wavelength="all")
+
+        assert [w.value for w in dist.wavelengths] == [0.55]
+        # The corner of the grid is the chief ray at Hx = Hy = -1 / sqrt(2).
+        corner = -(2**0.5) / 2
+        primary = cooke_triplet.trace_generic(corner, corner, 0, 0, 0.55)
+        blue = cooke_triplet.trace_generic(corner, corner, 0, 0, 0.48)
+        assert abs(be.to_numpy(primary.x - blue.x).item()) > 5e-5
+        assert_allclose(dist.data["xr"][0, 0], primary.x[0], atol=1e-6)
+        assert_allclose(dist.data["yr"][0, 0], primary.y[0], atol=1e-6)
+
+    def test_one_grid_is_not_ambiguous_for_other_wavelength_arguments(
+        self, set_test_backend, cooke_triplet
+    ):
+        single = _singlet_with_optional_fold(False)
+        assert single.wavelengths.num_wavelengths == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            for optic, wavelength, expected in (
+                (cooke_triplet, "primary", 0.55),
+                (cooke_triplet, 0.48, 0.48),
+                (single, "all", single.primary_wavelength),
+            ):
+                dist = analysis.GridDistortion(optic, wavelength=wavelength)
+                assert [w.value for w in dist.wavelengths] == [expected]
 
     def test_view_grid_distortion(self, set_test_backend, telescope_objective):
         dist = analysis.GridDistortion(telescope_objective)
@@ -1408,6 +1442,103 @@ class TestIncoherentIrradiance:
             peaks[0][0], be.array(4.0)
         )  # Compare backend scalar with backend scalar
         assert_allclose(peaks[0][1], be.array(8.0))
+
+    @pytest.mark.parametrize("detector_surface", [2, -2])
+    @pytest.mark.parametrize("user_rays", [False, True])
+    def test_irradiance_on_surface_before_the_image(
+        self, set_test_backend, detector_surface, user_rays
+    ):
+        """A converging beam has half its diameter halfway to the focus."""
+        aperture = RectangularAperture(x_max=5, x_min=-5, y_max=5, y_min=-5)
+        optic_sys = Optic()
+        optic_sys.surfaces.add(index=0, thickness=be.inf)
+        optic_sys.surfaces.add(
+            index=1, surface_type="paraxial", f=100, thickness=50, is_stop=True
+        )
+        optic_sys.surfaces.add(index=2, thickness=50, aperture=aperture)
+        optic_sys.surfaces.add(index=3, aperture=aperture)
+        optic_sys.wavelengths.add(0.55)
+        optic_sys.fields.set_type("angle")
+        optic_sys.fields.add(y=0)
+        optic_sys.set_aperture("EPD", 8.0)
+        rays = _create_square_grid_rays(41, -4.0, 4.0) if user_rays else None
+
+        def beam(surface):
+            irr, x_edges, y_edges = analysis.IncoherentIrradiance(
+                optic_sys,
+                num_rays=101,
+                distribution="uniform",
+                res=(101, 101),
+                detector_surface=surface,
+                user_initial_rays=rays,
+            ).data[0][0]
+            profile = be.to_numpy(irr).sum(axis=1)
+            x = (x_edges[1:] + x_edges[:-1]) / 2
+            mean = np.average(x, weights=profile)
+            rms_width = np.sqrt(np.average((x - mean) ** 2, weights=profile))
+            return rms_width, profile.sum() * (x[1] - x[0]) ** 2
+
+        # RMS x of a uniform disc of radius 2 mm, or of 41 points over +-2 mm
+        expected = 2 * np.sqrt(42 / (3 * 40)) if user_rays else 2 / 2
+        width, power = beam(detector_surface)
+        focus_width, focus_power = beam(-1)
+        assert_allclose(width, expected, rtol=0.02)
+        assert focus_width < 0.1
+        assert_allclose(power, focus_power)
+
+    def test_irradiance_on_inner_surface_ignores_later_clipping(self, set_test_backend):
+        """Light that a later aperture blocks has still reached the detector."""
+        optic_sys = Optic()
+        optic_sys.surfaces.add(index=0, thickness=be.inf)
+        optic_sys.surfaces.add(index=1, thickness=10, is_stop=True)
+        optic_sys.surfaces.add(
+            index=2, thickness=10, aperture=RectangularAperture(-3, 3, -3, 3)
+        )
+        optic_sys.surfaces.add(index=3, aperture=RectangularAperture(-1, 1, -1, 1))
+        optic_sys.wavelengths.add(0.55)
+        optic_sys.fields.set_type("angle")
+        optic_sys.fields.add(y=0)
+        optic_sys.set_aperture("EPD", 5.0)
+        rays = _create_square_grid_rays(4, -2.25, 2.25)
+
+        def power(surface):
+            irr = analysis.IncoherentIrradiance(
+                optic_sys,
+                res=(6, 6),
+                detector_surface=surface,
+                user_initial_rays=rays,
+            ).data[0][0]
+            return be.sum(irr[0]) * (irr[1][1] - irr[1][0]) ** 2
+
+        assert_allclose(power(2), 16.0)
+        assert_allclose(power(3), 4.0)
+
+    def test_irradiance_on_image_keeps_polarized_losses(self, set_test_backend):
+        """Two uncoated n=1.5 faces transmit (1 - 0.04)**2 at normal incidence."""
+        optic_sys = Optic()
+        optic_sys.surfaces.add(index=0, thickness=be.inf)
+        optic_sys.surfaces.add(
+            index=1,
+            thickness=6,
+            material=IdealMaterial(1.5),
+            is_stop=True,
+            coating="fresnel",
+        )
+        optic_sys.surfaces.add(index=2, thickness=10, coating="fresnel")
+        optic_sys.surfaces.add(index=3, aperture=RectangularAperture(-3, 3, -3, 3))
+        optic_sys.wavelengths.add(0.55)
+        optic_sys.fields.set_type("angle")
+        optic_sys.fields.add(y=0)
+        optic_sys.set_aperture("EPD", 5.0)
+        optic_sys.updater.set_polarization(PolarizationState(is_polarized=False))
+        distribution = create_distribution("uniform")
+        distribution.generate_points(11)
+
+        irr, x_edges, _ = analysis.IncoherentIrradiance(
+            optic_sys, res=(10, 10), distribution=distribution
+        ).data[0][0]
+        power = be.sum(irr) * (x_edges[1] - x_edges[0]) ** 2
+        assert_allclose(power / be.size(distribution.x), 0.96**2)
 
     def test_irradiance_autodiff(self, set_test_backend):
         if be.get_backend() != "torch":
