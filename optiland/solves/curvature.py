@@ -93,7 +93,15 @@ class CurvatureSolve(BaseSolve, ABC):
         return (num / den).item()
 
     def _set_curvature(self, c):
-        """Set surface curvature through the optic updater."""
+        """Set surface curvature through the optic updater.
+
+        The paraxial rays also see the curvature of the second-order terms of
+        an aspheric or freeform surface, so the base conic gets the rest.
+        """
+        geometry = self.optic.surfaces[self.surface_idx].geometry
+        paraxial_radius = getattr(geometry, "paraxial_radius", None)
+        if paraxial_radius is not None and paraxial_radius is not geometry.radius:
+            c = c - (1.0 / paraxial_radius - 1.0 / geometry.radius)
         radius = 1.0 / c if c != 0 else float("inf")
         self.optic.updater.set_radius(radius, self.surface_idx)
 
@@ -231,8 +239,9 @@ class ChiefRayAngleCurvatureSolve(CurvatureSolve):
                 return
 
             # Get current curvature
-            if hasattr(self.optic.surfaces[self.surface_idx].geometry, "radius"):
-                r = self.optic.surfaces[self.surface_idx].geometry.radius
+            geometry = self.optic.surfaces[self.surface_idx].geometry
+            if hasattr(geometry, "radius"):
+                r = getattr(geometry, "paraxial_radius", geometry.radius)
                 c_current = 1.0 / r if r != 0 else 0.0
             else:
                 return

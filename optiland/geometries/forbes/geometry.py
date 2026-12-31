@@ -48,6 +48,7 @@ from .qpoly import (
     _family_basis,
     _q2d_cartesian_eval,
     _trim_trailing_zeros,
+    _vertex_curvature,
     clenshaw_q2d,
     clenshaw_qbfs,
     compute_z_q2d,
@@ -431,6 +432,10 @@ class ForbesGeometryBase(NewtonRaphsonGeometry):
         # (see ``_watch_coeffs``).
         self._watched = ()
         self._watched_state = ()
+
+    def _vertex_curvature(self):  # see NewtonRaphsonGeometry
+        self._ensure_coeffs()
+        return _vertex_curvature(self.coeffs_n, self.coeffs_c) / self.norm_radius**2
 
     def _watch_coeffs(self, values) -> None:
         """Remember the coefficient tensors of a preparation and their state.

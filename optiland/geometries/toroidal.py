@@ -82,6 +82,10 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
         )
         self.eps = 1e-14  # safe div
 
+    def _vertex_curvature(self):
+        """Return the curvature of the y^2 term of the Y-Z profile."""
+        return 2 * self.coeffs_poly_y[0] if len(self.coeffs_poly_y) > 0 else 0.0
+
     def set_radius_x(self, value: float) -> None:
         """Set the X-Z radius of rotation.
 

@@ -1012,6 +1012,30 @@ def _q2d_cartesian_eval(
     return m0[0] + mgt0[0], m0[1] + mgt0[1], m0[2] + mgt0[2]
 
 
+def _vertex_curvature(nms, coefs):
+    """Return d2P/dY2 at the vertex of the Q2D polynomial sum P(X, Y).
+
+    The terms of second order of P (see :func:`_q2d_cartesian_eval`) are
+    u**2 S(0) of the m = 0 family and (X**2 - Y**2) S(0) of the m = 2 cosines.
+    The conic correction factor of the sag is 1 at the vertex.
+
+    Args:
+        nms: The (n, m) order of each coefficient, with m < 0 for a sine.
+        coefs: The coefficients.
+
+    Returns:
+        float or be.ndarray: The curvature in normalized coordinates.
+    """
+    cm0, ams, _ = q2d_nm_coeffs_to_ams_bms(nms, coefs)
+    vertex = be.array([0.0])
+    half = clenshaw_qbfs(cm0, vertex, _no_trim=True)[0] if cm0 else 0.0
+    cos2 = ams[1] if len(ams) > 1 else []
+    if cos2:
+        alphas = clenshaw_q2d(cos2, 2, vertex, _no_trim=True)
+        half = half - q2d_sum_from_alphas(alphas, 2, len(cos2))[0]
+    return 2 * half
+
+
 def _compute_m_gt0_sag_only(ams, bms, u, t, usq, _no_trim: bool = False):
     """Sag-only counterpart of :func:`_compute_m_gt0_components`.
 

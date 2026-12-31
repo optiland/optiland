@@ -1470,6 +1470,7 @@ optiland.geometries.newton_raphson.NewtonRaphsonGeometry.__init__: (self, coordi
 optiland.geometries.newton_raphson.NewtonRaphsonGeometry.distance: (self, rays, aperture=None)
 optiland.geometries.newton_raphson.NewtonRaphsonGeometry.flip: (self)
 optiland.geometries.newton_raphson.NewtonRaphsonGeometry.from_dict: classmethod (cls, data)
+optiland.geometries.newton_raphson.NewtonRaphsonGeometry.paraxial_radius: property (self)
 optiland.geometries.newton_raphson.NewtonRaphsonGeometry.sag: (self, x=0, y=0)
 optiland.geometries.newton_raphson.NewtonRaphsonGeometry.surface_normal: (self, rays)
 optiland.geometries.newton_raphson.NewtonRaphsonGeometry.to_dict: (self)

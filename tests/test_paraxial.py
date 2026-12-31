@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -1574,6 +1575,198 @@ def test_asphere_r2_term_adds_paraxial_power(
     # surface-by-surface trace: marginal ray at y = 1 leaves at u = -0.01
     lens.paraxial.trace(0, 1, 0.55)
     assert_allclose(lens.surfaces.u[-1], -0.01)
+
+
+def _freeform_singlet(surface_type, epd=2.0, **shape):
+    """A plano-convex lens (n = 1.5) with a freeform front surface."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1,
+        thickness=5.0,
+        material=IdealMaterial(n=1.5),
+        surface_type=surface_type,
+        is_stop=True,
+        **shape,
+    )
+    lens.surfaces.add(index=2, thickness=100.0)
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=epd)
+    lens.fields.set_type(field_type="angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    return lens
+
+
+_FLAT = {"radius": float("inf")}
+_FLAT_TOROID = {"radius_x": float("inf"), "radius_y": float("inf")}
+_ZERNIKE = {**_FLAT, "norm_radius": 10}
+
+
+@pytest.mark.parametrize(
+    "surface_type, shape",
+    [
+        ("toroidal", {**_FLAT_TOROID, "toroidal_coeffs_poly_y": [0.01, 1e-5]}),
+        ("polynomial", {**_FLAT, "coefficients": [[0, 0, 0.01], [0, 0, 5], [7, 0, 0]]}),
+        # T2(y / 10) = y^2 / 50 - 1, and T2(x / 10) = -1 at x = 0
+        ("chebyshev", {**_FLAT, "coefficients": [[0, 0, 0.5]], "norm_x": 9, "norm_y": 10}),
+        (
+            "chebyshev",
+            {
+                **_FLAT,
+                "coefficients": [[0, 0, 1.0], [0, 0, 3.0], [2.0, 0, 0.5]],
+                "norm_x": 9,
+                "norm_y": 10,
+            },
+        ),
+        # T4 = 8 t^4 - 8 t^2 + 1
+        (
+            "chebyshev",
+            {**_FLAT, "coefficients": [[0, 0, 0, 0, -0.125]], "norm_x": 9, "norm_y": 10},
+        ),
+        # Fringe: Z4 = 2 rho^2 - 1, Z5 = X^2 - Y^2, Z9 = 6 rho^4 - 6 rho^2 + 1
+        ("zernike", {**_ZERNIKE, "zernike_type": "fringe", "coefficients": [0] * 3 + [0.5]}),
+        ("zernike", {**_ZERNIKE, "zernike_type": "fringe", "coefficients": [0] * 4 + [-1]}),
+        (
+            "zernike",
+            {**_ZERNIKE, "zernike_type": "fringe", "coefficients": [0] * 8 + [-1 / 6]},
+        ),
+        # Noll: Z4 = sqrt(3) (2 rho^2 - 1), Z6 = sqrt(6) (X^2 - Y^2)
+        (
+            "zernike",
+            {
+                **_ZERNIKE,
+                "zernike_type": "noll",
+                "coefficients": [0, 9, 9, 1 / 12**0.5, 9, 0],
+            },
+        ),
+        (
+            "zernike",
+            {**_ZERNIKE, "zernike_type": "noll", "coefficients": [0] * 5 + [-(6**-0.5)]},
+        ),
+        # u^2 (1 - u^2) (a0 + a1 (13 - 16 u^2) / sqrt(19)) with u = r / 10
+        ("forbes_qbfs", {**_FLAT, "radial_terms": {0: 1.0}, "norm_radius": 10}),
+        (
+            "forbes_qbfs",
+            {**_FLAT, "radial_terms": {1: 19**0.5 / 13}, "norm_radius": 10},
+        ),
+        (
+            "forbes_q2d",
+            {**_FLAT, "freeform_coeffs": {("a", 0, 0): 1.0}, "norm_radius": 10},
+        ),
+    ],
+)
+def test_freeform_second_order_terms_add_paraxial_power(
+    set_test_backend, surface_type, shape
+):
+    """Each surface is z = 0.01 y^2 near the vertex along x = 0, so with
+    n = 1.5 the focal length is 1 / (0.5 * 2 * 0.01) = 100."""
+    lens = _freeform_singlet(surface_type, **shape)
+    assert_allclose(lens.paraxial.f2(), 100.0)
+    lens.paraxial.trace(0, 1, 0.55)
+    assert_allclose(lens.surfaces.u[-1], -0.01)
+
+
+@pytest.mark.parametrize(
+    "surface_type, shape",
+    [
+        (
+            "toroidal",
+            {"radius_x": 30, "radius_y": 50, "conic": -2, "toroidal_coeffs_poly_y": [1e-3]},
+        ),
+        ("polynomial", {"radius": 50, "coefficients": [[0, 0, 1e-3, 1e-4], [0] * 4]}),
+        (
+            "chebyshev",
+            {
+                "radius": 50,
+                "coefficients": 0.02 * np.cos(np.arange(20.0)).reshape(4, 5),
+                "norm_x": 10,
+                "norm_y": 8,
+            },
+        ),
+        (
+            "zernike",
+            {
+                "radius": 50,
+                "coefficients": 0.02 * np.cos(np.arange(20.0)),
+                "norm_radius": 10,
+                "zernike_type": "standard",
+            },
+        ),
+        (
+            "forbes_qbfs",
+            {"radius": 50, "radial_terms": {0: 0.05, 2: 0.03}, "norm_radius": 10},
+        ),
+        (
+            "forbes_q2d",
+            {
+                "radius": 50,
+                "conic": -0.5,
+                "freeform_coeffs": {
+                    ("a", 0, 0): 0.05,
+                    ("a", 0, 1): -0.02,
+                    ("a", 2, 0): 0.04,
+                    ("a", 2, 1): 0.03,
+                    ("b", 2, 0): 0.05,
+                    ("a", 3, 0): 0.02,
+                },
+                "norm_radius": 10,
+            },
+        ),
+    ],
+)
+def test_paraxial_radius_is_the_curvature_of_the_sag(
+    set_test_backend, surface_type, shape
+):
+    """1 / R is d2z/dy2 at the vertex, for mixed terms on a curved base and
+    after the surface is scaled and flipped."""
+    geometry = _freeform_singlet(surface_type, **shape).surfaces[1].geometry
+    for change in (lambda: None, lambda: geometry.scale(2.0), geometry.flip):
+        change()
+        h = 1e-2
+        x = be.array([0.0, 0.0, 0.0])
+        z = be.to_numpy(geometry.sag(x, be.array([-h, 0.0, h])))
+        curvature = (z[0] - 2 * z[1] + z[2]) / h**2
+        assert abs(curvature - 0.5 * float(geometry.radius) ** -1) > 1e-4
+        assert_allclose(1 / geometry.paraxial_radius, curvature, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "surface_type, shape",
+    [
+        ("toroidal", {"radius_x": 30, "radius_y": 50, "toroidal_coeffs_poly_y": [0, 1e-5]}),
+        ("polynomial", {"radius": 50}),
+        ("polynomial", {"radius": 50, "coefficients": [[0, 0.1], [0.1, 0.1]]}),
+        ("polynomial", {"radius": 50, "coefficients": [[0, 0, 0], [0, 0, 1], [1, 0, 0]]}),
+        ("chebyshev", {"radius": 50, "norm_x": 9, "norm_y": 9}),
+        (
+            "chebyshev",
+            {"radius": 50, "coefficients": [[0, 0.1, 0, 0.1]], "norm_x": 9, "norm_y": 9},
+        ),
+        ("zernike", {"radius": 50, "norm_radius": 10}),
+        # Fringe Z6 = 2 X Y, Z7 and Z8 = (3 rho^2 - 2) rho cos(phi) and sin(phi)
+        (
+            "zernike",
+            {
+                "radius": 50,
+                "coefficients": [1, 1, 1, 0, 0, 1, 1, 1],
+                "norm_radius": 10,
+                "zernike_type": "fringe",
+            },
+        ),
+        ("forbes_qbfs", {"radius": 50, "norm_radius": 10}),
+        (
+            "forbes_q2d",
+            {"radius": 50, "freeform_coeffs": {("b", 2, 0): 0.1}, "norm_radius": 10},
+        ),
+    ],
+)
+def test_freeform_without_second_order_y_term_keeps_base_radius(
+    set_test_backend, surface_type, shape
+):
+    """Terms that do not curve the y-z profile leave the focal length alone."""
+    lens = _freeform_singlet(surface_type, **shape)
+    assert_allclose(lens.paraxial.f2(), 100.0)
 
 
 @pytest.mark.parametrize("coefficients", [[], [0.0, 1e-5]])

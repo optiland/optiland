@@ -134,6 +134,10 @@ class StandardGeometry(BaseGeometry):
         self.k = be.array(conic)
         self.is_symmetric = True
 
+    def _vertex_curvature(self):
+        """Return d2z/dy2 at the vertex of the terms added to the base conic."""
+        return 0.0
+
     def __str__(self):
         return "Standard"
 
