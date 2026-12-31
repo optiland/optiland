@@ -1,6 +1,9 @@
 Zemax import: glass resolution
 ==============================
 
+Lengths are converted from the lens unit on the file's ``UNIT`` line (``MM``,
+``CM``, ``IN`` or ``METER``) to millimetres, the unit of an Optiland lens.
+
 ``load_zemax_file("design.zmx")`` resolves each glass the way OpticStudio
 does: from the catalogs the file declares on its ``GCAT`` line, by exact name.
 It never falls back to a fuzzy search across every catalog in the material

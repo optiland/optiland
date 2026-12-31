@@ -35,7 +35,8 @@ class CodeVDataModel:
             wavelength, in the order the wavelengths are written.
         radius_mode: If True, surface values are radii (RDM Y); if False,
             values are curvatures (RDM N). Defaults to True.
-        units: Length units string; always ``"MM"`` for v1.
+        units: Length units string; always ``"MM"``. The reader converts the
+            lengths of files in other units.
     """
 
     name: str | None = None

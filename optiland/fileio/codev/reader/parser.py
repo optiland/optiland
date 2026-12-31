@@ -17,6 +17,7 @@ from typing import Any
 
 import optiland.backend as be
 from optiland.fileio.codev.model import CodeVDataModel
+from optiland.fileio.codev.reader._units import mm_per_lens_unit, scale_lengths
 from optiland.fileio.codev.reader.private_glass import (
     _material_from_row,
     _read_row,
@@ -68,6 +69,7 @@ class CodeVDataParser:
     def __init__(self, filename: str):
         self.filename = filename
         self.data_model = CodeVDataModel()
+        self._mm_per_unit: float = 1.0
         self._current_surf: int = -1
         self._current_surf_data: dict[str, Any] = {}
         self._in_prv_block: bool = False
@@ -148,7 +150,8 @@ class CodeVDataParser:
         """Read the CODE V file and extract optical data into a CodeVDataModel.
 
         Returns:
-            A populated CodeVDataModel.
+            A populated CodeVDataModel, with lengths in millimetres whatever
+            the lens unit of the file.
 
         Raises:
             ValueError: If the file cannot be read or no aperture data found.
@@ -159,6 +162,7 @@ class CodeVDataParser:
 
         self._finalize_surface()
         self._finalize_fields()
+        scale_lengths(self.data_model, self._mm_per_unit)
         return self.data_model
 
     # ------------------------------------------------------------------
@@ -349,8 +353,8 @@ class CodeVDataParser:
         self.data_model.name = raw or None
 
     def _read_dim(self, tokens: list[str]) -> None:
-        mapping = {"M": "MM", "C": "CM", "I": "IN"}
-        self.data_model.units = mapping.get(tokens[1].upper(), "MM")
+        if len(tokens) > 1:
+            self._mm_per_unit = mm_per_lens_unit(tokens[1])
 
     def _read_rdm(self, tokens: list[str]) -> None:
         self.data_model.radius_mode = len(tokens) < 2 or tokens[1].upper() != "N"
