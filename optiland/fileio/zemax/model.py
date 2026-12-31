@@ -37,6 +37,9 @@ class ZemaxDataModel:
         ray_aiming: Ray aiming mode of the file (RAIM operand): ``"off"``,
             ``"paraxial"`` or ``"real"``; ``None`` if the file has none.
         mode: Optical mode string; always ``"Sequential"`` for v1.
+        multiconfig: Optional multi-configuration metadata parsed from ``MNUM``
+            (number of configurations, active configuration, unsupported
+            operands), or ``None`` for single-configuration files.
     """
 
     name: str | None = None
@@ -50,6 +53,7 @@ class ZemaxDataModel:
     apodization: dict[str, Any] | None = None
     ray_aiming: str | None = None
     mode: str = "Sequential"
+    multiconfig: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the data model as a plain dictionary.
@@ -71,4 +75,6 @@ class ZemaxDataModel:
             result["apodization"] = self.apodization
         if self.ray_aiming is not None:
             result["ray_aiming"] = self.ray_aiming
+        if self.multiconfig is not None:
+            result["multiconfig"] = self.multiconfig
         return result

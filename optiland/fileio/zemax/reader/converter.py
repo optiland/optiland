@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import operator
 import warnings
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.apodization import GaussianApodization
@@ -20,10 +20,17 @@ from optiland.fileio._surface_common import remove_paraxial_shape
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax._tilts import reorder_tilts
 from optiland.fileio.zemax.model import ZemaxDataModel
+from optiland.fileio.zemax.reader._multiconfig import (
+    link_configurations,
+    warn_dropped_configurations,
+)
 from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
 from optiland.fileio.zemax.reader.source import ZemaxFileSourceHandler
 from optiland.optic import Optic
+
+if TYPE_CHECKING:
+    from optiland.multiconfig import MultiConfiguration
 
 
 class ZemaxToOpticConverter(BaseOpticReader):
@@ -53,6 +60,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
             self.data = zemax_data
         self.optic: Optic | None = None
         self.current_cs = CoordinateSystem()
+        self.optic_surface_map: dict[int, int] = {}
+        self.has_coordinate_breaks: bool = False
 
     # ------------------------------------------------------------------
     # BaseOpticReader
@@ -77,6 +86,10 @@ class ZemaxToOpticConverter(BaseOpticReader):
         finally:
             src_handler.cleanup()
 
+    def read_multiconfig(self, source: str) -> MultiConfiguration:
+        """Read all configurations of a Zemax file into a MultiConfiguration."""
+        return _read_multiconfig(self, source)
+
     # ------------------------------------------------------------------
     # Conversion
     # ------------------------------------------------------------------
@@ -91,6 +104,11 @@ class ZemaxToOpticConverter(BaseOpticReader):
             ValueError: If nonempty wavelength data has an explicitly invalid
                 primary index, including None, a non-integer, or an out-of-range value.
         """
+        mc_meta = self.data.get("multiconfig")
+        if mc_meta and mc_meta.get("num_configs", 1) > 1:
+            warn_dropped_configurations(
+                mc_meta["num_configs"], mc_meta.get("active_config", 1)
+            )
         self.optic = Optic(self.data.get("name"))
         self._configure_surfaces()
         self._configure_aperture()
@@ -119,6 +137,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
             optic_index = {idx: idx for idx in self.data["surfaces"]}
         else:
             optic_index = self._configure_tilted_surfaces()
+        self.has_coordinate_breaks = has_cb
+        self.optic_surface_map = optic_index
         add_pickups(self.optic, self.data["surfaces"], optic_index, tilted=has_cb)
 
     def _configure_tilted_surfaces(self) -> dict[int, int]:
@@ -398,12 +418,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
         field_x = self.data["fields"]["x"]
         field_y = self.data["fields"]["y"]
 
-        try:
-            vig_x = self.data["fields"]["vignette_compress_x"]
-            vig_y = self.data["fields"]["vignette_compress_y"]
-        except KeyError:
-            vig_x = [0.0] * len(field_x)
-            vig_y = [0.0] * len(field_y)
+        vig_x = self.data["fields"].get("vignette_compress_x", [0.0] * len(field_x))
+        vig_y = self.data["fields"].get("vignette_compress_y", [0.0] * len(field_y))
 
         try:
             dx = self.data["fields"]["vignette_decenter_x"]
@@ -441,3 +457,28 @@ class ZemaxToOpticConverter(BaseOpticReader):
                 is_primary=(idx == primary_idx),
                 weight=wl_weights[idx],
             )
+
+
+def _read_multiconfig(
+    converter: ZemaxToOpticConverter, source: str
+) -> MultiConfiguration:
+    """Convert all configurations of ``source`` into a MultiConfiguration."""
+    src_handler = ZemaxFileSourceHandler(source)
+    filename = src_handler.get_local_file()
+    try:
+        models = ZemaxDataParser(filename, converter.agf_dirs).parse_configurations()
+        optics, varied, has_cb = [], set(), False
+        for idx, model in enumerate(models):
+            converter.data = model.to_dict()
+            converter.current_cs = CoordinateSystem()
+            optics.append(converter.convert())
+            has_cb = has_cb or converter.has_coordinate_breaks
+            if idx == 0 and model.multiconfig:
+                varied = {
+                    (converter.optic_surface_map[s], a)
+                    for s, a in model.multiconfig.get("varied_surface_attrs", [])
+                    if s in converter.optic_surface_map
+                }
+        return link_configurations(optics, varied, has_cb)
+    finally:
+        src_handler.cleanup()
