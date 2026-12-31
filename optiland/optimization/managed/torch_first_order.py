@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 import optiland.backend as be
-from optiland.optimization.failure import FAILED_END, ConfigurationError
+from optiland.optimization.failure import (
+    FAILED_END,
+    ConfigurationError,
+    _check_initial_variables,
+)
 from optiland.optimization.state import OptimizationResult
 
 if TYPE_CHECKING:
@@ -71,6 +75,7 @@ def run_torch_first_order(
     optimizer = (TorchAdamOptimizer if method == "adam" else TorchSGDOptimizer)(problem)
     n_steps = DEFAULT_STEPS if maxiter is None else int(maxiter)
     x0 = np.array([float(p.item()) for p in optimizer.params])
+    _check_initial_variables(problem, x0)
     monitor.start(x0, float(be.to_numpy(problem.sum_squared())), 0)
     n_failed = 0
 

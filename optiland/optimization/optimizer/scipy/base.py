@@ -16,7 +16,11 @@ from typing import TYPE_CHECKING, Any
 from scipy import optimize
 
 import optiland.backend as be
-from optiland.optimization.failure import FAILED_END, reject_hard_constraints
+from optiland.optimization.failure import (
+    FAILED_END,
+    _check_initial_variables,
+    reject_hard_constraints,
+)
 
 from ..base import BaseOptimizer
 from ..live_plotter import LiveOptimizationPlotter
@@ -99,8 +103,10 @@ class OptimizerGeneric(BaseOptimizer):
             method = None
 
         x0 = [var.value for var in self.problem.variables]
+        x0_np = be.to_numpy(x0)
+        _check_initial_variables(self.problem, x0_np)
         self._x.append(x0)
-        x0 = be.to_numpy(x0)
+        x0 = x0_np
         bounds = tuple([var.bounds for var in self.problem.variables])
         options = {"maxiter": maxiter, "disp": disp}
 

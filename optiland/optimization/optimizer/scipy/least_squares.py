@@ -14,6 +14,7 @@ from optiland import _epoch
 from optiland.optimization.failure import (
     FAILED_END,
     MACHINE_ERRORS,
+    _check_initial_variables,
     reject_hard_constraints,
 )
 
@@ -216,8 +217,10 @@ class LeastSquares(OptimizerGeneric):
     def _start_point(self) -> np.ndarray:
         """Record the scaled start values and return them as a NumPy array."""
         x0_scaled_values = [var.value for var in self.problem.variables]
+        x0_numpy = be.to_numpy(x0_scaled_values)
+        _check_initial_variables(self.problem, x0_numpy)
         self._x.append(list(x0_scaled_values))
-        return be.to_numpy(x0_scaled_values)
+        return x0_numpy
 
     def _numpy_bounds(self) -> tuple[np.ndarray, np.ndarray]:
         """Lower and upper bounds of the scaled variables (``+-inf`` if unset)."""

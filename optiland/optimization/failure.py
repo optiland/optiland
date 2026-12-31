@@ -121,6 +121,43 @@ def describe_rows(problem: OptimizationProblem, rows: Any) -> str:
     return ", ".join(names)
 
 
+def _check_initial_variables(problem: OptimizationProblem | None, x: Any) -> None:
+    """Raise when any starting variable value is not finite.
+
+    Args:
+        problem: The optimization problem, or None for bare evaluators.
+        x: Starting scaled variable vector.
+
+    Raises:
+        ConfigurationError: If any entry of ``x`` is ``NaN`` or ``±inf``.
+    """
+    values = np.asarray(x, dtype=float).reshape(-1)
+    bad = np.flatnonzero(~np.isfinite(values))
+    if not bad.size:
+        return
+    variables = list(problem.variables) if problem is not None else []
+    names: list[str] = []
+    has_flat_radius = False
+    for idx in bad:
+        i = int(idx)
+        if i < len(variables):
+            var = variables[i]
+            names.append(f"#{i} {var}")
+            if var.type == "radius" and getattr(var, "axis", None) is None:
+                has_flat_radius = True
+        else:
+            names.append(f"#{i}")
+    hint = (
+        " For flat surfaces, use 'reciprocal_radius' instead of 'radius'."
+        if has_flat_radius
+        else ""
+    )
+    raise ConfigurationError(
+        "Cannot optimize: starting variable value(s) are not finite for "
+        f"{', '.join(names)}.{hint}"
+    )
+
+
 def check_initial_point(problem: OptimizationProblem, residuals: Any) -> None:
     """Raise when the starting design has non-finite residuals.
 

@@ -61,6 +61,7 @@ from optiland.optimization.control.kkt import KKTController
 from optiland.optimization.control.levenberg import LevenbergController
 from optiland.optimization.failure import (
     ConfigurationError,
+    _check_initial_variables,
     describe_rows,
     failing_rows,
 )
@@ -202,6 +203,7 @@ def dls(
         )
     n = int(evaluator.n_vars)
     x = _np(evaluator.read_x() if x0 is None else x0).reshape(-1).copy()
+    _check_initial_variables(getattr(evaluator, "problem", None), x)
     if bounds is None and hasattr(evaluator, "bounds"):
         bounds = evaluator.bounds()
     lower, upper = (

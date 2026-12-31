@@ -308,6 +308,67 @@ def test_untraceable_start_raises_configuration_error(method):
         minimize(problem, method, maxiter=5)
 
 
+def _flat_surface_problem(kind="radius", scaler=None):
+    from optiland.samples.objectives import DoubleGauss
+
+    lens = DoubleGauss()  # surface 4 is flat
+    problem = OptimizationProblem()
+    for surface in (1, 2, 3, 5):
+        problem.add_variable(lens, "radius", surface_number=surface)
+    problem.add_variable(lens, kind, surface_number=4, scaler=scaler)
+    problem.add_operand(
+        "f2", target=lens.paraxial.f2(), weight=1.0, input_data={"optic": lens}
+    )
+    problem.add_default_merit(lens, kind="spot")
+    return lens, problem
+
+
+@pytest.mark.parametrize("method", ["dls", "l-bfgs-b", "least_squares"])
+def test_flat_surface_radius_variable_raises_configuration_error(method):
+    _, problem = _flat_surface_problem("radius")
+    with pytest.raises(
+        ConfigurationError,
+        match=r"Surface 4.*reciprocal_radius",
+    ):
+        minimize(problem, method, maxiter=10)
+
+
+def test_flat_surface_radius_variable_raises_in_legacy_optimizers():
+    from optiland.optimization.optimizer.scipy import LeastSquares, OptimizerGeneric
+
+    for cls in (OptimizerGeneric, LeastSquares):
+        _, problem = _flat_surface_problem("radius")
+        with pytest.raises(
+            ConfigurationError,
+            match=r"Surface 4.*reciprocal_radius",
+        ):
+            cls(problem).optimize(maxiter=10)
+
+
+def test_flat_surface_with_reciprocal_radius_and_reciprocal_scaler():
+    from optiland.optimization.scaling import ReciprocalScaler
+
+    _, problem = _flat_surface_problem("reciprocal_radius")
+    f0 = _merit(problem)
+    result = minimize(problem, "dls", maxiter=60)
+    assert result.nit > 0
+    assert _merit(problem) < f0
+
+    _, scaled_problem = _flat_surface_problem("radius", scaler=ReciprocalScaler())
+    f0_scaled = _merit(scaled_problem)
+    result_scaled = minimize(scaled_problem, "dls", maxiter=60)
+    assert result_scaled.nit > 0
+    assert _merit(scaled_problem) < f0_scaled
+
+
+def test_nonfinite_non_radius_variable_raises_without_radius_hint():
+    lens, problem = _problem()
+    problem.add_variable(lens, "thickness", surface_number=0)
+    with pytest.raises(ConfigurationError, match="Surface 0") as exc_info:
+        minimize(problem, "dls", maxiter=5)
+    assert "reciprocal_radius" not in str(exc_info.value)
+
+
 @pytest.mark.parametrize("method", ["dls", "l-bfgs-b", "least_squares"])
 def test_failed_trials_do_not_break_the_run(method):
     _, problem = _problem()

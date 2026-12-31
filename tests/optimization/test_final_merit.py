@@ -20,7 +20,7 @@ from optiland.optimization import (
 )
 from optiland.optimization.operand.operand import operand_registry
 from optiland.optimization.stopping import MaxIter
-from optiland.samples.objectives import CookeTriplet, DoubleGauss
+from optiland.samples.objectives import CookeTriplet
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -74,15 +74,10 @@ def _radius_problem(valid, bounded=False):
     return problem
 
 
-def _flat_problem():
-    """A traceable lens whose flat radii are variables, which ends at NaN radii."""
-    lens = DoubleGauss()
-    problem = OptimizationProblem()
-    problem.add_operand("f2", target=70.0, weight=1.0, input_data={"optic": lens})
-    for number in range(1, len(lens.surfaces) - 1):
-        if not lens.surfaces[number].is_stop:
-            problem.add_variable(lens, "radius", surface_number=number)
-    return problem
+def _traceable_then_bad_problem():
+    """A traceable lens whose finite-variable run can land on a failing radius."""
+    start = float(be.to_numpy(CookeTriplet().surfaces[1].geometry.radius).item())
+    return _radius_problem(lambda radius: abs(radius - start) < 0.1 * abs(start))
 
 
 @pytest.fixture(autouse=True)
@@ -99,9 +94,18 @@ def _assert_no_success(problem, result):
 
 
 @pytest.mark.parametrize("run", FLAT)
-def test_traceable_start_that_ends_at_nan(set_test_backend, run):
-    problem = _flat_problem()
+def test_traceable_start_that_ends_at_nan(set_test_backend, monkeypatch, run):
+    problem = _traceable_then_bad_problem()
     assert math.isfinite(_merit(problem))
+    solver = optimize.minimize
+
+    def ends_at_bad(fun, x0, **kwargs):
+        result = solver(fun, x0, **kwargs)
+        result.x = result.x + 10.0 * abs(result.x) + 10.0
+        result.fun = fun(result.x)
+        return result
+
+    monkeypatch.setattr(optimize, "minimize", ends_at_bad)
     _assert_no_success(problem, FLAT[run](problem))
 
 
