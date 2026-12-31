@@ -7,20 +7,27 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.distribution import create_distribution
 from optiland.wavefront.strategy import BestFitSphereStrategy
 
 from .base import BaseAnalysis, _to_list
 
+if TYPE_CHECKING:
+    from optiland._types import BEArray
+    from optiland.rays import RealRays
+
 
 class RayFan(BaseAnalysis):
     """Represents a ray fan aberration analysis for an optic.
+
+    The ray errors are along the local x and y axes of the image surface.
 
     Args:
         optic (Optic): The optic object to analyze.
@@ -245,6 +252,18 @@ class RayFan(BaseAnalysis):
         """Return the units of the ray fan results."""
         return {"Px": "normalized", "Py": "normalized", "x": "mm", "y": "mm"}
 
+    def _image_coordinates(self, rays: RealRays) -> tuple[BEArray, BEArray]:
+        """Return the ray positions along the axes of the image surface.
+
+        Args:
+            rays: Rays at the image, in global coordinates.
+
+        Returns:
+            The local x and y coordinates.
+        """
+        x, y, _ = transform(rays.x, rays.y, rays.z, self.optic.image_surface)
+        return x, y
+
     def _generate_data(self):
         """Generates the ray fan data.
 
@@ -270,7 +289,8 @@ class RayFan(BaseAnalysis):
                     num_rays=self.num_points,
                     distribution="line_x",
                 )
-                data[f"{field}"][f"{wavelength}"]["x"] = rays_x.x
+                x, _ = self._image_coordinates(rays_x)
+                data[f"{field}"][f"{wavelength}"]["x"] = x
                 data[f"{field}"][f"{wavelength}"]["intensity_x"] = rays_x.i
 
                 rays_y = self.optic.trace(
@@ -280,7 +300,8 @@ class RayFan(BaseAnalysis):
                     num_rays=self.num_points,
                     distribution="line_y",
                 )
-                data[f"{field}"][f"{wavelength}"]["y"] = rays_y.y
+                _, y = self._image_coordinates(rays_y)
+                data[f"{field}"][f"{wavelength}"]["y"] = y
                 data[f"{field}"][f"{wavelength}"]["intensity_y"] = rays_y.i
 
         data = self._remove_distortion(data)
@@ -363,7 +384,8 @@ class BestFitRayFan(RayFan):
             #    best-fit sphere for the primary wavefront
             strategy = BestFitSphereStrategy(self.optic, dist_2d)
             strategy.compute_wavefront_data(field, self.optic.primary_wavelength)
-            ref_x, ref_y, _ = strategy.center
+            center = (be.array([value]) for value in strategy.center)
+            ref_x, ref_y, _ = transform(*center, self.optic.image_surface)
 
             for wp in self.wavelengths:
                 wavelength = wp.value
@@ -378,7 +400,8 @@ class BestFitRayFan(RayFan):
                     distribution="line_x",
                 )
                 # 3. Calculate lateral error relative to the reference point
-                data[f"{field}"][f"{wavelength}"]["x"] = rays_x.x - ref_x
+                x, _ = self._image_coordinates(rays_x)
+                data[f"{field}"][f"{wavelength}"]["x"] = x - ref_x
                 data[f"{field}"][f"{wavelength}"]["intensity_x"] = rays_x.i
 
                 # 4. Trace the sagittal ray fan (along the y-axis of pupil)
@@ -390,7 +413,8 @@ class BestFitRayFan(RayFan):
                     distribution="line_y",
                 )
                 # 5. Calculate lateral error relative to the reference point
-                data[f"{field}"][f"{wavelength}"]["y"] = rays_y.y - ref_y
+                _, y = self._image_coordinates(rays_y)
+                data[f"{field}"][f"{wavelength}"]["y"] = y - ref_y
                 data[f"{field}"][f"{wavelength}"]["intensity_y"] = rays_y.i
 
         return data

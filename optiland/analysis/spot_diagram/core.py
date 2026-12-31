@@ -295,7 +295,7 @@ class SpotDiagram(BaseAnalysis):
 
     def generate_chief_rays_centers(self, wavelength: float) -> BEArray:
         """Generates the (x, y) intersection points for the chief ray of each
-        field.
+        field, in global coordinates.
 
         Args:
             wavelength: The wavelength for the rays.
@@ -449,23 +449,26 @@ class SpotDiagram(BaseAnalysis):
     # --- Internal Data Generation Helpers ---
 
     def _get_reference_centers(
-        self, data: list[list[SpotData]]
+        self, data: list[list[SpotData]], chief_ray_at: float | None = None
     ) -> list[tuple[BEArray, BEArray]]:
         """Computes the reference centers using the configured strategy.
 
         Args:
             data: The spot data to compute centers for.
+            chief_ray_at: Wavelength at which to use the chief ray instead.
 
         Returns:
             A list of (x, y) center tuples, one per field.
         """
+        strategy = self._reference_strategy
         ref_wl = self.wavelengths[self._analysis_ref_wavelength_index].value
-        fields_coords = [fp.coord for fp in self.fields]
-        return self._reference_strategy.get_centers(
+        if chief_ray_at is not None:
+            strategy, ref_wl = create_reference_strategy("chief_ray"), chief_ray_at
+        return strategy.get_centers(
             data,
             self._analysis_ref_wavelength_index,
             self.optic,
-            fields_coords,
+            [fp.coord for fp in self.fields],
             ref_wl,
             self.coordinates,
         )
@@ -584,14 +587,11 @@ class SpotDiagram(BaseAnalysis):
         wl_val = primary_wl_obj.value if primary_wl_obj else self.wavelengths[0]
 
         airy_rad_x, airy_rad_y = self.airy_disc_x_y(wavelength=wl_val)
-        chief_centers = self.generate_chief_rays_centers(wavelength=wl_val)
-        reference_centers = self._get_reference_centers(self.data)
+        chief_centers = self._get_reference_centers(self.data, chief_ray_at=wl_val)
+        centers = self._get_reference_centers(self.data)
 
-        # Airy disk is physically at the chief ray position. Compute its
-        # offset relative to whichever reference was used for centering.
-        airy_centers = be.to_numpy(chief_centers) - be.to_numpy(
-            be.stack(reference_centers)
-        )
+        # The Airy disk is at the chief ray, the spots are centered on the reference.
+        airy_centers = be.to_numpy(be.stack(chief_centers) - be.stack(centers))
 
         return {
             "radii_x": be.to_numpy(airy_rad_x),
