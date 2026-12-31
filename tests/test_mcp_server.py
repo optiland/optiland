@@ -137,6 +137,8 @@ def test_server_registers_and_calls_tools(tmp_path):
         "first_order",
         "analyze",
         "edit_surface",
+        "insert_surface",
+        "remove_surface",
         "edit_system",
         "render",
         "save_lens",
