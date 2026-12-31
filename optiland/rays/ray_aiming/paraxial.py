@@ -178,12 +178,18 @@ class ParaxialRayAimer(BaseRayAimer):
         if self.optic.obj_space_telecentric:
             self._check_telecentric_compatibility()
             axes = self._telecentric_axes()
-            if isinstance(self.optic.aperture, ObjectNAAperture):
-                return x0, y0, z0, *self._na_cone_directions(Px, Py, axes)
+            directions = self._telecentric_cone_directions(Px, Py, axes)
+            if directions is not None:
+                return x0, y0, z0, *directions
             x1, y1, z1 = self._telecentric_aim_points((x0, y0, z0), Px, Py, axes)
         else:
             EPD = self.optic.paraxial.EPD()
             frame = self.optic.surfaces._entry_frame()
+            if not self.optic.object_surface.is_infinite and not bool(be.isfinite(EPD)):
+                axes = None if frame is None else (frame[3], frame[4], frame[2])
+                directions = self._telecentric_cone_directions(Px, Py, axes)
+                if directions is not None:
+                    return x0, y0, z0, *directions
 
             if frame is None:
                 epl_global = self.optic.paraxial.entrance_pupil_axial_position()
@@ -257,6 +263,20 @@ class ParaxialRayAimer(BaseRayAimer):
             return None
         return path.entry_u, path.entry_v, path.entry_direction
 
+    def _telecentric_cone_directions(
+        self,
+        Px: BEArray,
+        Py: BEArray,
+        axes: tuple[Sequence[ScalarOrArray], ...] | None,
+    ) -> tuple[BEArray, ...] | None:
+        """Return launch directions from an object-space cone, if fixed."""
+        if isinstance(self.optic.aperture, ObjectNAAperture):
+            return self._na_cone_directions(Px, Py, axes)
+        slope = self.optic.aperture.object_space_marginal_slope(self.optic.paraxial)
+        if slope is None:
+            return None
+        return self._slope_cone_directions(Px, Py, slope, axes)
+
     def _na_cone_directions(
         self,
         Px: BEArray,
@@ -281,6 +301,31 @@ class ParaxialRayAimer(BaseRayAimer):
         L = Px * sine
         M = Py * sine
         N = be.ones_like(Px) * be.sqrt(1 - sine**2)
+        norm = be.sqrt(L**2 + M**2 + N**2)
+        L, M, N = L / norm, M / norm, N / norm
+        return (L, M, N) if axes is None else _entry_to_global(L, M, N, axes)
+
+    def _slope_cone_directions(
+        self,
+        Px: BEArray,
+        Py: BEArray,
+        slope: ScalarOrArray,
+        axes: tuple[Sequence[ScalarOrArray], ...] | None,
+    ) -> tuple[BEArray, ...]:
+        """Return telecentric launch directions for an object-space marginal slope.
+
+        Args:
+            Px: Normalized x pupil coordinates.
+            Py: Normalized y pupil coordinates.
+            slope: Paraxial marginal-ray slope in object space.
+            axes: The axes from :meth:`_telecentric_axes`.
+
+        Returns:
+            The direction cosines L, M and N.
+        """
+        L = Px * slope
+        M = Py * slope
+        N = be.ones_like(Px)
         norm = be.sqrt(L**2 + M**2 + N**2)
         L, M, N = L / norm, M / norm, N / norm
         return (L, M, N) if axes is None else _entry_to_global(L, M, N, axes)

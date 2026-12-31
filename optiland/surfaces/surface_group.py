@@ -396,7 +396,8 @@ class SurfaceGroup:
         Converts paraxial heights (perpendicular to the axis) to apertures in the
         surface's own plane; the axis reflects at each mirror, so folds measure local.
         """
-        axis = be.array([0.0, 0.0, 1.0])
+        path = self.build_paraxial_path()
+        axis = be.reshape(be.array(path.entry_direction), (3,))
         cosines = []
         for surf in self.surfaces:
             _, rot = surf.geometry.cs.get_effective_transform()
