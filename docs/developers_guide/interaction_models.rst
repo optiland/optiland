@@ -11,7 +11,7 @@ BaseInteractionModel
 The `BaseInteractionModel` is an abstract base class that defines the interface for all interaction models. Its main abstract methods are:
 
 - `interact_real_rays(rays)`: Interacts with real rays.
-- `interact_paraxial_rays(rays)`: Interacts with paraxial rays.
+- `interact_paraxial_rays(rays)`: Interacts with paraxial rays. First-order results, such as the focal length and the pupils, use the ray-transfer matrix of this step. The refractive, diffractive, thin lens and Abbe lens models have equations of their own there.
 - `flip()`: Flips the interaction model (used when a surface's orientation is reversed).
 
 RefractiveReflectiveModel
