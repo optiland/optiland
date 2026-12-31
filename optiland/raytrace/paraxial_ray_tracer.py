@@ -12,7 +12,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
-from optiland.interactions.abbe_lens_interaction_model import _abbe_ray_matrix
+from optiland.interactions.abbe_lens_interaction_model import (
+    AbbeLensInteractionModel,
+    _abbe_ray_matrix,
+)
+from optiland.interactions.diffractive_model import DiffractiveInteractionModel
+from optiland.interactions.refractive_reflective_model import (
+    RefractiveReflectiveModel,
+)
+from optiland.interactions.thin_lens_interaction_model import (
+    ThinLensInteractionModel,
+)
 from optiland.paraxial_path import _is_abbe_lens, _power_follows_travel_direction
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.raytrace.base import BaseRayTracer
@@ -22,6 +32,72 @@ if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
     from optiland.optic import Optic
     from optiland.paraxial_path import ParaxialPath
+
+# The paraxial steps that the scalar equations below already describe, from the
+# radius, the indices or the focal length. The order term of a grating deflects
+# all rays by the same amount, so it is not part of a ray-transfer matrix.
+_STEPS_WITH_SCALAR_EQUATIONS = frozenset(
+    model.interact_paraxial_rays
+    for model in (
+        RefractiveReflectiveModel,
+        DiffractiveInteractionModel,
+        ThinLensInteractionModel,
+        AbbeLensInteractionModel,
+    )
+)
+
+# Height (mm) and slope of the rays that sample a paraxial step. It is small
+# because the gradient of a phase profile can have terms of higher order in y.
+_SAMPLE_STEP = 1e-4
+
+
+def _needs_model_matrix(surface) -> bool:
+    """Whether only the interaction model knows the paraxial step of a surface.
+
+    The check uses the method and not the class, so a subclass that keeps the
+    step of a built-in model keeps its equations too.
+    """
+    model = getattr(surface, "interaction_model", None)
+    step = getattr(type(model), "interact_paraxial_rays", None)
+    return step is not None and step not in _STEPS_WITH_SCALAR_EQUATIONS
+
+
+def _model_ray_matrix(
+    surface, wavelength: float, sign: float, parity: float, reverse: bool
+) -> tuple[BEArray, BEArray, BEArray, BEArray]:
+    """Ray-transfer matrix of a surface from its model's own paraxial step.
+
+    The matrix comes from differences between rays, so a constant deflection,
+    such as that of a linear grating, cancels.
+
+    Args:
+        surface: The surface.
+        wavelength: Wavelength in micrometers.
+        sign: Orientation sign of the surface. The model works in the frame of
+            the surface, whose z axis can point against the unfolded axis.
+        parity: Reflection parity before the surface, in the forward direction.
+        reverse: Whether the matrix is for rays from image to object.
+
+    Returns:
+        The elements ``(A, B, C, D)``.
+    """
+    h = _SAMPLE_STEP
+    height = be.array([h, -h, 0.0, 0.0])
+    slope = be.array([0.0, 0.0, h, -h])
+    rays = ParaxialRays(
+        height, sign * slope, be.zeros_like(height), wavelength * be.ones_like(height)
+    )
+    rays.travel_sign = sign * parity
+    rays = surface.interaction_model.interact_paraxial_rays(rays)
+    y, u = rays.y, sign * rays.u
+
+    A, B = (y[0] - y[1]) / (2 * h), (y[2] - y[3]) / (2 * h)
+    C, D = (u[0] - u[1]) / (2 * h), (u[2] - u[3]) / (2 * h)
+    if reverse:
+        # The inverse matrix, for slopes of the opposite sign.
+        determinant = A * D - B * C
+        A, B, C, D = (element / determinant for element in (D, B, C, A))
+    return A, B, C, D
 
 
 @dataclass(frozen=True)
@@ -45,6 +121,8 @@ class _ScalarParaxialSequence:
             paraxial surface's focal length.
         refractive_indices: Refractive index following each surface.
         surfaces: The surface objects, in trace order.
+        model_matrices: Per-surface elements ``(A, B, C, D)`` for a surface
+            whose paraxial step only its interaction model knows, else None.
     """
 
     path: ParaxialPath
@@ -53,6 +131,7 @@ class _ScalarParaxialSequence:
     focal_signs: tuple
     refractive_indices: BEArray
     surfaces: tuple
+    model_matrices: tuple
 
 
 class ParaxialRayTracer(BaseRayTracer):
@@ -182,7 +261,10 @@ class ParaxialRayTracer(BaseRayTracer):
             y_, u_ = medium.propagation_model.paraxial_transfer(y_, u_, t)
 
             # reflect or refract
-            if _is_abbe_lens(surfs[k]):
+            if sequence.model_matrices[k] is not None:
+                A, B, C, D = sequence.model_matrices[k]
+                y_, u_ = A * y_ + B * u_, C * y_ + D * u_
+            elif _is_abbe_lens(surfs[k]):
                 f = f_signs[k] * surfs[k].interaction_model.f
                 A, B, C, D = _abbe_ray_matrix(f, n[k - 1], n[k])
                 y_, u_ = A * y_ + B * u_, C * y_ + D * u_
@@ -235,7 +317,9 @@ class ParaxialRayTracer(BaseRayTracer):
            re-signed by a heuristic. Refracting thin lenses and Abbe lenses
            have the same power from both sides, so their focal lengths take
            the sign of the travel direction (``path.parity_before``) instead;
-        5. the reverse transformation is applied exactly once when
+        5. a surface whose paraxial step only its interaction model knows,
+           such as a phase surface, gets its matrix from that model;
+        6. the reverse transformation is applied exactly once when
            requested.
 
         Args:
@@ -301,6 +385,15 @@ class ParaxialRayTracer(BaseRayTracer):
                 )
             )
 
+        model_matrices = tuple(
+            _model_ray_matrix(surface, wavelength, sign, parity, reverse)
+            if _needs_model_matrix(surface)
+            else None
+            for surface, sign, parity in zip(
+                surfaces, f_signs, path.parity_before, strict=True
+            )
+        )
+
         if reverse:
             # The reverse transform (flip order, negate radii, mirror
             # positions, roll indices) is a pure 1-D map of the forward
@@ -313,6 +406,7 @@ class ParaxialRayTracer(BaseRayTracer):
             pos = pos[-1] - be.flip(pos)
             surfaces = surfaces[::-1]
             f_signs = f_signs[::-1]
+            model_matrices = model_matrices[::-1]
 
         return _ScalarParaxialSequence(
             path=path,
@@ -321,6 +415,7 @@ class ParaxialRayTracer(BaseRayTracer):
             focal_signs=f_signs,
             refractive_indices=n,
             surfaces=surfaces,
+            model_matrices=model_matrices,
         )
 
     def _process_input(self, x: BEArray | float) -> BEArray:
