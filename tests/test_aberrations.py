@@ -559,26 +559,12 @@ class TestAsphereSeidels:
     """The r^4 term of an even asphere enters the Seidel sums like a conic constant."""
 
     @staticmethod
-    def _singlet(front: str) -> Optic:
-        radius, quartic = 40.0, -2.0e-6
+    def _singlet_with_front(front_kwargs: dict) -> Optic:
+        radius = 40.0
         lens = Optic()
         lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
         lens.surfaces.add(index=1, thickness=20.0, is_stop=True)
-        if front == "asphere":
-            lens.surfaces.add(
-                index=2,
-                surface_type="even_asphere",
-                radius=radius,
-                thickness=4.0,
-                material="N-BK7",
-                coefficients=[0.0, quartic],
-            )
-        else:
-            # The conic of equal fourth-order sag: (1 + K) C^3 / 8 = A4 + C^3 / 8.
-            conic = 8 * quartic * radius**3 if front == "conic" else 0.0
-            lens.surfaces.add(
-                index=2, radius=radius, conic=conic, thickness=4.0, material="N-BK7"
-            )
+        lens.surfaces.add(index=2, thickness=4.0, material="N-BK7", **front_kwargs)
         lens.surfaces.add(index=3, radius=-radius, thickness=60.0)
         lens.surfaces.add(index=4)
         lens.set_aperture(aperture_type="EPD", value=10.0)
@@ -589,6 +575,21 @@ class TestAsphereSeidels:
         lens.updater.update_paraxial()
         lens.updater.image_solve()
         return lens
+
+    @classmethod
+    def _singlet(cls, front: str) -> Optic:
+        radius, quartic = 40.0, -2.0e-6
+        if front == "asphere":
+            front_kwargs = {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [0.0, quartic],
+            }
+        else:
+            # The conic of equal fourth-order sag: (1 + K) C^3 / 8 = A4 + C^3 / 8.
+            conic = 8 * quartic * radius**3 if front == "conic" else 0.0
+            front_kwargs = {"radius": radius, "conic": conic}
+        return cls._singlet_with_front(front_kwargs)
 
     def test_asphere_matches_the_conic_of_equal_fourth_order_sag(
         self, set_test_backend
@@ -642,3 +643,83 @@ class TestAsphereSeidels:
             {"radius": 1 / paraxial_curvature, "conic": conic}
         ).aberrations.seidels()
         assert_allclose(asphere, equivalent, rtol=1e-9)
+
+    def test_odd_r4_matches_even_r4(self, set_test_backend):
+        """An odd asphere's r^4 term matches an even asphere's r^4 term."""
+        radius = 40.0
+        even = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 1e-5],
+            }
+        ).aberrations
+        odd = self._singlet_with_front(
+            {
+                "surface_type": "odd_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 0.0, 0.0, 1e-5],
+            }
+        ).aberrations
+        odd_zero = self._singlet_with_front(
+            {
+                "surface_type": "odd_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 0.0, 0.0, 0.0],
+            }
+        ).aberrations
+
+        assert_allclose(even.seidels(), odd.seidels(), rtol=1e-9)
+        assert_allclose(
+            even.seidels_per_surface(), odd.seidels_per_surface(), rtol=1e-9
+        )
+        assert not be.allclose(even.seidels()[0], odd_zero.seidels()[0])
+        assert not be.allclose(odd.seidels()[0], odd_zero.seidels()[0])
+
+    def test_odd_with_r2_term_matches_even(self, set_test_backend):
+        """An odd asphere with an r^2 and an r^4 term matches an even asphere."""
+        radius = 40.0
+        even = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [2.0e-3, -2.0e-6],
+            }
+        ).aberrations.seidels()
+        odd = self._singlet_with_front(
+            {
+                "surface_type": "odd_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 2.0e-3, 0.0, -2.0e-6],
+            }
+        ).aberrations.seidels()
+
+        assert_allclose(odd, even, rtol=1e-9)
+
+    def test_short_odd_coefficients_do_not_raise(self, set_test_backend):
+        """Short odd coefficient lists are padded with zeros and keep the r^2 term."""
+        radius = 40.0
+        even = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [2.0e-3],
+            }
+        ).aberrations.seidels()
+        zero = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [0.0],
+            }
+        ).aberrations.seidels()
+        for coefficients in ([], [0.0], [0.0, 2.0e-3], [0.0, 2.0e-3, 0.0]):
+            expected = even if len(coefficients) > 1 else zero
+            odd = self._singlet_with_front(
+                {
+                    "surface_type": "odd_asphere",
+                    "radius": radius,
+                    "coefficients": coefficients,
+                }
+            ).aberrations.seidels()
+            assert_allclose(odd, expected, rtol=1e-9)
