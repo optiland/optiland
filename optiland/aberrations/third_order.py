@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland._epoch import epoch_memo
 from optiland.aberrations._ignored_terms import (
-    _quartic_coefficient,
     is_ideal_lens,
+    quartic_coefficient,
     warn_ignored_terms,
 )
 
@@ -236,7 +236,7 @@ class ThirdOrderAberrations:
         self._K = self._optic.surfaces.conic
         self._A4 = be.array(
             [
-                _quartic_coefficient(getattr(surface, "geometry", None))
+                quartic_coefficient(getattr(surface, "geometry", None))
                 for surface in self._optic.surfaces
             ]
         )

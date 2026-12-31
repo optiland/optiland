@@ -53,7 +53,7 @@ def is_even_asphere(geometry: Any) -> bool:
     return isinstance(geometry, EvenAsphere) and not isinstance(geometry, OddAsphere)
 
 
-def _quartic_coefficient(geometry: Any) -> float:
+def quartic_coefficient(geometry: Any) -> float:
     """The r^4 coefficient of an even or odd asphere's sag beyond that of the conic.
 
     The excess is the r^4 term A4 of the base conic of the same constant K at its
@@ -116,7 +116,7 @@ def _ring(geometry: Any, radius: float) -> tuple[float, float]:
     with np.errstate(invalid="ignore"):
         root = np.sqrt(1 - (1 + conic) * curvature**2 * radius**2)
     expected = curvature * radius**2 / (1 + root)
-    quartic = float(be.to_numpy(_quartic_coefficient(geometry)))
+    quartic = float(be.to_numpy(quartic_coefficient(geometry)))
     expected = expected + quartic * radius**4
     eps = np.finfo(np.asarray(be.to_numpy(be.array(1.0))).dtype).eps
     # The floor of 1e-10 mm covers sags that are solved for iteratively.
