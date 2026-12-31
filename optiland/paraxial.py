@@ -537,7 +537,10 @@ class Paraxial:
         ya, ua = self.marginal_ray()
         yb, ub = self.chief_ray()
         n = self.optic.surfaces.n(self.optic.primary_wavelength)
-        inv = yb[1] * n[1] * ua[1] - ya[1] * n[1] * ub[1]
+        # Evaluated in the medium before surface 1, where no reflection has
+        # reversed the axis yet, so the index is positive also if surface 1 is a
+        # mirror.
+        inv = n[0] * (yb[1] * ua[0] - ya[1] * ub[0])
         return inv[0]
 
     @_memo

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.materials import AbbeMaterial, AbbeMaterialE
+from optiland.materials import AbbeMaterial, AbbeMaterialE, IdealMaterial
 from optiland.materials.base import BaseMaterial
 from optiland.optic import Optic
 from optiland.prescription.document import KeyValueBlock, TableBlock, TextBlock
@@ -92,6 +92,78 @@ class TestFirstOrderSection:
         section = FirstOrderSection().build(cooke_triplet)
         kv = section.blocks[0]
         assert len(kv.rows) == 14
+
+    @staticmethod
+    def _rows(lens):
+        return dict(FirstOrderSection().build(lens).blocks[0].rows)
+
+    @staticmethod
+    def _thick_lens(image_distance):
+        # Biconvex, R = 50 and -50, 20 mm of n = 1.5, in air
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(
+            index=1, radius=50, thickness=20, material=IdealMaterial(1.5), is_stop=True
+        )
+        lens.surfaces.add(index=2, radius=-50, thickness=image_distance)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 5.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(0.55, is_primary=True)
+        return lens
+
+    @pytest.mark.parametrize("image_distance", [30.0, 325 / 7, 60.0])
+    def test_focal_lengths_are_measured_from_the_lens(
+        self, set_test_backend, monkeypatch, image_distance
+    ):
+        # The report cannot format tensors that track gradients.
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        rows = self._rows(self._thick_lens(image_distance))
+        # Thick lens in air: f = 375/7, BFL = f (1 - (n - 1) t / (n R1)) = 325/7,
+        # wherever the image surface is. By symmetry FFL = -BFL.
+        assert_allclose(
+            float(rows["Effective Focal Length (EFL)"]), 375 / 7, atol=1e-3
+        )
+        assert_allclose(float(rows["Back Focal Length (BFL)"]), 325 / 7, atol=1e-3)
+        assert_allclose(float(rows["Front Focal Length (FFL)"]), -325 / 7, atol=1e-3)
+        # The principal planes keep their reference: P2 is 50/7 inside the lens
+        # from its last surface, given from the image surface.
+        assert_allclose(
+            float(rows["Back Principal Plane (P2)"]),
+            -50 / 7 - image_distance,
+            atol=1e-3,
+        )
+
+    def test_front_and_back_focal_length_differ_for_a_plano_convex_lens(self):
+        # f = 100, 10 mm thick, curved side first: F1 lies f before the curved
+        # surface, F2 lies f - t / n behind the flat one.
+        lens = self._thick_lens(80.0)
+        lens.updater.set_radius(np.inf, 2)
+        lens.updater.set_thickness(10.0, 1)
+        rows = self._rows(lens)
+        assert_allclose(float(rows["Front Focal Length (FFL)"]), -100.0, atol=1e-3)
+        assert_allclose(
+            float(rows["Back Focal Length (BFL)"]), 100.0 - 10 / 1.5, atol=1e-3
+        )
+
+    def test_back_focal_length_after_a_mirror_has_the_sign_of_the_travel(self):
+        # Concave mirror, R = -100: the focus is 50 mm before the mirror. The
+        # image surface is 20 mm in front of the focus.
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(
+            index=1, radius=-100, thickness=-30, material="mirror", is_stop=True
+        )
+        lens.surfaces.add(index=2)
+        lens.set_aperture("EPD", 5.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(0.55, is_primary=True)
+        rows = self._rows(lens)
+        assert_allclose(float(rows["Back Focal Length (BFL)"]), -50.0, atol=1e-3)
+        assert_allclose(float(rows["Effective Focal Length (EFL)"]), -50.0, atol=1e-3)
 
 
 class TestSurfaceGeometryTableSection:
@@ -234,6 +306,72 @@ class TestSeidelAberrationSection:
         tbl = section.blocks[0]
         # 6 real surfaces + 1 Total row
         assert len(tbl.rows) == 7
+
+    def test_coefficients_match_a_hand_trace(self, set_test_backend, monkeypatch):
+        """Color from paraxial F and C traces, spherical from Welford's sum."""
+        from optiland.materials import Material
+
+        # The report cannot format tensors that track gradients.
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        wavelengths = {"F": 0.4861327, "d": 0.5875618, "C": 0.6562725}
+        glass = Material("N-BK7", reference="schott")
+        n = {
+            line: float(np.ravel(be.to_numpy(glass.n(w)))[0])
+            for line, w in wavelengths.items()
+        }
+        c1, c2, t_stop, t_lens = 1 / 80, -1 / 120, 15.0, 5.0
+
+        def trace(y, u, index, t_image):
+            """Heights at both surfaces and the image, and the slopes between."""
+            y1 = y + t_stop * u
+            u1 = (u - y1 * c1 * (index - 1)) / index
+            y2 = y1 + t_lens * u1
+            u2 = index * u1 - y2 * c2 * (1 - index)
+            return y1, y2, y2 + t_image * u2, u1, u2
+
+        # The image is at the paraxial focus of the d line.
+        _, y2, _, _, u2 = trace(5.0, 0.0, n["d"], 0.0)
+        t_image = -y2 / u2
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(index=1, thickness=t_stop, is_stop=True)
+        lens.surfaces.add(index=2, radius=1 / c1, thickness=t_lens, material=glass)
+        lens.surfaces.add(index=3, radius=1 / c2, thickness=t_image)
+        lens.surfaces.add(index=4)
+        lens.set_aperture("EPD", 10.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.fields.add(y=6.0)
+        for line, w in wavelengths.items():
+            lens.wavelengths.add(w, is_primary=line == "d")
+        table = SeidelAberrationSection().build(lens).blocks[0]
+        total = dict(zip(table.headers, table.rows[-1], strict=True))
+        summed = {
+            name: sum(float(row[table.headers.index(name)]) for row in table.rows[:-1])
+            for name in ("CL (LCA)", "CT (TCA)")
+        }
+
+        # Welford: the transverse color at the image is C / (n' u'), while the
+        # transverse spherical aberration is S_I / (2 n' u'). The whole table has
+        # the opposite sign of Welford's coefficients.
+        def color(y, u):
+            return trace(y, u, n["F"], t_image)[2] - trace(y, u, n["C"], t_image)[2]
+
+        axial = abs(u2 * color(5.0, 0.0))
+        lateral = abs(u2 * color(0.0, np.tan(np.radians(6.0))))
+        for values in (total, summed):
+            assert_allclose(abs(float(values["CL (LCA)"])), axial, rtol=0.01)
+            assert_allclose(abs(float(values["CT (TCA)"])), lateral, rtol=0.01)
+
+        y1, y2, _, u1, u2 = trace(5.0, 0.0, n["d"], t_image)
+        invariants = y1 * c1, n["d"] * (u1 + y2 * c2)
+        spherical = -(
+            invariants[0] ** 2 * y1 * (u1 / n["d"])
+            + invariants[1] ** 2 * y2 * (u2 - u1 / n["d"])
+        )
+        assert_allclose(-float(total["SI (Sph)"]), spherical, atol=2e-6)
 
     def test_monochromatic_chromatic_na(self):
         """Single-wavelength system should show N/A in chromatic columns."""
