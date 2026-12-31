@@ -209,7 +209,8 @@ class OpticToZemaxConverter:
         """Iterate optic surfaces and populate model.surfaces.
 
         For surfaces with non-trivial coordinate systems (tilts/decenters),
-        synthetic COORDBRK entries are inserted before and after.
+        synthetic COORDBRK entries are inserted before and after. The one
+        after the surface carries its thickness, unless that is infinite.
         """
         glass_catalogs: list[str] = []
         output_idx = 0
@@ -238,10 +239,16 @@ class OpticToZemaxConverter:
 
             if cs_angles is not None:
                 cs = surface.geometry.cs
+                # The thickness runs along the untilted axis, so it follows the
+                # break that undoes the tilt. An infinite one stays on the
+                # surface: a break cannot move its frame to infinity.
+                dz = 0.0
+                if raw["DISZ"] != "INFINITY":
+                    dz, raw["DISZ"] = raw["DISZ"], 0.0
                 model.surfaces[output_idx] = cb_handler.format_cs(
                     dx=-float(cs.x),
                     dy=-float(cs.y),
-                    dz=0.0,
+                    dz=dz,
                     rx_deg=-cs_angles[0],
                     ry_deg=-cs_angles[1],
                     rz_deg=-cs_angles[2],

@@ -248,15 +248,12 @@ def test_get_paraxial_object_position(set_test_backend):
         optic, Hy=1, y1=0.5, EPL=optic.paraxial.EPL()
     )
 
-    # check that the object position is correct: the angle field starts the
-    # ray 10 in front of the first surface, and it crosses the first surface
-    # (z = 0) at the same height as when it started there
+    # the angle field starts the ray at the object, at the point from where a ray
+    # through the center of the entrance pupil makes the field angle of 20 deg
     y0, z0 = obj_pos
-    assert_allclose(z0, [-10.0])
-    assert_allclose(y0, [-7.32978543])
+    assert_allclose(z0, [-555.0])
     z_ep = optic.paraxial.entrance_pupil_axial_position()
-    u = (0.5 - y0) / (z_ep - z0)
-    assert_allclose(y0 + u * (0.0 - z0), [-3.69008309])
+    assert_allclose(y0, -be.tan(be.radians(be.array(20.0))) * (z_ep + 555.0))
 
 
 def test_get_starting_z_offset(set_test_backend):

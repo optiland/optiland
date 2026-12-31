@@ -314,7 +314,7 @@ class TestOpticViewer3D:
             material="N-BK7",
             surface_type="toroidal",
             conic=0.0,
-            coefficients=[],
+            toroidal_coeffs_poly_y=[],
         )
         cylindrical_lens.surfaces.add(index=2, thickness=65)
         cylindrical_lens.surfaces.add(index=3)

@@ -74,7 +74,7 @@ def surface_geometry(data: dict[str, Any], scale: float) -> dict[str, Any]:
         cvx = data["CVX"]
         params.update(
             surface_type="toroidal",
-            radius_y=radius * scale,
+            radius_y=params.pop("radius"),
             radius_x=scale / cvx if cvx else math.inf,
             toroidal_coeffs_poly_y=params.pop("coefficients", []),
         )

@@ -285,6 +285,8 @@ class ChiefRayStrategy(ReferenceStrategy):
         Returns:
             WavefrontData: A data object containing the results.
         """
+        self.n_image = self.optic.surfaces.n(wavelength)[-1]
+
         # 1. Trace chief ray and determine reference sphere
         self._chief_ray = self.optic.trace_generic(
             *field, Px=0.0, Py=0.0, wavelength=wavelength, retain_launch=True
@@ -478,6 +480,8 @@ class CentroidStrategy(ReferenceStrategy):
         Returns:
             WavefrontData: Structured data for the computed wavefront.
         """
+        self.n_image = self.optic.surfaces.n(wavelength)[-1]
+
         # 1. Trace ray bundle to image surface
         reference_ray = self._generate_chief_launch(field, wavelength)
         rays = self.optic.trace(

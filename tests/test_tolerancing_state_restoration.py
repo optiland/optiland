@@ -6,8 +6,10 @@ import pandas as pd
 import pytest
 
 import optiland.backend as be
+from optiland.materials import IdealMaterial, Material
 from optiland.optic import Optic
 from optiland.optimization.scaling.identity import IdentityScaler
+from optiland.samples.objectives import CookeTriplet
 from optiland.tolerancing import Tolerancing
 from optiland.tolerancing.monte_carlo import MonteCarlo
 from optiland.tolerancing.perturbation import RangeSampler, ScalarSampler
@@ -273,3 +275,57 @@ def test_real_compensator_results_survive_restoration(
         results["C0: Thickness, Surface 1"].to_numpy(), [8, 6], rtol=0, atol=1e-5
     )
     assert_nominal(analysis)
+
+
+@pytest.mark.parametrize(
+    "perturbations",
+    [
+        [("index", 0.55)],
+        [("index", None)],
+        [("abbe", None)],
+        [("index", None), ("abbe", None)],
+    ],
+    ids=["index_at_wavelength", "index", "abbe", "index_and_abbe"],
+)
+def test_glass_perturbation_restores_material_object(
+    set_test_backend, runner_type, perturbations
+):
+    optic = CookeTriplet()
+    glass = optic.surfaces[1].material_post
+    tolerancing = Tolerancing(optic)
+    tolerancing.add_operand("f2", {"optic": optic})
+    for variable_type, wavelength in perturbations:
+        nominal, delta = (1.62, 0.01) if variable_type == "index" else (60.0, 1.0)
+        kwargs = {"surface_number": 1}
+        if variable_type == "index":
+            kwargs["wavelength"] = wavelength
+        tolerancing.add_perturbation(
+            variable_type, RangeSampler(nominal, nominal + delta, 2), **kwargs
+        )
+    f2 = optic.paraxial.f2()
+
+    run(runner_type(tolerancing))
+
+    assert optic.surfaces[1].material_post is glass
+    assert_allclose(optic.paraxial.f2(), f2, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "new_glass",
+    [lambda: Material("N-BK7"), lambda: IdealMaterial(1.7)],
+    ids=["catalog", "ideal"],
+)
+def test_rebind_takes_the_new_glass_as_nominal(set_test_backend, new_glass):
+    optic = CookeTriplet()
+    tolerancing = Tolerancing(optic)
+    tolerancing.add_perturbation(
+        "index", ScalarSampler(1.62), surface_number=1, wavelength=None
+    )
+    glass = new_glass()
+    optic.updater.set_material(glass, 1)
+
+    tolerancing.rebind()
+    tolerancing.perturbations[0].apply()
+    tolerancing.reset()
+
+    assert optic.surfaces[1].material_post is glass

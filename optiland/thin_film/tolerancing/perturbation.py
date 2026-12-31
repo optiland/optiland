@@ -21,7 +21,8 @@ class ThinFilmPerturbation:
     Args:
         stack: The thin film stack containing the layer to perturb.
         layer_index: Index of the layer to perturb.
-        perturbation_type: ``"thickness"`` or ``"index"``.
+        perturbation_type: ``"thickness"`` or ``"index"``. An index perturbation
+            changes the refractive index and keeps the extinction coefficient.
         sampler: A sampler instance (``RangeSampler``, ``DistributionSampler``,
             etc.) that generates perturbation values.
         is_relative: If True (default), perturbation is multiplicative
@@ -54,6 +55,8 @@ class ThinFilmPerturbation:
                     f"Got {type(layer.material).__name__}."
                 )
             self._nominal = float(layer.material.n(0.55))
+            self._nominal_k = float(layer.material.k(0.55))
+            self._nominal_material = layer.material
         else:
             raise ValueError(
                 f"perturbation_type must be 'thickness' or 'index', "
@@ -76,7 +79,7 @@ class ThinFilmPerturbation:
                 layer.thickness_um = delta
         elif self.perturbation_type == "index":
             new_n = self._nominal * (1.0 + delta) if self.is_relative else delta
-            layer.material = IdealMaterial(n=new_n)
+            layer.material = IdealMaterial(n=new_n, k=self._nominal_k)
 
     def reset(self) -> None:
         """Restore the layer to its nominal state."""
@@ -85,6 +88,6 @@ class ThinFilmPerturbation:
         if self.perturbation_type == "thickness":
             layer.thickness_um = self._nominal
         elif self.perturbation_type == "index":
-            layer.material = IdealMaterial(n=self._nominal)
+            layer.material = self._nominal_material
 
         self.value = None

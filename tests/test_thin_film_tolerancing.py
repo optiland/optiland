@@ -21,6 +21,8 @@ from optiland.tolerancing.perturbation import (
     RangeSampler,
 )
 
+from .utils import assert_allclose
+
 matplotlib.use("Agg")
 
 
@@ -113,6 +115,30 @@ class TestThinFilmPerturbation:
         p.reset()
         restored_n = float(two_layer_stack.layers[0].material.n(0.55))
         np.testing.assert_allclose(restored_n, 1.46, atol=1e-10)
+
+    @pytest.mark.parametrize(
+        ("is_relative", "sample", "expected_n"), [(True, 0.01, 2.02), (False, 2.1, 2.1)]
+    )
+    def test_index_perturbation_keeps_absorption(
+        self, set_test_backend, air, glass, is_relative, sample, expected_n
+    ):
+        absorber = IdealMaterial(n=2.0, k=0.1)
+        stack = ThinFilmStack(incident_material=air, substrate_material=glass)
+        stack.add_layer_nm(absorber, 200.0)
+        reference = ThinFilmStack(incident_material=air, substrate_material=glass)
+        reference.add_layer_nm(IdealMaterial(n=expected_n, k=0.1), 200.0)
+        p = ThinFilmPerturbation(
+            stack, 0, "index", RangeSampler(sample, sample, 1), is_relative
+        )
+
+        p.apply()
+
+        for quantity in ("reflectance", "transmittance", "absorptance"):
+            assert_allclose(
+                getattr(stack, quantity)(0.55), getattr(reference, quantity)(0.55)
+            )
+        p.reset()
+        assert stack.layers[0].material is absorber
 
     def test_index_absolute(self, two_layer_stack):
         sampler = RangeSampler(1.44, 1.48, 3)

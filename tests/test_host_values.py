@@ -30,6 +30,7 @@ import optiland
 import optiland._host_values as host_values
 import optiland.backend as be
 from optiland.geometries import EvenAsphere
+from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.rays import RealRays
 from optiland.samples.objectives import CookeTriplet
 
@@ -381,6 +382,38 @@ def _sync_sources(trace):
     return sources
 
 
+def test_newton_raphson_rejection_check_runs_only_for_derivatives(
+    torch_cpu, monkeypatch
+):
+    """_warn_rejected_rays is skipped on primal traces and batches its counts."""
+    warn_calls = []
+    stack_lengths = []
+    orig_warn = NewtonRaphsonGeometry._warn_rejected_rays
+    orig_stack = torch.stack
+
+    def spy_warn(self, state, result):
+        warn_calls.append(type(self).__name__)
+        with monkeypatch.context() as mp:
+
+            def spy_stack(tensors, *args, **kwargs):
+                stack_lengths.append(len(tensors))
+                return orig_stack(tensors, *args, **kwargs)
+
+            mp.setattr(torch, "stack", spy_stack)
+            return orig_warn(self, state, result)
+
+    monkeypatch.setattr(NewtonRaphsonGeometry, "_warn_rejected_rays", spy_warn)
+
+    optic = _tilted_asphere()
+    optic.surfaces.trace(_fan(200))
+    assert warn_calls == []
+
+    optic.surfaces.surfaces[3].geometry.radius.requires_grad_(True)
+    optic.surfaces.trace(_fan(200))
+    assert warn_calls == ["EvenAsphere"]
+    assert stack_lengths == [4]
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
 def test_a_cuda_trace_does_not_wait_in_the_batched_checks(monkeypatch):
     """The checks that the scope batches cause no CUDA synchronization.
@@ -395,8 +428,10 @@ def test_a_cuda_trace_does_not_wait_in_the_batched_checks(monkeypatch):
     """
     be.set_backend("torch")
     precision = be.get_precision()
+    grad_enabled = be.grad_mode.requires_grad
     be.set_device("cuda")
     be.set_precision("float64")
+    be.grad_mode.disable()
     try:
         optic = _tilted_asphere()
         optic.surfaces.trace(_fan(200))
@@ -405,7 +440,16 @@ def test_a_cuda_trace_does_not_wait_in_the_batched_checks(monkeypatch):
             monkeypatch.setattr(host_values, "_ENABLED", enabled)
             trace = functools.partial(optic.surfaces.trace, _fan(200))
             sources[enabled] = _sync_sources(trace)
+        monkeypatch.setattr(host_values, "_ENABLED", True)
+        optic.surfaces.surfaces[3].geometry.radius.requires_grad_(True)
+        diff_sources = _sync_sources(
+            functools.partial(optic.surfaces.trace, _fan(200))
+        )
     finally:
+        if grad_enabled:
+            be.grad_mode.enable()
+        else:
+            be.grad_mode.disable()
         be.set_precision(f"float{precision}")
         be.set_device("cpu")
         be.set_backend("numpy")
@@ -418,5 +462,9 @@ def test_a_cuda_trace_does_not_wait_in_the_batched_checks(monkeypatch):
         assert check not in sources[True]
         assert check in sources[False]
     assert sources[True].count("_host_values.py:_copy") == 1
-    # One copy of the four counts of the Newton-Raphson warning of the asphere.
-    assert sources[True].count("newton_raphson.py:_warn_rejected_rays") == 1
+    # Without a tracked tensor, Newton-Raphson takes the primal path and does
+    # not run the differentiable rejection check.
+    assert "newton_raphson.py:_warn_rejected_rays" not in sources[True]
+    # With a tracked surface parameter, Newton-Raphson takes the differentiable
+    # path and copies all four rejection counts in one synchronization.
+    assert diff_sources.count("newton_raphson.py:_warn_rejected_rays") == 1

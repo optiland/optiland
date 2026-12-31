@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 import optiland.backend as be
+from optiland._suggest import warn_caller
+from optiland.fileio._surface_common import remove_paraxial_shape
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.parser import CodeVDataParser
@@ -194,9 +196,16 @@ class CodeVToOpticConverter(BaseOpticReader):
             params["f"] = surf["mfl"]
 
         coefficients = surf.get("coefficients")
-        if coefficients:
+        if coefficients and surf_type_cv in ("object", "image"):
+            if any(coefficients):
+                warn_caller(
+                    f"CODE V {surf_type_cv} surface: its aspheric terms are ignored; "
+                    "its shape is only the radius and conic constant."
+                )
+        elif coefficients:
             # CODE V letter A is r**4; Optiland's coefficients[0] is the r**2 term.
             params["coefficients"] = [0.0, *coefficients]
+        remove_paraxial_shape(params)
 
         if surf.get("aperture") is not None:
             params["aperture"] = surf["aperture"]
@@ -245,17 +254,23 @@ class CodeVToOpticConverter(BaseOpticReader):
 
         field_x = fields.get("x", [0.0])
         field_y = fields.get("y", [0.0])
+        weights = fields.get("weights") or []
 
         for k in range(len(field_y)):
             x = field_x[k] if k < len(field_x) else 0.0
             y = field_y[k]
-            self.optic.fields.add(x=float(x), y=float(y))
+            weight = weights[k] if k < len(weights) else 1.0
+            self.optic.fields.add(x=float(x), y=float(y), weight=float(weight))
 
     def _configure_wavelengths(self) -> None:
         """Configure the wavelength group on the optic."""
         wl_data = self.data.get("wavelengths", {})
         primary_idx = wl_data.get("primary_index", 0)
+        weights = wl_data.get("weights") or []
         for idx, value in enumerate(wl_data.get("data", [])):
+            weight = weights[idx] if idx < len(weights) else 1.0
             self.optic.wavelengths.add(
-                value=float(value), is_primary=(idx == primary_idx)
+                value=float(value),
+                is_primary=(idx == primary_idx),
+                weight=float(weight),
             )

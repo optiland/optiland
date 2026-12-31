@@ -240,6 +240,9 @@ class RealRayTracer(BaseRayTracer):
             # pass if it can.
             self.optic.surfaces._trace_with_final_propagation(rays, record=record)
 
+            if isinstance(rays, PolarizedRays):
+                rays.update_intensity(self.optic.polarization_state)
+
         return rays
 
     def partial_trace_start(self, variable) -> int | None:
@@ -303,6 +306,9 @@ class RealRayTracer(BaseRayTracer):
 
             FinalPropagation.after(surfaces[-1]).finish(rays)
 
+            if isinstance(rays, PolarizedRays):
+                rays.update_intensity(self.optic.polarization_state)
+
         return rays, TraceSnapshot(tuple(states), tuple(surfaces))
 
     @_within_trace_epoch
@@ -351,6 +357,9 @@ class RealRayTracer(BaseRayTracer):
             final = FinalPropagation.after(surfaces[-1])
             trace_along(RESUMED_TRACE, surfaces[k:], rays, record, final)
             final.finish(rays)
+
+            if isinstance(rays, PolarizedRays):
+                rays.update_intensity(self.optic.polarization_state)
 
         return rays
 

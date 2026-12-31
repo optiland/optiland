@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+import optiland.backend as be
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -2064,6 +2066,85 @@ class TestDrawingAnnotations:
         plt.close(fig)
         assert any("f" in t and "mm" in t for t in texts), \
             f"No f' annotation found in texts: {texts}"
+
+    @staticmethod
+    def _efl_notes(lens, dxf):
+        """The f' note of every element drawing of *lens*."""
+        import matplotlib.pyplot as plt
+
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(lens)
+        notes = []
+        for i, element in enumerate(spec.elements):
+            drawing = ElementDrawing(element, spec, i)
+            if dxf:
+                texts = [t.dxf.text for t in drawing.generate().query("TEXT")]
+            else:
+                fig = drawing._mpl_figure()
+                texts = [t.get_text() for ax in fig.axes for t in ax.texts]
+                plt.close(fig)
+            notes += [t for t in texts if t.startswith("f\u2032")]
+        return notes
+
+    @staticmethod
+    def _efl_in_air(radii, thicknesses, indices):
+        """Focal length of a (cemented) lens in air, from y-nu surface steps."""
+        y, nu, before = 1.0, 0.0, 1.0
+        for k, radius in enumerate(radii):
+            after = indices[k] if k < len(indices) else 1.0
+            nu -= y * (after - before) / radius
+            if k < len(thicknesses):
+                y += nu * thicknesses[k] / after
+            before = after
+        return -1.0 / nu
+
+    @pytest.mark.parametrize("dxf", [False, True])
+    def test_efl_is_that_of_the_element_and_not_of_the_lens(
+        self, set_test_backend, dxf
+    ):
+        """Each sheet of a Cooke triplet (f' = 50 mm) states its own element."""
+        lens = _make_triplet()
+        n = be.to_numpy(lens.surfaces.n(lens.primary_wavelength)).ravel()
+        n_crown, n_flint = n[1], n[3]
+        expected = [
+            self._efl_in_air([22.01359, -435.76044], [3.25896], [n_crown]),
+            self._efl_in_air([-22.21328, 20.29192], [0.99997], [n_flint]),
+            self._efl_in_air([79.68360, -18.39533], [2.95208], [n_crown]),
+        ]
+        assert self._efl_notes(lens, dxf) == [f"f\u2032 = {f:.2f} mm" for f in expected]
+
+    def test_efl_of_a_cemented_lens_is_that_of_the_whole_element(
+        self, set_test_backend
+    ):
+        lens = _make_cemented_doublet()
+        n = be.to_numpy(lens.surfaces.n(lens.primary_wavelength)).ravel()
+        surfaces = lens.surfaces.surfaces[1:4]
+        z = [float(s.geometry.cs.z) for s in surfaces]
+        expected = self._efl_in_air(
+            [float(s.geometry.radius) for s in surfaces],
+            [z[1] - z[0], z[2] - z[1]],
+            n[1:3],
+        )
+        assert self._efl_notes(lens, False) == [f"f\u2032 = {expected:.2f} mm"]
+
+    def test_window_in_a_lens_has_no_focal_length(self, set_test_backend):
+        from optiland.optic import Optic
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=float("inf"))
+        lens.surfaces.add(index=1, thickness=2.0, material="N-BK7")
+        lens.surfaces.add(index=2, thickness=5.0)
+        lens.surfaces.add(
+            index=3, radius=50.0, thickness=6.0, material="N-BK7", is_stop=True
+        )
+        lens.surfaces.add(index=4, thickness=50.0)
+        lens.surfaces.add(index=5)
+        lens.set_aperture(aperture_type="EPD", value=20.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.5876, is_primary=True)
+        assert self._efl_notes(lens, False)[0] == "f\u2032 = \u221e"
 
     def test_sharp_edge_zero_in_figure(self):
         """Sharp-edge '0' must appear when sspec.sharp_edge=True."""

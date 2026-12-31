@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import matplotlib
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
@@ -11,7 +12,7 @@ from mpl_toolkits.mplot3d import Axes3D
 
 import optiland.backend as be
 from optiland import distribution
-from optiland.materials import IdealMaterial
+from optiland.materials import IdealMaterial, Material
 from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 from optiland.samples.eyepieces import EyepieceErfle
@@ -400,3 +401,64 @@ def test_finite_conjugate_angle_field_opd(set_test_backend):
 
     # Check RMS
     assert_allclose(opd_angle.rms(), opd_height.rms(), rtol=0.1)
+
+
+GLASS_RADIUS, GLASS_LENGTH, GLASS_EPD = 20.0, 43.0, 12.0
+
+
+def _image_in_glass(primary: float) -> Optic:
+    """One refracting surface, the stop, that images an object at infinity in N-SF6."""
+    glass = Material("N-SF6", reference="schott")
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1,
+        radius=GLASS_RADIUS,
+        thickness=GLASS_LENGTH,
+        material=glass,
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2, material=glass)
+    lens.set_aperture("EPD", GLASS_EPD)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    for wavelength in (0.45, 0.6563):
+        lens.wavelengths.add(wavelength, is_primary=wavelength == primary)
+    return lens
+
+
+def _marginal_opd_by_hand(wavelength: float) -> float:
+    """OPD of the edge ray in waves, on the sphere through the vertex of the surface."""
+    glass = Material("N-SF6", reference="schott")
+    n = float(np.ravel(be.to_numpy(glass.n(wavelength)))[0])
+    y = GLASS_EPD / 2
+    sag = GLASS_RADIUS - np.sqrt(GLASS_RADIUS**2 - y**2)
+    incidence = np.arcsin(y / GLASS_RADIUS)
+    slope = incidence - np.arcsin(np.sin(incidence) / n)
+    # Distance along the ray from the surface to the sphere around the image vertex.
+    dy, dz = y, sag - GLASS_LENGTH
+    b = -dy * np.sin(slope) + dz * np.cos(slope)
+    distance = -b - np.sqrt(b**2 - (dy**2 + dz**2 - GLASS_LENGTH**2))
+    return -(sag + n * distance) / (wavelength * 1e-3)
+
+
+@pytest.mark.parametrize("primary", [0.45, 0.6563])
+def test_opd_with_the_image_in_dispersive_glass(set_test_backend, primary):
+    """Each wavelength travels in the glass with its own refractive index."""
+    fan = Wavefront(_image_in_glass(primary), num_rays=3, distribution="line_y")
+    for wavelength in (0.45, 0.6563):
+        opd = be.to_numpy(fan.get_data((0, 0), wavelength).opd)
+        assert_allclose(opd[[0, 1]], [_marginal_opd_by_hand(wavelength), 0], atol=1e-4)
+
+
+@pytest.mark.parametrize("strategy", ["chief_ray", "centroid", "best_fit"])
+def test_opd_does_not_depend_on_the_primary_wavelength(set_test_backend, strategy):
+    expected, other = (
+        OPD(_image_in_glass(primary), (0, 0), 0.45, strategy=strategy)
+        for primary in (0.45, 0.6563)
+    )
+    assert_allclose(
+        other.get_data((0, 0), 0.45).opd,
+        expected.get_data((0, 0), 0.45).opd,
+        atol=1e-6,
+    )

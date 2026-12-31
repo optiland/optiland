@@ -150,7 +150,8 @@ def edge_point(window, edge):
 
 def title_point(window):
     title = window.custom_title_bar_widget
-    return title.mapToGlobal(QPoint(20, title.height() // 2))
+    # The mark: at the left end of the bar the window buttons may stand.
+    return title.mapToGlobal(title.title_label.geometry().center())
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Left, Qt.Key.Key_Right])

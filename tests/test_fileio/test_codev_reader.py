@@ -605,6 +605,80 @@ class TestCodeVToOpticConverter:
         with pytest.raises(NotImplementedError, match="image-space numerical aperture"):
             converter._configure_aperture()
 
+    def test_wavelength_and_field_weights(self, set_test_backend, tmp_path):
+        p = tmp_path / "weights.seq"
+        p.write_text(
+            "EPD 10.0\n"
+            "WL 656.3 587.6 486.1\n"
+            "WTW 0.5 2.0 0.0\n"
+            "REF 2\n"
+            "YAN 0.0 5.0 10.0\n"
+            "WTF 1.0 3.0 0.0\n"
+            "SO 0.0 1e10\n"
+            "S 50.0 5.0 NBK7_SCHOTT\n"
+            "  STO\n"
+            "S -50.0 45.0\n"
+            "SI 0.0 0.0\n"
+        )
+        optic = load_codev_file(str(p))
+        assert_allclose([w.weight for w in optic.wavelengths], [0.5, 2.0, 0.0])
+        assert_allclose([f.weight for f in optic.fields], [1.0, 3.0, 0.0])
+
+    def test_partial_and_missing_weights_default_to_one(
+        self, set_test_backend, tmp_path
+    ):
+        p = tmp_path / "partial_weights.seq"
+        p.write_text(
+            "EPD 10.0\n"
+            "WL 656.3 587.6 486.1\n"
+            "WTW 0.25\n"
+            "REF 1\n"
+            "YAN 0.0 5.0 10.0\n"
+            "WTF 2.5\n"
+            "SO 0.0 1e10\n"
+            "S 50.0 5.0 NBK7_SCHOTT\n"
+            "  STO\n"
+            "S -50.0 45.0\n"
+            "SI 0.0 0.0\n"
+        )
+        optic = load_codev_file(str(p))
+        assert_allclose([w.weight for w in optic.wavelengths], [0.25, 1.0, 1.0])
+        assert_allclose([f.weight for f in optic.fields], [2.5, 1.0, 1.0])
+
+    def test_round_trip_preserves_wavelength_and_field_weights(
+        self, set_test_backend, tmp_path
+    ):
+        from optiland.fileio import save_codev_file
+
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=float(be.inf))
+        optic.surfaces.add(
+            index=1, radius=50.0, thickness=5.0, material="N-BK7", is_stop=True
+        )
+        optic.surfaces.add(index=2, radius=-50.0, thickness=45.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 10.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(x=0.0, y=0.0, weight=1.0)
+        optic.fields.add(x=0.0, y=5.0, weight=3.0)
+        optic.fields.add(x=0.0, y=10.0, weight=0.0)
+        # Unsorted wavelengths so writer reorders WL/WTW descending
+        optic.wavelengths.add(value=0.4861, is_primary=False, weight=0.2)
+        optic.wavelengths.add(value=0.5876, is_primary=True, weight=2.5)
+        optic.wavelengths.add(value=0.6563, is_primary=False, weight=0.0)
+
+        path = tmp_path / "weights_rt.seq"
+        save_codev_file(optic, str(path))
+        loaded = load_codev_file(str(path))
+
+        # Writer sorts WL descending (656.3, 587.6, 486.1) with matching WTW
+        assert_allclose(
+            [w.value for w in loaded.wavelengths], [0.6563, 0.5876, 0.4861], atol=1e-4
+        )
+        assert_allclose([w.weight for w in loaded.wavelengths], [0.0, 2.5, 0.2])
+        assert_allclose(float(loaded.primary_wavelength), 0.5876, atol=1e-4)
+        assert_allclose([f.weight for f in loaded.fields], [1.0, 3.0, 0.0])
+
 
 class TestCodeVAsphereLetters:
     _VALUES = [1.5e-6, -2.3e-9, 3.1e-12, -4.7e-15, 5.3e-18]

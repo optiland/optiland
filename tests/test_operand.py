@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.optimization import operand
 from optiland.optimization.operand import LensOperand, RayOperand
 from optiland.samples.objectives import CookeTriplet
 from optiland.samples.telescopes import HubbleTelescope
+from optiland.wavefront import Wavefront
 
 from .utils import assert_allclose
 
@@ -461,7 +466,7 @@ class TestRayOperand:
         }
         assert_allclose(
             operand.RayOperand.OPD_difference(**data),
-            0.001329917133127,
+            0.001325817471,
         )
 
     def test_opd_diff_new_dist(self, set_test_backend, hubble):
@@ -474,6 +479,44 @@ class TestRayOperand:
             "distribution": "hexapolar",
         }
         assert_allclose(operand.RayOperand.OPD_difference(**data), 0.2211995620762635)
+
+    @pytest.mark.parametrize("Hy", [0.0, 0.7, 1.0])
+    def test_opd_diff_converges_to_the_pupil_mean(
+        self, set_test_backend, cooke_triplet, Hy
+    ):
+        # Midpoint rule in rho^2 and angle: every ray stands for the same area,
+        # so plain means over these rays are means over the pupil.
+        rho = np.sqrt((np.arange(60) + 0.5) / 60)
+        theta = 2.0 * np.pi * (np.arange(64) + 0.5) / 64
+        rho, theta = np.meshgrid(rho, theta)
+        pupil = create_distribution("hexapolar")
+        pupil.x = be.array((rho * np.cos(theta)).ravel())
+        pupil.y = be.array((rho * np.sin(theta)).ravel())
+        wavefront = Wavefront(cooke_triplet, [(0, Hy)], [0.55], None, pupil)
+        opd = be.to_numpy(wavefront.get_data((0, Hy), 0.55).opd)
+        expected = np.mean(np.abs(opd - np.mean(opd)))
+
+        data = {"optic": cooke_triplet, "Hx": 0.0, "Hy": Hy, "wavelength": 0.55}
+        value = operand.RayOperand.OPD_difference(**data, num_rays=20)
+        assert_allclose(value, expected, rtol=5e-3)
+        # A user-made distribution has equal weights in both means
+        value = operand.RayOperand.OPD_difference(
+            **data, num_rays=None, distribution=pupil
+        )
+        assert_allclose(value, expected)
+
+    @pytest.mark.parametrize("piston", [0.0, 7.0])
+    def test_opd_diff_of_a_known_wavefront(
+        self, set_test_backend, cooke_triplet, monkeypatch, piston
+    ):
+        # W = rho^4 has the pupil mean 1/3, and |W - 1/3| the mean 4 / (9 sqrt(3))
+        def get_data(self, field, wavelength):
+            rho2 = self.distribution.x**2 + self.distribution.y**2
+            return SimpleNamespace(opd=rho2**2 + piston)
+
+        monkeypatch.setattr(Wavefront, "get_data", get_data)
+        value = operand.RayOperand.OPD_difference(cooke_triplet, 0, 0, 40, 0.55)
+        assert_allclose(value, 4.0 / (9.0 * np.sqrt(3.0)), rtol=2e-3)
 
     def create_test_optic(self):
         lens = Optic(name="TMA")

@@ -235,3 +235,27 @@ def test_trace_from_rejects_other_surfaces_and_bad_index():
     optic.surfaces.remove(3)
     with pytest.raises(ValueError, match="different surface list"):
         tracer._trace_from(5, snapshot)
+
+
+def test_snapshot_and_resume_apply_polarization_losses(set_test_backend):
+    from optiland.rays import PolarizationState
+
+    optic, _ = PROBLEMS["cooke"]()
+    optic.surfaces.set_fresnel_coatings()
+    optic.updater.set_polarization(PolarizationState(is_polarized=False))
+    tracer = optic.ray_tracer
+    args = _rays_args(optic)
+
+    expected = _state(tracer.trace_generic(*args), optic, 0)
+    rays, snapshot = tracer._trace(*args)
+    _assert_states_close(_state(rays, optic, 0), expected, "cooke_pol_trace")
+    _assert_states_close(
+        _state(tracer._trace_from(3, snapshot), optic, 3),
+        {k: v for k, v in expected.items() if not k.startswith("surface")}
+        | {
+            k: v
+            for k, v in expected.items()
+            if k.startswith("surface") and int(k[7:].split(".")[0]) >= 3
+        },
+        "cooke_pol_resume",
+    )

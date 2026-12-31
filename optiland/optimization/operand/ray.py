@@ -12,6 +12,7 @@ from __future__ import annotations
 import optiland.backend as be
 from optiland import wavefront
 from optiland.distribution import GaussianQuadrature
+from optiland.rays import RealRays
 
 
 def _angle_of_incidence(
@@ -28,6 +29,25 @@ def _angle_of_incidence(
     # atan2 avoids acos' precision loss and singular derivative near normal incidence.
     angle = be.arctan2(be.linalg.norm(cross, axis=0), dot)
     return be.reshape(be.rad2deg(angle), ())
+
+
+def _localize_intercept(surface, x, y, z):
+    """Return a ray at the global point ``(x, y, z)`` in the surface frame."""
+    rays = RealRays(x, y, z, 0.0, 0.0, 1.0, 1.0, 1.0)
+    surface.geometry.cs.localize(rays)
+    return rays
+
+
+def _local_spot(optic, surface_number: int) -> tuple[be.ndarray, be.ndarray]:
+    """Return the x and y of the last trace along the axes of a surface."""
+    surfaces = optic.surfaces
+    rays = _localize_intercept(
+        surfaces[surface_number],
+        surfaces.x[surface_number, :],
+        surfaces.y[surface_number, :],
+        surfaces.z[surface_number, :],
+    )
+    return rays.x, rays.y
 
 
 class RayOperand:
@@ -133,9 +153,13 @@ class RayOperand:
 
         """
         optic.trace_generic(Hx, Hy, Px, Py, wavelength)
-        intercept = optic.surfaces.x[surface_number, 0]
-        decenter = optic.surfaces[surface_number].geometry.cs.x
-        return intercept - decenter
+        rays = _localize_intercept(
+            optic.surfaces[surface_number],
+            optic.surfaces.x[surface_number, 0],
+            optic.surfaces.y[surface_number, 0],
+            optic.surfaces.z[surface_number, 0],
+        )
+        return be.reshape(rays.x, ())
 
     @staticmethod
     def y_intercept_lcs(optic, surface_number, Hx, Hy, Px, Py, wavelength):
@@ -156,9 +180,13 @@ class RayOperand:
 
         """
         optic.trace_generic(Hx, Hy, Px, Py, wavelength)
-        intercept = optic.surfaces.y[surface_number, 0]
-        decenter = optic.surfaces[surface_number].geometry.cs.y
-        return intercept - decenter
+        rays = _localize_intercept(
+            optic.surfaces[surface_number],
+            optic.surfaces.x[surface_number, 0],
+            optic.surfaces.y[surface_number, 0],
+            optic.surfaces.z[surface_number, 0],
+        )
+        return be.reshape(rays.y, ())
 
     @staticmethod
     def z_intercept_lcs(optic, surface_number, Hx, Hy, Px, Py, wavelength):
@@ -179,14 +207,13 @@ class RayOperand:
 
         """
         optic.trace_generic(Hx, Hy, Px, Py, wavelength)
-        intercept = optic.surfaces.z[surface_number, 0]
-        decenter = optic.surfaces[surface_number].geometry.cs.z
-
-        # Preserve a scalar shape without detaching the surface-position gradient.
-        if be.is_array_like(decenter):
-            decenter = be.reshape(decenter, ())
-
-        return intercept - decenter
+        rays = _localize_intercept(
+            optic.surfaces[surface_number],
+            optic.surfaces.x[surface_number, 0],
+            optic.surfaces.y[surface_number, 0],
+            optic.surfaces.z[surface_number, 0],
+        )
+        return be.reshape(rays.z, ())
 
     @staticmethod
     def L(optic, surface_number, Hx, Hy, Px, Py, wavelength):
@@ -277,8 +304,6 @@ class RayOperand:
         M_inc = optic.surfaces.M[surface_number - 1, 0]
         N_inc = optic.surfaces.N[surface_number - 1, 0]
 
-        from optiland.rays import RealRays
-
         rays_at_surface = RealRays(
             x=optic.surfaces.x[surface_number, 0],
             y=optic.surfaces.y[surface_number, 0],
@@ -312,6 +337,8 @@ class RayOperand:
         nan_policy="propagate",
     ):
         """Calculates the root mean square (RMS) spot size on a specific surface.
+
+        The spot is measured along the local x and y axes of the surface.
 
         Args:
             optic: The optic object.
@@ -359,8 +386,9 @@ class RayOperand:
             y = []
             for wave in optic.wavelengths.get_wavelengths():
                 optic.trace(Hx, Hy, wave, num_rays, distribution)
-                x.append(optic.surfaces.x[surface_number, :].flatten())
-                y.append(optic.surfaces.y[surface_number, :].flatten())
+                x_wave, y_wave = _local_spot(optic, surface_number)
+                x.append(x_wave)
+                y.append(y_wave)
             has_nan = _has_nan(*x, *y)
             wave_idx = optic.wavelengths.primary_index
             mean_x = be.nanmean(x[wave_idx])
@@ -369,8 +397,7 @@ class RayOperand:
             rms = be.sqrt(be.nanmean(be.concatenate(r2)))
         else:
             optic.trace(Hx, Hy, wavelength, num_rays, distribution)
-            x = optic.surfaces.x[surface_number, :].flatten()
-            y = optic.surfaces.y[surface_number, :].flatten()
+            x, y = _local_spot(optic, surface_number)
             has_nan = _has_nan(x, y)
             r2 = (x - be.nanmean(x)) ** 2 + (y - be.nanmean(y)) ** 2
             rms = be.sqrt(be.nanmean(r2))
@@ -400,6 +427,9 @@ class RayOperand:
     ):
         """Calculates the mean optical path difference (OPD) difference for a
             given ray distribution.
+
+        This is the mean of ``|OPD - mean(OPD)|`` over the pupil. For
+        'gaussian_quad', both means use the quadrature weights.
 
         Args:
             optic: The optic object.
@@ -432,8 +462,11 @@ class RayOperand:
         wavefront_data = wf.get_data((Hx, Hy), wavelength)
         opd = wavefront_data.opd
         if weights is None:
+            mean_opd = be.mean(opd)
             weights = 1.0 / len(wf.distribution.x)
-        delta = be.abs(opd - be.mean(opd)) * weights
+        else:
+            mean_opd = be.sum(opd * weights) / be.sum(weights)
+        delta = be.abs(opd - mean_opd) * weights
         return be.sum(delta)
 
     @staticmethod

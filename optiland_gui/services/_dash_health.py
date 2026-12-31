@@ -11,6 +11,7 @@ import logging
 import numpy as np
 
 import optiland.backend as be
+from optiland_gui.services.model_initialization import update_keeping_folded_apertures
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,7 @@ def prepare_health(snapshot, parameters, progress, cancelled) -> list[dict]:
 
     progress("Checking system health")
     optic = snapshot.restore()
-    optic.updater.update()
+    update_keeping_folded_apertures(optic)
     check_cancelled(cancelled)
     return health_summary(optic)
 

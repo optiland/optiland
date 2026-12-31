@@ -19,6 +19,7 @@ from scipy.special import binom
 import optiland.backend as be
 from optiland.geometries.base import BaseGeometry
 
+from ._serialization import nurbs_from_dict, nurbs_to_dict
 from .nurbs_basis_functions import (
     compute_basis_polynomials,
     compute_basis_polynomials_derivatives,
@@ -825,6 +826,29 @@ class NurbsGeometry(BaseGeometry):
 
     def __str__(self) -> str:
         return "NURBS"
+
+    def to_dict(self) -> dict:
+        """Convert the geometry to a dictionary.
+
+        Returns:
+            The current state of the geometry as plain Python values.
+        """
+        return {**super().to_dict(), **nurbs_to_dict(self)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> NurbsGeometry:
+        """Create a NURBS geometry from a dictionary, without fitting it again.
+
+        Args:
+            data: The dictionary representation of the geometry.
+
+        Returns:
+            An instance of NurbsGeometry.
+
+        Raises:
+            ValueError: If the dictionary holds no shape of the surface.
+        """
+        return nurbs_from_dict(cls, data)
 
     def fit_surface(self):
         """Handles the NURBS surface approximation.

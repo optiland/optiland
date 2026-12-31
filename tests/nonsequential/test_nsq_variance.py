@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -116,6 +117,40 @@ def test_spectral_flux_sq_hand_built():
     res = det.get_result()
     np.testing.assert_allclose(res.flux[0, 0], [0.8, 0.2], atol=1e-15)
     np.testing.assert_allclose(res.flux_sq[0, 0], [0.34, 0.04], atol=1e-15)
+
+
+# ---------------------------------------------------------------------------
+# far-field plot
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("num_phi", [1, 36, 360])
+def test_far_field_plot_shows_the_intensity_for_any_number_of_azimuth_bins(num_phi):
+    """1 W spread evenly over a hemisphere is 1 / (2 pi) W/sr at every angle."""
+    num_theta, rays_per_theta = 9, 360
+    # One ray in each 1 deg azimuth step of each polar bin, with the flux that a
+    # uniform hemisphere sends into its solid angle.
+    edges = np.radians(np.linspace(0.0, 90.0, num_theta + 1))
+    theta = np.repeat(0.5 * (edges[:-1] + edges[1:]), rays_per_theta)
+    phi = np.tile(np.radians(np.arange(rays_per_theta) - 179.5), num_theta)
+    share = np.cos(edges[:-1]) - np.cos(edges[1:])
+    rays = SimpleNamespace(
+        L=np.sin(theta) * np.cos(phi),
+        M=np.sin(theta) * np.sin(phi),
+        N=np.cos(theta),
+        flux=np.repeat(share / rays_per_theta, rays_per_theta),
+    )
+    det = FarFieldDetector(CoordinateSystem(), 90.0, num_theta, num_phi)
+    det.record(rays, np.zeros(theta.size), np.ones(theta.size, dtype=bool))
+    pattern = det.get_result()
+
+    fig = pattern.plot()
+    line = fig.axes[0].lines[0]
+    np.testing.assert_allclose(line.get_xdata(), np.arange(5.0, 90.0, 10.0))
+    # The bin solid angle is a midpoint value, 0.13 % off for 10 deg bins.
+    np.testing.assert_allclose(line.get_ydata(), 1.0 / (2.0 * np.pi), rtol=2e-3)
+    assert "mean over phi" in fig.axes[0].get_ylabel()
+    plt.close(fig)
 
 
 # ---------------------------------------------------------------------------

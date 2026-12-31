@@ -227,7 +227,15 @@ class AngleField(BaseFieldDefinition):
             field_y, operation="paraxial object-position construction"
         )
         u = be.tan(be.radians(field_y))
-        return self._paraxial_start_at_infinity(optic, u, y1, EPL)
+        if optic.object_surface.is_infinite:
+            return self._paraxial_start_at_infinity(optic, u, y1, EPL)
+
+        # All rays of a field leave one object point: the one on the chief ray,
+        # which has slope u and crosses the axis at the entrance pupil.
+        positions = optic.surfaces.positions
+        z_obj = positions[0]
+        y_obj = -u * (positions[1] + EPL - z_obj)
+        return be.ones_like(y1) * y_obj, be.ones_like(y1) * z_obj
 
     def scale_chief_ray_for_field(self, optic, y_obj_unit, u_obj_unit, y_img_unit):
         """Calculates the scaling factor for a unit chief ray based on the field
@@ -246,7 +254,7 @@ class AngleField(BaseFieldDefinition):
         Returns:
             float: The scaling factor.
         """
-        max_field_angle = optic.fields.max_y_field
+        max_field_angle = optic.fields.max_field
         require_nonsingular_tangent_angles(
             max_field_angle, operation="chief-ray field scaling"
         )

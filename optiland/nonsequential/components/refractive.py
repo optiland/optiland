@@ -216,7 +216,8 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
                 force the branch (weight = R or T exactly, no importance
                 division) instead of drawing it stochastically. Used only by
                 the NumPy forward engine's bounded-splitting orchestration
-                to build both children of a split ray.
+                to build both children of a split ray. The ``"reflect"``
+                call books the coating loss for the pair.
         """
         # Every RNG draw in this call is keyed to the ray's identity as of
         # this specific interaction event -- captured before any of the
@@ -233,8 +234,10 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         # Fresnel interface, where T is 1 - R by construction, and zero under
         # TIR, where R is forced to 1 and T to 0; a coating with R + T < 1
         # makes it non-zero. Booked before the multiply, while the incoming
-        # weight is still in hand.
-        self.book_loss(rays.flux, 1.0 - iface.R_used - iface.T_used, hit_mask)
+        # weight is still in hand. The two children of a split start from the
+        # same incoming flux, so only the reflected one books its loss.
+        if forced_branch != "transmit":
+            self.book_loss(rays.flux, 1.0 - iface.R_used - iface.T_used, hit_mask)
 
         # Apply weight to flux for hit rays
         rays.flux = rays.flux * be.where(hit_mask, weight, be.ones_like(weight))

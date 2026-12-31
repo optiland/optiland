@@ -42,9 +42,10 @@ def test_spectrum_to_xyz_white_reflectance():
     assert_allclose(Y, 100.0, rtol=1e-6, atol=1e-6)
     assert abs(_as_float(x) - 0.3127385736725134) < 1e-6
     assert abs(_as_float(y) - 0.32905204701686674) < 1e-6
-    assert _as_float(r) == 254
+    # Just below 255 before quantization (r 254.995, b 254.97), so white is white
+    assert _as_float(r) == 255
     assert _as_float(g) == 255
-    assert _as_float(b) == 254
+    assert _as_float(b) == 255
 
 
 def test_spectrum_to_xyz_requires_visible_range():
@@ -107,6 +108,21 @@ def test_xyz_to_srgb_white_point():
     assert 254 <= r_val <= 255
     assert 254 <= g_val <= 255
     assert 254 <= b_val <= 255
+
+
+@pytest.mark.parametrize("level", [0, 1, 13, 117, 118, 200, 254, 255])
+def test_xyz_to_srgb_recovers_an_encoded_grey_level(level):
+    # Decode the 8-bit grey level with the inverse sRGB transfer function and
+    # scale the D65 white point with it. Encoding must return the same level,
+    # also for a luminance a quarter of a code value to either side.
+    def decode(code):
+        c = code / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    for offset in (-0.25, 0.0, 0.25):
+        linear = decode(level + offset)
+        rgb = core.xyz_to_srgb(95.047 * linear, 100.0 * linear, 108.883 * linear)
+        assert [_as_float(c) for c in rgb] == [level] * 3
 
 
 def test_xyz_to_xyY_packed_scalar_raises():

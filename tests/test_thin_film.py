@@ -1135,6 +1135,66 @@ class TestThinFilmStackComplex:
             assert be.all(values <= 1), f"{quantity} has values > 1"
 
 
+def _single_film_reflection(n0, n1, n2, d_um, wl_um, theta, pol):
+    """Airy formula for one film, for exp(-i w t) and an index n + ik.
+
+    Like the stack, r is the ratio of the electric fields along the surface.
+    """
+
+    def normal_index(n):
+        kz = np.sqrt(complex(n) ** 2 - (n0 * np.sin(theta)) ** 2)
+        return -kz if kz.imag < 0 else kz
+
+    media = [(n, normal_index(n)) for n in (n0, n1, n2)]
+
+    def fresnel(before, after):
+        (na, ka), (nb, kb) = before, after
+        if pol == "p":
+            ka, kb = na**2 / ka, nb**2 / kb
+        return (ka - kb) / (ka + kb)
+
+    r01, r12 = fresnel(media[0], media[1]), fresnel(media[1], media[2])
+    round_trip = np.exp(4j * np.pi * media[1][1] * d_um / wl_um)
+    return (r01 + r12 * round_trip) / (1 + r01 * r12 * round_trip)
+
+
+class TestBeyondCriticalAngle:
+    """The wave in a low-index substrate decays away from the stack."""
+
+    @pytest.mark.parametrize("pol", ["s", "p"])
+    @pytest.mark.parametrize("degrees", [20.0, 43.8, 60.0])
+    @pytest.mark.parametrize(
+        "film", [0.056 + 4.28j, 1.38 + 0.02j, 2.3], ids=["silver", "lossy", "lossless"]
+    )
+    def test_film_between_glass_and_air(self, set_test_backend, film, degrees, pol):
+        n0, n2, d_um, wl_um = 1.515, 1.0, 0.05, 0.6328
+        stack = ThinFilmStack(IdealMaterial(n0), IdealMaterial(n2))
+        stack.add_layer_nm(IdealMaterial(np.real(film), np.imag(film)), 1000 * d_um)
+        theta = np.radians(degrees)
+
+        result = stack.compute_rtRTA(wl_um, theta, pol)
+
+        r = _single_film_reflection(n0, film, n2, d_um, wl_um, theta, pol)
+        assert_allclose(result["R"], abs(r) ** 2, rtol=1e-10)
+        assert_allclose(be.abs(result["r"] - complex(r)), 0.0, atol=1e-10)
+
+    def test_silver_film_shows_the_surface_plasmon(self, set_test_backend):
+        """Attenuated total reflection: p light is absorbed near 43.8 degrees."""
+        stack = ThinFilmStack(IdealMaterial(1.515), IdealMaterial(1.0))
+        stack.add_layer_nm(IdealMaterial(0.056, 4.28), 50.0)
+        degrees = be.linspace(42.0, 50.0, 81)
+
+        reflectance = be.to_numpy(
+            stack.compute_rtRTA(0.6328, be.deg2rad(degrees), "p")["R"]
+        ).ravel()
+
+        assert reflectance.min() < 0.1
+        # dispersion of the plasmon on a thick film: n0 sin(theta) = Re sqrt(e/(e+1))
+        eps = (0.056 + 4.28j) ** 2
+        expected = np.degrees(np.arcsin(np.sqrt(eps / (eps + 1)).real / 1.515))
+        assert abs(be.to_numpy(degrees)[reflectance.argmin()] - expected) < 0.3
+
+
 @pytest.mark.usefixtures("thin_film_torch_compat")
 class TestEdgeCasesAndErrors:
     """Test edge cases and error handling."""

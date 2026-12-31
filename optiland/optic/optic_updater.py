@@ -391,6 +391,9 @@ class OpticUpdater:
     def scale_system(self, scale_factor):
         """Scales the optical system by a given scale factor.
 
+        Decenters, semi-apertures and focal lengths are scaled too. Field values
+        and phase profiles are not.
+
         Lengths held by links to this lens (radius and thickness pickup
         offsets, ray height solve targets) are scaled too, chief ray height
         targets only with angle fields because field values are not scaled. A
@@ -429,6 +432,17 @@ class OpticUpdater:
         for surf_idx in range(num_surfaces):
             surface = self.optic.surfaces[surf_idx]
             surface.geometry.scale(scale_factor)
+            surface.interaction_model.scale(scale_factor)
+            # z follows from the thicknesses, so only the decenters are scaled.
+            cs = surface.geometry.cs
+            cs.x = cs.x * scale_factor
+            cs.y = cs.y * scale_factor
+            # A derived semi-aperture stays derived, for the next paraxial update.
+            r_max = surface.semi_aperture
+            if surface.semi_aperture_is_derived:
+                surface.set_derived_semi_aperture(r_max * scale_factor)
+            elif r_max is not None:
+                surface.set_semi_aperture(r_max * scale_factor)
             if surface.mirror_thickness is not None:
                 surface.mirror_thickness *= scale_factor
 
