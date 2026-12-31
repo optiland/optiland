@@ -88,6 +88,58 @@ def test_relink_radius(base_optic):
     assert mc.current_config(1).surfaces[1].geometry.radius == 600
 
 
+@pytest.mark.parametrize(
+    "setter, surface_index, first, second",
+    [
+        ("set_radius", 1, 25.0, 30.0),
+        ("set_thickness", 2, 7.0, 8.0),
+        ("set_material", 1, IdealMaterial(n=1.7), IdealMaterial(n=1.8)),
+    ],
+)
+def test_setting_all_changes_linked_configurations_at_once(
+    set_test_backend, setter, surface_index, first, second
+):
+    """Every configuration has the new value without a call of update()."""
+    mc = MultiConfiguration(CookeTriplet())
+    mc.add_configuration()
+    mc.add_configuration()
+
+    for value in (first, second):
+        getattr(mc, setter)(surface_index, value)
+
+        single = CookeTriplet()
+        getattr(single.updater, setter)(value, surface_index)
+        for config in mc.configurations:
+            assert_allclose(config.paraxial.f2(), single.paraxial.f2(), rtol=1e-12)
+            assert_allclose(config.surfaces.positions, single.surfaces.positions)
+
+
+def test_setting_all_changes_a_linked_generic_property_at_once(set_test_backend):
+    mc = MultiConfiguration(CookeTriplet())
+    mc.add_configuration()
+    for conic in (-0.5, -1.0):
+        mc.set_surface_property(1, "geometry.k", conic)
+        assert float(mc.current_config(1).surfaces[1].geometry.k) == conic
+
+
+def test_setting_all_keeps_other_independent_values(set_test_backend):
+    """The zoom gap of a configuration survives a change of another property."""
+    mc = MultiConfiguration(CookeTriplet())
+    mc.add_configuration()
+    mc.set_thickness(2, 9.0, configurations=[1])
+
+    mc.set_thickness(4, 5.5)
+    mc.set_radius(1, 25.0)
+
+    single = CookeTriplet()
+    single.updater.set_thickness(9.0, 2)
+    single.updater.set_thickness(5.5, 4)
+    single.updater.set_radius(25.0, 1)
+    config = mc.current_config(1)
+    assert_allclose(config.surfaces.positions, single.surfaces.positions)
+    assert_allclose(config.paraxial.f2(), single.paraxial.f2(), rtol=1e-12)
+
+
 def test_set_generic_property(base_optic):
     """Test setting a generic property (e.g. asphere coefficient)."""
     # Use asphere coefficient on surface 1 (need to change type first?)
