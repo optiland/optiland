@@ -297,9 +297,9 @@ class DefaultMeritBlock(ResidualBlock):
             center = tuple(_weighted_mean(v, live) for v in (rays.x, rays.y, rays.z))
             direction = rays.L, rays.M, rays.N
         pupil = tuple(be.ravel(p)[0] for p in strategy.exit_pupil_point)
-        geometry = chief_reference_sphere(center, pupil, chief.opd[0], strategy.n_image)
+        n_image = self.optic.surfaces.n(request.wavelength)[-1]
+        geometry = chief_reference_sphere(center, pupil, chief.opd[0], n_image)
         geometry = on_pupil_side(geometry, pupil, direction)
-        n_image = strategy.n_image
         path = rays.opd - geometry._relative_path_length(rays, n_image)
         path = strategy._restore_launch_phase(rays, path, request.wavelength, chief)
         if self.reference == "chief":
