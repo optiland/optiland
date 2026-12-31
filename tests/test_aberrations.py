@@ -341,6 +341,67 @@ class TestReflectiveSystemSeidels:
             ],
         )
 
+    @staticmethod
+    def _two_mirror_telescope(plane_in_front: bool) -> Optic:
+        """An f/15 two-mirror telescope with its stop at the primary mirror.
+
+        A plane in air in front of the primary mirror has no optical effect.
+        """
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        k = 1
+        if plane_in_front:
+            lens.surfaces.add(index=1, thickness=0)
+            k = 2
+        lens.surfaces.add(
+            index=k,
+            radius=-200,
+            thickness=-60,
+            conic=-1,
+            material="mirror",
+            is_stop=True,
+        )
+        lens.surfaces.add(
+            index=k + 1, radius=-120, thickness=120, conic=-3, material="mirror"
+        )
+        lens.surfaces.add(index=k + 2)
+        lens.set_aperture(aperture_type="EPD", value=20)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.fields.add(y=2)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        return lens
+
+    def test_invariant_and_seidels_do_not_depend_on_a_plane_in_front(
+        self, set_test_backend
+    ):
+        lens = self._two_mirror_telescope(plane_in_front=False)
+        reference = self._two_mirror_telescope(plane_in_front=True)
+        # Before the primary mirror: y = 0 (chief), 10 (marginal), slopes tan(2 deg), 0
+        invariant = -10 * be.tan(be.radians(be.array(2.0)))
+        assert_allclose(reference.paraxial.invariant(), invariant)
+        assert_allclose(lens.paraxial.invariant(), invariant)
+        assert_allclose(
+            lens.aberrations.seidels(), reference.aberrations.seidels(), atol=1e-12
+        )
+
+    def test_distortion_of_a_telescope_is_that_of_the_real_chief_ray(
+        self, set_test_backend
+    ):
+        """sum(DC) is the third-order part of the chief ray height error."""
+        lens = self._two_mirror_telescope(plane_in_front=False)
+
+        def height_per_tangent(relative_field):
+            y = lens.trace_generic(0, relative_field, 0, 0, 0.55).y[0]
+            return y / be.tan(be.radians(be.array(2.0 * relative_field)))
+
+        # At a small field the distortion is third order: scale it to the full one.
+        full, small = (be.tan(be.radians(be.array(a))) for a in (2.0, 0.2))
+        error = height_per_tangent(0.1) - height_per_tangent(1e-3)
+        expected = error * full**3 / small**2
+        assert be.to_numpy(expected) > 1e-2
+        assert_allclose(be.sum(lens.aberrations.DC()), expected, rtol=1e-2)
+
 
 class TestChromaticDispersionWavelengths:
     """The chromatic terms must differentiate over the system's own wavelengths.
