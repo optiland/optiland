@@ -70,10 +70,9 @@ def _fold_relay(fold: bool, back: bool = False) -> Optic:
     return op
 
 
-# Folded and unfolded traces agree to ~3e-6 relative in the plate scale: the
-# 1e-10 near-axis probe is resolved in global coordinates, which sit ~43 mm from
+# The near-axis probe is resolved in global coordinates, which sit ~43 mm from
 # the origin along the folded axis. That float64 floor shifts every distortion
-# value by ~3e-4 percentage points, so compare in absolute percentage points.
+# value slightly, so compare in absolute percentage points.
 _FOLD_RTOL = 1e-5
 _FOLD_ATOL_PCT = 1e-3
 
@@ -272,6 +271,45 @@ class TestFoldedSystems:
         )
 
 
+def _ideal_lens_far_from_origin(folded: bool) -> Optic:
+    """A paraxial lens 5 m from the origin, its image optionally behind a fold.
+
+    The lens has no distortion. Behind the 45 deg mirror the image's y axis lies
+    along global z, where the coordinates are about 5000 mm.
+    """
+    fold_z, focal_length, lens_to_fold = 5000.0, 12.5, 6.0
+    lens_z = fold_z - lens_to_fold
+    op = Optic()
+    op.surfaces.add(index=0, thickness=be.inf)
+    op.surfaces.add(index=1, z=0.0)
+    op.surfaces.add(
+        index=2, z=lens_z, surface_type="paraxial", f=focal_length, is_stop=True
+    )
+    if folded:
+        op.surfaces.add(index=3, z=fold_z, rx=np.pi / 4, material="mirror")
+        op.surfaces.add(index=4, z=fold_z, y=focal_length - lens_to_fold, rx=np.pi / 2)
+    else:
+        op.surfaces.add(index=3, z=lens_z + focal_length)
+    op.set_aperture("EPD", 2.0)
+    op.fields.set_type("angle")
+    for y in (0.0, 5.0):
+        op.fields.add(y=y)
+    op.wavelengths.add(0.55, is_primary=True)
+    return op
+
+
+@pytest.mark.parametrize("folded", [False, True])
+def test_no_distortion_far_from_the_origin(set_test_backend, folded):
+    # A near-axis field of 1e-10 was lost in the rounding of the coordinates
+    # behind the fold, which gave 0.05 % at every field.
+    op = _ideal_lens_far_from_origin(folded)
+    line = analysis.Distortion(op, num_points=11)
+    grid = analysis.GridDistortion(op)
+    # All samples, so that the one next to the axis is checked too.
+    assert_allclose(be.to_numpy(line.data[0]), 0.0, atol=1e-5)
+    assert_allclose(be.to_numpy(grid.data["max_distortion"]), 0.0, atol=1e-5)
+
+
 class _NaNModel(RotationalDistortionModel):
     """Rotational model whose distortion is undefined everywhere."""
 
@@ -325,8 +363,7 @@ def test_f_tan_is_linear_for_height_fields(
     assert float(be.to_numpy(grid.data["max_distortion"])) < 1e-4
     if method == "paraxial":
         line = analysis.Distortion(op, num_points=5)
-        # The first point sits at Hy = 1e-10, where the ratio is all round-off.
-        assert_allclose(be.to_numpy(line.data[0])[1:], 0.0, atol=1e-4)
+        assert_allclose(be.to_numpy(line.data[0]), 0.0, atol=1e-4)
 
 
 @pytest.mark.parametrize("field_type", ["paraxial_image_height", "real_image_height"])

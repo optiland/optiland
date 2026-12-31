@@ -18,10 +18,13 @@ from optiland.fields import AngleField
 from ._lost_fields import lost_fields_silenced, warn_lost_fields
 from .base import BaseAnalysis, _to_list
 from .distortion_strategies import DistortionModel, create_distortion_model
+from .distortion_strategies.model import NEAR_AXIS_FIELD
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
+
+    from optiland._types import BEArray
 
 
 class Distortion(BaseAnalysis):
@@ -99,8 +102,7 @@ class Distortion(BaseAnalysis):
             current_fig, ax = plt.subplots(figsize=figsize)
 
         ax.axvline(x=0, color="k", linewidth=1, linestyle="--")
-        field = be.linspace(1e-10, self.optic.fields.max_field, self.num_points)
-        field_np = be.to_numpy(field)
+        field_np = be.to_numpy(self._normalized_fields() * self.optic.fields.max_field)
 
         for k, wp in enumerate(self.wavelengths):
             dist_k_np = be.to_numpy(self.data[k])
@@ -131,7 +133,7 @@ class Distortion(BaseAnalysis):
             along y, as plotted by ``view``) and ``distortion``, one list of
             percentages per wavelength, matching ``field``.
         """
-        field = be.linspace(1e-10, self.optic.fields.max_field, self.num_points)
+        field = self._normalized_fields() * self.optic.fields.max_field
         return {
             "distortion_type": self.distortion_type,
             "field": _to_list(field),
@@ -143,6 +145,10 @@ class Distortion(BaseAnalysis):
         definition = self.optic.fields.require_definition()
         angle = isinstance(definition, AngleField)
         return {"field": "deg" if angle else "mm", "distortion": "%"}
+
+    def _normalized_fields(self) -> BEArray:
+        """Return the normalized y fields, from next to the axis to the edge."""
+        return be.linspace(NEAR_AXIS_FIELD, 1, self.num_points)
 
     def _generate_data(self):
         """Generate data for analysis.
@@ -158,7 +164,7 @@ class Distortion(BaseAnalysis):
         )
 
         Hx = be.zeros(self.num_points)
-        Hy = be.linspace(1e-10, 1, self.num_points)
+        Hy = self._normalized_fields()
 
         silent = lost_fields_silenced()
         data, lost = [], []
