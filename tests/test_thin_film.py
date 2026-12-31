@@ -194,6 +194,58 @@ class TestThinFilmStackLayerManipulation:
         expected_thickness = 0.55 / (4 * n_sio2)
         assert_allclose(stack.layers[0].thickness_um, expected_thickness, rtol=1e-10)
 
+    @pytest.mark.parametrize("n0", [1.0, 1.33])
+    @pytest.mark.parametrize("n", [1.38, 2.4])
+    @pytest.mark.parametrize("quarters", [1.0, 3.0])
+    def test_oblique_qwot_layer_is_a_quarter_wave_in_the_layer(
+        self, set_test_backend, n0, n, quarters
+    ):
+        """The angle is refracted into the layer: s-reflectance is then that of
+        the admittance transformer Y -> Y_layer**2 / Y_substrate."""
+        wavelength, angle, ns = 0.55, 45.0, 1.52
+        stack = ThinFilmStack(
+            IdealMaterial(n0),
+            IdealMaterial(ns),
+            reference_wl_um=wavelength,
+            reference_AOI_deg=angle,
+        )
+        stack.add_layer_qwot(IdealMaterial(n), quarters)
+
+        # n * cos(theta) in each medium, by Snell's law
+        transverse = n0 * np.sin(np.radians(angle))
+        y0, y, ys = (np.sqrt(index**2 - transverse**2) for index in (n0, n, ns))
+        assert_allclose(
+            stack.layers[0].thickness_um, quarters * wavelength / (4 * y), rtol=1e-10
+        )
+        expected = ((y0 - y**2 / ys) / (y0 + y**2 / ys)) ** 2
+        actual = stack.reflectance_nm_deg(550.0, angle, "s")
+        assert_allclose(actual, expected, rtol=1e-10)
+
+    def test_oblique_qwot_layer_of_a_metal(self, set_test_backend):
+        """Absorption keeps the phase finite, although n < sin(angle)."""
+        n, k, angle = 0.06, 3.5, 45.0
+        stack = ThinFilmStack(
+            IdealMaterial(1.0),
+            IdealMaterial(1.52),
+            reference_wl_um=0.55,
+            reference_AOI_deg=angle,
+        )
+        stack.add_layer_qwot(IdealMaterial(n, k))
+        # (a + ib)**2 = (n + ik)**2 - sin(angle)**2, solved for a
+        p, q = n**2 - k**2 - np.sin(np.radians(angle)) ** 2, 2 * n * k
+        a = np.sqrt((p + np.hypot(p, q)) / 2)
+        assert_allclose(stack.layers[0].thickness_um, 0.55 / (4 * a), rtol=1e-8)
+
+    def test_qwot_layer_beyond_the_critical_angle_fails(self, set_test_backend):
+        stack = ThinFilmStack(
+            IdealMaterial(1.52),
+            IdealMaterial(1.52),
+            reference_wl_um=0.55,
+            reference_AOI_deg=70.0,
+        )
+        with pytest.raises(ValueError, match="no quarter-wave thickness"):
+            stack.add_layer_qwot(IdealMaterial(1.38))
+
     def test_add_layer_qwot_no_reference_fails(
         self, set_test_backend, air, glass, sio2
     ):
