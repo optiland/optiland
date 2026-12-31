@@ -101,3 +101,34 @@ class TestSpotReference:
         assert not np.isclose(f1_chief, f1_centroid, atol=1e-5), (
             "RMS should differ between chief ray and centroid for off-axis fields."
         )
+
+
+class TestAiryDiskCenter:
+    """The Airy disk is drawn at the chief ray, in the axes of the spots."""
+
+    @pytest.mark.parametrize("coordinates", ["local", "global"])
+    @pytest.mark.parametrize("pose", [{}, {"x": -2.0, "y": 5.0}, {"rx": 0.2}])
+    def test_chief_ray_reference_puts_it_at_the_origin(
+        self, set_test_backend, pose, coordinates
+    ):
+        optic = CookeTriplet()
+        for name, value in pose.items():
+            setattr(optic.surfaces[-1].geometry.cs, name, be.array(value))
+        spot = SpotDiagram(optic, reference="chief_ray", coordinates=coordinates)
+        centers = spot._prepare_airy_disk_data()["airy_centers"]
+        assert centers.shape == (3, 2)
+        np.testing.assert_allclose(centers, 0.0, atol=1e-9)
+
+    def test_centroid_offset_does_not_depend_on_the_detector_shift(
+        self, set_test_backend
+    ):
+        """A shift of the detector in its own plane moves no ray."""
+        optic = CookeTriplet()
+        centered = SpotDiagram(optic, reference="centroid")
+        expected = centered._prepare_airy_disk_data()["airy_centers"]
+        assert np.abs(expected).max() > 1e-4  # coma separates the two points
+
+        optic.surfaces[-1].geometry.cs.y = be.array(5.0)
+        shifted = SpotDiagram(optic, reference="centroid")
+        centers = shifted._prepare_airy_disk_data()["airy_centers"]
+        np.testing.assert_allclose(centers, expected, atol=1e-9)

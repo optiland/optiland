@@ -352,6 +352,41 @@ def test_chief_solve_leaves_stop_mirror_unchanged(set_test_backend):
     assert_allclose(optic.surfaces[2].geometry.radius, -200.0)
 
 
+@pytest.mark.parametrize("ray", ["marginal", "chief"])
+def test_angle_solve_on_a_biconic_surface_sets_the_y_radius(set_test_backend, ray):
+    """The paraxial rays travel in the y-z plane, so the solve must bend that
+    profile of the surface and leave the x profile alone."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=10, is_stop=True)
+    lens.surfaces.add(
+        index=2,
+        thickness=50,
+        surface_type="biconic",
+        radius_x=70.0,
+        radius_y=90.0,
+        material=IdealMaterial(1.5),
+    )
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=20)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+
+    lens.solves.add(f"{ray}_ray_angle", surface_idx=2, angle=-0.05)
+
+    # n' u' = n u - y (n' - n) / R, with y = 5, u = 0 for the marginal ray and
+    # y = 10 u, u = tan(20 deg) for the chief ray through the stop.
+    slope = 0.0 if ray == "marginal" else np.tan(np.radians(20))
+    height = 5.0 if ray == "marginal" else 10 * slope
+    radius_y = 0.5 * height / (slope + 1.5 * 0.05)
+    geometry = lens.surfaces[2].geometry
+    assert_allclose(be.ravel(geometry.Ry), [radius_y], atol=1e-3)
+    assert_allclose(geometry.Rx, 70.0)
+    _, u = getattr(lens.paraxial, f"{ray}_ray")()
+    assert_allclose(u[2], [-0.05], atol=2e-5)
+
+
 class TestQuickfocusSolve:
     def test_quick_focus_solve_constructor(self, set_test_backend):
         optic = CookeTriplet()

@@ -1039,3 +1039,61 @@ def test_add_optic_with_autograd_history_on_the_right(set_test_backend):
         combined.surfaces[len(lens.surfaces) - 1].geometry.radius,
         other.surfaces[1].geometry.radius,
     )
+
+
+def _mangin_mirror(index):
+    """A mirror behind glass: the light passes the glass before and after it."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, radius=-100, thickness=5, material=IdealMaterial(index), is_stop=True
+    )
+    lens.surfaces.add(index=2, radius=-150, thickness=-5, material="mirror")
+    lens.surfaces.add(index=3, radius=-100, thickness=-60)
+    lens.surfaces.add(index=4)
+    lens.set_aperture("EPD", 20)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("reloaded", [False, True])
+@pytest.mark.parametrize("setter", ["set_material", "set_index"])
+def test_new_glass_in_front_of_a_mirror_is_also_behind_it(
+    set_test_backend, setter, reloaded
+):
+    lens = _mangin_mirror(1.5)
+    if reloaded:
+        lens = Optic.from_dict(lens.to_dict())
+    value = IdealMaterial(1.8) if setter == "set_material" else 1.8
+    getattr(lens.updater, setter)(value, 1)
+
+    built = _mangin_mirror(1.8)
+    assert_allclose(lens.surfaces.n(0.55), [1.0, 1.8, 1.8, 1.0, 1.0])
+    # refraction, reflection and refraction, by hand (reduced angles, y = 1)
+    y, nu = 1.0, 0.0
+    nu -= y * (1.8 - 1.0) / -100
+    y += nu * 5 / 1.8
+    nu -= y * (-1.8 - 1.8) / -150
+    y += nu * -5 / -1.8
+    nu -= y * (-1.0 + 1.8) / -100
+    focal_length = -1.0 / nu
+    assert_allclose(be.abs(lens.paraxial.f2()), abs(focal_length))
+    ray = lens.trace_generic(0, 0, 0, 1, 0.55)
+    assert_allclose(ray.y, built.trace_generic(0, 0, 0, 1, 0.55).y)
+
+
+def test_new_glass_reaches_every_mirror_in_a_row_but_no_refracting_surface(
+    set_test_backend,
+):
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=20, material=IdealMaterial(1.5), is_stop=True)
+    lens.surfaces.add(index=2, thickness=-15, material="mirror")
+    lens.surfaces.add(index=3, thickness=20, material="mirror")
+    lens.surfaces.add(index=4, thickness=5, material=IdealMaterial(1.6))
+    lens.surfaces.add(index=5, thickness=-5, material="mirror")
+    lens.surfaces.add(index=6)
+    lens.updater.set_material(IdealMaterial(1.8), 1)
+    assert_allclose(lens.surfaces.n(0.55), [1.0, 1.8, 1.8, 1.8, 1.6, 1.6, 1.0])

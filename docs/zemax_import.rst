@@ -122,6 +122,10 @@ A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.
 
+Even aspheres, odd aspheres and toroids are written with up to 8 polynomial
+coefficients. A non-zero coefficient after the 8th raises
+``NotImplementedError``.
+
 Pickups
 -------
 

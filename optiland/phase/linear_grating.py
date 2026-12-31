@@ -52,10 +52,14 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
         self.order = order
         self._efficiency = efficiency
 
-        # Pre-calculate the constant gradient components
+    def _wavevector(self) -> tuple[be.Array, be.Array]:
+        """Returns the phase gradient (K_x, K_y) of the diffraction order.
+
+        It is not stored, so that an edit of ``period``, ``angle`` or ``order``
+        takes effect.
+        """
         K = self.order * 2 * be.pi / self.period
-        self._K_x = K * be.cos(self.angle)
-        self._K_y = K * be.sin(self.angle)
+        return K * be.cos(self.angle), K * be.sin(self.angle)
 
     @property
     def efficiency(self) -> float:
@@ -73,7 +77,8 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
         Returns:
             The phase at each (x, y) coordinate.
         """
-        return self._K_x * x + self._K_y * y
+        K_x, K_y = self._wavevector()
+        return K_x * x + K_y * y
 
     def get_gradient(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
@@ -92,8 +97,9 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
             gradient (K_x, K_y, 0), broadcast to the shape of the input
             coordinates.
         """
-        phi_x = be.full_like(x, self._K_x)
-        phi_y = be.full_like(y, self._K_y)
+        K_x, K_y = self._wavevector()
+        phi_x = be.full_like(x, K_x)
+        phi_y = be.full_like(y, K_y)
         phi_z = be.zeros_like(x)
         return phi_x, phi_y, phi_z
 
@@ -112,7 +118,7 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
         Returns:
             The paraxial phase gradient (K_y) at each y-coordinate.
         """
-        return be.full_like(y, self._K_y)
+        return be.full_like(y, self._wavevector()[1])
 
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.

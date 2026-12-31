@@ -731,3 +731,68 @@ class TestWriterPrecision:
 
         for value in (9.05795225862422e-05, -11040.02286, 1.0 / 3.0, 6365.20955):
             assert float(_fmt(value)) == value
+
+
+# ---------------------------------------------------------------------------
+# Number of polynomial coefficients
+# ---------------------------------------------------------------------------
+
+
+class TestPolynomialTermLimit:
+    """EVENASPH, ODDASPHE and TOROIDAL surfaces hold 8 coefficients."""
+
+    # Surface type, coefficient argument, and the powers of the coefficients.
+    CASES = (
+        ("even_asphere", "coefficients", range(2, 18, 2)),
+        ("odd_asphere", "coefficients", range(1, 9)),
+        ("toroidal", "toroidal_coeffs_poly_y", range(2, 18, 2)),
+    )
+
+    @staticmethod
+    def _optic(surface_type: str, argument: str, coefficients) -> Optic:
+        radius = (
+            {"radius_x": 40.0, "radius_y": 50.0}
+            if surface_type == "toroidal"
+            else {"radius": 50.0}
+        )
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1,
+            surface_type=surface_type,
+            thickness=48,
+            is_stop=True,
+            **radius,
+            **{argument: coefficients},
+        )
+        optic.surfaces.add(index=2)
+        optic.set_aperture("EPD", 20)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        return optic
+
+    @pytest.mark.parametrize("surface_type, argument, powers", CASES)
+    def test_ninth_coefficient_is_refused(
+        self, surface_type, argument, powers, tmp_path, set_test_backend
+    ):
+        optic = self._optic(surface_type, argument, [0.0] * 8 + [1e-20])
+        path = tmp_path / "nine.zmx"
+        with pytest.raises(NotImplementedError, match="Surface 1: .*8 polynomial"):
+            save_zemax_file(optic, str(path))
+        assert not path.exists()
+
+    @pytest.mark.parametrize("surface_type, argument, powers", CASES)
+    @pytest.mark.parametrize("padding", [0, 2])
+    def test_eight_coefficients_keep_the_sag(
+        self, surface_type, argument, powers, padding, tmp_path, set_test_backend
+    ):
+        # Every term adds 0.01 mm at y = 10; zeros after the 8th add nothing.
+        y = 10.0
+        coefficients = [0.01 / y**p for p in powers] + [0.0] * padding
+        path = str(tmp_path / "eight.zmx")
+        save_zemax_file(self._optic(surface_type, argument, coefficients), path)
+        geometry = load_zemax_file(path).surfaces[1].geometry
+        expected = 50.0 - math.sqrt(50.0**2 - y**2) + 8 * 0.01
+        sag = geometry.sag(be.array([0.0]), be.array([y]))
+        assert_allclose(sag, [expected], atol=1e-9)

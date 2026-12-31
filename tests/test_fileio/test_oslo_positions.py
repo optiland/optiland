@@ -38,6 +38,7 @@ def test_absolute_axial_positions_survive_export(
     optic.fields.add(y=0)
     optic.wavelengths.add(0.55, is_primary=True)
     before = trace_axial_bundle(optic)
+    stored = [s.thickness for s in optic.surfaces]
 
     output = tmp_path / "absolute-coordinates.len"
     save_oslo_file(optic, output)
@@ -53,7 +54,7 @@ def test_absolute_axial_positions_survive_export(
             getattr(after, component), getattr(before, component), atol=1e-10
         )
     assert_allclose(after.z, before.z - origin)
-    assert all(s.thickness == 0 for s in optic.surfaces)
+    assert [s.thickness for s in optic.surfaces] == stored
 
 
 def test_export_uses_detector_pose_after_direct_coordinate_edit(

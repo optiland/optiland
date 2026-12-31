@@ -549,11 +549,12 @@ class OptimizationProblem:
     def update_optics(self):
         """Update all optics considered in the optimization problem.
 
-        Every optic that owns a variable or is referenced by an operand is
-        updated once, together with the cross-optic pickup sources it depends
-        on. Optics are updated in pickup dependency order, so a source optic is
-        updated before the optics that pick up from it. If the pickups form a
-        cycle, its optics are updated in a deterministic order.
+        Every optic that owns a variable or is read by an operand, a residual
+        block or a constraint is updated once, together with the cross-optic
+        pickup sources it depends on. Optics are updated in pickup dependency
+        order, so a source optic is updated before the optics that pick up from
+        it. If the pickups form a cycle, its optics are updated in a
+        deterministic order.
         """
         for optic in self._pickup_update_order():
             optic.updater.update()
@@ -562,15 +563,20 @@ class OptimizationProblem:
         """Return the problem optics ordered so pickup sources come first.
 
         Returns:
-            list[Optic]: The variable and operand optics plus their pickup
-            sources, each listed once, with every source before the optics
-            that pick up from it.
+            list[Optic]: The optics of the variables, operands, residual blocks
+            and constraints plus their pickup sources, each listed once, with
+            every source before the optics that pick up from it.
         """
         roots = [var.optic for var in self.variables]
         roots.extend(
             op.input_data["optic"]
-            for op in self.operands
+            for op in [*self.operands, *self.constraints.row_operands]
             if op.input_data and op.input_data.get("optic") is not None
+        )
+        roots.extend(
+            request.optic
+            for block in self.residual_blocks
+            for request in block.trace_requests()
         )
 
         # Discover every optic reachable as a cross-optic pickup source.
