@@ -73,6 +73,7 @@ class ZemaxDataParser:
             "WAVM": self._read_wavelength,
             "PWAV": self._read_primary_wave,
             "SURF": self._read_surface,
+            "COMM": self._read_comment,
             "TYPE": self._read_surf_type,
             "PARM": self._read_surface_parameter,
             "SCBD": self._read_tilt_decenter,
@@ -353,6 +354,9 @@ class ZemaxDataParser:
             "material": "air",
             "aperture": None,
         }
+
+    def _read_comment(self, data: list[str]) -> None:
+        self._current_surf_data["comment"] = " ".join(data[1:])
 
     def _read_radius(self, data: list[str]) -> None:
         try:
