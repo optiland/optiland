@@ -34,7 +34,10 @@ from optiland.materials.registry import MaterialRegistry
 from optiland.mcp._edit import (
     apply_changes,
     check_kept,
+    check_removal,
     checked_changes,
+    checked_insertion,
+    remove,
     surface_row,
 )
 from optiland.mcp._search import SearchToken, explore_spec, optimize_lens
@@ -114,9 +117,10 @@ class DesignSession(LensSession):
                 lists the surfaces in order.
             changes: One or more of "radius" (number, or "Infinity" for a flat
                 surface), "thickness" (distance to the next surface; "Infinity"
-                only for the object), "conic" (number) and "material" (glass
+                only for the object), "conic" (number), "material" (glass
                 after the surface: an exact name, "air", or
-                {"name": ..., "catalog": ...}).
+                {"name": ..., "catalog": ...}) and "stop" (true makes this
+                surface the aperture stop).
         """
         lens = copy.deepcopy(self._get(handle))
         values = checked_changes(lens, surface, changes)
@@ -130,6 +134,70 @@ class DesignSession(LensSession):
         row = surface_row(lens, surface)
         check_kept(row, values)
         return {"handle": self._add(lens), "surface": _json_safe(row)}
+
+    def insert_surface(
+        self, handle: str, surface: int, values: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Insert a surface into a copy of a lens; return the new handle.
+
+        The gap in front stays, so the lens gets longer by the new thickness.
+        A solve on the next surface, such as a quick focus on the image, sets
+        the new thickness: read it in the answer, and change the gap before the
+        new surface instead.
+
+        Args:
+            handle: Handle of an open lens, such as "lens-1".
+            surface: The new surface's number, from 1 to that of the image; the
+                surfaces from there on move up.
+            values: As "changes" of edit_surface. "thickness" (mm) and "material"
+                are required; "radius" is flat and "conic" 0 if not given.
+        """
+        lens = copy.deepcopy(self._get(handle))
+        values = checked_insertion(lens, surface, values)
+        values["material"] = _named_material(values["material"])
+        try:
+            lens.surfaces.add(index=surface, **values)
+            lens.updater.update()
+        except ArithmeticError as error:
+            raise ValueError(f"The surface cannot be inserted: {error}") from error
+        return self._resized(lens, surface_row(lens, surface), [])
+
+    def remove_surface(self, handle: str, surface: int) -> dict[str, Any]:
+        """Remove a surface and the gap after it from a copy of a lens.
+
+        Returns the new handle; "dropped" lists the pickups and solves that
+        referred to the surface. The medium in front then reaches the next
+        surface; a solve on that surface then sets the gap in front.
+
+        Args:
+            handle: Handle of an open lens, such as "lens-1".
+            surface: Surface number, not the object, the image or the stop.
+        """
+        lens = copy.deepcopy(self._get(handle))
+        check_removal(lens, surface)
+        try:
+            row = surface_row(lens, surface)
+            dropped = remove(lens, surface)
+            lens.updater.update()
+        except ArithmeticError as error:
+            raise ValueError(f"The surface cannot be removed: {error}") from error
+        return self._resized(lens, row, dropped)
+
+    def _resized(
+        self, lens: Optic, row: dict[str, Any], dropped: list[str]
+    ) -> dict[str, Any]:
+        """Store a lens that got or lost a surface; return the answer."""
+        answer = _json_safe(
+            {
+                "surface": row,
+                "stop": next(
+                    (i for i, s in enumerate(lens.surfaces) if s.is_stop), None
+                ),
+                "surfaces": len(lens.surfaces),
+                "dropped": dropped,
+            }
+        )
+        return {"handle": self._add(lens)} | answer
 
     def edit_system(
         self,

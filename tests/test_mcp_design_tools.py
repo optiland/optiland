@@ -11,6 +11,7 @@ import os
 import struct
 import subprocess
 import sys
+import warnings
 
 import matplotlib.pyplot as plt
 import pytest
@@ -18,10 +19,13 @@ import pytest
 import optiland.backend as be
 from optiland.design import LensSpec, metric_registry
 from optiland.fileio import load_optiland_file, save_optiland_file
+from optiland.mcp._edit import surface_row
 from optiland.mcp._system import system_row
 from optiland.mcp.design_tools import DesignSession
+from optiland.optic import Optic
 from optiland.rays import PolarizationState
 from optiland.samples.objectives import CookeTriplet, WideAngle170FOV
+from optiland.samples.telescopes import HubbleTelescope
 
 from .utils import assert_allclose
 
@@ -250,6 +254,376 @@ def test_edit_refuses_a_shape_it_would_not_change(set_test_backend, session, roo
     handle = _with_lens(session, root, lens)
     with pytest.raises(ValueError, match="Biconic"):
         session.edit_surface(handle, 7, {"radius": 50})
+
+
+# insert_surface, remove_surface and the stop
+
+
+def _gaps(lens):
+    return [
+        _value(lens.surfaces.get_thickness(i)) for i in range(len(lens.surfaces) - 1)
+    ]
+
+
+def _stops(lens):
+    return [i for i, surface in enumerate(lens.surfaces) if surface.is_stop]
+
+
+def _medium(lens, index):
+    return surface_row(lens, index)["material"]
+
+
+def _assert_media(lens):
+    for front, back in zip(lens.surfaces[:-1], lens.surfaces[1:], strict=True):
+        assert back.material_pre is front.material_post
+
+
+@pytest.mark.parametrize("place", [1, 2, 3, 7])
+def test_insert_surface(session, handle, place):
+    before = _state(session, handle)
+    old = session._get(handle)
+    values = {"thickness": 1.5, "material": "N-BK7"}
+    result = session.insert_surface(handle, place, values)
+    _dumps(result)
+    new = session._get(result["handle"])
+    row = result["surface"]
+    assert result["handle"] != handle
+    assert _state(session, handle) == before
+    assert (row["surface"], row["radius"], row["conic"]) == (place, "Infinity", 0)
+    assert (row["material"], row["stop"]) == ("N-BK7", False)
+    assert_allclose(row["thickness"], 1.5)
+    assert (result["surfaces"], len(new.surfaces)) == (9, 9)
+    assert result["stop"] == (5 if place <= 4 else 4)
+    assert result["dropped"] == []
+    assert_allclose(_gaps(new), _gaps(old)[:place] + [1.5] + _gaps(old)[place:])
+    _assert_media(new)
+    assert _medium(new, place - 1) == _medium(old, place - 1)
+    assert _medium(new, place + 1) == _medium(old, place)
+
+
+def test_insert_a_curved_surface(session, handle):
+    values = {"radius": 40, "conic": -0.5, "thickness": 1, "material": "air"}
+    row = session.insert_surface(handle, 3, values)["surface"]
+    assert_allclose([row["radius"], row["conic"]], [40, -0.5])
+
+
+def test_insert_the_stop(session, handle):
+    values = {"thickness": 1, "material": "air", "stop": True}
+    result = session.insert_surface(handle, 5, values)
+    assert (result["stop"], result["surface"]["stop"]) == (5, True)
+    assert _stops(session._get(result["handle"])) == [5]
+    kept = session.insert_surface(handle, 5, values | {"stop": False})
+    assert (kept["stop"], kept["surface"]["stop"]) == (4, False)
+    assert _stops(session._get(kept["handle"])) == [4]
+
+
+def test_edit_moves_the_stop(session, handle):
+    before = _state(session, handle)
+    result = session.edit_surface(handle, 5, {"stop": True})
+    _dumps(result)
+    assert result["surface"]["stop"] is True
+    assert _stops(session._get(result["handle"])) == [5]
+    assert _state(session, handle) == before
+    with pytest.raises(ValueError, match="on another surface"):
+        session.edit_surface(handle, 4, {"stop": False})
+    assert session.edit_surface(handle, 4, {"stop": True})["surface"]["stop"] is True
+
+
+@pytest.mark.parametrize("surface", [0, 1, 7])
+def test_edit_stop_false_changes_nothing(session, handle, surface):
+    result = session.edit_surface(handle, surface, {"stop": False})
+    assert result["handle"] != handle
+    assert result["surface"]["stop"] is False
+    assert _state(session, result["handle"]) == _state(session, handle)
+
+
+@pytest.mark.parametrize(("place", "stop"), [(1, 3), (5, 4)])
+def test_remove_surface(session, handle, place, stop):
+    before = _state(session, handle)
+    old = session._get(handle)
+    row = surface_row(old, place)
+    result = session.remove_surface(handle, place)
+    _dumps(result)
+    new = session._get(result["handle"])
+    assert result["handle"] != handle
+    assert _state(session, handle) == before
+    assert result["surface"] == row
+    assert (result["surfaces"], len(new.surfaces)) == (7, 7)
+    assert result["stop"] == stop
+    assert _stops(new) == [stop]
+    assert result["dropped"] == []
+    assert_allclose(_gaps(new), _gaps(old)[:place] + _gaps(old)[place + 1 :])
+    _assert_media(new)
+    assert _medium(new, place - 1) == _medium(old, place - 1)
+
+
+@pytest.mark.parametrize(
+    ("surface", "message"),
+    [(4, "edit_surface"), (0, "object and the image"), (7, "object and the image")],
+)
+def test_remove_refuses_the_stop_object_and_image(session, handle, surface, message):
+    lenses = set(session._lenses)
+    with pytest.raises(ValueError, match=message):
+        session.remove_surface(handle, surface)
+    assert set(session._lenses) == lenses
+
+
+def _linked(session, root):
+    """A triplet with two pickups and two height solves, in the session."""
+    lens = CookeTriplet()
+    heights = lens.paraxial.marginal_ray()[0]
+    lens.pickups.add(1, "radius", 6, scale=-1)
+    lens.pickups.add(2, "radius", 3)
+    for surface in (5, 7):
+        lens.solves.add("marginal_ray_height", surface, _value(heights[surface]))
+    return _with_lens(session, root, lens)
+
+
+def _links(lens):
+    pickups = [
+        (p.source_surface_idx, p.target_surface_idx) for p in lens.pickups.pickups
+    ]
+    return pickups, [s.surface_idx for s in lens.solves.solves]
+
+
+def _without_warnings(call, *args):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return call(*args)
+
+
+def test_insert_keeps_pickups_and_solves(set_test_backend, session, root):
+    handle = _linked(session, root)
+    values = {"thickness": 1, "material": "air"}
+    result = _without_warnings(session.insert_surface, handle, 2, values)
+    assert result["dropped"] == []
+    assert _links(session._get(result["handle"])) == ([(1, 7), (3, 4)], [6, 8])
+
+
+@pytest.mark.parametrize(
+    ("surface", "dropped", "pickups", "solves"),
+    [
+        (2, ["radius pickup from surface 2 to surface 3"], [(1, 5)], [4, 6]),
+        (3, ["radius pickup from surface 2 to surface 3"], [(1, 5)], [4, 6]),
+        (5, ["MarginalRayHeightThicknessSolve on surface 5"], [(1, 5), (2, 3)], [6]),
+        (6, ["radius pickup from surface 1 to surface 6"], [(2, 3)], [5, 6]),
+    ],
+)
+def test_remove_says_what_it_dropped(
+    set_test_backend, session, root, surface, dropped, pickups, solves
+):
+    handle = _linked(session, root)
+    result = _without_warnings(session.remove_surface, handle, surface)
+    _dumps(result)
+    assert result["dropped"] == dropped
+    assert _links(session._get(result["handle"])) == (pickups, solves)
+
+
+def test_remove_keeps_a_quick_focus(session, handle):
+    session._get(handle).solves.add("quick_focus")
+    result = _without_warnings(session.remove_surface, handle, 2)
+    assert result["dropped"] == []
+    assert len(session._get(result["handle"]).solves) == 1
+
+
+@pytest.mark.parametrize(
+    ("solve", "place"),
+    [
+        (("quick_focus",), 7),
+        (("marginal_ray_height", 7, 0), 7),
+        (("marginal_ray_height", 3, 4.0), 3),
+    ],
+)
+def test_insert_before_a_solved_gap(set_test_backend, session, root, solve, place):
+    lens = CookeTriplet()
+    lens.solves.add(*solve)
+    handle = _with_lens(session, root, lens)
+    values = {"thickness": 2, "material": "N-BK7"}
+    result = session.insert_surface(handle, place, values)
+    new = session._get(result["handle"])
+    solved = result["surface"]["thickness"]
+    assert abs(solved - 2) > 0.1
+    assert_allclose(solved, _value(new.surfaces.get_thickness(place)))
+    front = _value(new.surfaces.get_thickness(place - 1))
+    edit = {"thickness": front / 2}
+    edited = session.edit_surface(result["handle"], place - 1, edit)
+    assert_allclose(edited["surface"]["thickness"], front / 2)
+
+
+def _from_file(session, root, lens):
+    """Load a lens from a file whose stored thicknesses are left out."""
+    save_optiland_file(lens, root / "old.json")
+    data = json.loads((root / "old.json").read_text())
+    for surface in data["surface_group"]["surfaces"]:
+        del surface["thickness"]
+    (root / "old.json").write_text(json.dumps(data))
+    return session.load_lens(path="old.json")["handle"]
+
+
+def test_old_files_keep_their_gaps(set_test_backend, session, root):
+    gaps = _gaps(CookeTriplet())
+    handle = _from_file(session, root, CookeTriplet())
+    inserted = session.insert_surface(handle, 3, {"thickness": 1, "material": "air"})
+    removed = session.remove_surface(handle, 2)
+    edited = session.edit_surface(handle, 2, {"thickness": 6.1})
+    for result, expected in (
+        (inserted, gaps[:3] + [1] + gaps[3:]),
+        (removed, gaps[:2] + gaps[3:]),
+        (edited, gaps[:2] + [6.1] + gaps[3:]),
+    ):
+        assert_allclose(_gaps(session._get(result["handle"])), expected)
+
+
+def test_edit_keeps_negative_gaps(set_test_backend, session, root):
+    gaps = _gaps(HubbleTelescope())
+    assert gaps[2] < 0
+    handle = _from_file(session, root, HubbleTelescope())
+    edited = session.edit_surface(handle, 3, {"thickness": 6000})["handle"]
+    assert_allclose(_gaps(session._get(edited)), gaps[:3] + [6000])
+
+
+_PLATE = {"thickness": 1, "material": "air"}
+
+
+@pytest.mark.parametrize(
+    ("surface", "values", "message"),
+    [
+        (0, _PLATE, "from 1 to 7"),
+        (8, _PLATE, "does not exist"),
+        (-1, _PLATE, "does not exist"),
+        (True, _PLATE, "integer"),
+        (1, {"material": "air"}, "needs thickness and material"),
+        (1, {"thickness": 1}, "needs thickness and material"),
+        (1, _PLATE | {"semi_aperture": 3}, "semi_aperture"),
+        (1, _PLATE | {"material": "mirror"}, "into a mirror"),
+        (1, _PLATE | {"conic": -1}, "no effect"),
+        (1, _PLATE | {"radius": "Infinity", "conic": -1}, "no effect"),
+        (1, _PLATE | {"stop": 1}, "true or false"),
+        (1, _PLATE | {"thickness": "Infinity"}, "finite"),
+    ],
+)
+def test_insert_refuses_bad_input(session, handle, surface, values, message):
+    before = _state(session, handle), set(session._lenses)
+    with pytest.raises(ValueError, match=message):
+        session.insert_surface(handle, surface, values)
+    assert (_state(session, handle), set(session._lenses)) == before
+
+
+def test_insert_takes_a_conic_of_0_on_a_flat_surface(session, handle):
+    row = session.insert_surface(handle, 3, _PLATE | {"conic": 0})["surface"]
+    assert (row["radius"], row["conic"]) == ("Infinity", 0)
+
+
+@pytest.mark.parametrize("tool", ["insert_surface", "remove_surface"])
+def test_keeps_nothing_when_the_update_fails(monkeypatch, session, handle, tool):
+    def fail(self):
+        raise ZeroDivisionError("no focus")
+
+    monkeypatch.setattr("optiland.optic.optic_updater.OpticUpdater.update", fail)
+    before = _state(session, handle), set(session._lenses)
+    arguments = (2, _PLATE) if tool == "insert_surface" else (2,)
+    with pytest.raises(ValueError, match="no focus"):
+        getattr(session, tool)(handle, *arguments)
+    assert (_state(session, handle), set(session._lenses)) == before
+
+
+@pytest.mark.parametrize(
+    ("surface", "message"),
+    [(-1, "does not exist"), (8, "does not exist"), (True, "integer")],
+)
+def test_remove_refuses_bad_input(session, handle, surface, message):
+    before = _state(session, handle), set(session._lenses)
+    with pytest.raises(ValueError, match=message):
+        session.remove_surface(handle, surface)
+    assert (_state(session, handle), set(session._lenses)) == before
+
+
+@pytest.mark.parametrize(
+    ("surface", "changes", "message"),
+    [
+        (0, {"stop": True}, "cannot be the stop"),
+        (7, {"stop": True}, "cannot be the stop"),
+        (1, {"stop": 1}, "true or false"),
+    ],
+)
+def test_edit_refuses_a_bad_stop(session, handle, surface, changes, message):
+    before = _state(session, handle), set(session._lenses)
+    with pytest.raises(ValueError, match=message):
+        session.edit_surface(handle, surface, changes)
+    assert (_state(session, handle), set(session._lenses)) == before
+
+
+def _one_mirror():
+    """Plain surfaces 1 (stop), 2, 4 and 5 around the mirror 3; 6 is the image."""
+    lens = Optic()
+    lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=10, is_stop=True)
+    lens.surfaces.add(index=2, thickness=10)
+    lens.surfaces.add(index=3, radius=-100, thickness=-10, material="mirror")
+    lens.surfaces.add(index=4, thickness=-10)
+    lens.surfaces.add(index=5, thickness=-10)
+    lens.surfaces.add(index=6)
+    return lens
+
+
+@pytest.mark.parametrize("place", [3, 4])
+def test_insert_refuses_next_to_a_mirror(set_test_backend, session, place):
+    handle = session._add(_one_mirror())
+    with pytest.raises(ValueError, match="next to a mirror"):
+        session.insert_surface(handle, place, _PLATE)
+    assert list(session._lenses) == [handle]
+
+
+@pytest.mark.parametrize(("place", "thickness"), [(1, 1), (2, 1), (5, -3)])
+def test_insert_away_from_a_mirror(set_test_backend, session, place, thickness):
+    handle = session._add(_one_mirror())
+    gaps = _gaps(session._get(handle))
+    values = {"thickness": thickness, "material": "air"}
+    new = session._get(session.insert_surface(handle, place, values)["handle"])
+    assert_allclose(_gaps(new), gaps[:place] + [thickness] + gaps[place:])
+
+
+@pytest.mark.parametrize("surface", [2, 3, 4])
+def test_remove_refuses_next_to_a_mirror(set_test_backend, session, surface):
+    handle = session._add(_one_mirror())
+    with pytest.raises(ValueError, match="next to a mirror"):
+        session.remove_surface(handle, surface)
+    assert list(session._lenses) == [handle]
+
+
+def test_remove_away_from_a_mirror(set_test_backend, session):
+    handle = session._add(_one_mirror())
+    gaps = _gaps(session._get(handle))
+    result = session.remove_surface(handle, 5)
+    assert_allclose(_gaps(session._get(result["handle"])), gaps[:5] + gaps[6:])
+
+
+def test_refuses_a_lens_placed_by_coordinates(set_test_backend, session):
+    lens = Optic()
+    lens.surfaces.add(index=0, radius=be.inf, z=-be.inf)
+    lens.surfaces.add(index=1, radius=50, z=0, is_stop=True, material="N-BK7")
+    lens.surfaces.add(index=2, radius=-50, z=5)
+    lens.surfaces.add(index=3, z=50)
+    handle = session._add(lens)
+    with pytest.raises(ValueError, match="by coordinates"):
+        session.insert_surface(handle, 2, _PLATE)
+    with pytest.raises(ValueError, match="by coordinates"):
+        session.remove_surface(handle, 2)
+    assert list(session._lenses) == [handle]
+
+
+def test_a_lens_without_a_stop(session, handle):
+    for surface in session._get(handle).surfaces:
+        surface.is_stop = False
+    inserted = session.insert_surface(handle, 2, _PLATE)
+    removed = session.remove_surface(handle, 3)
+    for result in (inserted, removed):
+        _dumps(result)
+        assert result["stop"] is None
+    kept = session.edit_surface(handle, 3, {"stop": False})
+    assert _stops(session._get(kept["handle"])) == []
+    given = session.edit_surface(handle, 3, {"stop": True})
+    assert _stops(session._get(given["handle"])) == [3]
 
 
 # edit_system

@@ -6,6 +6,7 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 import math
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
     from optiland.optic import Optic
 
-_EDITABLE = ("radius", "thickness", "conic", "material")
+_EDITABLE = ("radius", "thickness", "conic", "material", "stop")
 _INFINITIES = {"Infinity": math.inf, "-Infinity": -math.inf, "NaN": math.nan}
 
 
@@ -57,28 +58,95 @@ def checked_changes(
         ValueError: If the surface does not exist or a change makes no sense.
     """
     _check_target(lens, surface, changes)
-    values: dict[str, Any] = {}
-    if "radius" in changes:
-        radius = _number("radius", changes["radius"])
-        if radius == 0:
-            raise ValueError('A radius cannot be 0; use "Infinity" for flat.')
-        values["radius"] = math.inf if math.isinf(radius) else radius
-    if "conic" in changes:
-        values["conic"] = _number("conic", changes["conic"])
-        if math.isinf(values["conic"]):
-            raise ValueError("'conic' must be finite.")
+    values = _numbers(surface, changes)
     if {"radius", "conic"} & set(values):
         _check_shape(lens, surface, values)
-    if "thickness" in changes:
-        values["thickness"] = _thickness(surface, changes["thickness"])
     if "material" in changes:
         _check_refracting(lens, surface)
         values["material"] = changes["material"]
+    if "stop" in changes:
+        values["stop"] = _flag(changes["stop"])
+        if values["stop"] and surface in (0, len(lens.surfaces) - 1):
+            raise ValueError("The object and the image surface cannot be the stop.")
+        if not values["stop"] and lens.surfaces[surface].is_stop:
+            raise ValueError(
+                f"Surface {surface} is the stop. To move the stop, give "
+                '"stop": true on another surface.'
+            )
     return values
 
 
-def _check_target(lens: Optic, surface: int, changes: Mapping[str, Any]) -> None:
-    """Refuse a surface that does not exist or cannot take these changes."""
+def checked_insertion(
+    lens: Optic, surface: int, values: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The keywords of ``SurfaceGroup.add`` for a new surface, if it fits there.
+
+    Raises:
+        ValueError: If the place does not exist or cannot take the surface.
+    """
+    _check_exists(lens, surface)
+    if surface == 0:
+        raise ValueError(
+            "A surface cannot be inserted in front of the object; 'surface' is "
+            f"from 1 to {len(lens.surfaces) - 1}."
+        )
+    if set(values) - set(_EDITABLE) or not {"thickness", "material"} <= set(values):
+        raise ValueError(
+            "'values' needs thickness and material and may have radius, conic "
+            f"and stop; got {', '.join(map(str, values)) or 'nothing'}."
+        )
+    new = {"radius": math.inf, "conic": 0.0} | _numbers(surface, values)
+    new["material"] = values["material"]
+    new["is_stop"] = _flag(values.get("stop", False))
+    if new["conic"] and math.isinf(new["radius"]):
+        raise ValueError(
+            "A conic has no effect on a flat surface; give a finite radius with it."
+        )
+    _check_place(lens, surface - 1, surface)
+    return new
+
+
+def check_removal(lens: Optic, surface: int) -> None:
+    """Refuse to remove a surface that does not exist or has to stay.
+
+    Raises:
+        ValueError: If the surface cannot be removed.
+    """
+    _check_exists(lens, surface)
+    if surface in (0, len(lens.surfaces) - 1):
+        raise ValueError("The object and the image surface cannot be removed.")
+    if lens.surfaces[surface].is_stop:
+        raise ValueError(
+            f"Surface {surface} is the stop. First move the stop: call "
+            'edit_surface with "stop": true on another surface.'
+        )
+    _check_place(lens, surface - 1, surface, surface + 1)
+
+
+def _numbers(surface: int, given: Mapping[str, Any]) -> dict[str, Any]:
+    """The radius, conic and thickness that were given, as floats."""
+    values: dict[str, Any] = {}
+    if "radius" in given:
+        radius = _number("radius", given["radius"])
+        if radius == 0:
+            raise ValueError('A radius cannot be 0; use "Infinity" for flat.')
+        values["radius"] = math.inf if math.isinf(radius) else radius
+    if "conic" in given:
+        values["conic"] = _number("conic", given["conic"])
+        if math.isinf(values["conic"]):
+            raise ValueError("'conic' must be finite.")
+    if "thickness" in given:
+        values["thickness"] = _thickness(surface, given["thickness"])
+    return values
+
+
+def _flag(value: Any) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"'stop' must be true or false, got {value!r}.")
+    return value
+
+
+def _check_exists(lens: Optic, surface: int) -> None:
     image = len(lens.surfaces) - 1
     if type(surface) is not int:  # a bool is an int too
         raise ValueError(f"'surface' must be an integer, got {surface!r}.")
@@ -87,12 +155,33 @@ def _check_target(lens: Optic, surface: int, changes: Mapping[str, Any]) -> None
             f"Surface {surface} does not exist; this lens has surfaces 0 (object) "
             f"to {image} (image)."
         )
+
+
+def _check_place(lens: Optic, *surfaces: int) -> None:
+    """Refuse a lens placed by coordinates, or a mirror among ``surfaces``."""
+    if lens.surfaces.surface_factory.use_absolute_cs:
+        raise ValueError(
+            "This lens places its surfaces by coordinates; surfaces cannot be "
+            "inserted or removed in it."
+        )
+    for index in surfaces:
+        if lens.surfaces[index].interaction_model.is_reflective:
+            raise ValueError(
+                f"Surface {index} is a mirror; this tool does not insert or remove "
+                "surfaces at or next to a mirror."
+            )
+
+
+def _check_target(lens: Optic, surface: int, changes: Mapping[str, Any]) -> None:
+    """Refuse a surface that does not exist or cannot take these changes."""
+    _check_exists(lens, surface)
+    image = len(lens.surfaces) - 1
     if not changes or set(changes) - set(_EDITABLE):
         raise ValueError(
             f"'changes' takes one or more of {', '.join(_EDITABLE)}; "
             f"got {', '.join(map(str, changes)) or 'nothing'}."
         )
-    if surface == 0 and set(changes) - {"thickness"}:
+    if surface == 0 and set(changes) - {"thickness", "stop"}:
         raise ValueError("Only the thickness of the object surface can be changed.")
     if surface == image and set(changes) & {"thickness", "material"}:
         raise ValueError(
@@ -148,6 +237,30 @@ def apply_changes(lens: Optic, surface: int, values: Mapping[str, Any]) -> None:
     for name, set_value in setters.items():
         if name in values:
             set_value(values[name], surface)
+    if values.get("stop"):
+        lens.surfaces.stop_index = surface
+
+
+def remove(lens: Optic, surface: int) -> list[str]:
+    """Remove a surface; return the pickups and solves that went with it.
+
+    Surface numbers in the texts are those before the removal.
+    """
+    pickups, solves = list(lens.pickups.pickups), list(lens.solves.solves)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Dropped the")
+        lens.surfaces.remove(surface)
+    dropped = [
+        f"{p.attr_type} pickup from surface {p.source_surface_idx} to surface "
+        f"{p.target_surface_idx}"
+        for p in pickups
+        if p not in lens.pickups.pickups
+    ]
+    return dropped + [
+        f"{type(s).__name__} on surface {s.surface_idx}"
+        for s in solves
+        if s not in lens.solves.solves
+    ]
 
 
 def _scalar(value: Any) -> float:
@@ -175,6 +288,7 @@ def surface_row(lens: Optic, index: int) -> dict[str, Any]:
         "thickness": None if last else _scalar(lens.surfaces.get_thickness(index)),
         "conic": _scalar(getattr(geometry, "k", 0.0)),
         "material": name,
+        "stop": bool(surface.is_stop),
     }
 
 

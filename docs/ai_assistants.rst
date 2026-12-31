@@ -250,8 +250,18 @@ it was. The assistant can compare two versions and go back.
      - Returns
    * - ``edit_surface``
      - ``handle``; ``surface``: its index, 0 for the object; ``changes``: one
-       or more of ``radius``, ``thickness``, ``conic`` and ``material``.
+       or more of ``radius``, ``thickness``, ``conic``, ``material`` and
+       ``stop``.
      - A new ``handle`` and the changed surface.
+   * - ``insert_surface``
+     - ``handle``; ``surface``: the number the new surface gets; ``values``: as
+       ``changes``, with ``thickness`` and ``material`` required.
+     - A new ``handle``, the new surface, the number of the ``stop``, the number
+       of ``surfaces``, and ``dropped``, which is empty.
+   * - ``remove_surface``
+     - ``handle``; ``surface``: not the object, the image or the stop.
+     - As ``insert_surface``, with the removed surface; ``dropped``: the pickups
+       and solves that referred to it.
    * - ``edit_system``
      - ``handle``; one or more of ``aperture``, ``fields``, ``wavelengths``
        (in um) and ``ray_aiming``; each replaces the old setting.
