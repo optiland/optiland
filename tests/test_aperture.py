@@ -11,6 +11,8 @@ from optiland.aperture import (
     ObjectNAAperture,
     make_system_aperture,
 )
+from optiland.fileio import load_oslo_file, save_oslo_file
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 
 from .utils import assert_allclose
@@ -228,6 +230,78 @@ def test_floating_stop_first_order_values_are_scalars(
     # entrance pupil is the stop itself.
     if be.isinf(be.array(object_distance)):
         assert_allclose(paraxial.EPD(), 10.0)
+
+
+def _relay(aperture_type, value, object_distance):
+    """A lens whose first element (f = 30.5 mm) images the stop upside down."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=object_distance)
+    lens.surfaces.add(index=1, radius=37.0, thickness=4.0, material=IdealMaterial(1.62))
+    lens.surfaces.add(index=2, radius=-37.0, thickness=75.0)
+    lens.surfaces.add(index=3, thickness=20.0, is_stop=True)
+    lens.surfaces.add(index=4, radius=37.0, thickness=4.0, material=IdealMaterial(1.62))
+    lens.surfaces.add(index=5, radius=-37.0, thickness=22.8)
+    lens.surfaces.add(index=6)
+    lens.set_aperture(aperture_type=aperture_type, value=value)
+    lens.fields.set_type(field_type="angle")
+    lens.fields.add(y=0.0)
+    lens.fields.add(y=2.0)
+    lens.wavelengths.add(value=0.5876, is_primary=True)
+    return lens
+
+
+# Paraxial size of the entrance pupil of _relay for a stop diameter of 1.4 mm,
+# from the thick-lens equations of the first element.
+RELAY_EPD = 0.9315383969
+
+
+def _relay_pair(object_distance):
+    """The same relay set up by its stop size and by its EPD."""
+    return (
+        _relay("float_by_stop_size", 1.4, object_distance),
+        _relay("EPD", RELAY_EPD, object_distance),
+    )
+
+
+@pytest.mark.parametrize("object_distance", [be.inf, 200.0])
+def test_floating_stop_matches_equivalent_epd_with_inverted_pupil(
+    set_test_backend, object_distance
+):
+    """An upside-down entrance pupil has a positive diameter.
+
+    A negative EPD changed the sign of the F-number and of the Seidel coma and
+    distortion. It also started the rays of an object at infinity behind the
+    first vertex.
+    """
+    by_stop, by_epd = _relay_pair(object_distance)
+    assert_allclose(by_stop.paraxial.EPD(), RELAY_EPD, rtol=1e-9)
+    # The marginal ray starts above the axis and crosses the stop below it.
+    assert_allclose(by_stop.paraxial.marginal_ray()[0][3], -0.7)
+
+    for name in ("FNO", "XPD", "invariant"):
+        assert_allclose(
+            getattr(by_stop.paraxial, name)(), getattr(by_epd.paraxial, name)()
+        )
+    assert_allclose(
+        by_stop.aberrations.seidels(), by_epd.aberrations.seidels(), atol=1e-12
+    )
+
+    rays, expected = (
+        lens.ray_tracer.ray_generator.generate_rays(0, 1, 0, 1, 0.5876)
+        for lens in (by_stop, by_epd)
+    )
+    for name in ("x", "y", "z", "L", "M", "N"):
+        assert_allclose(getattr(rays, name), getattr(expected, name), atol=1e-9)
+
+
+@pytest.mark.parametrize("object_distance", [be.inf, 200.0])
+def test_floating_stop_oslo_export_with_inverted_pupil(
+    set_test_backend, tmp_path, object_distance
+):
+    """The OSLO file has a positive beam radius and can be read again."""
+    path = str(tmp_path / "relay.len")
+    save_oslo_file(_relay("float_by_stop_size", 1.4, object_distance), path)
+    assert_allclose(load_oslo_file(path).paraxial.EPD(), RELAY_EPD, rtol=1e-6)
 
 
 # ── Integration: objectNA needs a finite object ──────────────────────────────

@@ -1684,3 +1684,71 @@ def test_chief_ray_depends_on_the_size_of_the_field_only(
         optic.updater.update_paraxial()
     for surface, expected in zip(lens.surfaces, reference.surfaces, strict=True):
         assert_allclose(surface.semi_aperture, expected.semi_aperture)
+
+
+@pytest.mark.parametrize(
+    ("object_distance", "image_thickness", "expected_mag"),
+    [
+        (100.0, -100.0, -1.0),
+        (150.0, -75.0, -0.5),
+        (75.0, -150.0, -2.0),
+    ],
+)
+def test_magnification_single_concave_mirror(
+    set_test_backend, object_distance, image_thickness, expected_mag
+):
+    """Single-mirror magnification has the same sign as the real-ray image."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=object_distance)
+    lens.surfaces.add(
+        index=1,
+        radius=-100.0,
+        thickness=image_thickness,
+        material="mirror",
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 1.0)
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0.0)
+    lens.fields.add(y=1e-3)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    assert_allclose(lens.paraxial.magnification(), expected_mag, atol=1e-12)
+    rays = lens.trace_generic(Hx=0, Hy=1, Px=0, Py=0, wavelength=0.55)
+    assert_allclose(rays.y / 1e-3, expected_mag, atol=1e-9)
+
+
+@pytest.mark.parametrize("extra_flat_mirrors", [0, 1, 2])
+def test_magnification_parity_for_odd_and_even_mirror_counts(
+    set_test_backend, extra_flat_mirrors
+):
+    """Adding flat fold mirrors preserves the transverse magnification sign."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=100.0)
+    lens.surfaces.add(
+        index=1,
+        radius=-100.0,
+        thickness=-100.0 if extra_flat_mirrors == 0 else -50.0,
+        material="mirror",
+        is_stop=True,
+    )
+    if extra_flat_mirrors == 1:
+        lens.surfaces.add(index=2, radius=be.inf, thickness=50.0, material="mirror")
+        lens.surfaces.add(index=3)
+    elif extra_flat_mirrors == 2:
+        lens.surfaces.add(index=2, radius=be.inf, thickness=25.0, material="mirror")
+        lens.surfaces.add(index=3, radius=be.inf, thickness=-25.0, material="mirror")
+        lens.surfaces.add(index=4)
+    else:
+        lens.surfaces.add(index=2)
+
+    lens.set_aperture("EPD", 1.0)
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0.0)
+    lens.fields.add(y=1e-3)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    assert_allclose(lens.paraxial.magnification(), -1.0, atol=1e-12)
+    rays = lens.trace_generic(Hx=0, Hy=1, Px=0, Py=0, wavelength=0.55)
+    assert_allclose(rays.y / 1e-3, -1.0, atol=1e-9)

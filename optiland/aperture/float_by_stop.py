@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import optiland.backend as be
 from optiland.aperture.base import BaseSystemAperture, aperture_memo
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ class FloatByStopAperture(BaseSystemAperture):
                 falls back to ``paraxial.optic.primary_wavelength``.
 
         Returns:
-            Entrance pupil diameter.
+            Entrance pupil diameter, positive also for an upside-down pupil.
 
         Raises:
             ValueError: If the object surface is not defined.
@@ -78,12 +79,14 @@ class FloatByStopAperture(BaseSystemAperture):
             # y[stop_index] has shape (1,); [0] gives the scalar the other
             # aperture types return.
             epd = self._projected_stop_diameter(paraxial) / y[stop_index]
-            return epd[0]
+            # A diameter: y is negative when the lenses before the stop image it
+            # upside down, but the pupil is as wide as an upright one.
+            return be.abs(epd[0])
         else:
             obj_z = paraxial.optic.object_surface.geometry.cs.z
             epl_global = paraxial.entrance_pupil_axial_position()
             u0 = 2 * self._finite_object_slope(paraxial, wavelength)
-            return u0 * (epl_global - obj_z)
+            return be.abs(u0 * (epl_global - obj_z))
 
     def object_space_marginal_slope(
         self, paraxial: Paraxial, wavelength: float | None = None

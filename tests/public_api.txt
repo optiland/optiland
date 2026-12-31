@@ -127,7 +127,7 @@ optiland.analysis.distortion_strategies.model.DistortionResult.x_real: field
 optiland.analysis.distortion_strategies.model.DistortionResult.y_ideal: field
 optiland.analysis.distortion_strategies.model.DistortionResult.y_real: field
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel: class(DistortionModel)
-optiland.analysis.distortion_strategies.model.RotationalDistortionModel.__init__: (self, reference_point=None, distortion_type='f-tan', near_axis=1e-10)
+optiland.analysis.distortion_strategies.model.RotationalDistortionModel.__init__: (self, reference_point=None, distortion_type='f-tan', near_axis=NEAR_AXIS_FIELD)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.evaluate: (self, optic, Hx, Hy, wavelength)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.fit: (self, optic, wavelength)
 optiland.analysis.distortion_strategies.model.RotationalDistortionModel.percent: (self, result, *, signed=False)

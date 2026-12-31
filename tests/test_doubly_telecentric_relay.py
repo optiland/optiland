@@ -97,6 +97,44 @@ def test_stop_size_magnification_is_finite(set_test_backend):
     assert_allclose(optic.paraxial.magnification(), -0.5, atol=1e-12)
 
 
+@pytest.mark.parametrize("telecentric", [True, False])
+@pytest.mark.parametrize("mode", ["paraxial", "iterative", "robust"])
+def test_stop_size_real_rays_are_finite_and_focused(
+    set_test_backend, telecentric, mode
+):
+    optic = _relay(telecentric=telecentric, aperture="float_by_stop_size")
+    optic.ray_tracer.set_aiming(mode)
+    rays = optic.trace(0, 1, 0.55, num_rays=10)
+    assert bool(be.all(be.isfinite(rays.y)))
+    assert_allclose(rays.y, -2.5, atol=1e-12)
+    # On-axis marginal ray (Py=1) hits the stop edge at STOP_DIAMETER / 2.
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+    assert_allclose(optic.surfaces[2].y, STOP_DIAMETER / 2, atol=1e-12)
+
+
+@pytest.mark.parametrize("telecentric", [True, False])
+def test_stop_size_paraxial_trace_is_finite(set_test_backend, telecentric):
+    optic = _relay(telecentric=telecentric, aperture="float_by_stop_size")
+    optic.paraxial.trace(1.0, 1.0, 0.55)
+    assert_allclose(optic.surfaces[-1].y, -2.5, atol=1e-12)
+
+
+def test_stop_size_chief_ray_opd_and_fft_mtf_match_object_na(set_test_backend):
+    stop_relay = _relay(aperture="float_by_stop_size")
+    na_relay = _relay(aperture="objectNA")
+
+    opd_stop = OPD(stop_relay, (0, 1), "primary", strategy="chief_ray")
+    opd_na = OPD(na_relay, (0, 1), "primary", strategy="chief_ray")
+    assert math.isfinite(_scalar(opd_stop.rms()))
+    assert_allclose(opd_stop.rms(), opd_na.rms(), atol=1e-6)
+
+    mtf_stop = FFTMTF(stop_relay, num_rays=32, max_freq=100)
+    mtf_na = FFTMTF(na_relay, num_rays=32, max_freq=100)
+    for stop_curve, na_curve in zip(mtf_stop.mtf, mtf_na.mtf, strict=True):
+        for a, b in zip(stop_curve, na_curve, strict=True):
+            assert_allclose(a, b, atol=1e-5)
+
+
 @pytest.mark.parametrize("shift", [-1e-6, 1e-6])
 def test_stop_size_marginal_ray_continuous_with_near_telecentric(
     set_test_backend, shift
@@ -104,7 +142,14 @@ def test_stop_size_marginal_ray_continuous_with_near_telecentric(
     _, exact = _relay(aperture="float_by_stop_size").paraxial.marginal_ray()
     near = _relay(shift=shift, telecentric=False, aperture="float_by_stop_size")
     _, ua = near.paraxial.marginal_ray()
-    assert_allclose(exact[0], ua[0], rtol=1e-6)
+    # The slope keeps its size. With the stop just past the focus the entrance
+    # pupil is upside down, so the marginal ray goes to the other edge of the stop.
+    sign = -1 if shift > 0 else 1
+    assert_allclose(sign * exact[0], ua[0], rtol=1e-6)
+    # The same lens set up with an EPD aperture of that size gives the same slope.
+    near.set_aperture("EPD", _scalar(near.paraxial.EPD()))
+    _, ua_epd = near.paraxial.marginal_ray()
+    assert_allclose(ua_epd[0], ua[0], rtol=1e-6)
 
 
 def test_stop_size_slope_is_none_for_object_at_infinity(set_test_backend):

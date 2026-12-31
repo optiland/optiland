@@ -78,6 +78,32 @@ class ParaxialRayTracer(BaseRayTracer):
         """
         path = self.optic.surfaces.build_paraxial_path()
         EPL = self.optic.paraxial.EPL(path=path)
+        # z0 is a global z (object frame); use the global entrance-pupil z so
+        # both terms share a frame. EPL above stays relative — that is what
+        # get_paraxial_object_position expects.
+        epl_global = self.optic.paraxial.entrance_pupil_axial_position(path=path)
+
+        obj = self.optic.object_surface
+        if (
+            obj is not None
+            and not obj.is_infinite
+            and not bool(be.isfinite(epl_global))
+        ):
+            slope = self.optic.aperture.object_space_marginal_slope(
+                self.optic.paraxial, wavelength
+            )
+            if slope is not None:
+                y1 = be.zeros_like(be.array(Py))
+                y0, z0 = (
+                    self.optic.fields.require_definition().get_paraxial_object_position(
+                        self.optic, Hy, y1, EPL
+                    )
+                )
+                u0 = Py * slope
+                rays = ParaxialRays(y0, u0, z0, wavelength)
+                self.optic.surfaces.trace(rays)
+                return
+
         EPD = self.optic.paraxial.EPD()
 
         y1 = Py * EPD / 2
@@ -85,10 +111,6 @@ class ParaxialRayTracer(BaseRayTracer):
         y0, z0 = self.optic.fields.require_definition().get_paraxial_object_position(
             self.optic, Hy, y1, EPL
         )
-        # z0 is a global z (object frame); use the global entrance-pupil z so
-        # both terms share a frame. EPL above stays relative — that is what
-        # get_paraxial_object_position expects.
-        epl_global = self.optic.paraxial.entrance_pupil_axial_position(path=path)
         u0 = (y1 - y0) / (epl_global - z0)
         rays = ParaxialRays(y0, u0, z0, wavelength)
 
