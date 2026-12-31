@@ -655,6 +655,24 @@ class TestDecenterVariable:
         assert str(self.decenter_var_x) == "Decenter X, Surface 1"
         assert str(self.decenter_var_y) == "Decenter Y, Surface 1"
 
+    def test_wrapped_variable_scales_once(self, set_test_backend):
+        # A custom scaler must be applied once (by Variable), not twice.
+        from optiland.optimization.scaling.linear import LinearScaler
+
+        self.optic.surfaces[1].geometry.cs.y = 0.5
+        var = Variable(
+            self.optic,
+            "decenter",
+            surface_number=1,
+            axis="y",
+            min_val=-1,
+            max_val=1,
+            scaler=LinearScaler(factor=10, offset=0),
+        )
+        assert_allclose(var.value, 5.0)
+        var.update(2.0)
+        assert_allclose(self.optic.surfaces[1].geometry.cs.y, 0.2)
+
     def test_get_value_no_scaling(self, set_test_backend):
         self.optic = Objective60x()
         self.decenter_var_x = variable.DecenterVariable(

@@ -59,7 +59,7 @@ class DecenterVariable(VariableBehavior):
             value = surf.geometry.cs.z
         else:
             raise ValueError(f'Invalid axis "{self.axis}" for decenter variable.')
-        return self.scaler.scale(value)
+        return value
 
     def update_value(self, new_value):
         """Updates the decenter value of the surface.
@@ -69,13 +69,12 @@ class DecenterVariable(VariableBehavior):
 
         """
         surf = self._surfaces[self.surface_number]
-        unscaled_value = self.scaler.inverse_scale(new_value)
         if self.axis == "x":
-            surf.geometry.cs.x = unscaled_value
+            surf.geometry.cs.x = new_value
         elif self.axis == "y":
-            surf.geometry.cs.y = unscaled_value
+            surf.geometry.cs.y = new_value
         elif self.axis == "z":
-            surf.geometry.cs.z = unscaled_value
+            surf.geometry.cs.z = new_value
         else:
             raise ValueError(f'Invalid axis "{self.axis}" for decenter variable.')
 
