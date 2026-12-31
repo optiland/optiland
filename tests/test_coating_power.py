@@ -112,22 +112,11 @@ def test_interface_jones_flux(set_test_backend, model, n0, ns, degrees, pol, axi
     transmitted = interface.calculate_matrix(ray, reflect=False, aoi=aoi)[:, axis, axis]
     expected_r, expected_t = _fresnel_reference(n0, ns, theta, pol)
     if model == "zero-layer":
-        # Preserve the stack's existing reflection phase. Its evanescent
-        # branch has a different reflection-phase convention than Fresnel;
-        # at TIR this test checks power conservation, not phase equivalence.
         stack_r = interface.stack.compute_rtRTA_elementwise(ray.w, aoi, pol)["r"]
         assert_allclose(
             reflected, stack_r if pol == "s" else -stack_r, rtol=1e-12, atol=1e-12
         )
-        evanescent = (ns.imag == 0) & (n0 * np.sin(theta) > ns.real)
-        assert_allclose(
-            be.to_numpy(reflected)[~evanescent],
-            expected_r[~evanescent],
-            rtol=1e-12,
-            atol=1e-12,
-        )
-    else:
-        assert_allclose(reflected, expected_r, rtol=1e-12, atol=1e-12)
+    assert_allclose(reflected, expected_r, rtol=1e-12, atol=1e-12)
     assert_allclose(
         be.abs(reflected) ** 2, np.abs(expected_r) ** 2, rtol=1e-12, atol=1e-12
     )
