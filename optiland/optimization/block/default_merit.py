@@ -4,7 +4,8 @@ One :class:`~optiland.optimization.block.base.ResidualBlock` holding a classical
 default merit: per-ray residuals on a ``"gaussian_quad"`` pupil at every selected
 field and wavelength. With the quadrature weight ``q`` of each ray,
 
-* ``kind="spot"`` gives the transverse ``dx`` and ``dy`` on the image surface, and
+* ``kind="spot"`` gives the transverse ``dx`` and ``dy`` along the local axes of the
+  image surface, and
 * ``kind="wavefront"`` gives the OPD in waves,
 
 each times ``sqrt(q * field_weight * wavelength_weight) * weight``. So
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.distribution import create_distribution
 from optiland.optimization.block.base import (
     BlockContext,
@@ -57,7 +59,7 @@ if TYPE_CHECKING:
 KINDS: tuple[str, ...] = ("spot", "wavefront")
 REFERENCES: tuple[str, ...] = ("centroid", "chief")
 
-_SPOT_ATTRS = ("x", "y")
+_SPOT_ATTRS = ("x", "y", "z")
 _WAVEFRONT_ATTRS = ("x", "y", "z", "L", "M", "N", "opd")
 _DIRECTIONS = ("L", "M", "N")
 
@@ -222,14 +224,27 @@ class DefaultMeritBlock(ResidualBlock):
         keep[(rows - start) % self._rays] = 0.0
         return self._quadrature * be.array(keep)
 
+    def _image_points(self, context: BlockContext) -> list[tuple[BEArray, BEArray]]:
+        """The x and y of the rays of each group in the image surface's frame."""
+        requests = [group.request for group in self._groups]
+        # One transform for all groups, as its cost hardly depends on the ray count.
+        points = (
+            be.concatenate([context.read(request, name) for request in requests])
+            for name in _SPOT_ATTRS
+        )
+        x, y, _ = transform(*points, self.optic.image_surface)
+        size = requests[0].size
+        starts = range(0, size * len(requests), size)
+        return [(x[i : i + size], y[i : i + size]) for i in starts]
+
     def _spot(self, context: BlockContext) -> list[BEArray]:
         """Rows ``dx`` then ``dy`` of each group."""
+        points = self._image_points(context)
         references = {}
         for index, group in enumerate(self._groups):
             if group.wavelength != self._reference_wavelength:
                 continue
-            x = context.read(group.request, "x")
-            y = context.read(group.request, "y")
+            x, y = points[index]
             if self.reference == "chief":
                 references[group.field] = (x[self._rays], y[self._rays])
             else:
@@ -241,18 +256,14 @@ class DefaultMeritBlock(ResidualBlock):
                 )
 
         rows = []
-        for group in self._groups:
+        for (x, y), group in zip(points, self._groups, strict=True):
             scale = self._scale(group)
             if scale is None:
                 rows.append(be.zeros((2 * self._rays,)))
                 continue
             x_ref, y_ref = references[group.field]
-            rows.append(
-                scale * (context.read(group.request, "x")[: self._rays] - x_ref)
-            )
-            rows.append(
-                scale * (context.read(group.request, "y")[: self._rays] - y_ref)
-            )
+            rows.append(scale * (x[: self._rays] - x_ref))
+            rows.append(scale * (y[: self._rays] - y_ref))
         return rows
 
     def _wavefront(self, context: BlockContext) -> list[BEArray]:
@@ -279,7 +290,7 @@ class DefaultMeritBlock(ResidualBlock):
         data = {name: context.read(request, name) for name in _WAVEFRONT_ATTRS}
         launch = {
             name: context.read(request, name, surface=0)
-            for name in (*_SPOT_ATTRS, "z", *_DIRECTIONS)
+            for name in (*_SPOT_ATTRS, *_DIRECTIONS)
         }
 
         def slice_rays(part: slice) -> SimpleNamespace:

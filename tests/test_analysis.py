@@ -704,6 +704,58 @@ class TestEncircledEnergyAfterAFold:
             assert_allclose(ee_radius[0], spot_radius[0])
 
 
+def _singlet_folded_along_y() -> Optic:
+    """The lens of `_singlet_with_optional_fold`, folded about x instead of y."""
+    optic = _singlet_with_optional_fold(True)
+    mirror, image = optic.surfaces[4].geometry.cs, optic.surfaces[5].geometry.cs
+    mirror.rx, mirror.ry = mirror.ry, mirror.rx
+    image.x, image.y = image.y, -image.x
+    image.rx, image.ry = image.ry, image.rx
+    return optic
+
+
+class TestRayFanAfterAFold:
+    """A fold mirror cannot change the size of the transverse ray errors.
+
+    It mirrors the image, so the axis in the plane of the fold is reversed.
+    """
+
+    @pytest.mark.parametrize("fan_type", [analysis.RayFan, analysis.BestFitRayFan])
+    @pytest.mark.parametrize("fold_axis", ["x", "y"])
+    def test_a_fold_mirror_does_not_change_the_ray_errors(
+        self, set_test_backend, fan_type, fold_axis
+    ):
+        if fold_axis == "x":
+            folded_lens, signs = _singlet_with_optional_fold(True), {"x": -1, "y": 1}
+        else:
+            folded_lens, signs = _singlet_folded_along_y(), {"x": 1, "y": -1}
+        plain = fan_type(_singlet_with_optional_fold(False), num_points=5).data
+        folded = fan_type(folded_lens, num_points=5).data
+
+        for field in ("(0.0, 0.0)", "(0.0, 1.0)"):
+            for axis, sign in signs.items():
+                expected = plain[field]["0.587"][axis]
+                assert be.max(be.abs(expected)) > 1e-3
+                assert_allclose(
+                    folded[field]["0.587"][axis], sign * expected, atol=1e-6
+                )
+
+    @pytest.mark.parametrize("fan_type", [analysis.RayFan, analysis.BestFitRayFan])
+    def test_a_decentered_image_plane_does_not_change_the_ray_errors(
+        self, set_test_backend, fan_type
+    ):
+        lens = _singlet_with_optional_fold(False)
+        plain = fan_type(lens, num_points=5).data
+        lens.image_surface.geometry.cs.y = be.array(1.5)
+        shifted = fan_type(lens, num_points=5).data
+        for axis in ("x", "y"):
+            assert_allclose(
+                shifted["(0.0, 1.0)"]["0.587"][axis],
+                plain["(0.0, 1.0)"]["0.587"][axis],
+                atol=1e-9,
+            )
+
+
 class TestTelescopeTripletFieldCurvature:
     def test_field_curvature_init(self, set_test_backend, telescope_objective):
         field_curvature = analysis.FieldCurvature(telescope_objective)
