@@ -497,8 +497,10 @@ def optic_at_temperature(
         updater.set_thickness(thickness, index)
 
     wavelength = float(thermal.primary_wavelength)
-    for index, surface in enumerate(surfaces):
-        material = surface.material_post
+    # Read all media first: setting the medium in front of a mirror also sets the
+    # one behind it, which must not be wrapped twice.
+    materials = [surface.material_post for surface in surfaces]
+    for index, material in enumerate(materials):
         if material is not None and not _is_gap(material, wavelength):
             updater.set_material(
                 MaterialAtConditions(material, temperature, pressure), index

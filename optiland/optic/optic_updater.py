@@ -18,6 +18,7 @@ from optiland.geometries import StandardGeometry
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
 from optiland.optic._link_scaling import scale_link_lengths
+from optiland.optic._medium import set_medium_after
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
@@ -315,14 +316,13 @@ class OpticUpdater:
         """Set the material of a surface.
 
         Args:
-            value (BaseMaterial): The new material.
-            surface_number (int): The material of the surface whose *post-material*
-                (material after the surface) will be updated. This also updates
-                the *pre-material* of the subsequent surface.
+            material (BaseMaterial): The new material.
+            surface_number (int): The surface whose *post-material* (material
+                after the surface) is set, and with it the *pre-material* of
+                the next surface. Mirrors that follow it get the material too.
 
         """
-        surface = self.optic.surfaces[surface_number]
-        surface.material_post = material
+        set_medium_after(self.optic.surfaces, surface_number, material)
 
     def set_norm_radius(self, value, surface_number, is_fixed=True):
         """Set the normalization radius on a surface.
