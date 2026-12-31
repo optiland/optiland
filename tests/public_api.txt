@@ -1194,7 +1194,7 @@ optiland.fileio.load_codev_file: (source)
 optiland.fileio.load_obj_from_json: (cls, filepath)
 optiland.fileio.load_optiland_file: (filepath)
 optiland.fileio.load_oslo_file: (source, *, strict=False, configuration=1, material_overrides=None)
-optiland.fileio.load_zemax_file: (source, agf_dirs=None)
+optiland.fileio.load_zemax_file: (source, agf_dirs=None, *, multiconfig=False)
 optiland.fileio.optiland_handler.OptilandEncoder: class(json.JSONEncoder)
 optiland.fileio.optiland_handler.OptilandEncoder.default: (self, obj)
 optiland.fileio.optiland_handler.load_obj_from_json: (cls, filepath)
@@ -1273,16 +1273,17 @@ optiland.fileio.save_optiland_file: (obj, filepath)
 optiland.fileio.save_oslo_file: (optic, filepath)
 optiland.fileio.save_zemax_file: (optic, filepath)
 optiland.fileio.zemax.OpticToZemaxConverter: class()
-optiland.fileio.zemax.ZemaxDataModel: class() dataclass [name, aperture, fields, wavelengths, surfaces, glass_catalogs, apodization, ray_aiming, mode]
+optiland.fileio.zemax.ZemaxDataModel: class() dataclass [name, aperture, fields, wavelengths, surfaces, glass_catalogs, apodization, ray_aiming, mode, multiconfig]
 optiland.fileio.zemax.ZemaxDataParser: class()
 optiland.fileio.zemax.ZemaxFileSourceHandler: class()
 optiland.fileio.zemax.ZemaxToOpticConverter: class(BaseOpticReader)
-optiland.fileio.zemax.model.ZemaxDataModel: class() dataclass [name, aperture, fields, wavelengths, surfaces, glass_catalogs, apodization, ray_aiming, mode]
+optiland.fileio.zemax.model.ZemaxDataModel: class() dataclass [name, aperture, fields, wavelengths, surfaces, glass_catalogs, apodization, ray_aiming, mode, multiconfig]
 optiland.fileio.zemax.model.ZemaxDataModel.aperture: field = field(default_factory=dict)
 optiland.fileio.zemax.model.ZemaxDataModel.apodization: field = None
 optiland.fileio.zemax.model.ZemaxDataModel.fields: field = field(default_factory=dict)
 optiland.fileio.zemax.model.ZemaxDataModel.glass_catalogs: field = None
 optiland.fileio.zemax.model.ZemaxDataModel.mode: field = 'Sequential'
+optiland.fileio.zemax.model.ZemaxDataModel.multiconfig: field = None
 optiland.fileio.zemax.model.ZemaxDataModel.name: field = None
 optiland.fileio.zemax.model.ZemaxDataModel.ray_aiming: field = None
 optiland.fileio.zemax.model.ZemaxDataModel.surfaces: field = field(default_factory=dict)
@@ -1292,9 +1293,11 @@ optiland.fileio.zemax.reader.converter.ZemaxToOpticConverter: class(BaseOpticRea
 optiland.fileio.zemax.reader.converter.ZemaxToOpticConverter.__init__: (self, zemax_data, agf_dirs=None)
 optiland.fileio.zemax.reader.converter.ZemaxToOpticConverter.convert: (self)
 optiland.fileio.zemax.reader.converter.ZemaxToOpticConverter.read: (self, source)
+optiland.fileio.zemax.reader.converter.ZemaxToOpticConverter.read_multiconfig: (self, source)
 optiland.fileio.zemax.reader.parser.ZemaxDataParser: class()
 optiland.fileio.zemax.reader.parser.ZemaxDataParser.__init__: (self, filename, agf_dirs=None)
 optiland.fileio.zemax.reader.parser.ZemaxDataParser.parse: (self)
+optiland.fileio.zemax.reader.parser.ZemaxDataParser.parse_configurations: (self)
 optiland.fileio.zemax.reader.source.ZemaxFileSourceHandler: class()
 optiland.fileio.zemax.reader.source.ZemaxFileSourceHandler.__init__: (self, source)
 optiland.fileio.zemax.reader.source.ZemaxFileSourceHandler.cleanup: (self)

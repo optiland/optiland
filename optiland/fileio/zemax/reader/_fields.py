@@ -19,6 +19,26 @@ _COLUMN_KEYS = (
 )
 
 
+def publish_fields(
+    fields: dict[str, Any],
+    raw_fields: dict[str, list[float]],
+    declared_count: int | None,
+) -> None:
+    """Populate ``fields`` from bounded ``raw_fields`` columns."""
+    for key, values in raw_fields.items():
+        fields[key] = values[:declared_count]
+    num_fields = max(
+        (len(fields[axis]) for axis in ("x", "y") if axis in raw_fields),
+        default=1,
+    )
+    if declared_count is not None:
+        num_fields = min(num_fields, declared_count)
+    for axis in ("x", "y"):
+        if axis not in raw_fields:
+            fields[axis] = [0.0] * num_fields
+    fields["num_fields"] = num_fields if declared_count is None else declared_count
+
+
 def finalize_fields(fields: dict[str, Any], declared_count: int | None) -> None:
     """Deduplicate fields by (x, y) and sort them by y-coordinate, in place.
 
@@ -49,3 +69,27 @@ def finalize_fields(fields: dict[str, Any], declared_count: int | None) -> None:
             fields[k] = list(unzipped[i])
     if declared_count is None:
         fields["num_fields"] = len(fields["x"])
+
+
+def publish_wavelengths(
+    wavelengths: dict[str, Any],
+    wavelength_slots: dict[int, tuple[float, float]],
+    declared_count: int | None,
+    primary_slot: int | None,
+) -> None:
+    """Populate ``wavelengths`` from active ``wavelength_slots``."""
+    slots = [
+        slot
+        for slot in sorted(wavelength_slots)
+        if declared_count is None or slot <= declared_count
+    ]
+    wavelengths["data"] = [wavelength_slots[slot][0] for slot in slots]
+    wavelengths["weights"] = [wavelength_slots[slot][1] for slot in slots]
+    wavelengths["num_wavelengths"] = (
+        len(slots) if declared_count is None else declared_count
+    )
+    if primary_slot is not None:
+        # A missing slot must not alias another record when holes compact.
+        wavelengths["primary_index"] = (
+            slots.index(primary_slot) if primary_slot in slots else None
+        )

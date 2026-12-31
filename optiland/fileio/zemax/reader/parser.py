@@ -9,12 +9,16 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 import warnings
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.reader._apertures import build_aperture
-from optiland.fileio.zemax.reader._fields import finalize_fields
+from optiland.fileio.zemax.reader._fields import (
+    finalize_fields,
+    publish_fields,
+    publish_wavelengths,
+)
 from optiland.fileio.zemax.reader._glass import (
     GlassCatalogs,
     catalog_candidates,
@@ -22,6 +26,12 @@ from optiland.fileio.zemax.reader._glass import (
     is_placeholder,
     load_glass_catalogs,
     model_glass_values,
+)
+from optiland.fileio.zemax.reader._multiconfig import (
+    ZemaxMultiConfigData,
+    build_configuration_models,
+    finalize_surfaces,
+    warn_unsupported_operands,
 )
 from optiland.fileio.zemax.reader._pickups import (
     ZemaxPickup,
@@ -34,7 +44,9 @@ from optiland.materials import (
     OptilandMaterialWarning,
 )
 from optiland.materials.agf import agf_search_dirs
-from optiland.physical_apertures import BaseAperture, RadialAperture
+
+if TYPE_CHECKING:
+    from optiland.physical_apertures import BaseAperture
 
 
 class ZemaxDataParser:
@@ -105,6 +117,7 @@ class ZemaxDataParser:
             "SPID": self._read_spider,
             "USAP": self._read_unsupported_aperture,
             "OBDC": self._read_aperture_decenter,
+            "MNUM": self._read_multiconfig_header,
         }
 
     def _reset_state(self) -> None:
@@ -127,19 +140,12 @@ class ZemaxDataParser:
         self._indexed_slots: set[int] = set()  # slots given by a WAVM record
         self._listed_weights: dict[int, float] = {}  # from WWGT, by slot
         self._primary_wavelength_slot: int | None = None
+        self._in_mce: bool = False
+        self._multiconfig: ZemaxMultiConfigData | None = None
         self._read_config_data(["FTYP"])
 
-    def parse(self) -> ZemaxDataModel:
-        """Read the Zemax file and extract optical data into a ZemaxDataModel.
-
-        Tries UTF-16 LE, UTF-8, and ISO-8859-1 encodings in that order.
-
-        Returns:
-            A populated ZemaxDataModel.
-
-        Raises:
-            ValueError: If the file cannot be read or contains no aperture data.
-        """
+    def _parse_lines(self) -> None:
+        """Read and tokenize the file into raw, unfinalized parser state."""
         encodings = ["utf-16", "utf-8", "iso-8859-1"]
         success = False
         for encoding in encodings:
@@ -153,6 +159,10 @@ class ZemaxDataParser:
 
             self._reset_state()
             for line in lines:
+                if self._in_mce:
+                    if self._multiconfig is not None:
+                        self._multiconfig.add_line(line)
+                    continue
                 tokens = line.split()
                 if not tokens:
                     continue
@@ -167,14 +177,53 @@ class ZemaxDataParser:
         if not success:
             raise ValueError("Failed to read Zemax file.")
 
-        self._finalize_fields()
         self._finalize_surface()
-        self._resolve_glasses()
-        # Ignored surfaces leave gaps in the numbering; close them after the
-        # glass warnings, which name surfaces as the file numbers them.
-        renumber_pickup_sources(self.data_model.surfaces)
-        self.data_model.surfaces = dict(enumerate(self.data_model.surfaces.values()))
+
+    def parse(self) -> ZemaxDataModel:
+        """Read the Zemax file and extract optical data into a ZemaxDataModel.
+
+        Tries UTF-16 LE, UTF-8, and ISO-8859-1 encodings in that order.
+
+        Returns:
+            A populated ZemaxDataModel.
+
+        Raises:
+            ValueError: If the file cannot be read or contains no aperture data.
+        """
+        self._parse_lines()
+        self._finalize_model(self.data_model, self._raw_fields, self._wavelength_slots)
+        if self._multiconfig is not None and self._multiconfig.num_configs > 1:
+            self.data_model.multiconfig = self._multiconfig.to_metadata()
         return self.data_model
+
+    def parse_configurations(self) -> list[ZemaxDataModel]:
+        """Parse every configuration defined in the file's MCE section."""
+        self._parse_lines()
+        mc = self._multiconfig
+        if mc is None or mc.num_configs <= 1:
+            if mc is not None:
+                warn_unsupported_operands(mc.unsupported_operands)
+            self._finalize_model(
+                self.data_model, self._raw_fields, self._wavelength_slots
+            )
+            return [self.data_model]
+        return build_configuration_models(
+            self.data_model,
+            mc,
+            self._raw_fields,
+            self._wavelength_slots,
+            self._finalize_model,
+        )
+
+    def _read_multiconfig_header(self, data: list[str]) -> None:
+        """Read ``MNUM <num_configs> <active_config>`` and enter MCE mode."""
+        num_configs = int(data[1]) if len(data) > 1 else 1
+        active_config = int(data[2]) if len(data) > 2 else 1
+        self._multiconfig = ZemaxMultiConfigData(
+            num_configs=max(1, num_configs),
+            active_config=active_config,
+        )
+        self._in_mce = True
 
     # ------------------------------------------------------------------
     # Per-operand handlers
@@ -258,22 +307,8 @@ class ZemaxDataParser:
 
     def _sync_fields(self) -> None:
         """Publish bounded columns and align defaults only for omitted axes."""
-        fields = self.data_model.fields
-        for key, values in self._raw_fields.items():
-            fields[key] = values[: self._declared_field_count]
-        num_fields = max(
-            (len(fields[axis]) for axis in ("x", "y") if axis in self._raw_fields),
-            default=1,
-        )
-        if self._declared_field_count is not None:
-            num_fields = min(num_fields, self._declared_field_count)
-        for axis in ("x", "y"):
-            if axis not in self._raw_fields:
-                fields[axis] = [0.0] * num_fields
-        fields["num_fields"] = (
-            num_fields
-            if self._declared_field_count is None
-            else self._declared_field_count
+        publish_fields(
+            self.data_model.fields, self._raw_fields, self._declared_field_count
         )
 
     def _read_x_fields(self, data: list[str]) -> None:
@@ -319,27 +354,12 @@ class ZemaxDataParser:
 
     def _sync_wavelengths(self) -> None:
         """Publish active slots in order without losing PWAV slot identity."""
-        slots = [
-            slot
-            for slot in sorted(self._wavelength_slots)
-            if self._declared_wavelength_count is None
-            or slot <= self._declared_wavelength_count
-        ]
-        wavelengths = self.data_model.wavelengths
-        wavelengths["data"] = [self._wavelength_slots[slot][0] for slot in slots]
-        wavelengths["weights"] = [self._wavelength_slots[slot][1] for slot in slots]
-        wavelengths["num_wavelengths"] = (
-            len(slots)
-            if self._declared_wavelength_count is None
-            else self._declared_wavelength_count
+        publish_wavelengths(
+            self.data_model.wavelengths,
+            self._wavelength_slots,
+            self._declared_wavelength_count,
+            self._primary_wavelength_slot,
         )
-        if self._primary_wavelength_slot is not None:
-            # A missing slot must not alias another record when holes compact.
-            wavelengths["primary_index"] = (
-                slots.index(self._primary_wavelength_slot)
-                if self._primary_wavelength_slot in slots
-                else None
-            )
 
     def _read_surface(self, data: list[str]) -> None:
         self._store_current_surface()
@@ -443,7 +463,7 @@ class ZemaxDataParser:
             self._current_surf_data["index"] = None
             self._current_surf_data["abbe"] = None
 
-    def _resolve_glasses(self) -> None:
+    def _resolve_glasses(self, model: ZemaxDataModel | None = None) -> None:
         """Replace each surface's glass name with a material.
 
         Glasses resolve the way OpticStudio resolves them: the GCAT catalogs
@@ -461,11 +481,10 @@ class ZemaxDataParser:
         instead of in the material database, and its glasses are evaluated
         from the catalog's own formula and coefficients (``AGFMaterial``).
         """
-        catalogs = load_glass_catalogs(
-            self.data_model.glass_catalogs or [], self.agf_dirs
-        )
-        for index, surf in self.data_model.surfaces.items():
-            # Only surfaces with a GLAS line carry "model_glass".
+        target = self.data_model if model is None else model
+        catalogs = load_glass_catalogs(target.glass_catalogs or [], self.agf_dirs)
+        for index, surf in target.surfaces.items():
+            # Only surfaces with a GLAS line (or GLSS override) carry "model_glass".
             if "model_glass" in surf:
                 surf["material"] = self._resolve_glass(index, surf, catalogs)
 
@@ -670,6 +689,30 @@ class ZemaxDataParser:
     # Finalizers
     # ------------------------------------------------------------------
 
+    def _finalize_model(
+        self,
+        model: ZemaxDataModel,
+        raw_fields: dict[str, list[float]],
+        wavelength_slots: dict[int, tuple[float, float]],
+    ) -> dict[int, int]:
+        """Finalize fields, wavelengths, surfaces, glasses, and pickup numbering."""
+        publish_fields(model.fields, raw_fields, self._declared_field_count)
+        finalize_fields(model.fields, self._declared_field_count)
+        publish_wavelengths(
+            model.wavelengths,
+            wavelength_slots,
+            self._declared_wavelength_count,
+            self._primary_wavelength_slot,
+        )
+        model.surfaces = finalize_surfaces(model.surfaces)
+        self._resolve_glasses(model)
+        # Ignored surfaces leave gaps in the numbering; close them after the
+        # glass warnings, which name surfaces as the file numbers them.
+        file_to_final = {num: k for k, num in enumerate(model.surfaces)}
+        renumber_pickup_sources(model.surfaces)
+        model.surfaces = dict(enumerate(model.surfaces.values()))
+        return file_to_final
+
     def _finalize_fields(self) -> None:
         """Deduplicate and sort fields by y-coordinate."""
         finalize_fields(self.data_model.fields, self._declared_field_count)
@@ -679,37 +722,7 @@ class ZemaxDataParser:
         self._store_current_surface()
 
     def _store_current_surface(self) -> None:
-        """Store the in-progress surface, applying its fixed semi-diameter.
-
-        OpticStudio vignettes rays at a user-fixed ("U") semi-diameter even
-        when the surface has no explicit aperture, so such a surface gets a
-        circular aperture of that radius. Any surface aperture, including
-        types not imported yet (USAP), replaces that
-        clip. Automatic semi-diameters never clip.
-
-        A surface set to "Ignore This Surface" is not stored: OpticStudio leaves
-        out its shape, glass and thickness.
-        """
+        """Store the in-progress surface in the raw surface map."""
         if self._current_surf < 0:
             return
-        surf = self._current_surf_data
-        if surf.get("ignored"):
-            return
-        semi_diameter = surf.get("semi_diameter", 0.0)
-        # The clip is the edge of a lens or a mirror: a surface with air on
-        # both sides, such as a stop, a dummy or the image, does not clip at
-        # its semi-diameter. A mirror leaves the medium unchanged.
-        material = surf.get("material", "air")
-        medium_before = self._medium
-        if material != "mirror":
-            self._medium = material
-        bounds_solid = material == "mirror" or not (
-            medium_before == "air" and self._medium == "air"
-        )
-        has_aperture = (
-            surf.get("aperture") is not None or "unsupported_aperture" in surf
-        )
-        fixed_clip = bool(surf.get("semi_diameter_fixed")) and semi_diameter > 0.0
-        if not has_aperture and fixed_clip and bounds_solid:
-            surf["aperture"] = RadialAperture(r_min=0.0, r_max=semi_diameter)
-        self.data_model.surfaces[self._current_surf] = surf
+        self.data_model.surfaces[self._current_surf] = self._current_surf_data

@@ -28,8 +28,13 @@ from optiland.fileio.zemax.reader.converter import ZemaxToOpticConverter as _New
 from optiland.fileio.zemax.writer.exporter import save_zemax_file
 
 
-def load_zemax_file(source: str, agf_dirs=None):
-    """Load a Zemax file and return an Optic object.
+def load_zemax_file(
+    source: str,
+    agf_dirs=None,
+    *,
+    multiconfig: bool = False,
+):
+    """Load a Zemax file and return an Optic or MultiConfiguration object.
 
     Glass names are looked up by exact name in the catalogs the file declares
     with ``GCAT``; a glass in none of them becomes a model glass built from
@@ -44,11 +49,20 @@ def load_zemax_file(source: str, agf_dirs=None):
             catalog's own dispersion formula and coefficients. Other catalogs
             use the material database. If None, the folders in the
             ``OPTILAND_AGF_PATH`` environment variable are used, if set.
+        multiconfig: If True, load all configurations from the file's
+            multi-configuration editor (``MNUM``) into a
+            :class:`~optiland.multiconfig.MultiConfiguration`. Defaults to
+            False, which returns a single :class:`~optiland.optic.Optic` for
+            the active configuration.
 
     Returns:
-        An Optic object created from the Zemax file data.
+        An Optic object when ``multiconfig=False``, or a MultiConfiguration
+        object when ``multiconfig=True``.
     """
-    return _NewZTC({}, agf_dirs=agf_dirs).read(source)
+    converter = _NewZTC({}, agf_dirs=agf_dirs)
+    if multiconfig:
+        return converter.read_multiconfig(source)
+    return converter.read(source)
 
 
 def load_codev_file(source: str):
