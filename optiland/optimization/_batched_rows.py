@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.optimization._batched_extract import (
     _compute_delta,
     _extract_rms_spot,
@@ -112,8 +113,16 @@ class _Evaluation:
         if any(segment is None for segment in segments):
             return be.nan  # failure isolation
         surface_number = _spot_surface(data)
-        xs = [view.x[surface_number, lo:hi] for view, lo, hi in segments]
-        ys = [view.y[surface_number, lo:hi] for view, lo, hi in segments]
+        xs, ys = [], []
+        for view, lo, hi in segments:
+            x, y, _ = transform(
+                view.x[surface_number, lo:hi],
+                view.y[surface_number, lo:hi],
+                view.z[surface_number, lo:hi],
+                view.surfaces[surface_number],
+            )
+            xs.append(x)
+            ys.append(y)
         return _extract_rms_spot(xs, ys, data, primary_index)
 
 
