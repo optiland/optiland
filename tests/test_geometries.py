@@ -2956,6 +2956,61 @@ class TestBiconicGeometry:
             geom.max_iter == 100
         )  # Default from NewtonRaphsonGeometry via BiconicGeometry
 
+    @staticmethod
+    def _plano_convex(radius_x, radius_y, surface_type="biconic"):
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1,
+            thickness=5,
+            material=IdealMaterial(1.5),
+            is_stop=True,
+            surface_type=surface_type,
+            radius_x=radius_x,
+            radius_y=radius_y,
+        )
+        lens.surfaces.add(index=2, thickness=95)
+        lens.surfaces.add(index=3)
+        lens.set_aperture(aperture_type="EPD", value=1)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        return lens
+
+    @pytest.mark.parametrize("radius_x", [50.0, -30.0, float("inf"), 80.0])
+    def test_paraxial_focal_length_is_that_of_the_y_z_plane(
+        self, set_test_backend, radius_x
+    ):
+        """Paraxial rays travel in the y-z plane: f = Ry / (n - 1) for any Rx,
+        as for a toroidal surface and for a real ray close to the axis."""
+        lens = self._plano_convex(radius_x, 80.0)
+        assert_allclose(lens.paraxial.f2(), 160.0)
+        toroid = self._plano_convex(radius_x, 80.0, surface_type="toroidal")
+        assert_allclose(lens.paraxial.f2(), toroid.paraxial.f2())
+        ray = lens.trace_generic(Hx=0, Hy=0, Px=0, Py=1e-3, wavelength=0.55)
+        assert_allclose(-0.5e-3 * ray.N / ray.M, [160.0], atol=1e-3)
+
+    def test_paraxial_power_of_a_cylinder(self, set_test_backend):
+        """A cylinder with power in x only does not bend rays in the y-z plane."""
+        lens = self._plano_convex(50.0, be.inf)
+        _, u = lens.paraxial.marginal_ray()
+        assert_allclose(u[-1], [0.0])
+
+    def test_paraxial_radius_follows_radius_y(self, set_test_backend):
+        """radius keeps its meaning (Rx); only the paraxial radius is Ry."""
+        geom = BiconicGeometry(CoordinateSystem(), radius_x=10.0, radius_y=20.0)
+        assert_allclose(geom.radius, 10.0)
+        assert_allclose(geom.paraxial_radius, 20.0)
+        geom.set_radius(15.0)
+        assert_allclose(geom.paraxial_radius, 20.0)
+        geom.set_radius_y(40.0)
+        assert_allclose(geom.radius, 15.0)
+        assert_allclose(geom.paraxial_radius, 40.0)
+        assert_allclose(geom.sag(x=0.0, y=1.0), 40.0 - (40.0**2 - 1.0) ** 0.5)
+        geom.scale(2.0)
+        geom.flip()
+        assert_allclose(geom.paraxial_radius, -80.0)
+
 
 def forbes_system():
     lens = Optic()

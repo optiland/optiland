@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+from optiland.geometries import BiconicGeometry
 from optiland.solves.base import BaseSolve
 
 
@@ -93,8 +94,16 @@ class CurvatureSolve(BaseSolve, ABC):
         return (num / den).item()
 
     def _set_curvature(self, c):
-        """Set surface curvature through the optic updater."""
+        """Set surface curvature through the optic updater.
+
+        The rays of the solve travel in the y-z plane, so for a biconic surface
+        this is the y curvature; the updater would set the x radius.
+        """
         radius = 1.0 / c if c != 0 else float("inf")
+        geometry = self.optic.surfaces[self.surface_idx].geometry
+        if isinstance(geometry, BiconicGeometry):
+            geometry.set_radius_y(radius)
+            return
         self.optic.updater.set_radius(radius, self.surface_idx)
 
     def to_dict(self):
@@ -231,8 +240,10 @@ class ChiefRayAngleCurvatureSolve(CurvatureSolve):
                 return
 
             # Get current curvature
-            if hasattr(self.optic.surfaces[self.surface_idx].geometry, "radius"):
-                r = self.optic.surfaces[self.surface_idx].geometry.radius
+            geometry = self.optic.surfaces[self.surface_idx].geometry
+            if hasattr(geometry, "radius"):
+                is_biconic = isinstance(geometry, BiconicGeometry)
+                r = geometry.Ry if is_biconic else geometry.radius
                 c_current = 1.0 / r if r != 0 else 0.0
             else:
                 return
