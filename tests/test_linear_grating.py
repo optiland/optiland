@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from unittest.mock import Mock
 
 import pytest
@@ -48,6 +49,25 @@ def test_linear_grating_phase_profile(order):
     assert_allclose(grad_x, K_x)
     assert_allclose(grad_y, K_y)
     assert_allclose(grad_z, 0)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "new_value"), [("period", 0.25), ("angle", 0.0), ("order", -1)]
+)
+def test_edited_grating_acts_like_a_new_one(set_test_backend, attribute, new_value):
+    """The edited value is used, as the saved file also says."""
+    values = {"period": 0.5, "angle": be.pi / 4, "order": 2}
+    edited = LinearGratingPhaseProfile(**values)
+    setattr(edited, attribute, new_value)
+    values[attribute] = new_value
+
+    k = values["order"] * 2 * math.pi / values["period"]
+    k_x, k_y = k * math.cos(values["angle"]), k * math.sin(values["angle"])
+    x, y = be.array([1.0]), be.array([2.0])
+    assert_allclose(edited.get_phase(x, y), k_x * 1.0 + k_y * 2.0)
+    assert_allclose(edited.get_gradient(x, y)[0], k_x)
+    assert_allclose(edited.get_gradient(x, y)[1], k_y)
+    assert_allclose(edited.get_paraxial_gradient(y), k_y)
 
 
 def test_linear_grating_to_from_dict():

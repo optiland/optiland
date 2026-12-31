@@ -42,6 +42,7 @@ import optiland.backend as be
 from optiland.backend._torch import loaded_torch
 from optiland.backend.utils import is_torch_tensor
 from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries._derivatives import own_copy
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.geometries.standard import _is_radius_infinite
 
@@ -316,7 +317,7 @@ class PolynomialGeometry(NewtonRaphsonGeometry):
         if coefficients is None:
             coefficients = []
         super().__init__(coordinate_system, radius, conic, tol, max_iter)
-        self.coefficients = be.atleast_2d(coefficients)
+        self.coefficients = own_copy(be.atleast_2d(coefficients))
         self.is_symmetric = False
 
         if len(self.coefficients) == 0:

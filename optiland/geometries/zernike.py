@@ -629,6 +629,8 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
                 "norm_radius": self.norm_radius,
             },
         )
+        if self.normalization_mode == "auto":
+            geometry_dict["normalization_mode"] = "auto"
 
         return geometry_dict
 
@@ -651,7 +653,7 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
 
         cs = CoordinateSystem.from_dict(data["cs"])
 
-        return cls(
+        geometry = cls(
             coordinate_system=cs,
             radius=data["radius"],
             conic=data.get("conic", 0.0),
@@ -661,3 +663,6 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
             zernike_type=data.get("zernike_type", "standard"),
             norm_radius=data.get("norm_radius", 1),
         )
+        # Files of earlier versions do not tell that the radius was automatic.
+        geometry.normalization_mode = data.get("normalization_mode", "manual")
+        return geometry
