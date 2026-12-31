@@ -107,18 +107,48 @@ class SurfaceView:
 
         if isinstance(coating, FresnelCoating):
             self.interaction_model.coating = FresnelCoating(
-                self.material_pre, self.material_post
+                self.material_pre, self._coating_substrate(coating.material_post)
             )
         elif isinstance(coating, ThinFilmCoating):
             layers = [
-                (layer.material, layer.thickness_nm, layer.name)
+                (layer.material, layer.thickness_um * 1000.0, layer.name)
                 for layer in coating.stack.layers
             ]
-            if self.reverse:
+            # A mirror is always met on its coated side, in either direction.
+            if self.reverse and not self._is_mirror_reflection:
                 layers = layers[::-1]
             self.interaction_model.coating = ThinFilmCoating(
-                self.material_pre, self.material_post, layers=layers
+                self.material_pre,
+                self._coating_substrate(coating.stack.substrate_material),
+                layers=layers,
             )
+
+    @property
+    def _is_mirror_reflection(self) -> bool:
+        """Whether this step reflects at a surface that is itself a mirror."""
+        return (
+            self.interaction_model.is_reflective
+            and self.base_surface.interaction_model.is_reflective
+        )
+
+    def _coating_substrate(self, own_substrate: BaseMaterial) -> BaseMaterial:
+        """Return the medium behind the coating, seen from the incident side.
+
+        A reflected ray stays in the incident medium, so ``material_post`` of a
+        reflecting view is not the medium behind the coating. For a mirror that
+        medium is known to the coating only; for a refracting surface used in
+        reflection (a ghost bounce) it is the medium on the far side.
+
+        Args:
+            own_substrate: The substrate of the base surface's coating.
+
+        Returns:
+            The substrate of this view's coating.
+        """
+        if self._is_mirror_reflection:
+            return own_substrate
+        _, far_medium = resolve_view_materials(self.base_surface, self.reverse, None)
+        return far_medium
 
     # -- Shared-by-reference passthrough properties -----------------------
 

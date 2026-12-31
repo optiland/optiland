@@ -133,4 +133,5 @@ class TestSurfaceViewCoatings:
         assert reverse_view.material_pre == glass
         assert reverse_view.material_post == glass
         assert reverse_view.interaction_model.coating.material_pre == glass
-        assert reverse_view.interaction_model.coating.material_post == glass
+        # The bounce happens at the glass-air boundary, seen from the glass.
+        assert reverse_view.interaction_model.coating.material_post == air
