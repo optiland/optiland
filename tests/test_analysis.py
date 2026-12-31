@@ -635,6 +635,41 @@ class TestFieldCurvatureAfterAFold:
             assert_allclose(folded_curve, plain_curve, atol=1e-6)
 
 
+class TestEncircledEnergyAfterAFold:
+    """A fold mirror cannot change how far the rays land from the chief ray."""
+
+    def test_a_fold_mirror_does_not_change_the_encircled_energy(self, set_test_backend):
+        curves, radii = [], []
+        for fold in (False, True):
+            ee = analysis.EncircledEnergy(
+                _singlet_with_optional_fold(fold),
+                num_rays=6,
+                distribution="hexapolar",
+                num_points=20,
+            )
+            radii.append(ee.geometric_spot_radius())
+            fig, ax = ee.view(show=False)
+            curves.append([line.get_xydata() for line in ax.get_lines()])
+            plt.close(fig)
+
+        for plain, folded in zip(*radii, strict=True):
+            assert_allclose(folded[0], plain[0], atol=1e-6)
+        for plain, folded in zip(*curves, strict=True):
+            # The last radius holds all 127 rays, less 0.1 % absorbed in the glass.
+            assert_allclose(plain[-1, 1], 127.0, rtol=2e-3)
+            # Rounding decides whether the chief ray counts at zero radius.
+            assert_allclose(folded[1:], plain[1:], atol=1e-6)
+
+    def test_radius_matches_the_spot_diagram_on_a_folded_lens(self, set_test_backend):
+        lens = _singlet_with_optional_fold(True)
+        ee = analysis.EncircledEnergy(lens, num_rays=6, distribution="hexapolar")
+        spot = analysis.SpotDiagram(lens, num_rings=6)
+        for ee_radius, spot_radius in zip(
+            ee.geometric_spot_radius(), spot.geometric_spot_radius(), strict=True
+        ):
+            assert_allclose(ee_radius[0], spot_radius[0])
+
+
 class TestTelescopeTripletFieldCurvature:
     def test_field_curvature_init(self, set_test_backend, telescope_objective):
         field_curvature = analysis.FieldCurvature(telescope_objective)
