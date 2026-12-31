@@ -33,6 +33,7 @@ from optiland.nonsequential.backends.torch_backend import TorchBackend
 from optiland.nonsequential.bsdf.lambertian import LambertianBSDF
 from optiland.nonsequential.components.geometry.analytic.plane import PlaneGeometry
 from optiland.nonsequential.components.ledger import LedgerBooking
+from optiland.nonsequential.ir.scene_ir import SamplingPolicy
 
 GREEN = 0.55
 
@@ -230,6 +231,54 @@ def test_lossy_coating_absorptance_is_booked(set_test_backend):
     # 0.0501 before the booking, at either ray count.
     assert coarse.flux_conservation_error < 1e-3
     assert fine.flux_conservation_error < coarse.flux_conservation_error
+
+
+@pytest.mark.parametrize("split_depth", [0, 1, 3])
+def test_split_ray_books_the_coating_loss_once(split_depth):
+    """Following both children of a hit does not change what the coating took.
+
+    1 W on one interface with ``R = 0.2`` and ``T = 0.7`` loses 0.1 W, however
+    many rays leave it. NumPy only: the Torch backend never splits.
+    """
+    scene = _coated_interface_scene(SimpleCoating(transmittance=0.7, reflectance=0.2))
+    scene.sampling_policy = SamplingPolicy(split_depth=split_depth)
+    result = scene.trace(num_rays=20_000, seed=7, backend=NumpyBackend(seed=7))
+
+    assert result.total_flux_coating == pytest.approx(0.1, abs=1e-9)
+    if split_depth > 0:
+        # Both branches are followed exactly, so nothing is left to sampling.
+        remaining = result.total_flux_detected + result.total_flux_bulk_absorbed
+        assert remaining == pytest.approx(0.9, abs=1e-9)
+        assert result.flux_conservation_error == pytest.approx(0.0, abs=1e-9)
+
+
+def test_transmitted_child_books_its_loss_at_the_next_surface():
+    """A child of a split still books what later surfaces take from it.
+
+    Two interfaces with ``R = 0.2`` and ``T = 0.7``, followed for two
+    interactions: the first removes 0.1 W; the 0.7 W that reach the second lose
+    0.07 W there.
+    """
+    coating = SimpleCoating(transmittance=0.7, reflectance=0.2)
+    scene = _coated_interface_scene(coating)
+    scene.add_component(
+        "I2",
+        RefractiveComponent(
+            cs=CoordinateSystem(z=5.0),
+            geometry=PlaneGeometry(),
+            material_front=NSQMaterial.from_glass("N-BK7"),
+            material_back=VACUUM,
+            coating=coating,
+            name="I2",
+        ),
+    )
+    scene.sampling_policy = SamplingPolicy(split_depth=2)
+    scene.trace(num_rays=2_000, seed=7, max_depth=2, backend=NumpyBackend(seed=7))
+
+    losses = {c.name: c.coating_loss for c in scene.surfaces}
+    assert losses["I"] == pytest.approx(0.1, abs=1e-9)
+    # The glass in between absorbs just under 0.1 % of the light.
+    assert losses["I2"] == pytest.approx(0.07, rel=2e-3)
 
 
 def test_uncoated_interface_books_exactly_zero(set_test_backend):

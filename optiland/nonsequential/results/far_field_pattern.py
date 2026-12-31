@@ -101,7 +101,7 @@ class FarFieldPattern:
         return relative_error_of_sum(self.flux, var)
 
     def plot(self, ax=None, projection: str = "polar", **kwargs):
-        """Plot the far-field pattern.
+        """Plot the intensity against the polar angle, averaged over azimuth.
 
         Args:
             ax: Optional Matplotlib Axes. If None, a new figure is created.
@@ -118,11 +118,11 @@ class FarFieldPattern:
         else:
             fig = ax.get_figure()
 
-        # Sum over phi for 1D polar plot
-        intensity_1d = self.intensity.sum(axis=1)
+        # The bins hold W/sr: a sum would grow with the number of azimuth bins.
+        intensity_1d = self.intensity.mean(axis=1)
         ax.plot(self.theta, intensity_1d, **kwargs)
         ax.set_xlabel("theta [deg]")
-        ax.set_ylabel("Intensity [W/sr] (integrated over phi)")
+        ax.set_ylabel("Intensity [W/sr] (mean over phi)")
         ax.set_title(f"Far-Field Pattern -- {self.num_rays_hit} rays")
         return fig
 
