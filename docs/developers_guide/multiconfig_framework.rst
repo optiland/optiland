@@ -30,6 +30,11 @@ When a new configuration is added, the framework automatically establishes picku
 
 This means that by default, changing a parameter in the Base Configuration (Config 0) will propagate to all other configurations.
 
+``set_property`` and its wrappers (``set_radius``, ``set_thickness``, ...) with
+``configurations="all"``, the default, apply the links of the changed parameter at once.
+After an edit of Config 0 by any other way, the other configurations follow at their next
+``optic.updater.update()``.
+
 Derived Configurations
 ~~~~~~~~~~~~~~~~~~~~~~
 

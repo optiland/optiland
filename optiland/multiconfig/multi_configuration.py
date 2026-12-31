@@ -155,8 +155,8 @@ class MultiConfiguration:
         """Shared update algorithm for both standard and generic properties.
 
         Configuration 0 always receives the value directly. Other
-        configurations either stay linked to configuration 0 (when
-        updating "all") or get an independent value with any existing
+        configurations either take it through their link to configuration 0
+        (when updating "all") or get an independent value with any existing
         link removed (when updating specific configurations).
         """
         for config_idx in configs_to_update:
@@ -180,8 +180,8 @@ class MultiConfiguration:
         Args:
             value: The value to set.
             configurations: A list of configuration indices to update, or "all"
-                to update the base configuration and ensure links (pickups)
-                exist (or are created) for other configurations.
+                to update the base configuration and, through links (pickups)
+                that are created if needed, every other configuration.
             surface_index: The index of the surface to modify. If None, the
                 property is assumed to be on the Optic itself.
             attribute_path: The dot-separated path to the attribute, or a
@@ -351,7 +351,7 @@ class MultiConfiguration:
     def _ensure_pickup(
         self, config_idx: int, surface_index: int, attr_type: str
     ) -> None:
-        """Ensure a standard pickup exists linking to config 0."""
+        """Ensure an up-to-date standard pickup exists linking to config 0."""
         source = self.configurations[0]
 
         def matches(p: Pickup) -> bool:
@@ -361,7 +361,9 @@ class MultiConfiguration:
                 and p.source_optic == source
             )
 
-        if self._find_pickup(config_idx, matches) is not None:
+        existing = self._find_pickup(config_idx, matches)
+        if existing is not None:
+            existing.apply()
             return
 
         self.configurations[config_idx].pickups.add(
@@ -385,7 +387,7 @@ class MultiConfiguration:
     def _ensure_generic_pickup(
         self, config_idx: int, source_idx: int, surface_index: int | None, path: str
     ) -> None:
-        """Ensure a generic pickup exists.
+        """Ensure an up-to-date generic pickup exists.
 
         For Generic Pickups:
         - target_surface_idx: surface_index
@@ -397,7 +399,9 @@ class MultiConfiguration:
         def matches(p: Pickup) -> bool:
             return p.attr_type == full_path and p.source_optic == source_optic
 
-        if self._find_pickup(config_idx, matches) is not None:
+        existing = self._find_pickup(config_idx, matches)
+        if existing is not None:
+            existing.apply()
             return
 
         self.configurations[config_idx].pickups.add(
