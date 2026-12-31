@@ -263,20 +263,6 @@ def remove(lens: Optic, surface: int) -> list[str]:
     ]
 
 
-def settle_thicknesses(lens: Optic) -> None:
-    """Set each stored thickness to the gap between the surface positions."""
-    # Older and hand-written JSON files lack these values or have stale ones,
-    # and positions are rebuilt from them when a gap or a surface changes.
-    tolerance = _tolerance()
-    for index in range(len(lens.surfaces) - 1):
-        surface = lens.surfaces[index]
-        gap = _scalar(lens.surfaces.get_thickness(index))
-        if surface.thickness is None or not math.isclose(
-            _scalar(surface.thickness), gap, rel_tol=tolerance, abs_tol=tolerance
-        ):
-            surface.thickness = gap
-
-
 def _scalar(value: Any) -> float:
     return float(be.to_numpy(value).ravel()[0])
 
@@ -306,13 +292,9 @@ def surface_row(lens: Optic, index: int) -> dict[str, Any]:
     }
 
 
-def _tolerance() -> float:
-    return {64: 1e-9}.get(be.get_precision(), 1e-5)
-
-
 def check_kept(row: Mapping[str, Any], values: Mapping[str, Any]) -> None:
     """Refuse an edit that a pickup or solve has just undone."""
-    tolerance = _tolerance()
+    tolerance = {64: 1e-9}.get(be.get_precision(), 1e-5)
     for name in {"radius", "thickness", "conic"} & set(values):
         if not math.isclose(
             row[name], values[name], rel_tol=tolerance, abs_tol=tolerance

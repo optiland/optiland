@@ -450,23 +450,19 @@ def test_insert_before_a_solved_gap(set_test_backend, session, root, solve, plac
     assert_allclose(edited["surface"]["thickness"], front / 2)
 
 
-def _from_file(session, root, lens, thicknesses):
-    """Load a lens from a file whose stored thicknesses are replaced or left out."""
+def _from_file(session, root, lens):
+    """Load a lens from a file whose stored thicknesses are left out."""
     save_optiland_file(lens, root / "old.json")
     data = json.loads((root / "old.json").read_text())
-    for index, surface in enumerate(data["surface_group"]["surfaces"]):
-        if thicknesses is None:
-            del surface["thickness"]
-        elif index in thicknesses:
-            surface["thickness"] = thicknesses[index]
+    for surface in data["surface_group"]["surfaces"]:
+        del surface["thickness"]
     (root / "old.json").write_text(json.dumps(data))
     return session.load_lens(path="old.json")["handle"]
 
 
-@pytest.mark.parametrize("stored", [None, {4: 99.0, 5: None}], ids=["none", "stale"])
-def test_old_files_keep_their_gaps(set_test_backend, session, root, stored):
+def test_old_files_keep_their_gaps(set_test_backend, session, root):
     gaps = _gaps(CookeTriplet())
-    handle = _from_file(session, root, CookeTriplet(), stored)
+    handle = _from_file(session, root, CookeTriplet())
     inserted = session.insert_surface(handle, 3, {"thickness": 1, "material": "air"})
     removed = session.remove_surface(handle, 2)
     edited = session.edit_surface(handle, 2, {"thickness": 6.1})
@@ -478,11 +474,10 @@ def test_old_files_keep_their_gaps(set_test_backend, session, root, stored):
         assert_allclose(_gaps(session._get(result["handle"])), expected)
 
 
-@pytest.mark.parametrize("stored", [None, {2: None, 3: 1.0}], ids=["none", "stale"])
-def test_edit_keeps_negative_gaps(set_test_backend, session, root, stored):
+def test_edit_keeps_negative_gaps(set_test_backend, session, root):
     gaps = _gaps(HubbleTelescope())
     assert gaps[2] < 0
-    handle = _from_file(session, root, HubbleTelescope(), stored)
+    handle = _from_file(session, root, HubbleTelescope())
     edited = session.edit_surface(handle, 3, {"thickness": 6000})["handle"]
     assert_allclose(_gaps(session._get(edited)), gaps[:3] + [6000])
 

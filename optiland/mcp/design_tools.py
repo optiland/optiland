@@ -38,7 +38,6 @@ from optiland.mcp._edit import (
     checked_changes,
     checked_insertion,
     remove,
-    settle_thicknesses,
     surface_row,
 )
 from optiland.mcp._search import SearchToken, explore_spec, optimize_lens
@@ -128,8 +127,6 @@ class DesignSession(LensSession):
         if "material" in values:
             values["material"] = _named_material(values["material"])
         try:
-            if "thickness" in values and surface:
-                settle_thicknesses(lens)
             apply_changes(lens, surface, values)
             lens.updater.update()
         except ArithmeticError as error:
@@ -159,7 +156,6 @@ class DesignSession(LensSession):
         values = checked_insertion(lens, surface, values)
         values["material"] = _named_material(values["material"])
         try:
-            settle_thicknesses(lens)
             lens.surfaces.add(index=surface, **values)
             lens.updater.update()
         except ArithmeticError as error:
@@ -180,7 +176,6 @@ class DesignSession(LensSession):
         lens = copy.deepcopy(self._get(handle))
         check_removal(lens, surface)
         try:
-            settle_thicknesses(lens)
             row = surface_row(lens, surface)
             dropped = remove(lens, surface)
             lens.updater.update()
