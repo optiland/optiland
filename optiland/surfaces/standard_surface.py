@@ -17,7 +17,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
-from optiland.coatings import BaseCoating, FresnelCoating, ThinFilmCoating
+from optiland.coatings import BaseCoating, FresnelCoating
 from optiland.geometries import BaseGeometry
 from optiland.interactions.base import BaseInteractionModel
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
@@ -25,6 +25,7 @@ from optiland.materials import BaseMaterial
 from optiland.physical_apertures import BaseAperture
 from optiland.physical_apertures.radial import configure_aperture
 from optiland.scatter import BaseBSDF
+from optiland.surfaces._coating_media import refresh_coating_media
 from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.surfaces._saved_state import restore_state, saved_state
 from optiland.surfaces.observer import ObserverMixin
@@ -140,13 +141,7 @@ class Surface(ObserverMixin):
 
     def _on_upstream_material_change(self) -> None:
         """Called by the upstream (previous) surface when its material changes."""
-        if isinstance(getattr(self.interaction_model, "coating", None), FresnelCoating):
-            self.set_fresnel_coating()
-        elif isinstance(
-            getattr(self.interaction_model, "coating", None), ThinFilmCoating
-        ):
-            self.interaction_model.coating.stack.incident_material = self.material_pre
-            self.interaction_model.coating.stack.substrate_material = self.material_post
+        refresh_coating_media(self, self.material_post)
 
     @property
     def previous_surface(self):
@@ -176,16 +171,8 @@ class Surface(ObserverMixin):
 
     @material_post.setter
     def material_post(self, material: BaseMaterial):
-        self._material_post = material
-
-        # Update coating for new material
-        _coating = getattr(self.interaction_model, "coating", None)
-        if isinstance(_coating, FresnelCoating):
-            self.set_fresnel_coating()
-        elif isinstance(_coating, ThinFilmCoating):
-            _coating.stack.incident_material = self.material_pre
-            _coating.stack.substrate_material = self.material_post
-
+        old_material, self._material_post = self._material_post, material
+        refresh_coating_media(self, old_material)
         self._notify()
 
     @property
@@ -218,7 +205,9 @@ class Surface(ObserverMixin):
         # Re-create the interaction model with flipped properties
         self.interaction_model.flip()
 
-        if hasattr(coating := self.interaction_model.coating, "flip"):
+        coating = self.interaction_model.coating
+        # Light still meets a mirror on its coated side, so its coating stays.
+        if hasattr(coating, "flip") and not self.interaction_model.is_reflective:
             # a coating may serve several surfaces, so each one flips its own copy
             self.interaction_model.coating = copy.copy(coating)
             self.interaction_model.coating.flip()
