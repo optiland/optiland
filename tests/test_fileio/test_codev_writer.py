@@ -1921,8 +1921,9 @@ class TestThicknessFromGlobalZ:
         optic.surfaces.add(index=2, radius=-50.0, z=5.0)
         optic.surfaces.add(index=3, z=45.0)
         self._finish(optic)
-        # nothing is stored as a thickness
-        assert all(float(s.thickness) == 0.0 for s in optic.surfaces)
+        # the positions count, also if nothing is stored as a thickness
+        for surface in optic.surfaces:
+            surface.thickness = 0.0
         assert _thi(_encode(optic)) == [100.0, 5.0, 40.0, 0.0]
 
     def test_absolute_z_with_object_at_infinity(self, set_test_backend):
@@ -2012,7 +2013,8 @@ class TestThicknessFromGlobalZ:
         optic.surfaces.add(index=1, radius=50.0, z=200.0, is_stop=True)
         optic.surfaces.add(index=2, radius=-50.0, z=200.0 + gap)
         optic.surfaces.add(index=3, z=210.0)
-        assert all(float(s.thickness) == 0.0 for s in optic.surfaces[1:])
+        for surface in optic.surfaces[1:]:
+            surface.thickness = 0.0
         spacings = OpticToCodeVConverter(optic)._vertex_spacings()
         assert spacings[1] == pytest.approx(gap, rel=0, abs=1e-10)
 

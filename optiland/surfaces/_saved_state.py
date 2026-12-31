@@ -13,6 +13,7 @@ import optiland.backend as be
 
 if TYPE_CHECKING:
     from optiland.surfaces.standard_surface import Surface
+    from optiland.surfaces.surface_group import SurfaceGroup
 
 
 def _float_or_none(value: Any) -> float | None:
@@ -54,3 +55,26 @@ def restore_state(surface: Surface, data: dict[str, Any]) -> None:
     for name in ("thickness", "surface_type", "semi_aperture", "mirror_thickness"):
         if name in data:
             setattr(surface, name, data[name])
+
+
+def fill_thicknesses(group: SurfaceGroup) -> None:
+    """Set the thicknesses that nobody has set, from the surface positions.
+
+    A change of one gap rebuilds all positions from the thicknesses, and the
+    Zemax writer reads them. Surfaces placed by ``z``, and files saved by earlier
+    versions, have positions but still the thickness 0 of a new surface.
+
+    Behind a fold a gap does not follow from global z. Such a lens stays as it is.
+
+    Args:
+        group: The surfaces to change.
+    """
+    unset = [
+        index
+        for index, surface in enumerate(group.surfaces[:-1])
+        if float(be.to_numpy(surface.thickness).item()) == 0
+    ]
+    if unset and group.build_paraxial_path().positions_are_global_z:
+        z = be.to_numpy(group.global_z_positions).ravel()
+        for index in unset:
+            group.surfaces[index].thickness = float(z[index + 1] - z[index])

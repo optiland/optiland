@@ -30,6 +30,7 @@ from optiland.paraxial_path import (
 )
 from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.surfaces._renumbering import insertion_map, removal_map, renumber_links
+from optiland.surfaces._saved_state import fill_thicknesses
 from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
 from optiland.surfaces._trace_plan import FinalPropagation
 from optiland.surfaces.factories.surface_factory import SurfaceFactory
@@ -792,6 +793,8 @@ class SurfaceGroup:
             if will_rebuild:
                 self._update_coordinate_systems(start_index=index)
 
+        if self.surface_factory.use_absolute_cs:
+            fill_thicknesses(self)
         if new_surface.is_stop:
             for idx, surface in enumerate(self._surfaces):
                 surface.is_stop = idx == index
@@ -886,11 +889,10 @@ class SurfaceGroup:
 
         Returns:
             SurfaceGroup: The surface group created from the dictionary.
-
         """
-        return cls(
-            [Surface.from_dict(surface_data) for surface_data in data["surfaces"]],
-        )
+        group = cls([Surface.from_dict(surface) for surface in data["surfaces"]])
+        fill_thicknesses(group)
+        return group
 
     def _update_coordinate_systems(self, start_index):
         """Updates the coordinate systems of surfaces from start_index.
