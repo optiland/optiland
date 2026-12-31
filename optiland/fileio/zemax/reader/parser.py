@@ -27,6 +27,7 @@ from optiland.fileio.zemax.reader._pickups import (
     ZemaxPickup,
     renumber_pickup_sources,
 )
+from optiland.fileio.zemax.reader._units import mm_per_lens_unit, scale_lengths
 from optiland.materials import (
     AbbeMaterial,
     BaseMaterial,
@@ -58,6 +59,7 @@ class ZemaxDataParser:
         # Operand dispatch table — maps operand string to handler method
         self._operand_table = {
             "NAME": self._read_name,
+            "UNIT": self._read_unit,
             "FNUM": self._read_fno,
             "ENPD": self._read_epd,
             "OBNA": self._read_object_na,
@@ -115,6 +117,7 @@ class ZemaxDataParser:
         nothing behind for the next one.
         """
         self.data_model = ZemaxDataModel()
+        self._mm_per_unit = 1.0
         self._current_surf = -1
         self._current_surf_data: dict[str, Any] = {}
         self._medium = "air"  # the medium before the in-progress surface
@@ -135,7 +138,8 @@ class ZemaxDataParser:
         Tries UTF-16 LE, UTF-8, and ISO-8859-1 encodings in that order.
 
         Returns:
-            A populated ZemaxDataModel.
+            A populated ZemaxDataModel, with lengths in millimetres whatever
+            the lens unit of the file.
 
         Raises:
             ValueError: If the file cannot be read or contains no aperture data.
@@ -169,6 +173,7 @@ class ZemaxDataParser:
 
         self._finalize_fields()
         self._finalize_surface()
+        scale_lengths(self.data_model, self._mm_per_unit)
         self._resolve_glasses()
         # Ignored surfaces leave gaps in the numbering; close them after the
         # glass warnings, which name surfaces as the file numbers them.
@@ -182,6 +187,11 @@ class ZemaxDataParser:
 
     def _read_name(self, data: list[str]) -> None:
         self.data_model.name = " ".join(data[1:])
+
+    def _read_unit(self, data: list[str]) -> None:
+        # UNIT <lens unit> ...: the other tokens are for sources and analyses.
+        if len(data) > 1:
+            self._mm_per_unit = mm_per_lens_unit(data[1])
 
     def _read_fno(self, data: list[str]) -> None:
         if int(data[2]) == 0:
