@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland._suggest import options_hint
 from optiland.apodization import BaseApodization
-from optiland.geometries import PlaneGrating, StandardGeometry, StandardGratingGeometry
+from optiland.geometries._curved import curved
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
 from optiland.optic._link_scaling import scale_link_lengths
@@ -78,22 +78,8 @@ class OpticUpdater:
         try:
             surface.geometry.set_radius(value)
         except AttributeError:
-            cs = surface.geometry.cs
-            if isinstance(surface.geometry, PlaneGrating):
-                # A flat grating keeps its grating parameters when it becomes
-                # curved.
-                geometry = surface.geometry
-                surface.geometry = StandardGratingGeometry(
-                    cs,
-                    value,
-                    geometry.grating_order,
-                    geometry.grating_period,
-                    geometry.groove_orientation_angle,
-                )
-            else:
-                # Plane geometry does not support set_radius; replace with
-                # StandardGeometry
-                surface.geometry = StandardGeometry(cs, radius=value, conic=0)
+            # A flat geometry does not support set_radius; replace it
+            surface.geometry = curved(surface.geometry, value)
 
     def set_conic(self, value, surface_number):
         """Set the conic constant of a surface.
