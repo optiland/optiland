@@ -1901,12 +1901,19 @@ optiland.materials.data.DataMaterial.__init__: (self, definition, *, name='', me
 optiland.materials.data.DataMaterial.bounds: property (self)
 optiland.materials.data.DataMaterial.definition: property (self)
 optiland.materials.data.DataMaterial.display_name: property (self)
-optiland.materials.data.DataMaterial.from_coefficients: classmethod (cls, formula, coefficients, *, name='', wavelength_range=None, extinction=None, metadata=None, propagation_model=None, bounds='raise')
+optiland.materials.data.DataMaterial.from_coefficients: classmethod (cls, formula, coefficients, *, name='', wavelength_range=None, extinction=None, thermal=None, metadata=None, propagation_model=None, bounds='raise')
 optiland.materials.data.DataMaterial.from_dict: classmethod (cls, data)
-optiland.materials.data.DataMaterial.from_samples: classmethod (cls, wavelengths, indices, *, name='', extinction=None, metadata=None, propagation_model=None, bounds='raise')
+optiland.materials.data.DataMaterial.from_samples: classmethod (cls, wavelengths, indices, *, name='', extinction=None, thermal=None, metadata=None, propagation_model=None, bounds='raise')
+optiland.materials.data.DataMaterial.internal_transmission: (self, wavelength, thickness_mm=None)
 optiland.materials.data.DataMaterial.metadata: property (self)
 optiland.materials.data.DataMaterial.spectral_range: (self, property_name='n')
 optiland.materials.data.DataMaterial.to_dict: (self)
+optiland.materials.definition.ConstantThermal: class() dataclass(frozen=True, slots=True) [reference_temperature_c, dn_dt]
+optiland.materials.definition.ConstantThermal.dn_dt: field
+optiland.materials.definition.ConstantThermal.reference_temperature_c: field
+optiland.materials.definition.CorningThermal: class() dataclass(frozen=True, slots=True) [reference_temperature_c, coefficients]
+optiland.materials.definition.CorningThermal.coefficients: field
+optiland.materials.definition.CorningThermal.reference_temperature_c: field
 optiland.materials.definition.ExtinctionTable: class() dataclass(frozen=True, slots=True) [wavelengths_um, values]
 optiland.materials.definition.ExtinctionTable.values: field
 optiland.materials.definition.ExtinctionTable.wavelengths_um: field
@@ -1917,9 +1924,17 @@ optiland.materials.definition.FormulaDispersion.wavelength_range_um: field = Non
 optiland.materials.definition.IndexTable: class() dataclass(frozen=True, slots=True) [wavelengths_um, indices]
 optiland.materials.definition.IndexTable.indices: field
 optiland.materials.definition.IndexTable.wavelengths_um: field
-optiland.materials.definition.MaterialDefinition: class() dataclass(frozen=True, slots=True) [dispersion, extinction]
+optiland.materials.definition.MaterialDefinition: class() dataclass(frozen=True, slots=True) [dispersion, extinction, thermal]
 optiland.materials.definition.MaterialDefinition.dispersion: field
 optiland.materials.definition.MaterialDefinition.extinction: field = None
+optiland.materials.definition.MaterialDefinition.thermal: field = None
+optiland.materials.definition.SchottThermal: class() dataclass(frozen=True, slots=True) [reference_temperature_c, coefficients]
+optiland.materials.definition.SchottThermal.coefficients: field
+optiland.materials.definition.SchottThermal.reference_temperature_c: field
+optiland.materials.definition.TransmissionTable: class() dataclass(frozen=True, slots=True) [wavelengths_um, values, thickness_mm]
+optiland.materials.definition.TransmissionTable.thickness_mm: field
+optiland.materials.definition.TransmissionTable.values: field
+optiland.materials.definition.TransmissionTable.wavelengths_um: field
 optiland.materials.definition.definition_from_dict: (data)
 optiland.materials.definition.definition_to_dict: (definition)
 optiland.materials.dispersion.evaluate_formula: (formula, coefficients, wavelength)
@@ -2013,11 +2028,23 @@ optiland.materials.registry.MaterialRegistry.resolve: (self, name, catalog=None,
 optiland.materials.rii.decode_formula: (block)
 optiland.materials.rii.decode_table: (block)
 optiland.materials.spectral.checked_wavelengths: (wavelength, limits=None)
+optiland.materials.spectral.evaluate_transmission: (wavelength, sample_wavelengths, values)
+optiland.materials.spectral.finite_scalar: (value, label)
 optiland.materials.spectral.finite_values: (values, label)
 optiland.materials.spectral.interpolate_linear: (wavelength, sample_wavelengths, values, *, bounds='raise')
+optiland.materials.spectral.interpolate_quadratic: (wavelength, sample_wavelengths, values)
 optiland.materials.spectral.paired_samples: (wavelengths, values, *, nonnegative=False)
+optiland.materials.spectral.scale_transmission: (transmission, reference_thickness_mm, thickness_mm)
+optiland.materials.spectral.transmission_to_k: (wavelength, transmission, thickness_mm)
 optiland.materials.spectral.validate_bounds: (bounds)
 optiland.materials.spectral.wavelength_limits: (values)
+optiland.materials.thermal.air_index: (wavelength_um, temperature_c, pressure_atm=1.0)
+optiland.materials.thermal.apply_thermal_correction: (base_relative_n, wavelength_um, thermal, temperature_c, pressure_atm=1.0)
+optiland.materials.thermal.constant_dn_abs: (dn_dt, reference_temperature_c, temperature_c)
+optiland.materials.thermal.corning_dn_abs: (wavelength_um, coefficients, reference_temperature_c, temperature_c)
+optiland.materials.thermal.relative_wavelength: (wavelength_um, reference_temperature_c, temperature_c, pressure_atm=1.0)
+optiland.materials.thermal.schott_dn_abs: (n_abs_reference, wavelength_um, coefficients, delta_t)
+optiland.materials.thermal.validate_conditions: (temperature_c, pressure_atm=1.0)
 optiland.materials.warnings.OptilandMaterialWarning: class(UserWarning)
 optiland.mcp.design_tools.DesignSession: class(LensSession)
 optiland.mcp.design_tools.DesignSession.__init__: (self, root)
