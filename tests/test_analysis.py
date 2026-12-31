@@ -655,8 +655,8 @@ class TestEncircledEnergyAfterAFold:
         for plain, folded in zip(*radii, strict=True):
             assert_allclose(folded[0], plain[0], atol=1e-6)
         for plain, folded in zip(*curves, strict=True):
-            # The last radius holds all 127 rays, less 0.1 % absorbed in the glass.
-            assert_allclose(plain[-1, 1], 127.0, rtol=2e-3)
+            # The last radius holds all of the energy.
+            assert_allclose(plain[-1, 1], 1.0)
             # Rounding decides whether the chief ray counts at zero radius.
             assert_allclose(folded[1:], plain[1:], atol=1e-6)
 
