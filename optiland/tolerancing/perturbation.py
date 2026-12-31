@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland.optimization.scaling.identity import IdentityScaler
 from optiland.optimization.variable import Variable
+from optiland.optimization.variable.base import constant_copy
 from optiland.tolerancing.base import BasePerturbation
 
 if TYPE_CHECKING:
@@ -207,6 +208,5 @@ class Perturbation(BasePerturbation):
 
 def take_as_nominal(variable: Variable) -> None:
     """Make the present value of a variable the one that ``reset`` restores."""
-    value = variable.value
     # a constant: not part of the graph of the optimization that found it
-    variable.initial_value = value.detach() if hasattr(value, "detach") else value
+    variable.initial_value = constant_copy(variable.value)

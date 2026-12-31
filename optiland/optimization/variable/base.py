@@ -141,6 +141,24 @@ def without_graph(value):
     return value
 
 
+def constant_copy(value):
+    """Return ``value`` as a constant that later in-place writes cannot change.
+
+    A Torch optimizer steps its parameters in place, and some variables write
+    into the array that holds their value. A tensor that must keep its
+    present value, or that becomes such a parameter, needs its own memory.
+
+    Args:
+        value: A tensor, or a value of another type (a number, a glass name).
+
+    Returns:
+        A detached copy of a tensor; any other value as it is.
+    """
+    if hasattr(value, "detach"):
+        return value.detach().clone()
+    return value
+
+
 def release_attribute(owner, name):
     """Replace ``owner.<name>`` by a copy without an autograd graph.
 

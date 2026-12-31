@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from optiland._suggest import options_hint
 from optiland.optimization.variable.abbe import AbbeVariable
 from optiland.optimization.variable.asphere_coeff import AsphereCoeffVariable
-from optiland.optimization.variable.base import VariableBehavior
+from optiland.optimization.variable.base import VariableBehavior, constant_copy
 from optiland.optimization.variable.chebyshev_coeff import ChebyshevCoeffVariable
 from optiland.optimization.variable.conic import ConicVariable
 from optiland.optimization.variable.decenter import DecenterVariable
@@ -102,7 +102,7 @@ class Variable:
                 print(f"Warning: {key} is not a recognized attribute")
 
         self.variable = self._get_variable()
-        self.initial_value = self.value
+        self.initial_value = constant_copy(self.value)
 
     @staticmethod
     def allowed_attributes():
