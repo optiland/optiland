@@ -382,7 +382,12 @@ class RealRays(BaseRays):
         ) / (d * n2)
         return L, M, N
 
-    def update(self, jones_matrix: BEArray | None = None):
+    def update(
+        self,
+        jones_matrix: BEArray | None = None,
+        normal: tuple[BEArray, BEArray, BEArray] | None = None,
+        reflect: bool = False,
+    ):
         """Update ray properties (primarily used for polarization)."""
 
     def normalize(self):
