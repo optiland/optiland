@@ -97,6 +97,7 @@ def _is_plain_index_table(mat: DataMaterial) -> bool:
     return (
         isinstance(definition.dispersion, IndexTable)
         and definition.extinction is None
+        and definition.thermal is None
         and mat.bounds == "raise"
     )
 
