@@ -145,7 +145,10 @@ class PSFBasisGenerator:
     @staticmethod
     def resize_coefficient_map(coeff_map, target_shape):
         """
-        Resizes the coefficient map to the target shape using bicubic interpolation.
+        Resizes the coefficient map to the target shape by linear interpolation.
+
+        The first and last grid points lie on the first and last pixels, because
+        the PSF grid and the image both span the full field.
 
         Args:
             coeff_map (be.ndarray): Input map (H_in, W_in) or (C, H_in, W_in).
@@ -166,7 +169,7 @@ class PSFBasisGenerator:
             inp = coeff_map.unsqueeze(0)
 
             out = F.interpolate(
-                inp, size=target_shape, mode="bicubic", align_corners=False
+                inp, size=target_shape, mode="bilinear", align_corners=True
             )
 
             out = out.squeeze(0)

@@ -5,6 +5,7 @@ from math import exp, isclose
 import pytest
 
 from optiland.environment.conditions import EnvironmentalConditions
+from optiland.environment.models.birch_downs import birch_downs_refractive_index
 from optiland.environment.models.edlen import (
     _calculate_saturation_vapor_pressure,
     edlen_refractive_index,
@@ -23,10 +24,10 @@ class TestEdlenRefractiveIndex:
     STD_RH = 0.0
     STD_CO2_PPM_EDLEN = 300.0  # Edlen's reference CO2
 
-    # Reference value for n-1 at 0.632991 nm (HeNe laser) under standard conditions
-    # This value is based on the model's output for consistency.
+    # Reference value for n-1 at 0.632991 um (HeNe laser) under standard conditions,
+    # from the dispersion formula of standard air
     REF_WAVELENGTH_UM = 0.632991
-    REF_N_MINUS_1_EDLEN = 2.764783e-4  # For 300 ppm CO2, 15C, 760 Torr, 0% RH
+    REF_N_MINUS_1_EDLEN = 2.765175e-4  # For 300 ppm CO2, 15C, 760 Torr, 0% RH
 
     def setup_method(self):
         """Set up standard conditions for tests."""
@@ -79,12 +80,38 @@ class TestEdlenRefractiveIndex:
             co2_ppm=450.0,
         )
         wavelength_um = 0.633
-        # Expected value from NIST table for Modified Edlén, adjusted for local
-        # floating point precision.
-        expected_n = 1.000271759
+        # Hand calculation: standard refractivity 2.765398e-4 with 450 ppm CO2,
+        # times the density 708.446 / 720.775 of air at 20 °C.
+        expected_n = 1.000271810
 
         n_edlen = edlen_refractive_index(wavelength_um, nist_conditions)
         assert isclose(n_edlen, expected_n, rel_tol=1e-9)
+
+    @pytest.mark.parametrize("wavelength_um", [0.4, 0.55, 0.632991, 1.0])
+    def test_standard_air_has_the_standard_refractivity(self, wavelength_um):
+        """At 15 °C, 760 Torr, 300 ppm and 0% RH no correction is left."""
+        sigma_sq = 1 / wavelength_um**2
+        expected = 1e-8 * (
+            8342.13 + 2406030 / (130 - sigma_sq) + 15997 / (38.9 - sigma_sq)
+        )
+
+        n = edlen_refractive_index(wavelength_um, self.std_conditions)
+
+        assert n - 1 == pytest.approx(expected, rel=1e-6)
+
+    @pytest.mark.parametrize("temperature", [0.0, 20.0, 40.0])
+    def test_agrees_with_birch_and_downs_in_dry_air(self, temperature):
+        """Both equations are good to about 1e-8."""
+        conditions = EnvironmentalConditions(
+            temperature=temperature,
+            pressure=self.STD_PRES_PA,
+            relative_humidity=0.0,
+            co2_ppm=450.0,
+        )
+        difference = edlen_refractive_index(
+            0.633, conditions
+        ) - birch_downs_refractive_index(0.633, conditions)
+        assert abs(difference) < 2e-8
 
     def test_edlen_refractive_index_dry_air_different_co2(self):
         """
