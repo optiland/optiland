@@ -144,8 +144,8 @@ def _extract_rms_spot(xs, ys, input_data, primary_index=None):
     preserving autograd.
 
     Args:
-        xs: Per-wavelength x intercepts on the spot surface (one entry unless
-            the operand uses ``wavelength="all"``).
+        xs: Per-wavelength x intercepts along the local axes of the spot surface
+            (one entry unless the operand uses ``wavelength="all"``).
         ys: Per-wavelength y intercepts, matching ``xs``.
         input_data: The operand's ``input_data`` dict.
         primary_index: Index of the primary wavelength in ``xs`` for a

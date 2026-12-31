@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 
 from .base import BaseAnalysis
 from .spot_diagram import SpotData, SpotDiagram
@@ -135,7 +136,7 @@ class EncircledEnergy(SpotDiagram):
 
         Returns:
             list: A list of tuples representing the centroid coordinates for
-                each field.
+                each field, along the local axes of the image surface.
 
         """
         centroid = []
@@ -200,7 +201,9 @@ class EncircledEnergy(SpotDiagram):
             num_rays (int, optional): The number of rays. Defaults to 100.
             distribution (str, optional): The distribution of rays.
                 Defaults to 'hexapolar'.
-            coordinates (str): Coordinate system choice (ignored).
+            coordinates (str): The coordinate system of the points: 'local'
+                for the axes of the image surface, or 'global'.
+                Defaults to 'local'.
 
         Returns:
             SpotData: SpotData object containing x, y, and intensity arrays.
@@ -211,5 +214,7 @@ class EncircledEnergy(SpotDiagram):
         y = self.optic.surfaces.y[-1, :]
         z = self.optic.surfaces.z[-1, :]
         intensity = self.optic.surfaces.intensity[-1, :]
+        if coordinates == "local":
+            x, y, z = transform(x, y, z, self.optic.image_surface)
         mask = self._ray_log.traced_rays(x, y, z, intensity)
         return SpotData(x=x[mask], y=y[mask], intensity=intensity[mask])

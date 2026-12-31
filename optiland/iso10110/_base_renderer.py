@@ -791,14 +791,18 @@ class _BaseRenderer:
         )
 
     def _draw_efl_annotation(self) -> None:
-        # f' (EFL) annotation — shown in all ISO Annex A examples.
+        # f' (EFL) annotation — shown in all ISO Annex A examples. The sheet is
+        # for one element, so this is not the focal length of the optic.
+        first, last = self.element.surface_indices[0], self.element.surface_indices[-1]
         try:
-            efl = float(self.spec.optic.paraxial.f2())
+            efl = self.spec.optic.paraxial.f2_range(first, last)
+            efl = float(be.ravel(efl)[0])
         except Exception:
             return
+        value = "∞" if math.isinf(efl) else f"{efl:.2f} mm"
         self._prim_text(
             (self.style.border_margin + 2.0, self.ph - self.style.border_margin - 5.0),
-            f"f′ = {efl:.2f} mm",
+            self._fmt_line(f"f′ = {value}"),
             ha="left",
             va="top",
             role="efl_annotation",

@@ -15,6 +15,8 @@ import pytest
 
 import optiland.backend as be
 from optiland.distribution import BaseDistribution
+from optiland.materials import Material
+from optiland.optic import Optic
 from optiland.optimization import DefaultMeritBlock, OptimizationProblem, minimize
 from optiland.optimization.evaluators import FiniteDiffEvaluator
 from optiland.optimization.failure import ConfigurationError
@@ -123,6 +125,34 @@ def test_wavefront_chief_matches_dense_grid(set_test_backend):
     lens = CookeTriplet()
     merit, _ = _merit(lens, kind="wavefront", rings=6, arms=24, reference="chief")
     assert merit == pytest.approx(_dense_wavefront_merit(lens, "chief_ray"), rel=1e-3)
+
+
+@pytest.mark.parametrize("reference", ["centroid", "chief"])
+def test_wavefront_in_dispersive_image_space(set_test_backend, reference):
+    """The merit of one lens is the same whichever wavelength is the primary one."""
+
+    def merit(primary):
+        glass = Material("N-SF6", reference="schott")
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1, radius=20.0, thickness=43.0, material=glass, is_stop=True
+        )
+        lens.surfaces.add(index=2, material=glass)
+        lens.set_aperture("EPD", 12.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        for wavelength in (0.45, 0.6563):
+            lens.wavelengths.add(wavelength, is_primary=wavelength == primary)
+        value, _ = _merit(
+            lens, kind="wavefront", rings=6, arms=12, reference=reference
+        )
+        if reference == "chief":
+            dense = _dense_wavefront_merit(lens, "chief_ray")
+            assert value == pytest.approx(dense, rel=1e-3)
+        return value
+
+    assert merit(0.6563) == pytest.approx(merit(0.45), rel=1e-6)
 
 
 def test_wavefront_centroid_matches_dense_grid(set_test_backend, monkeypatch):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 
 import optiland.backend as be
@@ -1614,6 +1616,34 @@ def test_trace_at_infinity_matches_marginal_and_chief_ray(
         assert be.all(be.isfinite(y)) and be.all(be.isfinite(u))
         assert_allclose(y[1:], y_ref[1:], atol=1e-9)
         assert_allclose(u[1:], u_ref[1:], atol=1e-9)
+
+
+@pytest.mark.parametrize("Hy, Py", [(0, 1), (1, 0), (1, 1), (-0.5, 0.3)])
+def test_trace_of_angle_field_starts_at_finite_object(set_test_backend, Hy, Py):
+    """A thin lens with f = 50 images an object 100 in front of it with
+    magnification -1. The stop 20 behind it has its image, the entrance pupil,
+    at 1 / (1/20 - 1/50) = 100/3 behind the lens, so 400/3 from the object."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=100)
+    lens.surfaces.add(index=1, surface_type="paraxial", f=50, thickness=20)
+    lens.surfaces.add(index=2, thickness=80, is_stop=True)
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+
+    lens.paraxial.trace(Hy, Py, 0.55)
+
+    chief = math.tan(math.radians(5 * Hy))  # slope of the chief ray
+    marginal = 5 * Py / (400 / 3)  # slope of the marginal ray
+    y_object = -400 / 3 * chief
+    y_lens = -100 / 3 * chief + 100 * marginal
+    y_stop = 80 * marginal
+    assert_allclose(
+        lens.surfaces.y[:, 0], [y_object, y_lens, y_stop, -y_object], atol=1e-12
+    )
 
 
 def test_paraxial_start_at_infinity_avoids_the_entrance_pupil(set_test_backend):

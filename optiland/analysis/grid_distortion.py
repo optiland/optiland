@@ -9,6 +9,7 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
@@ -30,7 +31,9 @@ class GridDistortion(BaseAnalysis):
     Args:
         optic (Optic): The optical system to analyze.
         wavelength (str | float | int, optional): Wavelength for analysis.
-            Can be 'primary', 'all', or a numeric value. Defaults to 'primary'.
+            Can be 'primary', 'all', or a numeric value. The analysis shows one
+            wavelength, so 'all' uses the primary wavelength and warns if the
+            optic has others. Defaults to 'primary'.
         num_points (int, optional): Number of grid points per axis. Defaults to 10.
         distortion_type (str, optional): Distortion model, either 'f-tan' or 'f-theta'.
             Defaults to 'f-tan'.
@@ -64,7 +67,15 @@ class GridDistortion(BaseAnalysis):
         if isinstance(wavelength, float | int):
             processed_wavelengths = [wavelength]
         elif isinstance(wavelength, str) and wavelength in ["primary", "all"]:
-            processed_wavelengths = wavelength
+            processed_wavelengths = "primary"
+            if wavelength == "all" and optic.wavelengths.num_wavelengths > 1:
+                warnings.warn(
+                    "GridDistortion shows one wavelength: 'all' uses the primary "
+                    f"wavelength, {optic.primary_wavelength:.4f} µm. Pass a number "
+                    "for each other wavelength.",
+                    UserWarning,
+                    stacklevel=2,
+                )
         else:
             raise TypeError(
                 f"Unsupported wavelength: {wavelength}. "

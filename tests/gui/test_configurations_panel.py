@@ -195,8 +195,12 @@ def _open_name(qapp, panel, column):
 def shown(qapp, filled):
     filled.resize(700, 400)
     filled.show()
+    # A popup or window that an earlier test left open can keep the focus, and
+    # the editors opened here would then get no keys.
+    while (popup := QApplication.activePopupWidget()) is not None:
+        popup.close()
     filled.activateWindow()
-    qapp.processEvents()
+    assert QTest.qWaitForWindowActive(filled)
     return filled
 
 
