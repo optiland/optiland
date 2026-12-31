@@ -1,7 +1,8 @@
 """Warns about surface shapes that third-order aberrations leave out.
 
 The third-order theory describes a surface by its paraxial curvature and conic
-constant, plus the r^4 term of an even asphere. Any other shape is ignored.
+constant, plus the r^4 term of an even or odd asphere. Any other shape is
+ignored.
 """
 
 from __future__ import annotations
@@ -37,7 +38,11 @@ _RING_SCALES = (1.0, 0.25, 0.0625)
 
 
 def is_even_asphere(geometry: Any) -> bool:
-    """Whether third-order theory reads the r^4 term of a geometry.
+    """Whether a geometry is an even asphere without odd terms.
+
+    True only for an even asphere, so ``_may_leave_out_terms`` can skip the sag
+    check: third-order theory reads its r^4 term. An odd asphere subclasses it
+    but is not one, because it can also carry r^1, r^3 and higher odd terms.
 
     Args:
         geometry: A surface geometry.
@@ -46,6 +51,30 @@ def is_even_asphere(geometry: Any) -> bool:
         True for an even asphere. An odd asphere subclasses it but is not one.
     """
     return isinstance(geometry, EvenAsphere) and not isinstance(geometry, OddAsphere)
+
+
+def _quartic_coefficient(geometry: Any) -> float:
+    """The r^4 coefficient of an even or odd asphere's sag beyond that of the conic.
+
+    The excess is the r^4 term A4 of the base conic of the same constant K at its
+    paraxial curvature (0 for other geometries). An r^2 term A2 moves the
+    paraxial curvature from c to c' = c + 2 A2, so besides A4 the base conic
+    gives (1 + K) (c^3 - c'^3) / 8.
+
+    Args:
+        geometry: A surface geometry.
+
+    Returns:
+        The effective r^4 coefficient beyond the base conic.
+    """
+    if not isinstance(geometry, EvenAsphere):
+        return 0.0
+    coefficients = geometry.coefficients
+    index = 3 if isinstance(geometry, OddAsphere) else 1
+    quartic = coefficients[index] if len(coefficients) > index else 0.0
+    base_curvature = 1 / geometry.radius
+    paraxial_curvature = 1 / geometry.paraxial_radius
+    return quartic + (1 + geometry.k) * (base_curvature**3 - paraxial_curvature**3) / 8
 
 
 def is_ideal_lens(surface: Any) -> bool:
@@ -87,6 +116,8 @@ def _ring(geometry: Any, radius: float) -> tuple[float, float]:
     with np.errstate(invalid="ignore"):
         root = np.sqrt(1 - (1 + conic) * curvature**2 * radius**2)
     expected = curvature * radius**2 / (1 + root)
+    quartic = float(be.to_numpy(_quartic_coefficient(geometry)))
+    expected = expected + quartic * radius**4
     eps = np.finfo(np.asarray(be.to_numpy(be.array(1.0))).dtype).eps
     # The floor of 1e-10 mm covers sags that are solved for iteratively.
     rounding = 20 * eps * max(float(np.max(np.abs(sag))), abs(float(expected)))
