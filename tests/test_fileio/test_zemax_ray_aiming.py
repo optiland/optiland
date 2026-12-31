@@ -1,11 +1,11 @@
-"""The Zemax reader uses real ray aiming where the file (RAIM) asks for it."""
+"""Ray aiming (RAIM) of a Zemax file is used on reading and kept on saving."""
 
 from __future__ import annotations
 
 import pytest
 
 import optiland.backend as be
-from optiland.fileio import load_zemax_file
+from optiland.fileio import load_zemax_file, save_zemax_file
 
 from ..utils import assert_allclose
 
@@ -104,6 +104,38 @@ def test_real_ray_aiming_puts_the_chief_ray_through_the_stop_centre(
 ):
     path = tmp_path / "singlet.zmx"
     path.write_text(SINGLET.format(aperture=aperture))
+    optic = load_zemax_file(str(path))
+    optic.trace_generic(Hx=0.0, Hy=1.0, Px=0.0, Py=0.0, wavelength=0.5875618)
+    assert_allclose(be.ravel(optic.surfaces[3].y)[0], 0.0, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("mode", "raim", "reloaded_mode"),
+    [
+        ("paraxial", "0", "paraxial"),
+        ("iterative", "2", "robust"),
+        ("robust", "2", "robust"),
+    ],
+)
+def test_ray_aiming_is_saved(set_test_backend, tmp_path, mode, raim, reloaded_mode):
+    optic = _load(tmp_path, aiming=0)
+    optic.ray_tracer.set_aiming(mode)
+    path = tmp_path / "saved.zmx"
+    save_zemax_file(optic, str(path))
+
+    lines = path.read_text(encoding="utf-16").splitlines()
+    (words,) = [line.split() for line in lines if line.startswith("RAIM")]
+    assert words[:3] == ["RAIM", "0", raim]
+    reloaded = load_zemax_file(str(path))
+    assert reloaded.ray_tracer.ray_aiming_config["mode"] == reloaded_mode
+
+
+def test_saved_lens_still_aims_at_the_stop_centre(set_test_backend, tmp_path):
+    source = tmp_path / "singlet.zmx"
+    source.write_text(SINGLET.format(aperture="ENPD 10"))
+    path = tmp_path / "saved.zmx"
+    save_zemax_file(load_zemax_file(str(source)), str(path))
+
     optic = load_zemax_file(str(path))
     optic.trace_generic(Hx=0.0, Hy=1.0, Px=0.0, Py=0.0, wavelength=0.5875618)
     assert_allclose(be.ravel(optic.surfaces[3].y)[0], 0.0, atol=1e-6)
