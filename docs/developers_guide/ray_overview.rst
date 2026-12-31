@@ -162,6 +162,12 @@ interface with transmittance 0.36 leaves with amplitude
 ``beta = asin(sin(0.35) / 1.5)``. Its evaluated power remains 0.36 rather than
 returning to 1.
 
+A mirror without a coating, or with a ``SimpleCoating`` or
+``CartesianJonesCoating``, now reflects the field as an ideal conductor does:
+``E' = 2 (n . E) n - E`` for the surface normal ``n``. Previously the s and p
+components both kept their sign, which turned the field near normal incidence by
+twice the azimuth of the plane of incidence.
+
 Simple-coating losses, bulk absorption, phase efficiency and clipping now persist
 through source-state re-evaluation and exit-field analyses. The private ``_i0``
 therefore stores incident power multiplied by accumulated scalar intensity

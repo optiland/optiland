@@ -39,7 +39,11 @@ def test_cartesian_element_follows_geometric_bend_and_native_reload(
     beta = (
         math.pi - theta if operation == "reflect" else math.asin(math.sin(theta) / 1.5)
     )
-    transport = Rotation.from_euler("y", beta - theta).as_matrix()
+    if operation == "reflect":
+        # An ideal conductor with normal n turns E into 2 (n.E) n - E.
+        transport = np.diag([-1.0, -1.0, 1.0])
+    else:
+        transport = Rotation.from_euler("y", beta - theta).as_matrix()
     for candidate in (coating, restored):
         rays = PolarizedRays(
             *[
