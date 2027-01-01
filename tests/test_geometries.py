@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from contextlib import nullcontext as does_not_raise
 
 import numpy as np
@@ -1531,6 +1532,50 @@ def test_flat_base_geometries_gradient_through_a_ray_trace(set_test_backend, nam
         loss(20.0, reference, base_radius=1e12).backward()
         assert np.all(np.isfinite(be.to_numpy(coefficients.grad)))
         assert_allclose(coefficients.grad, reference.grad, rtol=1e-6, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "geometry_type, coefficients",
+    [
+        (geometries.EvenAsphere, [0.0, 1.5e-5]),
+        (geometries.OddAsphere, [0.0, 0.0, 0.0, 1.5e-5]),
+        (geometries.PolynomialGeometry, [[0.0, 0.0, 1e-5]]),
+    ],
+)
+def test_rays_that_miss_give_nan_without_a_warning(
+    set_test_backend, geometry_type, coefficients
+):
+    """Rays beyond the rim of the base conic are lost, as at a StandardGeometry."""
+    geometry = geometry_type(
+        CoordinateSystem(), radius=10.0, conic=-0.6, coefficients=coefficients
+    )
+    y = np.linspace(-40.0, 40.0, 41)
+    zero, one = np.zeros_like(y), np.ones_like(y)
+    rays = RealRays(zero, y, zero - 5.0, zero, zero, one, one, 0.55 * one)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="invalid value encountered")
+        lost = np.isnan(be.to_numpy(geometry.distance(rays)))
+
+    # The base conic ends at a height of 10 / sqrt(1 - 0.6) = 15.8.
+    np.testing.assert_array_equal(lost, np.abs(y) > 15.8)
+
+
+def test_even_asphere_retry_gives_no_warning(set_test_backend):
+    """A slanted ray near the rim is tried again from the vertex plane, quietly."""
+    geometry = geometries.EvenAsphere(
+        CoordinateSystem(), radius=10.0, coefficients=[0.0, 1.5e-5]
+    )
+    y = np.linspace(-40.0, 40.0, 161)
+    zero, one = np.zeros_like(y), np.ones_like(y)
+    M, N = one * np.sin(np.radians(20.0)), one * np.cos(np.radians(20.0))
+    rays = RealRays(zero, y, zero - 5.0, zero, M, N, one, 0.55 * one)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="invalid value encountered")
+        lost = np.isnan(be.to_numpy(geometry.distance(rays)))
+
+    assert lost.any() and not lost.all()
 
 
 class TestZernikeGeometry:

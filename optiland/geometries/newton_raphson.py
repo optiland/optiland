@@ -651,7 +651,11 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             loop = self._iterate_with_terms
         else:
             loop = self._iterate_with_sag_and_normal
-        t, f_t, converged, iterations, final = loop(t, rays, tol)
+        # Beyond the rim of its base conic the sag of a surface is NaN, the
+        # square root of a negative number. A ray that misses the surface gets
+        # there. It is a normal result (the ray is lost), not a cause to warn.
+        with be.errstate(invalid="ignore"):
+            t, f_t, converged, iterations, final = loop(t, rays, tol)
 
         # A conic seed can be a crossing of the base conic where the surface
         # has no root, for example near the rim of the base sphere. The
@@ -667,7 +671,8 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
         if flag and bool(be.any(retry)):
             subset = _RaySubset(*(getattr(rays, name)[retry] for name in _RAY_FIELDS))
             N_safe = be.where(be.abs(subset.N) > 1e-14, subset.N, 1e-14)
-            t_r, f_r, converged_r, steps, _ = loop(-subset.z / N_safe, subset, tol)
+            with be.errstate(invalid="ignore"):  # as above
+                t_r, f_r, converged_r, steps, _ = loop(-subset.z / N_safe, subset, tol)
             t = _put(t, retry, t_r)
             f_t = _put(f_t, retry, f_r)
             converged = _put(converged, retry, converged_r)
