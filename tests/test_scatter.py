@@ -188,14 +188,14 @@ class TestGaussianBSDF:
         assert isinstance(rays_out, RealRays)
 
 
-# The tests below are NumPy only: a BSDF does not run on PyTorch. Sample sizes are
-# fixed and every statistical tolerance is at least 5 standard errors.
+# Sample sizes are fixed and every statistical tolerance is at least 5 standard
+# errors.
 
 
 def _rays(n, direction):
-    zeros = np.zeros(n)
-    L, M, N = (np.full(n, float(c)) for c in direction)
-    return RealRays(zeros, zeros, zeros, L, M, N, np.ones(n), np.full(n, 0.55))
+    zeros = be.zeros(n)
+    L, M, N = (be.ones(n) * float(c) for c in direction)
+    return RealRays(zeros, zeros, zeros, L, M, N, be.ones(n), be.ones(n) * 0.55)
 
 
 def _trace_ray(surfaces):
@@ -210,7 +210,7 @@ def _trace_ray(surfaces):
     optic.add_field(y=0)
     optic.add_wavelength(0.55, is_primary=True)
     ray = optic.trace_generic(0, 0, 0, 0.8, 0.55)
-    return np.array([ray.L[0], ray.M[0], ray.N[0]])
+    return np.array([be.to_numpy(c)[0] for c in (ray.L, ray.M, ray.N)])
 
 
 @njit
@@ -255,7 +255,9 @@ class TestOutgoingSide:
             ),
         ],
     )
-    def test_narrow_gaussian_follows_specular_or_refracted_ray(self, surfaces):
+    def test_narrow_gaussian_follows_specular_or_refracted_ray(
+        self, set_test_backend, surfaces
+    ):
         plain = _trace_ray(surfaces)
         # scatter at the first surface of the lens, else at the second surface
         index = 0 if surfaces[0]["thickness"] > 0 else 1
@@ -269,7 +271,7 @@ class TestOutgoingSide:
 
         assert_allclose(s, [0.0, 0.6, 0.8])
 
-    def test_normal_along_x(self):
+    def test_normal_along_x(self, set_test_backend):
         rays = _rays(100, (0.6, 0.8, 0))
         scatter.GaussianBSDF(0.01).scatter(rays, 1.0, 0.0, 0.0)
 
@@ -279,40 +281,80 @@ class TestOutgoingSide:
 
 
 class TestScatterDistribution:
-    def test_lambertian_is_centred_on_the_normal(self):
+    def test_lambertian_is_centred_on_the_normal(self, set_test_backend):
         n = 100_000
         # outgoing ray at 60 degrees, travelling against the surface normal
         rays = _rays(n, (0, np.sin(np.pi / 3), -np.cos(np.pi / 3)))
         scatter.LambertianBSDF().scatter(rays, 0.0, 0.0, 1.0)
+        M, N = be.to_numpy(rays.M), be.to_numpy(rays.N)
 
-        assert np.all(rays.N <= 0)
+        assert np.all(N <= 0)
         # standard errors: 0.5 / sqrt(n) for M, sqrt(1/18 / n) for the cosine
-        assert_allclose(np.mean(rays.M), 0.0, atol=0.01)
-        assert_allclose(np.mean(-rays.N), 2 / 3, atol=0.005)
+        assert_allclose(np.mean(M), 0.0, atol=0.01)
+        assert_allclose(np.mean(-N), 2 / 3, atol=0.005)
 
-    def test_gaussian_spread_about_the_specular_ray(self):
+    def test_gaussian_spread_about_the_specular_ray(self, set_test_backend):
         n, sigma = 100_000, 0.01
         rays = _rays(n, (0, 0.6, 0.8))
         scatter.GaussianBSDF(sigma).scatter(rays, 0.0, 0.0, 1.0)
 
         # standard errors: sigma / sqrt(n) and sigma / sqrt(2 n)
-        for values, mean in ((rays.L, 0.0), (rays.M, 0.6)):
+        for values, mean in ((be.to_numpy(rays.L), 0.0), (be.to_numpy(rays.M), 0.6)):
             assert_allclose(np.mean(values), mean, atol=6 * sigma / np.sqrt(n))
             assert_allclose(np.std(values), sigma, atol=6 * sigma / np.sqrt(2 * n))
+
+    def test_samples_past_the_horizon_are_drawn_again(self, set_test_backend):
+        # a wide spread about a grazing ray puts about half the samples past
+        # the horizon, where the outgoing direction would have no real N
+        rays = _rays(1000, (0, 0.99, np.sqrt(1 - 0.99**2)))
+        scatter.GaussianBSDF(0.1).scatter(rays, 0.0, 0.0, 1.0)
+        L, M, N = (be.to_numpy(c) for c in (rays.L, rays.M, rays.N))
+
+        assert np.all(N >= 0)
+        assert_allclose(L**2 + M**2 + N**2, np.ones(1000))
 
     @pytest.mark.parametrize(
         "bsdf", [scatter.LambertianBSDF(), scatter.GaussianBSDF(0.01)]
     )
     @pytest.mark.parametrize("component", ["L", "normal"])
-    def test_nan_input_gives_nan(self, bsdf, component):
+    def test_nan_input_gives_nan(self, set_test_backend, bsdf, component):
         rays = _rays(3, (0, 0, 1))
-        nx = np.zeros(3)
+        nan = be.array([0.0, np.nan, 0.0])
+        nx = be.zeros(3)
         if component == "L":
-            rays.L[1] = np.nan
+            rays.L = nan
         else:
-            nx[1] = np.nan
+            nx = nan
         bsdf.scatter(rays, nx, 0.0, 1.0)
 
-        out = np.array([rays.L, rays.M, rays.N])
+        out = np.array([be.to_numpy(c) for c in (rays.L, rays.M, rays.N)])
         assert np.all(np.isnan(out[:, 1]))
         assert np.all(np.isfinite(out[:, [0, 2]]))
+
+    @pytest.mark.parametrize(
+        "bsdf", [scatter.LambertianBSDF(), scatter.GaussianBSDF(0.1)]
+    )
+    def test_seeded_torch_run_repeats(self, set_test_backend, bsdf):
+        if be.get_backend() != "torch":
+            pytest.skip("the numba kernel keeps its own generator")
+        torch = pytest.importorskip("torch")
+
+        def run():
+            torch.manual_seed(1618)
+            rays = _rays(1000, (0, 0.6, 0.8))
+            bsdf.scatter(rays, 0.0, 0.0, 1.0)
+            return np.array([be.to_numpy(c) for c in (rays.L, rays.M, rays.N)])
+
+        np.testing.assert_array_equal(run(), run())
+
+    def test_custom_bsdf_needs_numpy_on_other_backends(self, set_test_backend):
+        class CustomBSDF(scatter.BaseBSDF):
+            scattering_function = staticmethod(_disk_centre)
+
+        rays = _rays(3, (0, 0, 1))
+        if be.get_backend() == "numpy":
+            CustomBSDF().scatter(rays, 0.0, 0.0, 1.0)
+            assert_allclose(be.to_numpy(rays.N), np.ones(3))
+        else:
+            with pytest.raises(NotImplementedError, match="NumPy backend"):
+                CustomBSDF().scatter(rays, 0.0, 0.0, 1.0)
