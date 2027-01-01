@@ -38,6 +38,8 @@ def _range_warnings(function) -> list[str]:
         str(w.message)
         for w in caught
         if issubclass(w.category, OptilandMaterialWarning)
+        # Not the warning that a material has no extinction data.
+        and "outside the data range" in str(w.message)
     ]
 
 
