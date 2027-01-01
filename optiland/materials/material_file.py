@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import warnings
 from functools import lru_cache
 
 import yaml
@@ -24,6 +25,7 @@ from optiland.materials.spectral import (
     interpolate_linear,
     validate_bounds,
 )
+from optiland.materials.warnings import OptilandMaterialWarning
 
 # RefractiveIndex.INFO files are immutable while Optiland is running, so a
 # parsed file can be reused by every Material that resolves to the same path.
@@ -282,8 +284,8 @@ class MaterialFile(BaseMaterial):
 
     def _calculate_k(self, wavelength, **kwargs):
         """Retrieves the extinction coefficient of the material at a
-        given wavelength. If no exxtinction coefficient data is found, it is
-        assumed to be 0 and prints a warning message, only once.
+        given wavelength. If no extinction coefficient data is found, it is
+        assumed to be 0, with an ``OptilandMaterialWarning``, only once.
 
         Args:
             wavelength (float or be.ndarray): The wavelength(s) in microns.
@@ -296,10 +298,11 @@ class MaterialFile(BaseMaterial):
         # If the extinction coefficient is missing from the file, return 0
         if self._k is None or self._k_wavelength is None:
             if not self._k_warning_printed:
-                material_name = os.path.basename(self.filename)
-                print(
-                    f"WARNING: No extinction coefficient data found "
-                    f"for {material_name}. Assuming it is 0.",
+                warnings.warn(
+                    f"No extinction coefficient data found for "
+                    f"{self.display_name}. Assuming it is 0.",
+                    OptilandMaterialWarning,
+                    stacklevel=2,
                 )
 
                 # we set it to True to avoid printing the warning again
