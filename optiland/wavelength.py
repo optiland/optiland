@@ -346,12 +346,16 @@ def _normalize_wavelength_scale(scale: str) -> str:
 
 def _sample_wavelength_nodes(num_wavelengths: int, sampling: str) -> BEArray:
     """Samples `num_wavelengths` nodes in [0, 1] using the given algorithm."""
+    sampling = sampling.lower()
     nodes = be.arange(1.0, num_wavelengths + 1.0)
     if sampling == "chebyshev":
         return 0.5 * (1.0 - be.cos((2 * nodes - 1) * be.pi / (2 * num_wavelengths)))
     if sampling == "uniform":
         return (nodes - 0.5) / num_wavelengths
-    return nodes
+    raise ValueError(
+        f"Unknown wavelength sampling, got {sampling!r}."
+        f"{options_hint(sampling, ['chebyshev', 'uniform'])}"
+    )
 
 
 def _wavelength_values_from_nodes(

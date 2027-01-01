@@ -278,3 +278,12 @@ class TestWavelengthGroups:
                 wg.wavelengths[i + 1].value - wg.wavelengths[i].value,
                 2 * (1 - wg.wavelengths[6].value),
             )
+
+    def test_sampling_is_case_insensitive(self, set_test_backend):
+        wg = WavelengthGroup()
+        add_wavelengths(wg, 0.5, 0.7, 3, sampling="Uniform", scale="wavelength")
+        assert_allclose(be.as_array_1d(wg.get_wavelengths()), [8 / 15, 0.6, 2 / 3])
+
+    def test_unknown_sampling(self, set_test_backend):
+        with pytest.raises(ValueError, match="unifrom.*chebyshev.*uniform"):
+            add_wavelengths(WavelengthGroup(), 0.5, 0.7, 3, sampling="unifrom")
