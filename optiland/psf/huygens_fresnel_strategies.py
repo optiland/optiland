@@ -49,6 +49,27 @@ def _forward_inputs(data: WavefrontData, amplitude, opd) -> tuple:
     return amplitude, opd
 
 
+def _at_sphere_center(vertex: tuple, data: WavefrontData) -> tuple:
+    """Shift the image surface vertex to the center of the reference sphere.
+
+    A wave without OPD converges to that center. A tilted or decentered element
+    moves it away from the vertex.
+
+    Args:
+        vertex: ``(x, y, z)`` global coordinates (mm) of shape ``(1, 1)``.
+        data: The wavefront data whose reference sphere is used.
+
+    Returns:
+        tuple: The center of the sphere, in the form of ``vertex``.
+    """
+    # The reported center is a plain float. Shifting the vertex to it keeps the
+    # gradient with respect to the image surface position.
+    return tuple(
+        v + (c - float(be.to_numpy(v)[0, 0]))
+        for v, c in zip(vertex, data.reference_center, strict=True)
+    )
+
+
 class HuygensFresnelSummation(ABC):
     """Abstract base class for Huygens-Fresnel summation strategies."""
 

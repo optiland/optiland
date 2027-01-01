@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from unittest.mock import MagicMock, patch
 
 import matplotlib
@@ -12,9 +13,11 @@ from matplotlib.figure import Figure
 import optiland.backend as be
 from optiland import analysis
 from optiland.analysis import ThroughFocusSpotDiagram
+from optiland.distribution import create_distribution
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures import RectangularAperture
-from optiland.rays import RealRays
+from optiland.rays import PolarizationState, RealRays
 from optiland.samples.objectives import CookeTriplet, TripletTelescopeObjective
 from optiland.sources import SMFSource
 from optiland.utils import FieldPoint, WavelengthPoint
@@ -454,6 +457,23 @@ class TestCookeTripletRayFan:
 
 
 class TestTelescopeTripletYYbar:
+    def test_yybar_wavelength(self, set_test_backend, cooke_triplet):
+        default = analysis.YYbar(cooke_triplet).data
+        for wavelength in (0.48, 0.65, 0.52):
+            reference = CookeTriplet()
+            reference.wavelengths.add(wavelength, is_primary=True)
+            ya, _ = reference.paraxial.marginal_ray()
+            yb, _ = reference.paraxial.chief_ray()
+
+            data = analysis.YYbar(cooke_triplet, wavelength).data
+            assert_allclose(data["ya"], ya.flatten())
+            assert_allclose(data["yb"], yb.flatten())
+
+        assert cooke_triplet.primary_wavelength == 0.55
+        after = analysis.YYbar(cooke_triplet).data
+        assert_allclose(after["ya"], default["ya"])
+        assert_allclose(after["yb"], default["yb"])
+
     def test_view_yybar(self, set_test_backend, telescope_objective):
         yybar = analysis.YYbar(telescope_objective)
         fig, ax = yybar.view()
@@ -569,6 +589,37 @@ class TestTelescopeTripletGridDistortion:
         with pytest.raises(ValueError):
             analysis.GridDistortion(telescope_objective, distortion_type="invalid")
 
+    def test_all_wavelengths_shows_the_primary_and_warns(
+        self, set_test_backend, cooke_triplet
+    ):
+        # The wavelengths are 0.48, 0.55 (primary) and 0.65 um.
+        with pytest.warns(UserWarning, match="primary wavelength, 0.5500"):
+            dist = analysis.GridDistortion(cooke_triplet, wavelength="all")
+
+        assert [w.value for w in dist.wavelengths] == [0.55]
+        # The corner of the grid is the chief ray at Hx = Hy = -1 / sqrt(2).
+        corner = -(2**0.5) / 2
+        primary = cooke_triplet.trace_generic(corner, corner, 0, 0, 0.55)
+        blue = cooke_triplet.trace_generic(corner, corner, 0, 0, 0.48)
+        assert abs(be.to_numpy(primary.x - blue.x).item()) > 5e-5
+        assert_allclose(dist.data["xr"][0, 0], primary.x[0], atol=1e-6)
+        assert_allclose(dist.data["yr"][0, 0], primary.y[0], atol=1e-6)
+
+    def test_one_grid_is_not_ambiguous_for_other_wavelength_arguments(
+        self, set_test_backend, cooke_triplet
+    ):
+        single = _singlet_with_optional_fold(False)
+        assert single.wavelengths.num_wavelengths == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            for optic, wavelength, expected in (
+                (cooke_triplet, "primary", 0.55),
+                (cooke_triplet, 0.48, 0.48),
+                (single, "all", single.primary_wavelength),
+            ):
+                dist = analysis.GridDistortion(optic, wavelength=wavelength)
+                assert [w.value for w in dist.wavelengths] == [expected]
+
     def test_view_grid_distortion(self, set_test_backend, telescope_objective):
         dist = analysis.GridDistortion(telescope_objective)
         fig, ax = dist.view()
@@ -616,6 +667,93 @@ class TestFieldCurvatureAfterAFold:
         folded = analysis.FieldCurvature(_singlet_with_optional_fold(True))
         for plain_curve, folded_curve in zip(plain.data[0], folded.data[0]):
             assert_allclose(folded_curve, plain_curve, atol=1e-6)
+
+
+class TestEncircledEnergyAfterAFold:
+    """A fold mirror cannot change how far the rays land from the chief ray."""
+
+    def test_a_fold_mirror_does_not_change_the_encircled_energy(self, set_test_backend):
+        curves, radii = [], []
+        for fold in (False, True):
+            ee = analysis.EncircledEnergy(
+                _singlet_with_optional_fold(fold),
+                num_rays=6,
+                distribution="hexapolar",
+                num_points=20,
+            )
+            radii.append(ee.geometric_spot_radius())
+            fig, ax = ee.view(show=False)
+            curves.append([line.get_xydata() for line in ax.get_lines()])
+            plt.close(fig)
+
+        for plain, folded in zip(*radii, strict=True):
+            assert_allclose(folded[0], plain[0], atol=1e-6)
+        for plain, folded in zip(*curves, strict=True):
+            # The last radius holds all of the energy.
+            assert_allclose(plain[-1, 1], 1.0)
+            # Rounding decides whether the chief ray counts at zero radius.
+            assert_allclose(folded[1:], plain[1:], atol=1e-6)
+
+    def test_radius_matches_the_spot_diagram_on_a_folded_lens(self, set_test_backend):
+        lens = _singlet_with_optional_fold(True)
+        ee = analysis.EncircledEnergy(lens, num_rays=6, distribution="hexapolar")
+        spot = analysis.SpotDiagram(lens, num_rings=6)
+        for ee_radius, spot_radius in zip(
+            ee.geometric_spot_radius(), spot.geometric_spot_radius(), strict=True
+        ):
+            assert_allclose(ee_radius[0], spot_radius[0])
+
+
+def _singlet_folded_along_y() -> Optic:
+    """The lens of `_singlet_with_optional_fold`, folded about x instead of y."""
+    optic = _singlet_with_optional_fold(True)
+    mirror, image = optic.surfaces[4].geometry.cs, optic.surfaces[5].geometry.cs
+    mirror.rx, mirror.ry = mirror.ry, mirror.rx
+    image.x, image.y = image.y, -image.x
+    image.rx, image.ry = image.ry, image.rx
+    return optic
+
+
+class TestRayFanAfterAFold:
+    """A fold mirror cannot change the size of the transverse ray errors.
+
+    It mirrors the image, so the axis in the plane of the fold is reversed.
+    """
+
+    @pytest.mark.parametrize("fan_type", [analysis.RayFan, analysis.BestFitRayFan])
+    @pytest.mark.parametrize("fold_axis", ["x", "y"])
+    def test_a_fold_mirror_does_not_change_the_ray_errors(
+        self, set_test_backend, fan_type, fold_axis
+    ):
+        if fold_axis == "x":
+            folded_lens, signs = _singlet_with_optional_fold(True), {"x": -1, "y": 1}
+        else:
+            folded_lens, signs = _singlet_folded_along_y(), {"x": 1, "y": -1}
+        plain = fan_type(_singlet_with_optional_fold(False), num_points=5).data
+        folded = fan_type(folded_lens, num_points=5).data
+
+        for field in ("(0.0, 0.0)", "(0.0, 1.0)"):
+            for axis, sign in signs.items():
+                expected = plain[field]["0.587"][axis]
+                assert be.max(be.abs(expected)) > 1e-3
+                assert_allclose(
+                    folded[field]["0.587"][axis], sign * expected, atol=1e-6
+                )
+
+    @pytest.mark.parametrize("fan_type", [analysis.RayFan, analysis.BestFitRayFan])
+    def test_a_decentered_image_plane_does_not_change_the_ray_errors(
+        self, set_test_backend, fan_type
+    ):
+        lens = _singlet_with_optional_fold(False)
+        plain = fan_type(lens, num_points=5).data
+        lens.image_surface.geometry.cs.y = be.array(1.5)
+        shifted = fan_type(lens, num_points=5).data
+        for axis in ("x", "y"):
+            assert_allclose(
+                shifted["(0.0, 1.0)"]["0.587"][axis],
+                plain["(0.0, 1.0)"]["0.587"][axis],
+                atol=1e-9,
+            )
 
 
 class TestTelescopeTripletFieldCurvature:
@@ -1391,6 +1529,103 @@ class TestIncoherentIrradiance:
             peaks[0][0], be.array(4.0)
         )  # Compare backend scalar with backend scalar
         assert_allclose(peaks[0][1], be.array(8.0))
+
+    @pytest.mark.parametrize("detector_surface", [2, -2])
+    @pytest.mark.parametrize("user_rays", [False, True])
+    def test_irradiance_on_surface_before_the_image(
+        self, set_test_backend, detector_surface, user_rays
+    ):
+        """A converging beam has half its diameter halfway to the focus."""
+        aperture = RectangularAperture(x_max=5, x_min=-5, y_max=5, y_min=-5)
+        optic_sys = Optic()
+        optic_sys.surfaces.add(index=0, thickness=be.inf)
+        optic_sys.surfaces.add(
+            index=1, surface_type="paraxial", f=100, thickness=50, is_stop=True
+        )
+        optic_sys.surfaces.add(index=2, thickness=50, aperture=aperture)
+        optic_sys.surfaces.add(index=3, aperture=aperture)
+        optic_sys.wavelengths.add(0.55)
+        optic_sys.fields.set_type("angle")
+        optic_sys.fields.add(y=0)
+        optic_sys.set_aperture("EPD", 8.0)
+        rays = _create_square_grid_rays(41, -4.0, 4.0) if user_rays else None
+
+        def beam(surface):
+            irr, x_edges, y_edges = analysis.IncoherentIrradiance(
+                optic_sys,
+                num_rays=101,
+                distribution="uniform",
+                res=(101, 101),
+                detector_surface=surface,
+                user_initial_rays=rays,
+            ).data[0][0]
+            profile = be.to_numpy(irr).sum(axis=1)
+            x = (x_edges[1:] + x_edges[:-1]) / 2
+            mean = np.average(x, weights=profile)
+            rms_width = np.sqrt(np.average((x - mean) ** 2, weights=profile))
+            return rms_width, profile.sum() * (x[1] - x[0]) ** 2
+
+        # RMS x of a uniform disc of radius 2 mm, or of 41 points over +-2 mm
+        expected = 2 * np.sqrt(42 / (3 * 40)) if user_rays else 2 / 2
+        width, power = beam(detector_surface)
+        focus_width, focus_power = beam(-1)
+        assert_allclose(width, expected, rtol=0.02)
+        assert focus_width < 0.1
+        assert_allclose(power, focus_power)
+
+    def test_irradiance_on_inner_surface_ignores_later_clipping(self, set_test_backend):
+        """Light that a later aperture blocks has still reached the detector."""
+        optic_sys = Optic()
+        optic_sys.surfaces.add(index=0, thickness=be.inf)
+        optic_sys.surfaces.add(index=1, thickness=10, is_stop=True)
+        optic_sys.surfaces.add(
+            index=2, thickness=10, aperture=RectangularAperture(-3, 3, -3, 3)
+        )
+        optic_sys.surfaces.add(index=3, aperture=RectangularAperture(-1, 1, -1, 1))
+        optic_sys.wavelengths.add(0.55)
+        optic_sys.fields.set_type("angle")
+        optic_sys.fields.add(y=0)
+        optic_sys.set_aperture("EPD", 5.0)
+        rays = _create_square_grid_rays(4, -2.25, 2.25)
+
+        def power(surface):
+            irr = analysis.IncoherentIrradiance(
+                optic_sys,
+                res=(6, 6),
+                detector_surface=surface,
+                user_initial_rays=rays,
+            ).data[0][0]
+            return be.sum(irr[0]) * (irr[1][1] - irr[1][0]) ** 2
+
+        assert_allclose(power(2), 16.0)
+        assert_allclose(power(3), 4.0)
+
+    def test_irradiance_on_image_keeps_polarized_losses(self, set_test_backend):
+        """Two uncoated n=1.5 faces transmit (1 - 0.04)**2 at normal incidence."""
+        optic_sys = Optic()
+        optic_sys.surfaces.add(index=0, thickness=be.inf)
+        optic_sys.surfaces.add(
+            index=1,
+            thickness=6,
+            material=IdealMaterial(1.5),
+            is_stop=True,
+            coating="fresnel",
+        )
+        optic_sys.surfaces.add(index=2, thickness=10, coating="fresnel")
+        optic_sys.surfaces.add(index=3, aperture=RectangularAperture(-3, 3, -3, 3))
+        optic_sys.wavelengths.add(0.55)
+        optic_sys.fields.set_type("angle")
+        optic_sys.fields.add(y=0)
+        optic_sys.set_aperture("EPD", 5.0)
+        optic_sys.updater.set_polarization(PolarizationState(is_polarized=False))
+        distribution = create_distribution("uniform")
+        distribution.generate_points(11)
+
+        irr, x_edges, _ = analysis.IncoherentIrradiance(
+            optic_sys, res=(10, 10), distribution=distribution
+        ).data[0][0]
+        power = be.sum(irr) * (x_edges[1] - x_edges[0]) ** 2
+        assert_allclose(power / be.size(distribution.x), 0.96**2)
 
     def test_irradiance_autodiff(self, set_test_backend):
         if be.get_backend() != "torch":

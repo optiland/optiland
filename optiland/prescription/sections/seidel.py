@@ -70,7 +70,7 @@ class SeidelAberrationSection(BaseSection):
         # contribution is s_i = -raw[i] * n[-1]*ua[-1]*2.
         factor = float(np.asarray(ta._n[-1] * ta._ua[-1] * 2).flat[0])
 
-        def _scale(raw: object) -> list[float]:
+        def _scale(raw: object, factor: float = factor) -> list[float]:
             return [-float(np.asarray(v).flat[0]) * factor for v in raw]  # type: ignore[union-attr]
 
         si = _scale(TSC)
@@ -82,8 +82,10 @@ class SeidelAberrationSection(BaseSection):
         n_wl = len(optic.wavelengths.wavelengths)
         mono = n_wl < 2
 
-        cl = _scale(TAchC) if not mono else [0.0] * len(si)
-        ct = _scale(TchC) if not mono else [0.0] * len(si)
+        # A transverse chromatic aberration is C / (n' u'), without the 2 of the
+        # monochromatic S / (2 n' u').
+        cl = _scale(TAchC, factor / 2) if not mono else [0.0] * len(si)
+        ct = _scale(TchC, factor / 2) if not mono else [0.0] * len(si)
 
         surfaces = optic.surfaces.surfaces
         # Real surfaces: skip object (index 0) and image (last)

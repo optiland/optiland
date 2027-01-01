@@ -83,6 +83,10 @@ class EvenAsphere(NewtonRaphsonGeometry):
 
     _r2_index = 0  # index of the r^2 coefficient
 
+    # A ray that fails from its conic seed starts again on the vertex plane (see
+    # NewtonRaphsonGeometry._solve_distance_primal). Subclasses do not inherit it.
+    _RETRY_ON_VERTEX_PLANE = True
+
     @property
     def paraxial_radius(self):
         """Vertex radius including the curvature 2*C of the r^2 term."""

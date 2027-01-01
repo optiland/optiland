@@ -187,6 +187,14 @@ class SagErrorGeometry(NewtonRaphsonGeometry, _BaseIntersectionSeed):
         """Set the radius of the base."""
         self.base.set_radius(value)
 
+    def set_conic(self, value: float) -> None:
+        """Set the conic constant of the base.
+
+        Args:
+            value: New conic constant of the base.
+        """
+        self.base.set_conic(value)
+
     def scale(self, scale_factor: float) -> None:
         """Scale the base, the normalization radius and the coefficients."""
         self.base.scale(scale_factor)

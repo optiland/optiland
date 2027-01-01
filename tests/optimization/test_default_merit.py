@@ -14,7 +14,9 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.distribution import BaseDistribution
+from optiland.distribution import BaseDistribution, create_distribution
+from optiland.materials import Material
+from optiland.optic import Optic
 from optiland.optimization import DefaultMeritBlock, OptimizationProblem, minimize
 from optiland.optimization.evaluators import FiniteDiffEvaluator
 from optiland.optimization.failure import ConfigurationError
@@ -125,6 +127,34 @@ def test_wavefront_chief_matches_dense_grid(set_test_backend):
     assert merit == pytest.approx(_dense_wavefront_merit(lens, "chief_ray"), rel=1e-3)
 
 
+@pytest.mark.parametrize("reference", ["centroid", "chief"])
+def test_wavefront_in_dispersive_image_space(set_test_backend, reference):
+    """The merit of one lens is the same whichever wavelength is the primary one."""
+
+    def merit(primary):
+        glass = Material("N-SF6", reference="schott")
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1, radius=20.0, thickness=43.0, material=glass, is_stop=True
+        )
+        lens.surfaces.add(index=2, material=glass)
+        lens.set_aperture("EPD", 12.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        for wavelength in (0.45, 0.6563):
+            lens.wavelengths.add(wavelength, is_primary=wavelength == primary)
+        value, _ = _merit(
+            lens, kind="wavefront", rings=6, arms=12, reference=reference
+        )
+        if reference == "chief":
+            dense = _dense_wavefront_merit(lens, "chief_ray")
+            assert value == pytest.approx(dense, rel=1e-3)
+        return value
+
+    assert merit(0.6563) == pytest.approx(merit(0.45), rel=1e-6)
+
+
 def test_wavefront_centroid_matches_dense_grid(set_test_backend, monkeypatch):
     # Same definition as the block: no outlier trimming, and the sphere runs
     # through the exit pupil (CentroidStrategy sizes it from the total path).
@@ -193,6 +223,72 @@ def test_chief_ray_adds_no_row(set_test_backend):
     assert spot.trace_requests()[0].size == 19
     assert spot.size() == 36
     assert wave.size() == 18
+
+
+def _singlet(fold=None):
+    """A singlet, straight or with a 45 degree mirror that turns the beam to y or x."""
+    lens = Optic()
+    lens.surfaces.add(index=0, z=-be.inf)
+    lens.surfaces.add(index=1, z=0.0, radius=50.0, material="N-BK7", is_stop=True)
+    lens.surfaces.add(index=2, z=4.0, radius=-50.0)
+    if fold is None:
+        lens.surfaces.add(index=3, z=20.0)
+        lens.surfaces.add(index=4, z=50.0)
+    elif fold == "y":
+        lens.surfaces.add(index=3, z=20.0, rx=np.pi / 4, material="mirror")
+        lens.surfaces.add(index=4, z=20.0, y=30.0, rx=-np.pi / 2)
+    else:
+        lens.surfaces.add(index=3, z=20.0, ry=np.pi / 4, material="mirror")
+        lens.surfaces.add(index=4, z=20.0, x=-30.0, ry=-np.pi / 2)
+    lens.set_aperture(aperture_type="EPD", value=8.0)
+    lens.fields.set_type(field_type="angle")
+    lens.fields.add(x=0, y=0)
+    lens.fields.add(x=4, y=10)
+    lens.wavelengths.add(value=0.4861)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("batching", [True, False])
+@pytest.mark.parametrize("reference", ["centroid", "chief"])
+@pytest.mark.parametrize("fold", ["x", "y"])
+def test_fold_mirror_keeps_the_spot_merit(set_test_backend, fold, reference, batching):
+    # A flat mirror cannot change the image
+    straight, _ = _merit(_singlet(), reference=reference)
+    problem = OptimizationProblem(batching=batching)
+    problem.add_default_merit(_singlet(fold), reference=reference)
+    assert_allclose(problem.sum_squared(), straight)
+
+
+def test_tilted_image_gives_the_distances_in_its_plane(set_test_backend):
+    # On a flat surface the 3D distance does not depend on any choice of axes
+    lens = _singlet()
+    lens.image_surface.geometry.cs.rx = 0.5
+    problem = OptimizationProblem()
+    block = problem.add_default_merit(
+        lens, reference="chief", fields=[1], wavelengths=[1]
+    )
+    request = block.trace_requests()[0]
+    rays = lens.trace_generic(
+        be.full((request.size,), request.Hx),
+        be.full((request.size,), request.Hy),
+        request.Px,
+        request.Py,
+        request.wavelength,
+    )
+    points = np.stack([be.to_numpy(v) for v in (rays.x, rays.y, rays.z)])
+    squares = np.sum((points[:, :-1] - points[:, -1:]) ** 2, axis=0)
+    pupil = create_distribution("gaussian_quad")
+    pupil.generate_points(3, 6)
+    expected = np.sum(be.to_numpy(pupil.weights) * squares)
+    assert_allclose(problem.sum_squared(), expected)
+
+
+def test_curved_image_without_tilt_leaves_the_sag_out(set_test_backend):
+    lens = _singlet()
+    lens.updater.set_radius(-20.0, 4)
+    merit, _ = _merit(lens, rings=6, arms=24)
+    assert merit == pytest.approx(_dense_spot_merit(lens, "centroid"), rel=1e-3)
 
 
 @pytest.mark.parametrize("batching", [True, False])

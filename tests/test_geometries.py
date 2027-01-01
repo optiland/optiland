@@ -19,6 +19,7 @@ from optiland.geometries import (
 from optiland.materials import IdealMaterial
 from optiland.materials.material import Material
 from optiland.optic import Optic
+from optiland.optimization import OptimizationProblem
 from optiland.rays import RealRays
 
 from .utils import assert_allclose, assert_array_equal
@@ -885,6 +886,64 @@ class TestEvenAsphere:
                 check()
             finally:
                 be.grad_mode.enable()
+
+    @pytest.mark.parametrize(
+        "c4, x0, y0, angle_x, angle_y, roots",
+        [
+            # The base sphere gives a forward crossing near its rim, where the
+            # asphere has no root, so the iteration from that seed fails.
+            (-0.02, 0.0, [1.2, 1.3, 1.45], 0.0, 35.0, [-0.29239, -0.24859, -0.17855]),
+            # The ray misses the base sphere, so it starts on the vertex plane.
+            (-0.03, 2.3, [0.0], 20.0, 0.0, [-0.161706]),
+        ],
+    )
+    def test_a_surface_behind_the_rays_is_found(
+        self, set_test_backend, c4, x0, y0, angle_x, angle_y, roots
+    ):
+        """Rays that must travel backwards (t < 0) to reach the surface (#1264).
+
+        The vertex lies 0.4 mm behind the start of the rays, as after a stop
+        plane with a negative thickness. Each root is the only one in [-8, 8]
+        of a dense scan of the residual along the ray.
+        """
+        n = len(y0)
+        L, M = np.sin(np.radians(angle_x)), np.sin(np.radians(angle_y))
+        N = np.sqrt(1.0 - L**2 - M**2)
+
+        def distance(coefficient):
+            geometry = geometries.EvenAsphere(
+                CoordinateSystem(), 3.0, 0.0, coefficients=[0.0, coefficient]
+            )
+            rays = RealRays(
+                x=np.full(n, x0),
+                y=y0,
+                z=np.full(n, 0.4),
+                L=np.full(n, L),
+                M=np.full(n, M),
+                N=np.full(n, N),
+                intensity=np.ones(n),
+                wavelength=np.full(n, 0.55),
+            )
+            return geometry, rays, geometry.distance(rays)
+
+        geometry, rays, t = distance(c4)
+        assert_allclose(t, roots, rtol=0.0, atol=1e-5)
+        residual = geometry.sag(rays.x + t * rays.L, rays.y + t * rays.M) - (
+            rays.z + t * rays.N
+        )
+        assert_allclose(residual, np.zeros(n), rtol=0.0, atol=1e-10)
+
+        if be.get_backend() == "torch":
+            coefficient = be.array(c4)
+            coefficient.requires_grad_(True)
+            distance(coefficient)[2].sum().backward()
+            h = 1e-6
+            be.grad_mode.disable()
+            try:
+                plus, minus = distance(c4 + h)[2].sum(), distance(c4 - h)[2].sum()
+            finally:
+                be.grad_mode.enable()
+            assert_allclose(coefficient.grad, (plus - minus) / (2 * h), rtol=1e-6, atol=0.0)
 
 
 class TestPolynomialGeometry:
@@ -2022,6 +2081,32 @@ class TestZernikeGeometry:
         assert geometry.coefficients.grad is not None
         assert be.all(be.isfinite(geometry.coefficients.grad))
 
+    def test_a_failed_ray_does_not_start_again(self, set_test_backend):
+        """A ray that fails gets NaN and does not end the trace (#1264).
+
+        Only an EvenAsphere starts a failed ray again on the vertex plane. Here
+        that point is outside the normalization radius, which raises an error.
+        """
+        geometry = geometries.ZernikePolynomialGeometry(
+            CoordinateSystem(),
+            3.0,
+            coefficients=[0.0, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, -0.2],
+            norm_radius=2.9,
+        )
+        rays = RealRays(
+            x=[-1.6131, 0.952],
+            y=[0.7873, 1.4857],
+            z=[0.6563, -0.5794],
+            L=[0.1921, 0.2816],
+            M=[-0.531, 0.1927],
+            N=[0.8253, 0.94],
+            intensity=[1.0, 1.0],
+            wavelength=[0.55, 0.55],
+        )
+        t = geometry.distance(rays)
+        assert_allclose(t[:1], [-0.0664], rtol=0.0, atol=1e-3)
+        assert np.isnan(be.to_numpy(t)[1])
+
 
 # --- Fixtures for Toroidal Tests ---
 @pytest.fixture
@@ -2871,6 +2956,61 @@ class TestBiconicGeometry:
         assert (
             geom.max_iter == 100
         )  # Default from NewtonRaphsonGeometry via BiconicGeometry
+
+    @staticmethod
+    def _plano_convex(radius_x, radius_y, surface_type="biconic"):
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1,
+            thickness=5,
+            material=IdealMaterial(1.5),
+            is_stop=True,
+            surface_type=surface_type,
+            radius_x=radius_x,
+            radius_y=radius_y,
+        )
+        lens.surfaces.add(index=2, thickness=95)
+        lens.surfaces.add(index=3)
+        lens.set_aperture(aperture_type="EPD", value=1)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        return lens
+
+    @pytest.mark.parametrize("radius_x", [50.0, -30.0, float("inf"), 80.0])
+    def test_paraxial_focal_length_is_that_of_the_y_z_plane(
+        self, set_test_backend, radius_x
+    ):
+        """Paraxial rays travel in the y-z plane: f = Ry / (n - 1) for any Rx,
+        as for a toroidal surface and for a real ray close to the axis."""
+        lens = self._plano_convex(radius_x, 80.0)
+        assert_allclose(lens.paraxial.f2(), 160.0)
+        toroid = self._plano_convex(radius_x, 80.0, surface_type="toroidal")
+        assert_allclose(lens.paraxial.f2(), toroid.paraxial.f2())
+        ray = lens.trace_generic(Hx=0, Hy=0, Px=0, Py=1e-3, wavelength=0.55)
+        assert_allclose(-0.5e-3 * ray.N / ray.M, [160.0], atol=1e-3)
+
+    def test_paraxial_power_of_a_cylinder(self, set_test_backend):
+        """A cylinder with power in x only does not bend rays in the y-z plane."""
+        lens = self._plano_convex(50.0, be.inf)
+        _, u = lens.paraxial.marginal_ray()
+        assert_allclose(u[-1], [0.0])
+
+    def test_paraxial_radius_follows_radius_y(self, set_test_backend):
+        """radius keeps its meaning (Rx); only the paraxial radius is Ry."""
+        geom = BiconicGeometry(CoordinateSystem(), radius_x=10.0, radius_y=20.0)
+        assert_allclose(geom.radius, 10.0)
+        assert_allclose(geom.paraxial_radius, 20.0)
+        geom.set_radius(15.0)
+        assert_allclose(geom.paraxial_radius, 20.0)
+        geom.set_radius_y(40.0)
+        assert_allclose(geom.radius, 15.0)
+        assert_allclose(geom.paraxial_radius, 40.0)
+        assert_allclose(geom.sag(x=0.0, y=1.0), 40.0 - (40.0**2 - 1.0) ** 0.5)
+        geom.scale(2.0)
+        geom.flip()
+        assert_allclose(geom.paraxial_radius, -80.0)
 
 
 def forbes_system():
@@ -3882,3 +4022,81 @@ class TestForbesValidation:
         assert be.allclose(rays_out_1, rays_zmx_1, rtol=1e-7, atol=1e-7)
         assert be.allclose(rays_out_2, rays_zmx_2, rtol=1e-7, atol=1e-7)
         assert be.allclose(rays_out_3, rays_zmx_3, rtol=1e-7, atol=1e-7)
+
+
+@pytest.mark.parametrize("surface_type", ["polynomial", "chebyshev"])
+class TestSurfacesFromOneCoefficientArray:
+    """Two surfaces built from one array are independent of each other."""
+
+    # z = 0.05 + 0.02 x + 0.01 y + 0.03 x y: the same in x^i y^j and T_i(x) T_j(y)
+    VALUES = ((0.05, 0.01), (0.02, 0.03))
+
+    def _lens(self, surface_type):
+        shared = be.array(np.array(self.VALUES))
+        if hasattr(shared, "detach"):
+            shared = shared.detach().clone()  # plain values, not a parameter
+        norms = {"norm_x": 1.0, "norm_y": 1.0} if surface_type == "chebyshev" else {}
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        for index in (1, 2):
+            lens.surfaces.add(
+                index=index,
+                surface_type=surface_type,
+                coefficients=shared,
+                thickness=1,
+                is_stop=index == 1,
+                **norms,
+            )
+        lens.surfaces.add(index=3)
+        return lens, shared
+
+    @staticmethod
+    def _sag(lens, index, x, y):
+        geometry = lens.surfaces[index].geometry
+        return geometry.sag(be.array([x]), be.array([y]))
+
+    def test_scaling_acts_once_on_each_surface(self, set_test_backend, surface_type):
+        """A surface scaled by 2 has twice the sag at twice the coordinates."""
+        lens, shared = self._lens(surface_type)
+        z = 0.05 + 0.02 * 0.4 + 0.01 * 0.3 + 0.03 * 0.4 * 0.3
+        for index in (1, 2):
+            assert_allclose(self._sag(lens, index, 0.4, 0.3), [z])
+            lens.surfaces[index].geometry.scale(2.0)
+        for index in (1, 2):
+            assert_allclose(self._sag(lens, index, 0.8, 0.6), [2 * z])
+        assert_allclose(shared, be.array(np.array(self.VALUES)))
+
+    def test_variable_changes_its_own_surface_only(
+        self, set_test_backend, surface_type
+    ):
+        lens, shared = self._lens(surface_type)
+        before = self._sag(lens, 2, 0.4, 0.3)
+        problem = OptimizationProblem()
+        problem.add_variable(
+            lens, f"{surface_type}_coeff", surface_number=1, coeff_index=(1, 0)
+        )
+        problem.variables[0].update(0.5)
+        # 0.02 x becomes 0.5 x on surface 1
+        assert_allclose(self._sag(lens, 1, 0.4, 0.3), before + 0.48 * 0.4)
+        assert_allclose(self._sag(lens, 2, 0.4, 0.3), before)
+        assert_allclose(shared, be.array(np.array(self.VALUES)))
+
+
+@pytest.mark.parametrize("cls", ["PolynomialGeometry", "ChebyshevPolynomialGeometry"])
+def test_coefficient_tensor_with_a_gradient_stays_the_parameter(cls):
+    """An optimizer that steps the caller's tensor in place moves the surface."""
+    torch = pytest.importorskip("torch")
+    previous = be.get_backend()
+    be.set_backend("torch")
+    try:
+        dtype = be.array(0.0).dtype
+        parameter = torch.tensor([[0.5, 0.0]], dtype=dtype, requires_grad=True)
+        geometry = getattr(geometries, cls)(
+            CoordinateSystem(), radius=be.inf, coefficients=parameter
+        )
+        with torch.no_grad():
+            parameter += 0.25
+        x, y = be.array([0.0]), be.array([0.0])
+        assert_allclose(geometry.sag(x, y), [0.75])
+    finally:
+        be.set_backend(previous)

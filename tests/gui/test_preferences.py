@@ -257,3 +257,83 @@ def test_settings_dialog_sets_help_key(service, qapp):
     assert control is not None
     assert control.property("helpKey") == "settings.theme"
     dialog.deleteLater()
+
+
+class _FakeProcess:
+    """Stands in for ``QProcess`` so no real process starts."""
+
+    result: object = True
+    last: _FakeProcess | None = None
+
+    def __init__(self):
+        type(self).last = self
+        self.program = self.arguments = self.env = None
+
+    def setProgram(self, program):
+        self.program = program
+
+    def setArguments(self, arguments):
+        self.arguments = list(arguments)
+
+    def setProcessEnvironment(self, env):
+        self.env = env
+
+    def startDetached(self):
+        return type(self).result
+
+
+class _Toasts:
+    def __init__(self):
+        self.seen: list[tuple[str, str]] = []
+
+    def notify(self, message, severity):
+        self.seen.append((message, severity))
+
+
+@pytest.fixture
+def restart(service, qapp, monkeypatch):
+    """A restart applier with a fake ``QProcess`` and a recorded quit."""
+    from PySide6.QtWidgets import QMainWindow
+
+    from optiland_gui.services import preference_apply as pa
+
+    quits: list[bool] = []
+    monkeypatch.setattr(pa, "QProcess", _FakeProcess)
+    monkeypatch.setattr(_FakeProcess, "result", True)
+    monkeypatch.setattr(_FakeProcess, "last", None)
+    monkeypatch.setattr(pa.QApplication, "quit", lambda: quits.append(True))
+    host = QMainWindow()
+    host.toast_manager = _Toasts()
+    applier = pa.PreferenceApplier(host, service)
+    yield applier, host.toast_manager, quits
+    host.deleteLater()
+
+
+@pytest.mark.parametrize(
+    ("result", "ok"),
+    [(True, True), ((True, 4242), True), (False, False), ((False, 0), False)],
+)
+def test_restart_handles_both_start_detached_results(restart, result, ok):
+    applier, toasts, quits = restart
+    _FakeProcess.result = result
+    assert applier.restart_application() is ok
+    assert quits == ([True] if ok else [])
+    expected = [] if ok else [("Could not restart the application.", "error")]
+    assert toasts.seen == expected
+
+
+def test_restart_relaunches_entry_module_without_main_spec(restart, monkeypatch):
+    import sys
+    import types
+
+    applier, _toasts, quits = restart
+    _FakeProcess.result = (True, 4242)  # isolate the argument check
+    # The in-process IPython kernel swaps in a __main__ with no spec, and the
+    # console script is a plain file; neither must decide what is relaunched.
+    monkeypatch.setitem(sys.modules, "__main__", types.ModuleType("__main__"))
+    monkeypatch.setattr(sys, "argv", ["C:/env/Scripts/optiland", "lens.json"])
+    assert applier.restart_application() is True
+    proc = _FakeProcess.last
+    assert proc.program == sys.executable
+    assert proc.arguments == ["-m", "optiland_gui.run_gui", "lens.json"]
+    assert quits == [True]

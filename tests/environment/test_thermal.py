@@ -275,12 +275,8 @@ def test_input_optic_is_not_modified(set_test_backend):
 def test_user_semi_aperture_is_preserved_across_backends(set_test_backend):
     """A user-set semi-aperture reaches the hot copy on every backend.
 
-    ``copy.deepcopy`` fails on the torch backend once a paraxial update has
-    left non-leaf tensors, so the copy is made through the ``to_dict`` /
-    ``from_dict`` serializers, which drop ``semi_aperture``. The hot copy
-    then recomputed it from paraxial ray heights, and both the preserved
-    semi-aperture and the resulting thicknesses silently diverged from
-    the numpy result.
+    It also sets the height at which the mount holds the air gaps, so the
+    thicknesses must agree with the numpy result too.
     """
     if len(be.list_available_backends()) < 2:
         pytest.skip("requires both backends to compare")
@@ -409,3 +405,30 @@ def test_thermal_defocus_uses_the_solved_spacing(set_test_backend, solve):
     shift = ThermalFocusShift(lens, temperatures=[60.0], mount_cte=23.6e-6)
 
     assert _scalar(shift.data["defocus"]) == pytest.approx(-0.076, abs=1e-3)
+
+
+def test_glass_around_a_mirror_is_converted_once(set_test_backend):
+    """The medium behind a mirror is the medium in front, at the same conditions."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=5, material="N-BK7", is_stop=True)
+    lens.surfaces.add(index=2, radius=-150, thickness=-5, material="mirror")
+    lens.surfaces.add(index=3, thickness=-60)
+    lens.surfaces.add(index=4)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    glass = lens.surfaces[1].material_post
+
+    hot = optic_at_temperature(lens, 60.0, mount_cte=0.0)
+
+    expected = _scalar(MaterialAtConditions(glass, 60.0, 1.0).n(0.55))
+    assert expected != pytest.approx(_scalar(glass.n(0.55)), abs=1e-6)
+    for index in (1, 2):
+        assert _scalar(hot.surfaces[index].material_post.n(0.55)) == pytest.approx(
+            expected, abs=1e-12
+        )
+        assert not isinstance(
+            hot.surfaces[index].material_post.material, MaterialAtConditions
+        )

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-import numpy as np
+import warnings
 
+import numpy as np
+import pytest
+
+import optiland.backend as be
 from optiland import optic
 from optiland.geometries import (
     BiconicGeometry,
@@ -14,6 +18,15 @@ from optiland.geometries import (
     StandardGeometry,
     StandardGratingGeometry,
 )
+from optiland.interactions.abbe_lens_interaction_model import (
+    AbbeLensInteractionModel,
+)
+from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
+from optiland.paraxial_path import UnsupportedParaxialGeometryError
+from optiland.samples.objectives import CookeTriplet
+from optiland.solves import ChiefRayHeightThicknessSolve
+
+from .utils import assert_allclose
 
 
 def test_scale_standard():
@@ -297,3 +310,280 @@ def test_scale_nurbs():
     assert surface.geometry.nurbs_norm_y == 1.0 * s
     assert surface.geometry.x_center == 0.5 * s
     assert surface.geometry.y_center == 0.5 * s
+
+
+def _lengths(lens):
+    """Return the radii and gaps of the inner surfaces of a lens."""
+    last = len(lens.surfaces) - 1
+    radii = [lens.surfaces.radii[i] for i in range(1, last)]
+    gaps = [lens.surfaces.get_thickness(i)[0] for i in range(1, last)]
+    return be.to_numpy(be.stack(radii)), be.to_numpy(be.stack(gaps))
+
+
+def _assert_update_changes_nothing(lens):
+    radii, gaps = _lengths(lens)
+    lens.updater.update()
+    new_radii, new_gaps = _lengths(lens)
+    assert_allclose(new_radii, radii)
+    assert_allclose(new_gaps, gaps)
+
+
+@pytest.mark.parametrize("attr_type, offset", [("radius", 5.0), ("thickness", 1.5)])
+def test_scale_pickup_offset(set_test_backend, attr_type, offset):
+    lens = CookeTriplet()
+    lens.pickups.add(1, attr_type, 3, scale=0.5, offset=offset)
+
+    lens.updater.scale_system(2.0)
+
+    pickup = lens.pickups.pickups[0]
+    assert_allclose(pickup.offset, 2 * offset)
+    assert pickup.scale == 0.5
+    _assert_update_changes_nothing(lens)
+
+
+@pytest.mark.parametrize("solve_type", ["marginal_ray_height", "chief_ray_height"])
+def test_scale_height_solve(set_test_backend, solve_type):
+    lens = CookeTriplet()
+    lens.solves.add(solve_type, 7, height=0.5)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(lens.solves.solves[0].height, 1.0)
+    _assert_update_changes_nothing(lens)
+
+
+@pytest.mark.parametrize(
+    "solve_type, height",
+    [("chief_ray_height", 0.5), ("marginal_ray_height", 1.0)],
+)
+def test_scale_height_solve_with_object_height_field(
+    set_test_backend, solve_type, height
+):
+    lens = CookeTriplet()
+    lens.updater.set_thickness(200.0, 0)
+    lens.fields.fields.clear()
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.solves.add(solve_type, 7, height=0.5)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(lens.solves.solves[0].height, height)
+    _assert_update_changes_nothing(lens)
+
+
+def test_scale_keeps_angle_solve_and_conic_pickup(set_test_backend):
+    lens = CookeTriplet()
+    lens.solves.add("marginal_ray_angle", 6, angle=-0.1)
+    lens.pickups.add(1, "conic", 3, scale=2.0, offset=-0.5)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        lens.updater.scale_system(2.0)
+
+    assert lens.solves.solves[0].angle == -0.1
+    assert lens.pickups.pickups[0].offset == -0.5
+    assert lens.pickups.pickups[0].scale == 2.0
+    _assert_update_changes_nothing(lens)
+
+
+def test_scale_keeps_offset_of_pickup_from_other_optic(set_test_backend):
+    lens = CookeTriplet()
+    lens.pickups.add(1, "radius", 3, offset=5.0, source_optic=CookeTriplet())
+
+    lens.updater.scale_system(2.0)
+
+    assert lens.pickups.pickups[0].offset == 5.0
+
+
+def test_scale_warns_once_for_path_pickup_offsets(set_test_backend):
+    lens = CookeTriplet()
+    path = "surfaces.surfaces[i].geometry.radius"
+    offset = be.array([5.0])
+    lens.pickups.add(1, path, 3, scale=0.5, offset=offset)
+    lens.pickups.add(2, path, 4, offset=1.0)
+
+    with pytest.warns(UserWarning, match="unit is unknown") as record:
+        lens.updater.scale_system(2.0)
+
+    assert len(record) == 1
+    message = str(record[0].message)
+    assert f"{path!r} from surface 1 to surface 3" in message
+    assert f"{path!r} from surface 2 to surface 4" in message
+    assert lens.pickups.pickups[0].offset is offset
+    assert_allclose(offset, 5.0)
+
+
+def test_scale_path_pickup_without_offset_is_silent(set_test_backend):
+    lens = CookeTriplet()
+    lens.pickups.add(1, "surfaces.surfaces[i].geometry.radius", 3, scale=0.5)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        lens.updater.scale_system(2.0)
+
+
+def test_scale_rejected_folded_system_keeps_links(set_test_backend):
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, radius=50.0, thickness=5.0, is_stop=True)
+    lens.surfaces.add(index=2, material="mirror", rx=np.pi / 4, thickness=5.0)
+    lens.surfaces.add(index=3)
+    lens.pickups.add(1, "radius", 2, offset=5.0)
+    # appended directly: adding a height solve would itself reject the fold
+    solve = ChiefRayHeightThicknessSolve(lens, 3, 0.5)
+    lens.solves.solves.append(solve)
+
+    with pytest.raises(UnsupportedParaxialGeometryError):
+        lens.updater.scale_system(2.0)
+
+    assert lens.pickups.pickups[0].offset == 5.0
+    assert solve.height == 0.5
+
+
+def _singlet(object_distance=be.inf, field_type="angle", **front):
+    """Return a lens with one powered element and a stop on its front."""
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=object_distance)
+    if "surface_type" in front:
+        lens.surfaces.add(index=1, thickness=100.0, is_stop=True, **front)
+        lens.surfaces.add(index=2)
+    else:
+        lens.surfaces.add(
+            index=1,
+            radius=60.0,
+            thickness=6.0,
+            material="N-BK7",
+            is_stop=True,
+            **front,
+        )
+        lens.surfaces.add(index=2, radius=-60.0, thickness=55.0)
+        lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type(field_type)
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _abbe_lens():
+    lens = _singlet(surface_type="paraxial", f=100.0)
+    surface = lens.surfaces[1]
+    surface.interaction_model = AbbeLensInteractionModel(surface, 100.0)
+    return lens
+
+
+def _decentered_lens():
+    lens = _singlet(dx=0.5, dy=1.0, rx=0.02, ry=-0.01)
+    lens.surfaces[-1].geometry.cs.y = 0.3
+    return lens
+
+
+def _decentered_object():
+    lens = _singlet(object_distance=200.0, field_type="object_height")
+    lens.surfaces[0].geometry.cs.x = 0.4
+    lens.surfaces[0].geometry.cs.y = -0.7
+    return lens
+
+
+def _trace(lens, field_scale=1.0):
+    """Trace one skew real ray and return its data on the image surface."""
+    if field_scale != 1.0:
+        for field in lens.fields.fields:
+            field.y = field.y * field_scale
+    rays = lens.trace_generic(Hx=0.0, Hy=1.0, Px=0.3, Py=0.6, wavelength=0.55)
+    return [
+        be.to_numpy(getattr(rays, name))
+        for name in ("x", "y", "z", "opd", "L", "M", "N")
+    ]
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: _singlet(surface_type="paraxial", f=100.0),
+        _abbe_lens,
+        _decentered_lens,
+        _decentered_object,
+    ],
+    ids=["paraxial", "abbe", "decentered_tilted", "decentered_object"],
+)
+def test_scale_traces_a_similar_system(set_test_backend, build):
+    factor = 2.5
+    lens = build()
+    before = _trace(lens)
+    ya, ua = lens.paraxial.marginal_ray()
+    ya, ua = be.to_numpy(ya), be.to_numpy(ua)
+
+    lens.updater.scale_system(factor)
+
+    # Object heights are field values, which the caller scales.
+    object_height = lens.fields.field_definition.__class__.__name__ != "AngleField"
+    after = _trace(lens, factor if object_height else 1.0)
+    for old, new in zip(before[:4], after[:4], strict=True):
+        assert_allclose(new, old * factor)
+    for old, new in zip(before[4:], after[4:], strict=True):
+        assert_allclose(new, old)
+    new_ya, new_ua = lens.paraxial.marginal_ray()
+    assert_allclose(new_ya, ya * factor)
+    assert_allclose(new_ua, ua)
+
+
+def test_scale_user_semi_aperture_once(set_test_backend):
+    lens = _singlet()
+    lens.surfaces[1].set_semi_aperture(7.0)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(lens.surfaces[1].semi_aperture, 14.0)
+    assert not lens.surfaces[1].semi_aperture_is_derived
+    lens.updater.update_paraxial()
+    assert_allclose(lens.surfaces[1].semi_aperture, 14.0)
+
+
+def test_scale_derived_semi_aperture_stays_derived(set_test_backend):
+    lens = _singlet()
+    lens.updater.update_paraxial()
+
+    lens.updater.scale_system(2.0)
+
+    surface = lens.surfaces[2]
+    assert surface.semi_aperture_is_derived
+    scaled = be.to_numpy(surface.semi_aperture)
+    lens.updater.update_paraxial()
+    assert_allclose(surface.semi_aperture, scaled)
+
+
+def test_scale_third_party_interaction_model_is_kept(set_test_backend):
+    class NoLengthModel(RefractiveReflectiveModel):
+        interaction_type = "no_length_test"
+
+    lens = _singlet()
+    surface = lens.surfaces[1]
+    surface.interaction_model = NoLengthModel(surface, is_reflective=False)
+
+    lens.updater.scale_system(2.0)
+
+    assert_allclose(surface.geometry.radius, 120.0)
+
+
+def test_scale_keeps_gradients(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("Gradients need the torch backend")
+    import torch
+
+    lens = _singlet(surface_type="paraxial", f=100.0)
+    focal_length = torch.tensor(100.0, dtype=torch.float64, requires_grad=True)
+    decenter = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+    lens.surfaces[1].interaction_model.f = focal_length
+    lens.surfaces[1].geometry.cs.y = decenter
+
+    lens.updater.scale_system(2.0)
+    height = lens.trace_generic(Hx=0.0, Hy=1.0, Px=0.0, Py=0.6, wavelength=0.55).y
+    height.sum().backward()
+
+    for value in (focal_length, decenter):
+        assert torch.isfinite(value.grad)
+        assert value.grad != 0

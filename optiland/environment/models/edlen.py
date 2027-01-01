@@ -42,7 +42,7 @@ DENSITY_FACTOR_STD = 720.775
 
 # Thermal expansion coefficient for air.
 # Source: Edlén (1966), Eq. (13) [cite: 743]
-ALPHA_GAS = 0.0036710  # K⁻¹
+ALPHA_GAS = 0.0036610  # K⁻¹
 
 # CO₂ correction factor.
 # Source: Edlén (1966), Eq. (17)
@@ -110,7 +110,7 @@ def edlen_refractive_index(
         ... )
         >>> n = edlen_refractive_index(0.633, nist_conditions)
         >>> print(f"Refractive index at 0.633 µm is {n:.8f}")
-        Refractive index at 0.633 µm is 1.00027176
+        Refractive index at 0.633 µm is 1.00027181
     """
     if not isinstance(conditions, EnvironmentalConditions):
         raise TypeError("conditions must be an EnvironmentalConditions object.")

@@ -95,6 +95,17 @@ class BaseInteractionModel(ABC):
         """Flip the interaction model."""
         pass  # pragma: no cover
 
+    def scale(self, scale_factor: float) -> None:
+        """Scale the lengths that the model holds, such as a focal length.
+
+        Phase profiles are kept as they are. The default does nothing, for
+        models that hold no length.
+
+        Args:
+            scale_factor: The factor by which the lengths are scaled.
+        """
+        return None  # not abstract: third-party models need not override it
+
     def to_dict(self):
         """Returns a dictionary representation of the interaction model."""
         return {

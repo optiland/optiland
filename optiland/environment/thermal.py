@@ -351,9 +351,9 @@ def _copy_optic(optic: Optic) -> Optic:
     ``copy.deepcopy`` is the usual path. On the PyTorch backend a paraxial
     update leaves non-leaf tensors, which Torch cannot deepcopy, so the copy
     is made through the public ``to_dict`` / ``from_dict`` serializers
-    instead. Those serializers drop per-surface state (``semi_aperture`` and
-    ``mirror_thickness``), which is copied over by hand so both paths give
-    identical results. The input optic is not modified in either case.
+    instead. Those serializers leave out derived semi-apertures, which are
+    copied over by hand so both paths give identical results. The input optic
+    is not modified in either case.
 
     Args:
         optic: The optic to copy.
@@ -367,18 +367,16 @@ def _copy_optic(optic: Optic) -> Optic:
         # Torch cannot deepcopy tensors that are not graph leaves. Only the
         # exception type is relied on: the error text is not a stable API.
         copied = type(optic).from_dict(optic.to_dict())
-        _copy_surface_state(optic, copied)
+        _copy_derived_semi_apertures(optic, copied)
         return copied
 
 
-def _copy_surface_state(source: Optic, copied: Optic) -> None:
-    """Carry per-surface state that ``Surface.to_dict`` does not serialise.
+def _copy_derived_semi_apertures(source: Optic, copied: Optic) -> None:
+    """Carry the semi-apertures that ``Surface.to_dict`` does not serialise.
 
-    ``semi_aperture`` (set by the user or by ``update_paraxial``) and
-    ``mirror_thickness`` are skipped by the serializers, so they are copied
-    from the source surfaces in order. Both are scalars that downstream code
-    only replaces, never mutates in place, so the copy may share them with
-    the source.
+    These are the ones set by ``update_paraxial``. They are scalars that
+    downstream code only replaces, never mutates in place, so the copy may
+    share them with the source.
 
     Args:
         source: The optic copied from.
@@ -389,9 +387,6 @@ def _copy_surface_state(source: Optic, copied: Optic) -> None:
     ):
         if source_surface.semi_aperture_is_derived:
             new_surface.set_derived_semi_aperture(source_surface.semi_aperture)
-        else:
-            new_surface.semi_aperture = source_surface.semi_aperture
-        new_surface.mirror_thickness = source_surface.mirror_thickness
 
 
 def optic_at_temperature(
@@ -502,8 +497,10 @@ def optic_at_temperature(
         updater.set_thickness(thickness, index)
 
     wavelength = float(thermal.primary_wavelength)
-    for index, surface in enumerate(surfaces):
-        material = surface.material_post
+    # Read all media first: setting the medium in front of a mirror also sets the
+    # one behind it, which must not be wrapped twice.
+    materials = [surface.material_post for surface in surfaces]
+    for index, material in enumerate(materials):
         if material is not None and not _is_gap(material, wavelength):
             updater.set_material(
                 MaterialAtConditions(material, temperature, pressure), index

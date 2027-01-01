@@ -292,7 +292,7 @@ class TestFiniteConjugateAberrations:
 
         assert not be.any(~be.isfinite(y))
         assert not be.any(~be.isfinite(u))
-        # Hy=+1 is the +max_y_field object point, so the chief ray starts at +5.
+        # Hy=+1 is the +max_field object point, so the chief ray starts at +5.
         assert_allclose(y[0], 5.0)
         assert_allclose(y[1], 0.0, atol=1e-12)
 
@@ -340,6 +340,67 @@ class TestReflectiveSystemSeidels:
                 7.59541065e-04,
             ],
         )
+
+    @staticmethod
+    def _two_mirror_telescope(plane_in_front: bool) -> Optic:
+        """An f/15 two-mirror telescope with its stop at the primary mirror.
+
+        A plane in air in front of the primary mirror has no optical effect.
+        """
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        k = 1
+        if plane_in_front:
+            lens.surfaces.add(index=1, thickness=0)
+            k = 2
+        lens.surfaces.add(
+            index=k,
+            radius=-200,
+            thickness=-60,
+            conic=-1,
+            material="mirror",
+            is_stop=True,
+        )
+        lens.surfaces.add(
+            index=k + 1, radius=-120, thickness=120, conic=-3, material="mirror"
+        )
+        lens.surfaces.add(index=k + 2)
+        lens.set_aperture(aperture_type="EPD", value=20)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.fields.add(y=2)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        return lens
+
+    def test_invariant_and_seidels_do_not_depend_on_a_plane_in_front(
+        self, set_test_backend
+    ):
+        lens = self._two_mirror_telescope(plane_in_front=False)
+        reference = self._two_mirror_telescope(plane_in_front=True)
+        # Before the primary mirror: y = 0 (chief), 10 (marginal), slopes tan(2 deg), 0
+        invariant = -10 * be.tan(be.radians(be.array(2.0)))
+        assert_allclose(reference.paraxial.invariant(), invariant)
+        assert_allclose(lens.paraxial.invariant(), invariant)
+        assert_allclose(
+            lens.aberrations.seidels(), reference.aberrations.seidels(), atol=1e-12
+        )
+
+    def test_distortion_of_a_telescope_is_that_of_the_real_chief_ray(
+        self, set_test_backend
+    ):
+        """sum(DC) is the third-order part of the chief ray height error."""
+        lens = self._two_mirror_telescope(plane_in_front=False)
+
+        def height_per_tangent(relative_field):
+            y = lens.trace_generic(0, relative_field, 0, 0, 0.55).y[0]
+            return y / be.tan(be.radians(be.array(2.0 * relative_field)))
+
+        # At a small field the distortion is third order: scale it to the full one.
+        full, small = (be.tan(be.radians(be.array(a))) for a in (2.0, 0.2))
+        error = height_per_tangent(0.1) - height_per_tangent(1e-3)
+        expected = error * full**3 / small**2
+        assert be.to_numpy(expected) > 1e-2
+        assert_allclose(be.sum(lens.aberrations.DC()), expected, rtol=1e-2)
 
 
 class TestChromaticDispersionWavelengths:
@@ -498,26 +559,12 @@ class TestAsphereSeidels:
     """The r^4 term of an even asphere enters the Seidel sums like a conic constant."""
 
     @staticmethod
-    def _singlet(front: str) -> Optic:
-        radius, quartic = 40.0, -2.0e-6
+    def _singlet_with_front(front_kwargs: dict) -> Optic:
+        radius = 40.0
         lens = Optic()
         lens.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
         lens.surfaces.add(index=1, thickness=20.0, is_stop=True)
-        if front == "asphere":
-            lens.surfaces.add(
-                index=2,
-                surface_type="even_asphere",
-                radius=radius,
-                thickness=4.0,
-                material="N-BK7",
-                coefficients=[0.0, quartic],
-            )
-        else:
-            # The conic of equal fourth-order sag: (1 + K) C^3 / 8 = A4 + C^3 / 8.
-            conic = 8 * quartic * radius**3 if front == "conic" else 0.0
-            lens.surfaces.add(
-                index=2, radius=radius, conic=conic, thickness=4.0, material="N-BK7"
-            )
+        lens.surfaces.add(index=2, thickness=4.0, material="N-BK7", **front_kwargs)
         lens.surfaces.add(index=3, radius=-radius, thickness=60.0)
         lens.surfaces.add(index=4)
         lens.set_aperture(aperture_type="EPD", value=10.0)
@@ -528,6 +575,21 @@ class TestAsphereSeidels:
         lens.updater.update_paraxial()
         lens.updater.image_solve()
         return lens
+
+    @classmethod
+    def _singlet(cls, front: str) -> Optic:
+        radius, quartic = 40.0, -2.0e-6
+        if front == "asphere":
+            front_kwargs = {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [0.0, quartic],
+            }
+        else:
+            # The conic of equal fourth-order sag: (1 + K) C^3 / 8 = A4 + C^3 / 8.
+            conic = 8 * quartic * radius**3 if front == "conic" else 0.0
+            front_kwargs = {"radius": radius, "conic": conic}
+        return cls._singlet_with_front(front_kwargs)
 
     def test_asphere_matches_the_conic_of_equal_fourth_order_sag(
         self, set_test_backend
@@ -581,3 +643,83 @@ class TestAsphereSeidels:
             {"radius": 1 / paraxial_curvature, "conic": conic}
         ).aberrations.seidels()
         assert_allclose(asphere, equivalent, rtol=1e-9)
+
+    def test_odd_r4_matches_even_r4(self, set_test_backend):
+        """An odd asphere's r^4 term matches an even asphere's r^4 term."""
+        radius = 40.0
+        even = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 1e-5],
+            }
+        ).aberrations
+        odd = self._singlet_with_front(
+            {
+                "surface_type": "odd_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 0.0, 0.0, 1e-5],
+            }
+        ).aberrations
+        odd_zero = self._singlet_with_front(
+            {
+                "surface_type": "odd_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 0.0, 0.0, 0.0],
+            }
+        ).aberrations
+
+        assert_allclose(even.seidels(), odd.seidels(), rtol=1e-9)
+        assert_allclose(
+            even.seidels_per_surface(), odd.seidels_per_surface(), rtol=1e-9
+        )
+        assert not be.allclose(even.seidels()[0], odd_zero.seidels()[0])
+        assert not be.allclose(odd.seidels()[0], odd_zero.seidels()[0])
+
+    def test_odd_with_r2_term_matches_even(self, set_test_backend):
+        """An odd asphere with an r^2 and an r^4 term matches an even asphere."""
+        radius = 40.0
+        even = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [2.0e-3, -2.0e-6],
+            }
+        ).aberrations.seidels()
+        odd = self._singlet_with_front(
+            {
+                "surface_type": "odd_asphere",
+                "radius": radius,
+                "coefficients": [0.0, 2.0e-3, 0.0, -2.0e-6],
+            }
+        ).aberrations.seidels()
+
+        assert_allclose(odd, even, rtol=1e-9)
+
+    def test_short_odd_coefficients_do_not_raise(self, set_test_backend):
+        """Short odd coefficient lists are padded with zeros and keep the r^2 term."""
+        radius = 40.0
+        even = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [2.0e-3],
+            }
+        ).aberrations.seidels()
+        zero = self._singlet_with_front(
+            {
+                "surface_type": "even_asphere",
+                "radius": radius,
+                "coefficients": [0.0],
+            }
+        ).aberrations.seidels()
+        for coefficients in ([], [0.0], [0.0, 2.0e-3], [0.0, 2.0e-3, 0.0]):
+            expected = even if len(coefficients) > 1 else zero
+            odd = self._singlet_with_front(
+                {
+                    "surface_type": "odd_asphere",
+                    "radius": radius,
+                    "coefficients": coefficients,
+                }
+            ).aberrations.seidels()
+            assert_allclose(odd, expected, rtol=1e-9)

@@ -126,6 +126,7 @@ def run_scipy_least_squares(
         nit=0,
         stop_reason=message,
         n_evals=evaluation.nfev,
+        n_failed=evaluation.n_failed,
         history=None,
         method="least_squares",
     )

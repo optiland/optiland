@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland.coatings import CartesianJonesCoating
 from optiland.fields.field_types import ObjectHeightField
+from optiland.fileio._surface_common import remove_paraxial_shape
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.oslo.constants import (
     OBJECT_INFINITY_THRESHOLD,
@@ -294,10 +295,10 @@ class OsloToOpticConverter(_MaterialResolverMixin, BaseOpticReader):
         )
         params["surface_type"] = "paraxial"
         params["f"] = data["PFL"] * scale
+        remove_paraxial_shape(params)
 
-    @staticmethod
     def _apply_grating(
-        data: dict[str, Any], params: dict[str, Any], scale: float
+        self, data: dict[str, Any], params: dict[str, Any], scale: float
     ) -> None:
         """Map GSP/GOR grating spacing and order to a linear phase profile."""
         if "GSP" not in data and "GOR" not in data:
@@ -307,7 +308,13 @@ class OsloToOpticConverter(_MaterialResolverMixin, BaseOpticReader):
             raise ValueError(
                 "OSLO GSP requires positive spacing and GOR an integer order"
             )
-        if spacing and order:
+        if spacing and order and params["surface_type"] == "paraxial":
+            self._report(
+                f"OSLO grating (GSP, GOR) at surface {params['index']} is ignored, "
+                "because the surface is read as a paraxial thin lens (PFL)",
+                stacklevel=5,
+            )
+        elif spacing and order:
             params["phase_profile"] = LinearGratingPhaseProfile(
                 spacing * scale, angle=math.pi / 2, order=int(order)
             )

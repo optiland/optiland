@@ -31,6 +31,7 @@ from optiland.analysis._lost_fields import silence_lost_field_warnings
 from optiland.analysis.distortion import Distortion
 from optiland.analysis.lateral_color import LateralColor
 from optiland.analysis.relative_illumination import RelativeIllumination
+from optiland.coordinate_system import transform
 from optiland.design import _operands
 from optiland.design._mtf import _array, mtf_at, resolved_fft_mtf
 from optiland.design._operands import _fields, _wavelengths
@@ -300,7 +301,10 @@ def _rms_spot(
         optic.trace(*field, wave, num_rings, "hexapolar")
         surfaces = optic.surfaces
         lit = _array(surfaces.intensity[-1]) > 0
-        x, y = _array(surfaces.x[-1])[lit], _array(surfaces.y[-1])[lit]
+        x, y, _ = transform(
+            surfaces.x[-1], surfaces.y[-1], surfaces.z[-1], optic.image_surface
+        )
+        x, y = _array(x)[lit], _array(y)[lit]
         if not x.size:
             return math.nan
         return 1000.0 * math.sqrt(np.var(x) + np.var(y))

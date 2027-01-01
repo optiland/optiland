@@ -10,8 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland._suggest import warn_caller
 
-from ._strategy_options import warn_caller
 from .reference_geometry import (
     PlanarReference,
     ReferenceGeometry,

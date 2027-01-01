@@ -56,6 +56,11 @@ class IterativeRayAimer(BaseRayAimer):
         max_iter (int): Maximum number of iterations allowed.
         tol (float): Convergence tolerance for ray aiming error.
         _paraxial_aimer (ParaxialRayAimer): Helper to generate initial guesses.
+
+    Note:
+        In very wide lenses with a folded pupil, this aimer can converge to the
+        wrong ray without an error or warning. The ``"robust"`` mode, set with
+        ``optic.ray_tracer.set_aiming("robust")``, is the better choice there.
     """
 
     def __init__(

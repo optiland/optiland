@@ -237,6 +237,156 @@ class TestChiefRayAngleCurvatureSolve:
             assert_allclose(u_new[surface_idx], target_angle, atol=1e-4)
 
 
+def _mirror_system(surfaces, stop=1):
+    """Infinite-conjugate system built from per-surface keyword arguments."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    for i, kwargs in enumerate(surfaces, 1):
+        optic.surfaces.add(index=i, is_stop=i == stop, **kwargs)
+    optic.set_aperture("EPD", 20)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=3)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def _single_mirror(**mirror):
+    mirror = {"radius": -200, "thickness": -80, "material": "mirror"} | mirror
+    return [{"thickness": 50}, mirror, {}]
+
+
+def _two_mirrors():
+    return [
+        {"thickness": 50},
+        {"radius": -200, "thickness": -60, "material": "mirror"},
+        {"radius": -150, "thickness": 80, "material": "mirror"},
+        {},
+    ]
+
+
+def _mangin_mirror():
+    return [
+        {"thickness": 50},
+        {"radius": -300, "thickness": 5, "material": IdealMaterial(1.5)},
+        {"radius": -200, "thickness": -5, "material": "mirror"},
+        {"radius": -300, "thickness": -60},
+        {},
+    ]
+
+
+@pytest.mark.parametrize(
+    "solve_cls, ray_name, tol",
+    [
+        (MarginalRayAngleCurvatureSolve, "marginal_ray", 1e-10),
+        (ChiefRayAngleCurvatureSolve, "chief_ray", 1e-5),
+    ],
+)
+class TestMirrorCurvatureSolve:
+    @pytest.mark.parametrize(
+        "surfaces, surface_idx, stop",
+        [
+            (_single_mirror(), 2, 1),
+            (_single_mirror(radius=np.inf), 2, 1),
+            (_two_mirrors(), 3, 1),
+            (_mangin_mirror(), 3, 1),
+            # stop behind the mirror: its curvature moves the chief ray height
+            (_single_mirror() + [{}], 2, 3),
+        ],
+        ids=["mirror", "flat", "second_reflection", "mangin", "stop_behind"],
+    )
+    def test_reaches_angle(
+        self, set_test_backend, solve_cls, ray_name, tol, surfaces, surface_idx, stop
+    ):
+        """The solve reaches the target slope after the mirror."""
+        optic = _mirror_system(surfaces, stop)
+
+        solve_cls(optic, surface_idx, 0.2).apply()
+
+        y, u = getattr(optic.paraxial, ray_name)()
+        assert_allclose(u[surface_idx], 0.2, atol=tol)
+        # mirror equation u' = -u - 2 y c at the solved radius
+        radius = optic.surfaces[surface_idx].geometry.radius
+        assert_allclose(-u[surface_idx - 1] - 2 * y[surface_idx] / radius, 0.2, tol)
+
+    def test_reversed_local_axis(self, set_test_backend, solve_cls, ray_name, tol):
+        """A mirror authored with its axis reversed gets the right radius sign."""
+        optic = _mirror_system(_single_mirror(radius=200, rx=np.pi))
+
+        solve_cls(optic, 2, 0.2).apply()
+
+        _, u = getattr(optic.paraxial, ray_name)()
+        assert_allclose(u[2], 0.2, atol=tol)
+
+
+@pytest.mark.parametrize(
+    "solve_cls, ray_name, radius",
+    [
+        # u = 0, y = 10: c = -0.2 / 20
+        (MarginalRayAngleCurvatureSolve, "marginal_ray", -100.0),
+        # u = tan(3 deg), y = 50 tan(3 deg)
+        (
+            ChiefRayAngleCurvatureSolve,
+            "chief_ray",
+            -100 * np.tan(np.radians(3)) / (0.2 + np.tan(np.radians(3))),
+        ),
+    ],
+)
+def test_mirror_radius_matches_hand_value(
+    set_test_backend, solve_cls, ray_name, radius
+):
+    optic = _mirror_system(_single_mirror())
+    y, u = getattr(optic.paraxial, ray_name)()
+
+    solve_cls(optic, 2, 0.2).apply()
+
+    # the chief solve stops within 1e-5 of the target angle
+    assert_allclose(optic.surfaces[2].geometry.radius, radius, atol=5e-3)
+
+
+def test_chief_solve_leaves_stop_mirror_unchanged(set_test_backend):
+    optic = _mirror_system(_single_mirror(), stop=2)
+
+    ChiefRayAngleCurvatureSolve(optic, 2, 0.2).apply()
+
+    assert_allclose(optic.surfaces[2].geometry.radius, -200.0)
+
+
+@pytest.mark.parametrize("ray", ["marginal", "chief"])
+def test_angle_solve_on_a_biconic_surface_sets_the_y_radius(set_test_backend, ray):
+    """The paraxial rays travel in the y-z plane, so the solve must bend that
+    profile of the surface and leave the x profile alone."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=10, is_stop=True)
+    lens.surfaces.add(
+        index=2,
+        thickness=50,
+        surface_type="biconic",
+        radius_x=70.0,
+        radius_y=90.0,
+        material=IdealMaterial(1.5),
+    )
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=20)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+
+    lens.solves.add(f"{ray}_ray_angle", surface_idx=2, angle=-0.05)
+
+    # n' u' = n u - y (n' - n) / R, with y = 5, u = 0 for the marginal ray and
+    # y = 10 u, u = tan(20 deg) for the chief ray through the stop.
+    slope = 0.0 if ray == "marginal" else np.tan(np.radians(20))
+    height = 5.0 if ray == "marginal" else 10 * slope
+    radius_y = 0.5 * height / (slope + 1.5 * 0.05)
+    geometry = lens.surfaces[2].geometry
+    assert_allclose(be.ravel(geometry.Ry), [radius_y], atol=1e-3)
+    assert_allclose(geometry.Rx, 70.0)
+    _, u = getattr(lens.paraxial, f"{ray}_ray")()
+    assert_allclose(u[2], [-0.05], atol=2e-5)
+
+
 class TestQuickfocusSolve:
     def test_quick_focus_solve_constructor(self, set_test_backend):
         optic = CookeTriplet()

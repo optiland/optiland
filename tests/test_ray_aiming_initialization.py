@@ -23,7 +23,7 @@ def test_float_by_stop_strategy(set_test_backend):
     optic.surfaces.add(index=1, radius=np.inf, thickness=10, is_stop=True)
     optic.surfaces.add(index=2)
 
-    # Set explicit aperture on stop
+    # An explicit aperture on the stop does not set the radius
     from optiland.physical_apertures.radial import RadialAperture
 
     optic.surfaces[1].aperture = RadialAperture(2.5)
@@ -31,7 +31,7 @@ def test_float_by_stop_strategy(set_test_backend):
 
     strategy = FloatByStopStrategy(optic)
     r = strategy.calculate_stop_radius()
-    assert r == 2.5
+    assert r == 0.5
 
     # Factory check
     s = get_stop_radius_strategy(optic, "paraxial")
@@ -155,23 +155,119 @@ def test_float_by_stop_aiming_follows_value(set_test_backend, aiming):
         assert_allclose(_stop_bundle_radius(lens), value / 2.0, rtol=1e-6)
 
 
-def test_float_by_stop_radial_aperture_unchanged(set_test_backend):
-    # A stop with its own radial or rectangular aperture still sets the radius,
-    # whatever the aperture value or semi-aperture are
+def _radial(r_max):
     from optiland.physical_apertures.radial import RadialAperture
+
+    return RadialAperture(r_max)
+
+
+def _rectangular(half_x, half_y):
     from optiland.physical_apertures.rectangular import RectangularAperture
 
+    return RectangularAperture(-half_x, half_x, -half_y, half_y)
+
+
+def _elliptical(a, b):
+    from optiland.physical_apertures.elliptical import EllipticalAperture
+
+    return EllipticalAperture(a, b)
+
+
+def _polygon():
+    from optiland.physical_apertures.polygon import PolygonAperture
+
+    return PolygonAperture([-5.0, 5.0, 5.0, -5.0], [-4.0, -4.0, 4.0, 4.0])
+
+
+def _spider():
+    from optiland.physical_apertures.spider import SpiderAperture
+
+    return SpiderAperture(0.5, 4)
+
+
+# Apertures on a stop of radius 4.5, inside it, around it and across its edge
+STOP_APERTURES = [
+    pytest.param(lambda: _radial(3.0), id="radial_smaller"),
+    pytest.param(lambda: _radial(6.0), id="radial_larger"),
+    pytest.param(lambda: _rectangular(3.0, 2.0), id="rectangular_smaller"),
+    pytest.param(lambda: _rectangular(6.0, 5.0), id="rectangular_larger"),
+    pytest.param(lambda: _rectangular(6.0, 2.0), id="rectangular_across"),
+    pytest.param(lambda: _elliptical(3.0, 2.0), id="elliptical_smaller"),
+    pytest.param(lambda: _elliptical(6.0, 5.0), id="elliptical_larger"),
+    pytest.param(lambda: _elliptical(6.0, 2.0), id="elliptical_across"),
+    pytest.param(_polygon, id="polygon"),
+    pytest.param(_spider, id="spider"),
+]
+
+
+@pytest.mark.parametrize("make_aperture", STOP_APERTURES)
+def test_float_by_stop_radius_ignores_stop_aperture(set_test_backend, make_aperture):
+    # The aperture value alone sets the radius, before and after
+    # update_paraxial() and for a new value
     lens = _cooke_float_by_stop()
-    stop = lens.surfaces[lens.surfaces.stop_index]
+    lens.surfaces[lens.surfaces.stop_index].aperture = make_aperture()
     strategy = FloatByStopStrategy(lens)
-
-    stop.aperture = RadialAperture(3.0)
-    assert_allclose(strategy.calculate_stop_radius(), 3.0)
+    assert_allclose(strategy.calculate_stop_radius(), 4.5)
     lens.updater.update_paraxial()
-    assert_allclose(strategy.calculate_stop_radius(), 3.0)
+    assert_allclose(strategy.calculate_stop_radius(), 4.5)
 
-    stop.aperture = RectangularAperture(-4.0, 4.0, -2.0, 2.0)
-    assert_allclose(strategy.calculate_stop_radius(), 3.0)
+    lens.set_aperture("float_by_stop_size", 7.0)
+    assert_allclose(strategy.calculate_stop_radius(), 3.5)
+
+
+@pytest.mark.parametrize("aiming", ["iterative", "robust"])
+@pytest.mark.parametrize("make_aperture", STOP_APERTURES)
+def test_float_by_stop_aperture_only_blocks_rays(
+    set_test_backend, make_aperture, aiming
+):
+    # The rays fill the stop diameter as they do without an aperture on the stop,
+    # and the aperture blocks exactly those that land outside it
+    lens = _cooke_float_by_stop()
+    lens.ray_tracer.set_aiming(aiming)
+    stop = lens.surfaces[lens.surfaces.stop_index]
+
+    def trace():
+        rays = lens.ray_tracer.trace(0.0, 0.7, lens.primary_wavelength, 4, "hexapolar")
+        x, y = be.to_numpy(stop.x).ravel(), be.to_numpy(stop.y).ravel()
+        return x, y, be.to_numpy(rays.i).ravel()
+
+    x_open, y_open, intensity_open = trace()
+    assert_allclose(np.hypot(x_open, y_open).max(), 4.5, rtol=1e-6)
+    assert np.all(intensity_open > 0)
+
+    aperture = make_aperture()
+    stop.aperture = aperture
+    x, y, intensity = trace()
+    assert_allclose(x, x_open, atol=1e-9)
+    assert_allclose(y, y_open, atol=1e-9)
+
+    inside = be.to_numpy(aperture.contains(be.array(x_open), be.array(y_open)))
+    np.testing.assert_array_equal(intensity > 0, inside)
+
+
+@pytest.mark.parametrize("aiming", ["iterative", "robust"])
+@pytest.mark.parametrize("stop_radius, clear_radius", [(5.0, 12.7), (12.7, 5.0)])
+def test_float_by_stop_marginal_ray_as_in_opticstudio(
+    set_test_backend, stop_radius, clear_radius, aiming
+):
+    # OpticStudio 24.1.3 ("Float By Stop Size", real ray aiming) sends the marginal
+    # ray to the stop's semi-diameter, 5.000 and 12.700 mm, in these two lenses
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=150.0)
+    lens.surfaces.add(
+        index=1, radius=102.4, thickness=3.58, material="N-BK7", is_stop=True
+    )
+    lens.surfaces.add(index=2, radius=-102.4, thickness=296.42)
+    lens.surfaces.add(index=3)
+    lens.surfaces[1].aperture = _radial(clear_radius)
+    lens.set_aperture("float_by_stop_size", 2 * stop_radius)
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    lens.ray_tracer.set_aiming(aiming)
+
+    lens.trace_generic(0, 0, 0, 1, 0.55)
+    assert_allclose(be.to_numpy(lens.surfaces.y)[1, 0], stop_radius, rtol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -197,89 +293,11 @@ def test_float_by_stop_radius_same_as_semi_aperture(set_test_backend, stop_setup
     assert_allclose(radius, float(lens.aperture.value) / 2.0, rtol=1e-12, atol=0)
 
 
-def test_float_by_stop_other_physical_aperture(set_test_backend):
-    # A stop with another kind of physical aperture (here elliptical): the radius
-    # is taken from the aperture extent, the same value update_paraxial() stores,
-    # so it does not depend on whether update_paraxial() has been called
-    from optiland.physical_apertures.elliptical import EllipticalAperture
-
-    lens = _cooke_float_by_stop()
-    stop = lens.surfaces[lens.surfaces.stop_index]
-    stop.aperture = EllipticalAperture(6.0, 5.0)
-    strategy = FloatByStopStrategy(lens)
-    assert stop.semi_aperture is None
-    assert_allclose(strategy.calculate_stop_radius(), 6.0)
-
-    lens.ray_tracer.set_aiming("iterative")
-    lens.ray_tracer.trace(0.0, 0.0, lens.primary_wavelength, 4, "hexapolar")
-
-    lens.updater.update_paraxial()
-    assert_allclose(strategy.calculate_stop_radius(), float(stop.semi_aperture))
-    assert_allclose(strategy.calculate_stop_radius(), 6.0)
-
-    # The radius follows a new aperture value without update_paraxial(): half the
-    # value 14.0 is larger than the extent, as update_paraxial() would give
-    lens.set_aperture("float_by_stop_size", 14.0)
-    assert_allclose(strategy.calculate_stop_radius(), 7.0)
-    lens.updater.update_paraxial()
-    assert_allclose(strategy.calculate_stop_radius(), float(stop.semi_aperture))
-
-
-def _polygon():
-    from optiland.physical_apertures.polygon import PolygonAperture
-
-    return PolygonAperture([-5.0, 5.0, 5.0, -5.0], [-4.0, -4.0, 4.0, 4.0])
-
-
-def _spider():
-    from optiland.physical_apertures.spider import SpiderAperture
-
-    return SpiderAperture(0.5, 4)
-
-
-@pytest.mark.parametrize(
-    "make_aperture, expected",
-    [
-        pytest.param(_polygon, 5.0, id="polygon"),
-        pytest.param(_spider, 4.5, id="spider"),
-    ],
-)
-def test_float_by_stop_other_apertures_same_before_and_after_update(
-    set_test_backend, make_aperture, expected
-):
-    # For every other kind of physical aperture the radius on a fresh lens is the
-    # one update_paraxial() stores afterwards
-    lens = _cooke_float_by_stop()
-    stop = lens.surfaces[lens.surfaces.stop_index]
-    stop.aperture = make_aperture()
-    strategy = FloatByStopStrategy(lens)
-
-    fresh = strategy.calculate_stop_radius()
-    assert_allclose(fresh, expected)
-
-    lens.updater.update_paraxial()
-    assert_allclose(fresh, float(stop.semi_aperture))
-    assert_allclose(strategy.calculate_stop_radius(), fresh)
-
-
 def test_float_by_stop_one_element_array_values(set_test_backend):
-    # The aperture value, the aperture extent and an infinite outer limit may be
-    # length-1 arrays
-    from optiland.physical_apertures.elliptical import EllipticalAperture
-    from optiland.physical_apertures.radial import RadialAperture
-
+    # The aperture value may be a length-1 array
     lens = _cooke_float_by_stop()
     lens.set_aperture("float_by_stop_size", be.array([9.0]))
-    strategy = FloatByStopStrategy(lens)
-    assert_allclose(strategy.calculate_stop_radius(), 4.5)
-
-    stop = lens.surfaces[lens.surfaces.stop_index]
-    stop.aperture = EllipticalAperture(be.array([6.0]), be.array([5.0]))
-    assert_allclose(strategy.calculate_stop_radius(), 6.0)
-
-    # An infinite outer limit given as a length-1 array
-    stop.aperture = RadialAperture(r_min=0.2, r_max=be.array([float("inf")]))
-    assert_allclose(strategy.calculate_stop_radius(), 4.5)
+    assert_allclose(FloatByStopStrategy(lens).calculate_stop_radius(), 4.5)
 
 
 def _radial_obscuration():
@@ -317,8 +335,8 @@ def _rectangular_y_max_infinite():
     ],
 )
 def test_float_by_stop_infinite_limit_radius(set_test_backend, make_aperture):
-    # An infinite outer limit gave an infinite stop radius. It now means "no
-    # limit", so the radius is half the stop diameter, as update_paraxial() stores
+    # An infinite outer limit means "no limit". The radius is half the stop
+    # diameter, as update_paraxial() stores
     lens = _cooke_float_by_stop()
     stop = lens.surfaces[lens.surfaces.stop_index]
     stop.aperture = make_aperture()

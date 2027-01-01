@@ -33,6 +33,7 @@ _TOOLS = (
     "first_order",
     "analyze",
     "edit_surface",
+    "edit_system",
     "render",
     "save_lens",
     "close_lens",

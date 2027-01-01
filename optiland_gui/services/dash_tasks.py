@@ -24,6 +24,7 @@ from optiland_gui.services._dash_health import (  # noqa: F401 (re-exported)
     health_summary,
 )
 from optiland_gui.services.job_records import check_cancelled
+from optiland_gui.services.model_initialization import update_keeping_folded_apertures
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -272,7 +273,7 @@ def prepare_dash(
 
     progress("Restoring optical snapshot")
     optic = snapshot.restore()
-    optic.updater.update()
+    update_keeping_folded_apertures(optic)
     result: dict = {"errors": {}}
     jobs = {
         "first_order": lambda: first_order_summary(optic),

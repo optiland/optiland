@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland._epoch import epoch_memo
 from optiland.aberrations._ignored_terms import (
-    is_even_asphere,
     is_ideal_lens,
+    quartic_coefficient,
     warn_ignored_terms,
 )
 
@@ -23,22 +23,6 @@ if TYPE_CHECKING:
 
     from optiland._types import BEArray
     from optiland.optic.context import OpticDataContext
-
-
-def _quartic_coefficient(geometry: Any) -> float:
-    """The r^4 coefficient of an even asphere's sag beyond that of the conic of the
-    same constant K at its paraxial curvature (0 for other geometries).
-
-    An r^2 term A2 moves the paraxial curvature from c to c' = c + 2 A2, so besides
-    A4 the base conic gives (1 + K) (c^3 - c'^3) / 8.
-    """
-    if not is_even_asphere(geometry):
-        return 0.0
-    coefficients = geometry.coefficients
-    quartic = coefficients[1] if len(coefficients) > 1 else 0.0
-    base_curvature = 1 / geometry.radius
-    paraxial_curvature = 1 / geometry.paraxial_radius
-    return quartic + (1 + geometry.k) * (base_curvature**3 - paraxial_curvature**3) / 8
 
 
 def _zero_for_ideal_lens(term: Callable) -> Callable:
@@ -168,7 +152,7 @@ class ThirdOrderAberrations:
 
     def _get_conic_term(self, k: int, p_ya: int, p_yb: int) -> float:
         dn = self._n[k] - self._n[k - 1]
-        # To fourth order in r the sag of an even asphere is that of a conic of
+        # To fourth order in r the sag of an even or odd asphere is that of a conic of
         # constant K plus A4 r^4, and a conic is (1 + K) C^3 r^4 / 8: an r^4 term A4
         # therefore acts as a conic constant K + 8 A4 / C^3, in the same formula and
         # also where C is 0 (_A4 also carries the effect of an r^2 term).
@@ -252,7 +236,7 @@ class ThirdOrderAberrations:
         self._K = self._optic.surfaces.conic
         self._A4 = be.array(
             [
-                _quartic_coefficient(getattr(surface, "geometry", None))
+                quartic_coefficient(getattr(surface, "geometry", None))
                 for surface in self._optic.surfaces
             ]
         )

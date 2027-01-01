@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from scipy.ndimage import zoom
 
 import optiland.backend as be
@@ -66,6 +67,29 @@ def test_psf_basis_generator(set_test_backend):
     target_shape = (64, 64)
     coeffs_resized = gen.resize_coefficient_map(coeffs, target_shape)
     assert coeffs_resized.shape == (n_components, 64, 64)
+
+
+@pytest.mark.parametrize("n", [3, 5])
+def test_resized_coefficient_map_spans_the_full_field(set_test_backend, n):
+    """A coefficient that is linear in the field stays that linear function."""
+
+    def linear_maps(ny, nx):
+        y = np.linspace(-1.0, 1.0, ny)[:, None]
+        x = np.linspace(-1.0, 1.0, nx)[None, :]
+        return np.stack([0.5 + 2.0 * y - 3.0 * x, 1.0 * y + 0.0 * x])
+
+    resized = PSFBasisGenerator.resize_coefficient_map(
+        be.array(linear_maps(n, n)), (33, 48)
+    )
+    assert_allclose(resized, linear_maps(33, 48), atol=1e-12)
+
+
+def test_resized_coefficient_map_is_linear_between_grid_points(set_test_backend):
+    """Hand-calculated values of a single map with a peak in the middle."""
+    grid = be.array([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]])
+    resized = PSFBasisGenerator.resize_coefficient_map(grid, (2, 9))
+    row = [0.0, 0.25, 0.5, 0.75, 1.0, 0.75, 0.5, 0.25, 0.0]
+    assert_allclose(resized, np.array([row, row]), atol=1e-12)
 
 
 def test_spatially_variable_simulator(set_test_backend):

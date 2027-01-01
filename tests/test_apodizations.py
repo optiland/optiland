@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -13,6 +14,8 @@ from optiland.apodization import (
     TukeyApodization,
 )
 from optiland.optic import Optic
+
+from .utils import assert_allclose
 
 
 @pytest.fixture
@@ -138,13 +141,39 @@ def test_hann_apodization(set_test_backend, Px_Py):
     apod = HannApodization(D=2.0)
     intensity = apod.get_intensity(Px, Py)
     r = (Px**2 + Py**2) ** 0.5
-    assert be.isclose(
-        intensity[12], be.array(0.0)
-    )  # Center should be 0.5 * (1 - cos(0)) = 0
+    assert be.isclose(intensity[12], be.array(1.0))  # Center of the pupil
     assert be.all(intensity[r >= 1.0] == 0.0)  # Outside radius
 
     with pytest.raises(ValueError):
         HannApodization(D=0)
+
+
+@pytest.mark.parametrize("D", [2.0, 3.0])
+def test_hann_is_the_hann_window_centered_on_the_pupil(set_test_backend, D):
+    """The profile along a diameter is the Hann window: 1 in the middle, 0 at the ends."""
+    Px = np.linspace(-D / 2, D / 2, 101)
+    intensity = HannApodization(D=D).get_intensity(be.array(Px), be.zeros(101))
+    assert_allclose(intensity, np.hanning(101), atol=1e-6)
+
+
+def test_hann_makes_the_lens_edge_darker_than_its_center(set_test_backend):
+    """Rays launched near the edge of the pupil carry less light than the chief ray."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, surface_type="paraxial", f=100.0, thickness=100.0, is_stop=True
+    )
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    lens.updater.set_apodization("HannApodization", D=2.0)
+
+    # cos^2(pi r / 2), the same function by the half-angle identity.
+    for r in (0.0, 0.3, 0.9):
+        ray = lens.trace_generic(0, 0, 0, r, 0.55)
+        assert_allclose(ray.i, [np.cos(np.pi * r / 2) ** 2], atol=1e-6)
 
 
 def test_hann_to_from_dict(set_test_backend):

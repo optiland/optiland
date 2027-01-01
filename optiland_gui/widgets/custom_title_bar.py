@@ -3,12 +3,15 @@
 This module defines :class:`CustomTitleBar`, a :class:`~PySide6.QtWidgets.QWidget`
 that replaces the default window title bar. It holds the ring mark, the main
 menu bar, compact Open and Save buttons, the centered document title, the
-settings gear and the window controls.
+settings gear and the window controls. On macOS the window controls stand at
+the left end, elsewhere at the right.
 
 Author: Manuel Fragata Mendes, 2025
 """
 
 from __future__ import annotations
+
+import sys
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
@@ -37,6 +40,7 @@ class CustomTitleBar(QWidget):
     Hosts the ring mark, the main menu bar, Open and Save icon buttons, the
     centered document title, the settings gear and custom-styled minimize,
     maximize and close buttons. The frameless window owns title dragging.
+    On macOS the close, minimize and maximize buttons stand at the left end.
 
     Signals:
         minimize_requested: Emitted when the minimize button is clicked.
@@ -114,17 +118,12 @@ class CustomTitleBar(QWidget):
         self.settings_button.clicked.connect(self.settings_requested.emit)
         layout.addWidget(self.settings_button)
 
-        layout.addSpacerItem(
-            QSpacerItem(12, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
-        )
-
         # Window management buttons (minimize, maximize/restore, close)
         self.minimize_button = QPushButton()
         self.minimize_button.setObjectName("TitleBarMinimizeButton")
         self.minimize_button.setFixedSize(_BTN_SIZE)
         self.minimize_button.setToolTip("Minimize")
         self.minimize_button.clicked.connect(self.minimize_requested.emit)
-        layout.addWidget(self.minimize_button)
 
         self.maximize_button = QPushButton()
         self.maximize_button.setObjectName("TitleBarMaximizeButton")
@@ -132,14 +131,28 @@ class CustomTitleBar(QWidget):
         self.maximize_button.setCheckable(True)
         self.maximize_button.setToolTip("Maximize")
         self.maximize_button.clicked.connect(self.maximize_restore_requested.emit)
-        layout.addWidget(self.maximize_button)
 
         self.close_button = QPushButton()
         self.close_button.setObjectName("TitleBarCloseButton")
         self.close_button.setFixedSize(_BTN_SIZE)
         self.close_button.setToolTip("Close")
         self.close_button.clicked.connect(self.close_requested.emit)
-        layout.addWidget(self.close_button)
+
+        gap = QSpacerItem(12, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        # Added from left to right, so that the Tab key follows what is seen.
+        if sys.platform == "darwin":
+            buttons = (self.close_button, self.minimize_button, self.maximize_button)
+            for place, button in enumerate(buttons):
+                layout.insertWidget(place, button)
+            layout.insertSpacerItem(len(buttons), gap)
+        else:
+            layout.addSpacerItem(gap)
+            for button in (
+                self.minimize_button,
+                self.maximize_button,
+                self.close_button,
+            ):
+                layout.addWidget(button)
 
         self.update_theme_icons()
 

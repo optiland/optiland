@@ -194,6 +194,58 @@ class TestThinFilmStackLayerManipulation:
         expected_thickness = 0.55 / (4 * n_sio2)
         assert_allclose(stack.layers[0].thickness_um, expected_thickness, rtol=1e-10)
 
+    @pytest.mark.parametrize("n0", [1.0, 1.33])
+    @pytest.mark.parametrize("n", [1.38, 2.4])
+    @pytest.mark.parametrize("quarters", [1.0, 3.0])
+    def test_oblique_qwot_layer_is_a_quarter_wave_in_the_layer(
+        self, set_test_backend, n0, n, quarters
+    ):
+        """The angle is refracted into the layer: s-reflectance is then that of
+        the admittance transformer Y -> Y_layer**2 / Y_substrate."""
+        wavelength, angle, ns = 0.55, 45.0, 1.52
+        stack = ThinFilmStack(
+            IdealMaterial(n0),
+            IdealMaterial(ns),
+            reference_wl_um=wavelength,
+            reference_AOI_deg=angle,
+        )
+        stack.add_layer_qwot(IdealMaterial(n), quarters)
+
+        # n * cos(theta) in each medium, by Snell's law
+        transverse = n0 * np.sin(np.radians(angle))
+        y0, y, ys = (np.sqrt(index**2 - transverse**2) for index in (n0, n, ns))
+        assert_allclose(
+            stack.layers[0].thickness_um, quarters * wavelength / (4 * y), rtol=1e-10
+        )
+        expected = ((y0 - y**2 / ys) / (y0 + y**2 / ys)) ** 2
+        actual = stack.reflectance_nm_deg(550.0, angle, "s")
+        assert_allclose(actual, expected, rtol=1e-10)
+
+    def test_oblique_qwot_layer_of_a_metal(self, set_test_backend):
+        """Absorption keeps the phase finite, although n < sin(angle)."""
+        n, k, angle = 0.06, 3.5, 45.0
+        stack = ThinFilmStack(
+            IdealMaterial(1.0),
+            IdealMaterial(1.52),
+            reference_wl_um=0.55,
+            reference_AOI_deg=angle,
+        )
+        stack.add_layer_qwot(IdealMaterial(n, k))
+        # (a + ib)**2 = (n + ik)**2 - sin(angle)**2, solved for a
+        p, q = n**2 - k**2 - np.sin(np.radians(angle)) ** 2, 2 * n * k
+        a = np.sqrt((p + np.hypot(p, q)) / 2)
+        assert_allclose(stack.layers[0].thickness_um, 0.55 / (4 * a), rtol=1e-8)
+
+    def test_qwot_layer_beyond_the_critical_angle_fails(self, set_test_backend):
+        stack = ThinFilmStack(
+            IdealMaterial(1.52),
+            IdealMaterial(1.52),
+            reference_wl_um=0.55,
+            reference_AOI_deg=70.0,
+        )
+        with pytest.raises(ValueError, match="no quarter-wave thickness"):
+            stack.add_layer_qwot(IdealMaterial(1.38))
+
     def test_add_layer_qwot_no_reference_fails(
         self, set_test_backend, air, glass, sio2
     ):
@@ -1133,6 +1185,66 @@ class TestThinFilmStackComplex:
             values = result[quantity]
             assert be.all(values >= 0), f"{quantity} has negative values"
             assert be.all(values <= 1), f"{quantity} has values > 1"
+
+
+def _single_film_reflection(n0, n1, n2, d_um, wl_um, theta, pol):
+    """Airy formula for one film, for exp(-i w t) and an index n + ik.
+
+    Like the stack, r is the ratio of the electric fields along the surface.
+    """
+
+    def normal_index(n):
+        kz = np.sqrt(complex(n) ** 2 - (n0 * np.sin(theta)) ** 2)
+        return -kz if kz.imag < 0 else kz
+
+    media = [(n, normal_index(n)) for n in (n0, n1, n2)]
+
+    def fresnel(before, after):
+        (na, ka), (nb, kb) = before, after
+        if pol == "p":
+            ka, kb = na**2 / ka, nb**2 / kb
+        return (ka - kb) / (ka + kb)
+
+    r01, r12 = fresnel(media[0], media[1]), fresnel(media[1], media[2])
+    round_trip = np.exp(4j * np.pi * media[1][1] * d_um / wl_um)
+    return (r01 + r12 * round_trip) / (1 + r01 * r12 * round_trip)
+
+
+class TestBeyondCriticalAngle:
+    """The wave in a low-index substrate decays away from the stack."""
+
+    @pytest.mark.parametrize("pol", ["s", "p"])
+    @pytest.mark.parametrize("degrees", [20.0, 43.8, 60.0])
+    @pytest.mark.parametrize(
+        "film", [0.056 + 4.28j, 1.38 + 0.02j, 2.3], ids=["silver", "lossy", "lossless"]
+    )
+    def test_film_between_glass_and_air(self, set_test_backend, film, degrees, pol):
+        n0, n2, d_um, wl_um = 1.515, 1.0, 0.05, 0.6328
+        stack = ThinFilmStack(IdealMaterial(n0), IdealMaterial(n2))
+        stack.add_layer_nm(IdealMaterial(np.real(film), np.imag(film)), 1000 * d_um)
+        theta = np.radians(degrees)
+
+        result = stack.compute_rtRTA(wl_um, theta, pol)
+
+        r = _single_film_reflection(n0, film, n2, d_um, wl_um, theta, pol)
+        assert_allclose(result["R"], abs(r) ** 2, rtol=1e-10)
+        assert_allclose(be.abs(result["r"] - complex(r)), 0.0, atol=1e-10)
+
+    def test_silver_film_shows_the_surface_plasmon(self, set_test_backend):
+        """Attenuated total reflection: p light is absorbed near 43.8 degrees."""
+        stack = ThinFilmStack(IdealMaterial(1.515), IdealMaterial(1.0))
+        stack.add_layer_nm(IdealMaterial(0.056, 4.28), 50.0)
+        degrees = be.linspace(42.0, 50.0, 81)
+
+        reflectance = be.to_numpy(
+            stack.compute_rtRTA(0.6328, be.deg2rad(degrees), "p")["R"]
+        ).ravel()
+
+        assert reflectance.min() < 0.1
+        # dispersion of the plasmon on a thick film: n0 sin(theta) = Re sqrt(e/(e+1))
+        eps = (0.056 + 4.28j) ** 2
+        expected = np.degrees(np.arcsin(np.sqrt(eps / (eps + 1)).real / 1.515))
+        assert abs(be.to_numpy(degrees)[reflectance.argmin()] - expected) < 0.3
 
 
 @pytest.mark.usefixtures("thin_film_torch_compat")

@@ -129,6 +129,16 @@ class BaseGeometry(ABC):
             f"Geometry type '{self.__class__.__name__}' does not support set_radius()."
         )
 
+    def set_conic(self, value: float) -> None:
+        """Set the conic constant.
+
+        A geometry that traces with another attribute than ``k`` overrides this.
+
+        Args:
+            value: The new conic constant.
+        """
+        self.k = value
+
     def update_normalization(self, semi_aperture: float) -> None:
         """Update the normalization attributes of the geometry based on
         its defined normalization_mode ('auto' or 'manual').
@@ -185,8 +195,16 @@ class BaseGeometry(ABC):
         if geometry_type not in cls._registry:
             raise ValueError(f"Unknown geometry type: {geometry_type}")
 
+        geometry_class = cls._registry[geometry_type]
+        # An inherited copy of this method would call itself without end
+        if geometry_class.from_dict.__func__ is BaseGeometry.from_dict.__func__:
+            raise NotImplementedError(
+                f"Geometry '{geometry_type}' cannot be loaded: the class needs its "
+                "own from_dict method."
+            )
+
         # Delegate to the correct subclass's from_dict
-        return cls._registry[geometry_type].from_dict(data)
+        return geometry_class.from_dict(data)
 
 
 def _aperture_aware_distance(surface, rays: RealRays):

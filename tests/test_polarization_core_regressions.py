@@ -10,7 +10,8 @@ import pytest
 import optiland.backend as be
 from optiland.coatings import PolarizerCoating, SimpleCoating
 from optiland.optic import Optic
-from optiland.rays import PolarizedRays, create_polarization
+from optiland.rays import PolarizationState, PolarizedRays, create_polarization
+from optiland.samples.objectives import CookeTriplet
 from tests.utils import assert_allclose
 
 
@@ -78,3 +79,35 @@ def test_rotating_ray_keeps_field_transverse_and_power_fixed(
     direction = be.stack([rays.L, rays.M, rays.N], axis=1)
     assert_allclose(be.sum(field * direction, axis=1), [0], atol=1e-14)
     assert_allclose(be.sum(be.abs(field) ** 2, axis=1), [1])
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0], ids=["transmitted", "reflected"])
+def test_rounding_does_not_disturb_the_basis_of_an_unbent_ray(set_test_backend, sign):
+    """Directions that differ only by rounding still give orthogonal matrices."""
+    k0 = np.random.default_rng(0).normal(size=(200, 3)) + [0.0, 0.0, 5.0]
+    k0 /= np.linalg.norm(k0, axis=1, keepdims=True)
+    k1 = sign * np.nextafter(k0, 2.0)
+
+    *_, o_in, o_out = PolarizedRays.get_local_basis(be.array(k0), be.array(k1))
+
+    for matrix in (be.to_numpy(o_in), be.to_numpy(o_out)):
+        product = matrix @ matrix.transpose(0, 2, 1)
+        assert_allclose(product, np.broadcast_to(np.eye(3), (200, 3, 3)), atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [PolarizationState(is_polarized=False), create_polarization("H")],
+    ids=["unpolarized", "horizontal"],
+)
+def test_trace_generic_applies_polarization_losses(set_test_backend, state):
+    """trace_generic applies coating polarization losses just like trace."""
+    lens = CookeTriplet()
+    lens.surfaces.set_fresnel_coatings()
+    lens.updater.set_polarization(state)
+
+    traced = lens.trace(0, 0, 0.55, num_rays=1)
+    generic = lens.trace_generic(0, 0, 0, 0, 0.55)
+
+    assert_allclose(generic.i[0], traced.i[0])
+    assert float(be.to_numpy(generic.i[0])) < 0.8

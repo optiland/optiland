@@ -172,7 +172,7 @@ def _tilted_optic(rx: float, ry: float, rz: float) -> Optic:
     optic = Optic()
     optic.surfaces.add(index=0, thickness=be.inf)
     optic.surfaces.add(index=1, thickness=5.0, is_stop=True)
-    optic.surfaces.add(index=2, thickness=0.0, x=1.0, y=2.0, rx=rx, ry=ry, rz=rz)
+    optic.surfaces.add(index=2, thickness=0.0, dx=1.0, dy=2.0, rx=rx, ry=ry, rz=rz)
     optic.surfaces.add(index=3)
     optic.set_aperture("EPD", 2.0)
     optic.fields.set_type("angle")
@@ -213,3 +213,73 @@ def test_tilted_surface_survives_a_save_and_load(tmp_path, set_test_backend):
         assert_allclose(
             _frame(loaded, index)[0][:2], _frame(optic, index)[0][:2], atol=1e-9
         )
+
+
+def _tilted_singlet(**front) -> Optic:
+    """A singlet whose front surface is tilted or decentered, and has a thickness."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(
+        index=1, radius=50.0, thickness=5.0, material="N-BK7", is_stop=True, **front
+    )
+    optic.surfaces.add(index=2, radius=-50.0, thickness=45.0)
+    optic.surfaces.add(index=3)
+    optic.set_aperture("EPD", 10.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.fields.add(y=5.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+@pytest.mark.parametrize(
+    "front",
+    [
+        {"rx": 0.05},
+        {"dx": 1.0, "dy": -2.0},
+        {"dx": 1.0, "dy": -2.0, "rx": 0.3, "ry": -0.4, "rz": 0.2},
+    ],
+)
+def test_surfaces_after_a_tilted_one_keep_their_place(
+    tmp_path, set_test_backend, front
+):
+    optic = _tilted_singlet(**front)
+    path = str(tmp_path / "singlet.zmx")
+    save_zemax_file(optic, path)
+    loaded = load_zemax_file(path)
+
+    for index in (1, 2, 3):
+        _assert_same_frame(_frame(loaded, index), _frame(optic, index))
+    ray, loaded_ray = (
+        lens.trace_generic(0.0, 1.0, 0.3, 0.6, 0.55) for lens in (optic, loaded)
+    )
+    for name in ("x", "y", "z", "L", "M", "N", "opd"):
+        assert_allclose(getattr(loaded_ray, name), getattr(ray, name), atol=1e-9)
+
+
+def test_thickness_is_written_after_the_tilt_is_undone(set_test_backend):
+    model = OpticToZemaxConverter(_tilted_singlet(rx=0.05)).convert()
+
+    # Object, break, front surface, break back, back surface, image.
+    kinds = [surface["TYPE"] for surface in model.surfaces.values()]
+    assert kinds == [
+        "STANDARD",
+        "COORDBRK",
+        "STANDARD",
+        "COORDBRK",
+        "STANDARD",
+        "STANDARD",
+    ]
+    thicknesses = [surface["DISZ"] for surface in model.surfaces.values()]
+    assert thicknesses == ["INFINITY", 0.0, 0.0, 5.0, 45.0, 0.0]
+
+
+def test_infinite_thickness_stays_on_a_tilted_surface(set_test_backend):
+    optic = _tilted_singlet()
+    optic.surfaces[0].geometry.cs.rx = be.array(0.1)
+    surfaces = list(OpticToZemaxConverter(optic).convert().surfaces.values())
+
+    plane = next(surface for surface in surfaces if surface["TYPE"] == "STANDARD")
+    breaks = [surface for surface in surfaces if surface["TYPE"] == "COORDBRK"]
+    assert plane["DISZ"] == "INFINITY"
+    assert breaks and all(surface["DISZ"] == 0.0 for surface in breaks)

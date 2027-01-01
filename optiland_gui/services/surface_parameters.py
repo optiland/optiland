@@ -26,6 +26,7 @@ from optiland.surfaces.factories.geometry_configs import (
     descriptor_for_type,
 )
 
+from . import surface_position
 from .coefficient_layouts import LAYOUTS
 from .surface_types import ensure_surface_type
 
@@ -91,6 +92,10 @@ class ParameterDescriptor:
             ``surface_number``.
         unit: Display unit, may be empty.
         tooltip: Extra explanation shown to the user.
+        configuration_kind: Kind of the lens configuration parameter that
+            holds this value: ``"surface"`` for most values, ``"pose"`` for a
+            tilt or decenter, which configurations reach through the
+            optimizer's variables.
     """
 
     key: str
@@ -105,6 +110,7 @@ class ParameterDescriptor:
     variable_kwargs: Mapping[str, Any] = field(default_factory=dict)
     unit: str = ""
     tooltip: str = ""
+    configuration_kind: str = "surface"
 
     @property
     def can_free(self) -> bool:
@@ -435,6 +441,7 @@ def describe_surface(optic: Any, row: int) -> list[ParameterDescriptor]:
     out = _shape_descriptors(surface, row) if interior else []
     if row != len(surfaces) - 1:
         out.append(_thickness_descriptor(row))
+    out.extend(surface_position.position_descriptors(optic, row))
     if interior:
         out.extend(_material_descriptors(surface, row))
     return out

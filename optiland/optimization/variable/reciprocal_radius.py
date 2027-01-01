@@ -76,7 +76,4 @@ class ReciprocalRadiusVariable(VariableBehavior):
         Returns:
             str: A string representation of the reciprocal radius variable.
         """
-        n = self.surface_number
-        v = self.get_value()
-
-        return f"Reciprocal Radius of Curvature - Surface {n} - value: {v}"
+        return f"Reciprocal Radius of Curvature, Surface {self.surface_number}"

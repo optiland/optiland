@@ -17,6 +17,11 @@ from typing import Any
 
 import optiland.backend as be
 from optiland.fileio.codev.model import CodeVDataModel
+from optiland.fileio.codev.reader.private_glass import (
+    _material_from_row,
+    _read_row,
+    _start_prv_block,
+)
 from optiland.materials import AbbeMaterial, BaseMaterial, Material
 from optiland.physical_apertures import RadialAperture
 
@@ -66,6 +71,7 @@ class CodeVDataParser:
         self._current_surf: int = -1
         self._current_surf_data: dict[str, Any] = {}
         self._in_prv_block: bool = False
+        self._prv_wavelengths: list[float] = []
 
         # Global-section dispatch table
         self._global_table: dict[str, Any] = {
@@ -229,7 +235,12 @@ class CodeVDataParser:
         if self._in_prv_block:
             if tokens[0].upper() == "END":
                 self._in_prv_block = False
-            return  # skip private catalog data
+            else:
+                self._prv_wavelengths = (
+                    _read_row(tokens, self.data_model.private_glasses)
+                    or self._prv_wavelengths
+                )
+            return
 
         cmd = tokens[0].upper()
 
@@ -378,12 +389,7 @@ class CodeVDataParser:
         self.data_model.fields["weights"] = [float(v) for v in tokens[1:]]
 
     def _read_prv(self, tokens: list[str]) -> None:
-        warnings.warn(
-            "Private glass catalog (PRV block) is not supported; "
-            "glasses defined in PRV will be resolved as AbbeMaterial if possible.",
-            UserWarning,
-            stacklevel=2,
-        )
+        _start_prv_block()
         self._in_prv_block = True
 
     def _read_end(self, tokens: list[str]) -> None:
@@ -484,6 +490,14 @@ class CodeVDataParser:
         upper = token.upper()
         if upper == "REFL":
             return "mirror"
+
+        private = _material_from_row(
+            upper,
+            self.data_model.private_glasses,
+            self._prv_wavelengths or self.data_model.wavelengths.get("data", []),
+        )
+        if private is not None:
+            return private
 
         for parse_attempt in (
             self._parse_glass_abbe_ratio,

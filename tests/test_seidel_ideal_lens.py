@@ -45,7 +45,6 @@ def _ideal_lens(
         f=f,
         thickness=f * index_behind,
         material=behind,
-        is_reflective=is_reflective,
     )
     optic.surfaces.add(index=3)
     return _finish(optic)

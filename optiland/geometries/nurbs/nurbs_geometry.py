@@ -17,8 +17,10 @@ import numpy as np
 from scipy.special import binom
 
 import optiland.backend as be
+from optiland.geometries._derivatives import own_copy
 from optiland.geometries.base import BaseGeometry
 
+from ._serialization import nurbs_from_dict, nurbs_to_dict
 from .nurbs_basis_functions import (
     compute_basis_polynomials,
     compute_basis_polynomials_derivatives,
@@ -145,8 +147,8 @@ class NurbsGeometry(BaseGeometry):
         max_stall=12,
     ):
         super().__init__(coordinate_system)
-        self.P = be.asarray(control_points) if control_points is not None else None
-        self.W = be.asarray(weights) if weights is not None else None
+        self.P = None if control_points is None else own_copy(control_points)
+        self.W = None if weights is None else own_copy(weights)
         self.p = u_degree
         self.q = v_degree
         self.U = be.asarray(u_knots) if u_knots is not None else None
@@ -227,7 +229,7 @@ class NurbsGeometry(BaseGeometry):
         """
         self.radius = -self.radius
         if self.P is not None:
-            self.P[2, :, :] = -self.P[2, :, :]
+            self.P = be.stack([self.P[0], self.P[1], -self.P[2]])  # not in place
 
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.
@@ -825,6 +827,29 @@ class NurbsGeometry(BaseGeometry):
 
     def __str__(self) -> str:
         return "NURBS"
+
+    def to_dict(self) -> dict:
+        """Convert the geometry to a dictionary.
+
+        Returns:
+            The current state of the geometry as plain Python values.
+        """
+        return {**super().to_dict(), **nurbs_to_dict(self)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> NurbsGeometry:
+        """Create a NURBS geometry from a dictionary, without fitting it again.
+
+        Args:
+            data: The dictionary representation of the geometry.
+
+        Returns:
+            An instance of NurbsGeometry.
+
+        Raises:
+            ValueError: If the dictionary holds no shape of the surface.
+        """
+        return nurbs_from_dict(cls, data)
 
     def fit_surface(self):
         """Handles the NURBS surface approximation.

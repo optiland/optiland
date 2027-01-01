@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 
 import optiland.backend as be
@@ -1616,6 +1618,34 @@ def test_trace_at_infinity_matches_marginal_and_chief_ray(
         assert_allclose(u[1:], u_ref[1:], atol=1e-9)
 
 
+@pytest.mark.parametrize("Hy, Py", [(0, 1), (1, 0), (1, 1), (-0.5, 0.3)])
+def test_trace_of_angle_field_starts_at_finite_object(set_test_backend, Hy, Py):
+    """A thin lens with f = 50 images an object 100 in front of it with
+    magnification -1. The stop 20 behind it has its image, the entrance pupil,
+    at 1 / (1/20 - 1/50) = 100/3 behind the lens, so 400/3 from the object."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=100)
+    lens.surfaces.add(index=1, surface_type="paraxial", f=50, thickness=20)
+    lens.surfaces.add(index=2, thickness=80, is_stop=True)
+    lens.surfaces.add(index=3)
+    lens.set_aperture(aperture_type="EPD", value=10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=5)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+
+    lens.paraxial.trace(Hy, Py, 0.55)
+
+    chief = math.tan(math.radians(5 * Hy))  # slope of the chief ray
+    marginal = 5 * Py / (400 / 3)  # slope of the marginal ray
+    y_object = -400 / 3 * chief
+    y_lens = -100 / 3 * chief + 100 * marginal
+    y_stop = 80 * marginal
+    assert_allclose(
+        lens.surfaces.y[:, 0], [y_object, y_lens, y_stop, -y_object], atol=1e-12
+    )
+
+
 def test_paraxial_start_at_infinity_avoids_the_entrance_pupil(set_test_backend):
     """The start plane is 10 in front of both the first surface and the
     entrance pupil, so it is never the entrance pupil, wherever that lies."""
@@ -1631,3 +1661,124 @@ def test_paraxial_start_at_infinity_avoids_the_entrance_pupil(set_test_backend):
         assert_allclose(z0, min(z1, z_ep) - 10.0)
         # the ray reaches height 2 in the entrance pupil with slope 0.1
         assert_allclose(y0 + 0.1 * (z_ep - z0), 2.0)
+
+
+def _singlet_with_fields(field_type: str, *fields: tuple[float, float]) -> Optic:
+    """A singlet with its stop on the back surface, an axial field and others."""
+    distance = 200.0 if field_type == "object_height" else be.inf
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=distance)
+    lens.surfaces.add(index=1, radius=50.0, thickness=5.0, material="N-BK7")
+    lens.surfaces.add(index=2, radius=-50.0, thickness=45.0, is_stop=True)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type(field_type)
+    for x, y in ((0.0, 0.0), *fields):
+        lens.fields.add(x=x, y=y)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize(
+    "field_type",
+    ["angle", "object_height", "paraxial_image_height", "real_image_height"],
+)
+@pytest.mark.parametrize(
+    "fields",
+    [
+        [(0.0, -5.0)],
+        [(5.0, 0.0)],
+        [(3.0, -4.0)],
+        [(0.0, 3.0), (0.0, -5.0)],
+    ],
+)
+def test_chief_ray_depends_on_the_size_of_the_field_only(
+    set_test_backend, field_type, fields
+):
+    """The chief ray is the ray of Hy = +1, whichever way the fields point."""
+    lens = _singlet_with_fields(field_type, *fields)
+    reference = _singlet_with_fields(field_type, (0.0, 5.0))
+
+    for value, expected in zip(
+        lens.paraxial.chief_ray(), reference.paraxial.chief_ray(), strict=True
+    ):
+        assert float(be.max(be.abs(expected))) > 0.0
+        assert_allclose(value, expected)
+    y_chief, _ = lens.paraxial.chief_ray()
+    lens.paraxial.trace(1, 0, lens.primary_wavelength)
+    assert_allclose(lens.surfaces.y[1:], y_chief[1:], atol=1e-9)
+
+    # A centered lens: the same Seidel sums and semi-apertures too.
+    assert_allclose(lens.aberrations.seidels(), reference.aberrations.seidels())
+    for optic in (lens, reference):
+        optic.updater.update_paraxial()
+    for surface, expected in zip(lens.surfaces, reference.surfaces, strict=True):
+        assert_allclose(surface.semi_aperture, expected.semi_aperture)
+
+
+@pytest.mark.parametrize(
+    ("object_distance", "image_thickness", "expected_mag"),
+    [
+        (100.0, -100.0, -1.0),
+        (150.0, -75.0, -0.5),
+        (75.0, -150.0, -2.0),
+    ],
+)
+def test_magnification_single_concave_mirror(
+    set_test_backend, object_distance, image_thickness, expected_mag
+):
+    """Single-mirror magnification has the same sign as the real-ray image."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=object_distance)
+    lens.surfaces.add(
+        index=1,
+        radius=-100.0,
+        thickness=image_thickness,
+        material="mirror",
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 1.0)
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0.0)
+    lens.fields.add(y=1e-3)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    assert_allclose(lens.paraxial.magnification(), expected_mag, atol=1e-12)
+    rays = lens.trace_generic(Hx=0, Hy=1, Px=0, Py=0, wavelength=0.55)
+    assert_allclose(rays.y / 1e-3, expected_mag, atol=1e-9)
+
+
+@pytest.mark.parametrize("extra_flat_mirrors", [0, 1, 2])
+def test_magnification_parity_for_odd_and_even_mirror_counts(
+    set_test_backend, extra_flat_mirrors
+):
+    """Adding flat fold mirrors preserves the transverse magnification sign."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=100.0)
+    lens.surfaces.add(
+        index=1,
+        radius=-100.0,
+        thickness=-100.0 if extra_flat_mirrors == 0 else -50.0,
+        material="mirror",
+        is_stop=True,
+    )
+    if extra_flat_mirrors == 1:
+        lens.surfaces.add(index=2, radius=be.inf, thickness=50.0, material="mirror")
+        lens.surfaces.add(index=3)
+    elif extra_flat_mirrors == 2:
+        lens.surfaces.add(index=2, radius=be.inf, thickness=25.0, material="mirror")
+        lens.surfaces.add(index=3, radius=be.inf, thickness=-25.0, material="mirror")
+        lens.surfaces.add(index=4)
+    else:
+        lens.surfaces.add(index=2)
+
+    lens.set_aperture("EPD", 1.0)
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=0.0)
+    lens.fields.add(y=1e-3)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    assert_allclose(lens.paraxial.magnification(), -1.0, atol=1e-12)
+    rays = lens.trace_generic(Hx=0, Hy=1, Px=0, Py=0, wavelength=0.55)
+    assert_allclose(rays.y / 1e-3, -1.0, atol=1e-9)

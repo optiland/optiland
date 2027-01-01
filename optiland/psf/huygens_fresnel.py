@@ -28,6 +28,7 @@ from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
+    _at_sphere_center,
     _forward_inputs,
     _require_sphere,
 )
@@ -37,11 +38,11 @@ from optiland.wavefront import Wavefront
 def image_vertex_grid(optic) -> tuple:
     """(1, 1) image-point grids at the image surface's 3-D global vertex.
 
-    The ideal-normalization reference point of the Huygens PSF is the full
-    three-dimensional vertex of the image surface in the global frame --
-    not ``(0, 0, global_z)``, which is only equivalent while the image
-    vertex sits on the global z axis. Shared by the scalar and vectorial
-    Huygens implementations so the two normalization paths cannot drift.
+    The point is the full three-dimensional vertex of the image surface in
+    the global frame -- not ``(0, 0, global_z)``, which is only equivalent
+    while the image vertex sits on the global z axis. The Huygens
+    normalization starts from it and moves to the center of the reference
+    sphere, see ``_at_sphere_center``.
 
     Built by broadcasting the vertex coordinates onto a zero grid instead
     of ``be.full(...)``: the torch backend's ``full`` extracts a Python
@@ -230,8 +231,9 @@ class ScalarHuygensPSF(BasePSF):
         """Return the chief-ray intercept on the image surface (local frame).
 
         The PSF grid is centred on the chief ray, the same reference as the
-        FFT-based PSF. If the chief ray is vignetted or fails to trace, the
-        mean of the transmitted spot rays ``(rx, ry)`` is used instead.
+        FFT-based PSF. A chief ray that an aperture blocks, such as a central
+        obscuration, still has a valid path and is used. If it fails to trace,
+        the mean of the transmitted spot rays ``(rx, ry)`` is used instead.
 
         Args:
             rx: Local x coordinates (mm) of the transmitted spot rays.
@@ -246,12 +248,7 @@ class ScalarHuygensPSF(BasePSF):
             Hx=Hx, Hy=Hy, Px=0.0, Py=0.0, wavelength=self._spectrum.reference
         )
         x, y, z = (be.atleast_1d(c) for c in (rays.x, rays.y, rays.z))
-        valid = (
-            be.atleast_1d(rays.i)[0] > 0
-            and be.isfinite(x[0])
-            and be.isfinite(y[0])
-            and be.isfinite(z[0])
-        )
+        valid = be.isfinite(x[0]) and be.isfinite(y[0]) and be.isfinite(z[0])
         if not valid:
             return be.mean(rx), be.mean(ry)
 
@@ -425,7 +422,9 @@ class ScalarHuygensPSF(BasePSF):
             data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 
         pupil_opd_ideal = be.zeros_like(data.opd)  # ideal case has no OPD
-        image_x, image_y, image_z = image_vertex_grid(self.optic)
+        image_x, image_y, image_z = _at_sphere_center(
+            image_vertex_grid(self.optic), data
+        )
 
         psf_max = self._summation_strategy.compute(
             image_x,

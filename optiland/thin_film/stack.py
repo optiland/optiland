@@ -10,13 +10,15 @@ Corentin Nannini, 2025
 
 from __future__ import annotations
 
+import cmath
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import optiland.backend as be
 from optiland.materials import IdealMaterial
 
-from .core import _tmm_coh
+from .core import _complex_index, _incident_index, _tmm_coh
 from .layer import Layer
 
 if TYPE_CHECKING:
@@ -192,21 +194,33 @@ class ThinFilmStack:
         """Append a quarter-wave optical thickness (QWOT) layer at the reference
         wavelength and angle of incidence.
 
+        The angle of incidence is that in the incident medium. The thickness
+        follows from the refracted angle in the layer: n·d·cos(θ_layer) = λ/4.
+
         Args:
             material: Optiland material providing n(λ), k(λ).
+            qwot_thickness: Thickness in quarter waves.
             name: Optional label.
 
         Raises:
-            ValueError: If reference_wl_um is not set.
+            ValueError: If reference_wl_um is not set, or if the light is totally
+                reflected before the layer at the reference angle.
         """
         if self.reference_wl_um is None:
             raise ValueError("reference_wl_um must be set for adding QWOT layer")
         wl_um = self.reference_wl_um
-        th_rad = 0.0
-        if self.reference_AOI_deg is not None:
-            th_rad = be.deg2rad(self.reference_AOI_deg)
-        n = float(be.atleast_1d(material.n(wl_um))[0])  # to ensure scalar float
-        thickness_um = qwot_thickness * wl_um / (4 * n * be.cos(th_rad))
+        th_rad = math.radians(self.reference_AOI_deg or 0.0)
+        n0 = complex(_incident_index(self.incident_material, wl_um)[0]).real
+        n = complex(_complex_index(material, wl_um)[0])
+        # n * cos(theta) in the layer, by Snell's law; its real part sets the phase
+        n_cos = cmath.sqrt(n**2 - (n0 * math.sin(th_rad)) ** 2).real
+        if n_cos == 0:
+            raise ValueError(
+                f"no quarter-wave thickness exists at reference_AOI_deg="
+                f"{self.reference_AOI_deg}: light from the incident medium "
+                f"(n={n0:.4g}) does not propagate in the layer (n={n.real:.4g})"
+            )
+        thickness_um = qwot_thickness * wl_um / (4 * n_cos)
         return self.add_layer(thickness_um=thickness_um, material=material, name=name)
 
     # ----- units helpers -----

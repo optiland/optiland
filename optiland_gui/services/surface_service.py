@@ -24,7 +24,10 @@ from optiland.surfaces.factories.geometry_factory import (
 )
 from optiland_gui.services.link_service import LinkService
 from optiland_gui.services.materials_model import GlassKind, GlassRef
-from optiland_gui.services.model_initialization import DEFAULT_WAVELENGTH_UM
+from optiland_gui.services.model_initialization import (
+    DEFAULT_WAVELENGTH_UM,
+    update_keeping_folded_apertures,
+)
 from optiland_gui.services.shape_columns import shape_column, write_shape_role
 
 if TYPE_CHECKING:
@@ -559,7 +562,7 @@ class SurfaceService:
             self._document.restore(old_state)
 
     def _ensure_types(self) -> None:
-        """Restore ``surface_type`` on surfaces that lost it through undo/load."""
+        """Fill in ``surface_type`` on surfaces of files that do not hold it."""
         from .surface_types import ensure_surface_type
 
         optic = self._document.optic
@@ -967,7 +970,7 @@ class SurfaceService:
         old_state = self._document.capture()
         try:
             edit(self._document.optic)
-            self._document.optic.updater.update()
+            update_keeping_folded_apertures(self._document.optic)
             self._document.commit(old_state, "optical", surface_indices=(row,))
             return True
         except Exception as exc:

@@ -54,7 +54,12 @@ def _snell_cos(n0, theta0, n):
     """
     nr = n.real
     k = n.imag
-    return be.sqrt(nr**2 - k**2 - (n0 * be.sin(theta0)) ** 2 - 2j * nr * k) / n
+    root = be.sqrt(nr**2 - k**2 - (n0 * be.sin(theta0)) ** 2 - 2j * nr * k)
+    # In the n - ik convention a wave decays along +z when Im(root) <= 0. For an
+    # evanescent wave in a lossless medium the radicand is a negative real
+    # number, and the principal root +i|root| is the wave that grows.
+    root = be.where(be.imag(root) > be.real(root), -root, root)
+    return root / n
 
 
 def _admittance(n: complex, cos_t: complex, pol: PolSP):

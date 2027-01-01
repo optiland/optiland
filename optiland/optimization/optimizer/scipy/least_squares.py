@@ -77,6 +77,7 @@ class LeastSquares(OptimizerGeneric):
         except Exception:
             # e.g. critical ray failure: no usable rows at all
             self._last_finite = False
+            self._n_failed += 1
             return self._penalty_vector(num_operands)
 
         finite = np.isfinite(residuals)
@@ -90,6 +91,7 @@ class LeastSquares(OptimizerGeneric):
             return residuals
 
         # Keep finite rows so the Jacobian stays informative
+        self._n_failed += 1
         return np.where(finite, residuals, self._penalty_vector(residuals.size))
 
     def optimize(
@@ -137,7 +139,9 @@ class LeastSquares(OptimizerGeneric):
                 installed SciPy version uses its existing default.
 
         Returns:
-            OptimizeResult: The SciPy optimization result.
+            OptimizeResult: The SciPy optimization result. ``n_failed`` is the
+                number of evaluations that failed. It can exceed ``nfev``,
+                which may leave out the evaluations of SciPy's Jacobian.
 
         Raises:
             ConfigurationError: If the problem has hard constraints and
@@ -184,6 +188,7 @@ class LeastSquares(OptimizerGeneric):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", category=RuntimeWarning)
+            self._n_failed = 0
             result = optimize.least_squares(
                 self._compute_residuals_vector,
                 x0_numpy,
@@ -195,6 +200,7 @@ class LeastSquares(OptimizerGeneric):
                 callback=_make_callback(callback, live_plotter),
                 **least_squares_kwargs,
             )
+            result.n_failed = self._n_failed
 
         self._apply_solution(result.x)
         if self._best_x is None:  # no evaluation succeeded

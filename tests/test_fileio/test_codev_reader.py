@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
+
 import pytest
 
 import optiland.backend as be
@@ -15,7 +17,7 @@ from optiland.fileio import load_codev_file
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.converter import CodeVToOpticConverter
 from optiland.fileio.codev.reader.parser import CodeVDataParser, _looks_like_float
-from optiland.materials import AbbeMaterial, Material
+from optiland.materials import AbbeMaterial, DataMaterial, IdealMaterial, Material
 from optiland.optic import Optic
 from tests.utils import assert_allclose
 
@@ -356,6 +358,148 @@ class TestCodeVDataParser:
         with pytest.warns(UserWarning, match="Private glass catalog"):
             model = parser.parse()
 
+    def test_private_glass_row_is_read(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 550 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 550 480\n"
+            "  'OPT1' 1.617524221 1.622608561 1.628151197\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        assert model.private_glasses["OPT1"] == pytest.approx(
+            [1.617524221, 1.622608561, 1.628151197]
+        )
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, DataMaterial)
+        assert material.n(0.55) == pytest.approx(1.622608561, abs=1e-9)
+
+    def test_private_glass_with_one_wavelength_is_a_constant_index(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 550\n"
+            "REF 1\n"
+            "PRV\n"
+            "  PWL 550\n"
+            "  'OPT1' 1.62\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, IdealMaterial)
+        assert material.n(0.55) == pytest.approx(1.62)
+        assert material.n(1.2) == pytest.approx(1.62)
+
+    def test_private_glass_with_two_wavelengths_keeps_both_indices(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 480\n"
+            "  'OPT1' 1.617524221 1.628151197\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, DataMaterial)
+        assert material.n(0.65) == pytest.approx(1.617524221, abs=1e-9)
+        assert material.n(0.48) == pytest.approx(1.628151197, abs=1e-9)
+
+    def test_private_glass_tabulated_in_the_infrared_keeps_its_indices(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 10000 12000 8000\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 10000 12000 8000\n"
+            "  'ZNSE' 2.4 2.38 2.42\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'ZNSE'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, DataMaterial)
+        assert material.n(8.0) == pytest.approx(2.42, abs=1e-9)
+        assert material.n(10.0) == pytest.approx(2.40, abs=1e-9)
+        assert material.n(12.0) == pytest.approx(2.38, abs=1e-9)
+
+    def test_private_glass_row_of_equal_indices_is_still_a_table(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 550 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 550 480\n"
+            "  'OPT1' 1.62 1.62 1.62\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            model = parser.parse()
+
+        material = model.surfaces[1]["material"]
+        assert isinstance(material, DataMaterial)
+        assert material.n(0.55) == pytest.approx(1.62)
+
+    def test_private_glass_row_shorter_than_wavelength_list_raises(self, tmp_path):
+        p = tmp_path / "prv.seq"
+        content = (
+            "WL 650 550 480\n"
+            "REF 2\n"
+            "PRV\n"
+            "  PWL 650 550 480\n"
+            "  'OPT1' 1.62 1.628\n"
+            "END\n"
+            "SO 0 1e+10\n"
+            "S 22.01359 3.25896 'OPT1'\n"
+            "SI 0 0\n"
+        )
+        p.write_text(content)
+
+        parser = CodeVDataParser(str(p))
+        with pytest.warns(UserWarning, match="Private glass catalog"):
+            with pytest.raises(ValueError, match="tabulates"):
+                parser.parse()
+
 
 # ---------------------------------------------------------------------------
 # CodeVToOpticConverter
@@ -461,6 +605,80 @@ class TestCodeVToOpticConverter:
         with pytest.raises(NotImplementedError, match="image-space numerical aperture"):
             converter._configure_aperture()
 
+    def test_wavelength_and_field_weights(self, set_test_backend, tmp_path):
+        p = tmp_path / "weights.seq"
+        p.write_text(
+            "EPD 10.0\n"
+            "WL 656.3 587.6 486.1\n"
+            "WTW 0.5 2.0 0.0\n"
+            "REF 2\n"
+            "YAN 0.0 5.0 10.0\n"
+            "WTF 1.0 3.0 0.0\n"
+            "SO 0.0 1e10\n"
+            "S 50.0 5.0 NBK7_SCHOTT\n"
+            "  STO\n"
+            "S -50.0 45.0\n"
+            "SI 0.0 0.0\n"
+        )
+        optic = load_codev_file(str(p))
+        assert_allclose([w.weight for w in optic.wavelengths], [0.5, 2.0, 0.0])
+        assert_allclose([f.weight for f in optic.fields], [1.0, 3.0, 0.0])
+
+    def test_partial_and_missing_weights_default_to_one(
+        self, set_test_backend, tmp_path
+    ):
+        p = tmp_path / "partial_weights.seq"
+        p.write_text(
+            "EPD 10.0\n"
+            "WL 656.3 587.6 486.1\n"
+            "WTW 0.25\n"
+            "REF 1\n"
+            "YAN 0.0 5.0 10.0\n"
+            "WTF 2.5\n"
+            "SO 0.0 1e10\n"
+            "S 50.0 5.0 NBK7_SCHOTT\n"
+            "  STO\n"
+            "S -50.0 45.0\n"
+            "SI 0.0 0.0\n"
+        )
+        optic = load_codev_file(str(p))
+        assert_allclose([w.weight for w in optic.wavelengths], [0.25, 1.0, 1.0])
+        assert_allclose([f.weight for f in optic.fields], [2.5, 1.0, 1.0])
+
+    def test_round_trip_preserves_wavelength_and_field_weights(
+        self, set_test_backend, tmp_path
+    ):
+        from optiland.fileio import save_codev_file
+
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=float(be.inf))
+        optic.surfaces.add(
+            index=1, radius=50.0, thickness=5.0, material="N-BK7", is_stop=True
+        )
+        optic.surfaces.add(index=2, radius=-50.0, thickness=45.0)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 10.0)
+        optic.fields.set_type("angle")
+        optic.fields.add(x=0.0, y=0.0, weight=1.0)
+        optic.fields.add(x=0.0, y=5.0, weight=3.0)
+        optic.fields.add(x=0.0, y=10.0, weight=0.0)
+        # Unsorted wavelengths so writer reorders WL/WTW descending
+        optic.wavelengths.add(value=0.4861, is_primary=False, weight=0.2)
+        optic.wavelengths.add(value=0.5876, is_primary=True, weight=2.5)
+        optic.wavelengths.add(value=0.6563, is_primary=False, weight=0.0)
+
+        path = tmp_path / "weights_rt.seq"
+        save_codev_file(optic, str(path))
+        loaded = load_codev_file(str(path))
+
+        # Writer sorts WL descending (656.3, 587.6, 486.1) with matching WTW
+        assert_allclose(
+            [w.value for w in loaded.wavelengths], [0.6563, 0.5876, 0.4861], atol=1e-4
+        )
+        assert_allclose([w.weight for w in loaded.wavelengths], [0.0, 2.5, 0.2])
+        assert_allclose(float(loaded.primary_wavelength), 0.5876, atol=1e-4)
+        assert_allclose([f.weight for f in loaded.fields], [1.0, 3.0, 0.0])
+
 
 class TestCodeVAsphereLetters:
     _VALUES = [1.5e-6, -2.3e-9, 3.1e-12, -4.7e-15, 5.3e-18]
@@ -537,3 +755,85 @@ class TestLoadCodeVFile:
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_codev_file("nonexistent.seq")
+
+
+def test_round_trip_keeps_private_glass(tmp_path):
+    """A glass the writer can only express privately survives a round trip."""
+    from optiland.fileio import save_codev_file
+    from optiland.samples.objectives import CookeTriplet
+
+    optic = CookeTriplet()
+    path = tmp_path / "cooke.seq"
+    with pytest.warns(UserWarning):
+        save_codev_file(optic, str(path))
+    with pytest.warns(UserWarning, match="Private glass catalog"):
+        loaded = load_codev_file(str(path))
+
+    for index in (1, 5):
+        expected = float(np.atleast_1d(optic.surfaces[index].material_post.n(0.55))[0])
+        actual = float(np.atleast_1d(loaded.surfaces[index].material_post.n(0.55))[0])
+        assert actual == pytest.approx(expected, abs=1e-4)
+
+    assert loaded.paraxial.f2() == pytest.approx(optic.paraxial.f2(), rel=1e-4)
+
+
+def test_round_trip_keeps_an_infrared_index_table(tmp_path):
+    """A sampled index table survives the writer and reader unchanged."""
+    from optiland.fileio import save_codev_file
+
+    source = tmp_path / "znse.seq"
+    source.write_text(
+        "WL 10000 12000 8000\n"
+        "REF 2\n"
+        "PRV\n"
+        "  PWL 10000 12000 8000\n"
+        "  'ZNSE' 2.4 2.38 2.42\n"
+        "END\n"
+        "SO 0 1e+10\n"
+        "S 22.01359 3.25896 'ZNSE'\n"
+        "SI 0 0\n"
+    )
+    with pytest.warns(UserWarning, match="Private glass catalog"):
+        optic = load_codev_file(str(source))
+    optic.set_aperture(aperture_type="EPD", value=10.0)
+
+    path = tmp_path / "znse_out.seq"
+    with pytest.warns(UserWarning):
+        save_codev_file(optic, str(path))
+    with pytest.warns(UserWarning, match="Private glass catalog"):
+        reloaded = load_codev_file(str(path))
+
+    for wavelength in (8.0, 10.0, 12.0):
+        expected = float(
+            np.atleast_1d(optic.surfaces[1].material_post.n(wavelength))[0]
+        )
+        actual = float(
+            np.atleast_1d(reloaded.surfaces[1].material_post.n(wavelength))[0]
+        )
+        assert actual == pytest.approx(expected, abs=1e-9)
+
+
+def test_writer_refuses_a_sampled_table_it_cannot_preserve(tmp_path):
+    """A table with extinction is still refused rather than silently flattened."""
+    from optiland.fileio.codev.writer.formatter import _is_plain_index_table
+    from optiland.samples.objectives import CookeTriplet
+
+    optic = CookeTriplet()
+    sampled = DataMaterial.from_samples(
+        [0.48, 0.55, 0.65],
+        [1.6, 1.62, 1.63],
+        extinction={
+            "kind": "tabulated_k",
+            "wavelengths_um": [0.48, 0.55, 0.65],
+            "values": [0.01, 0.01, 0.01],
+        },
+    )
+    assert not _is_plain_index_table(sampled)
+
+    clamped = DataMaterial.from_samples(
+        [0.48, 0.55, 0.65], [1.6, 1.62, 1.63], bounds="clamp"
+    )
+    assert not _is_plain_index_table(clamped)
+
+    plain = DataMaterial.from_samples([0.48, 0.55, 0.65], [1.6, 1.62, 1.63])
+    assert _is_plain_index_table(plain)

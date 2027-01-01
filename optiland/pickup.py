@@ -13,6 +13,7 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import heapq
 import warnings
 
 import optiland.backend as be
@@ -36,6 +37,10 @@ class PickupManager:
         clear(): Clears all pickup operations in the manager.
 
     """
+
+    # Signature of the pickups and the order found for it. A class attribute,
+    # so that an instance restored from an older pickle has it too.
+    _order_cache: tuple[list[tuple], list[int]] | None = None
 
     def __init__(self, optic):
         self.optic = optic
@@ -85,9 +90,34 @@ class PickupManager:
         self.pickups.append(pickup)
 
     def apply(self):
-        """Applies all pickup operations in the manager."""
-        for pickup in self.pickups:
-            pickup.apply()
+        """Applies all pickups, each one after the pickups that feed it.
+
+        Otherwise the stored order is kept, also among pickups with the same
+        target and for pickups that form a loop. A generic path is matched by
+        its text only, not with "radius", "conic", "thickness" or a sub-path.
+        """
+        pickups = self.pickups
+        if len(pickups) < 2:
+            for pickup in pickups:
+                pickup.apply()
+            return
+
+        # The list and its pickups are edited from outside, so compare what
+        # the order depends on instead of relying on a notification.
+        signature = [
+            (
+                p.attr_type,
+                p.source_surface_idx,
+                p.target_surface_idx,
+                p.source_optic is self.optic,
+            )
+            for p in pickups
+        ]
+        if self._order_cache is None or self._order_cache[0] != signature:
+            order = _topological_order(_followers(signature))
+            self._order_cache = signature, order
+        for position in self._order_cache[1]:
+            pickups[position].apply()
 
     def clear(self):
         """Clears all pickup operations in the manager."""
@@ -152,6 +182,67 @@ class PickupManager:
         for pickup_data in data:
             manager.add(**pickup_data)
         return manager
+
+
+def _followers(signature: list[tuple]) -> list[list[int]]:
+    """Finds which pickups have to run after each pickup.
+
+    Args:
+        signature: One ``(attr_type, source_surface_idx, target_surface_idx,
+            is_local_source)`` tuple per pickup.
+
+    Returns:
+        For each stored index, the stored indices of the pickups that follow.
+    """
+
+    def attribute(attr_type, surface_idx):
+        if attr_type in ("radius", "conic", "thickness"):
+            return attr_type, surface_idx
+        return attr_type.replace("[i]", f"[{surface_idx}]")
+
+    writers = {}
+    for position, (attr_type, _, target, _) in enumerate(signature):
+        writers.setdefault(attribute(attr_type, target), []).append(position)
+
+    followers = [[] for _ in signature]
+    # Pickups with the same target keep their order: the last one wins.
+    for positions in writers.values():
+        for first, second in zip(positions, positions[1:], strict=False):
+            followers[first].append(second)
+    for position, (attr_type, source, _, is_local) in enumerate(signature):
+        if is_local:
+            for feeder in writers.get(attribute(attr_type, source), []):
+                if feeder != position:
+                    followers[feeder].append(position)
+    return followers
+
+
+def _topological_order(followers: list[list[int]]) -> list[int]:
+    """Sorts topologically, always taking the lowest ready index first.
+
+    Args:
+        followers: For each index, the indices that have to come after it.
+
+    Returns:
+        All indices. Those in a loop, or fed by one, come last in index order.
+    """
+    waiting = [0] * len(followers)
+    for successors in followers:
+        for successor in successors:
+            waiting[successor] += 1
+
+    ready = [position for position, count in enumerate(waiting) if not count]
+    order = []
+    while ready:
+        position = heapq.heappop(ready)
+        order.append(position)
+        for successor in followers[position]:
+            waiting[successor] -= 1
+            if not waiting[successor]:
+                heapq.heappush(ready, successor)
+
+    order.extend(position for position, count in enumerate(waiting) if count)
+    return order
 
 
 class Pickup:

@@ -173,23 +173,23 @@ class PreferenceApplier(QObject):
         files = getattr(self._window, "files", None)
         if files is not None and not files.confirm_discard_changes():
             return False
-        main = sys.modules.get("__main__")
-        spec = getattr(main, "__spec__", None)
-        if spec is not None and spec.name:
-            args = ["-m", spec.name, *sys.argv[1:]]
-        else:
-            args = list(sys.argv)
-        from optiland_gui.run_gui import OWN_SCALE_FACTOR_ENV
+        from optiland_gui import run_gui
 
+        # Relaunch the entry-point module itself, not ``__main__``: the
+        # Scripts terminal's in-process IPython kernel replaces ``__main__``
+        # with a module that has no spec, and the ``optiland`` console script
+        # has no module spec either.
         proc = QProcess()
         proc.setProgram(sys.executable)
-        proc.setArguments(args)
+        proc.setArguments(["-m", run_gui.__name__, *sys.argv[1:]])
         env = QProcessEnvironment.systemEnvironment()
-        if env.value(OWN_SCALE_FACTOR_ENV) == "1":
+        if env.value(run_gui.OWN_SCALE_FACTOR_ENV) == "1":
             env.remove("QT_SCALE_FACTOR")
-            env.remove(OWN_SCALE_FACTOR_ENV)
+            env.remove(run_gui.OWN_SCALE_FACTOR_ENV)
         proc.setProcessEnvironment(env)
-        ok, _pid = proc.startDetached()
+        # Some PySide6 versions return ``(ok, pid)``, others only ``ok``.
+        started = proc.startDetached()
+        ok = started[0] if isinstance(started, tuple) else bool(started)
         if not ok:
             self._notify("Could not restart the application.", "error")
             return False

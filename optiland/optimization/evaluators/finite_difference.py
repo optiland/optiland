@@ -101,6 +101,7 @@ class FiniteDiffEvaluator:
 
     Attributes:
         nfev: Residual evaluations so far, Jacobian columns included.
+        n_failed: Those with a row that is not finite, or an exception.
         njev: Jacobians computed so far.
         resumed_traces: Traces resumed from a snapshot so far.
         problem: The wrapped problem.
@@ -139,6 +140,7 @@ class FiniteDiffEvaluator:
         self.aim_policy = resolve_aim_policy(aim_policy)
         self.on_failure = normalize_failure_mode(on_failure)
         self.nfev = 0
+        self.n_failed = 0
         self.njev = 0
         self.resumed_traces = 0
         self._optics = tuple({id(v.optic): v.optic for v in problem.variables}.values())
@@ -287,6 +289,7 @@ class FiniteDiffEvaluator:
         except Exception as exc:
             if self.on_failure == "raise":
                 raise OptimizationFailure(f"Design evaluation failed: {exc}") from exc
+            self.n_failed += 1
             return np.full(self._num_rows(), np.nan)
         if self._m is None:
             self._m = r.size
@@ -297,6 +300,8 @@ class FiniteDiffEvaluator:
                     "Non-finite residuals for operand(s) "
                     f"{describe_rows(self.problem, rows)}."
                 )
+        if not np.isfinite(r).all():
+            self.n_failed += 1
         return r
 
     def _num_rows(self) -> int:

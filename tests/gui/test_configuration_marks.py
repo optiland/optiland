@@ -16,6 +16,7 @@ from tests.gui.test_configurations_dock import window  # noqa: F401
 
 SURFACE = 2
 THICKNESS = ParameterKey("surface", "thickness", SURFACE)
+TILT_X = ParameterKey("pose", "tilt_x", SURFACE)
 
 
 @pytest.fixture()
@@ -97,9 +98,7 @@ class Views:
         )
 
     def thickness_row(self, table):
-        row = next(
-            i for i, d in enumerate(table.descriptors) if d.key == "thickness"
-        )
+        row = next(i for i, d in enumerate(table.descriptors) if d.key == "thickness")
         return table.viewport(), table.visualItemRect(table.item(row, 0))
 
 
@@ -116,9 +115,7 @@ def _has_mark(widget, corner):
 
 def _tooltip(widget, position):
     QToolTip.hideText()
-    event = QHelpEvent(
-        QHelpEvent.Type.ToolTip, position, widget.mapToGlobal(position)
-    )
+    event = QHelpEvent(QHelpEvent.Type.ToolTip, position, widget.mapToGlobal(position))
     QApplication.sendEvent(widget, event)
     return QToolTip.text()
 
@@ -176,9 +173,7 @@ def test_a_glass_index_says_why_it_cannot_vary(lens):
 
 def test_no_entry_applies_during_a_run(lens, monkeypatch):
     lens.add()
-    monkeypatch.setattr(
-        type(lens.service), "blocker", property(lambda _self: "Busy.")
-    )
+    monkeypatch.setattr(type(lens.service), "blocker", property(lambda _self: "Busy."))
     column = lens.window.connector.COL_THICKNESS
     viewport, rect = lens.lens_cell(SURFACE, column)
     entries = lens.menu(viewport, rect.center())
@@ -196,6 +191,40 @@ def test_the_inspector_varies_a_value_by_menu(lens):
     viewport, rect = lens.thickness_row(table)
     assert _has_mark(viewport, rect.topLeft())
     assert "Differs per configuration." in _tooltip(viewport, rect.center())
+
+
+def _inspector_row(table, key):
+    row = next(i for i, d in enumerate(table.descriptors) if d.key == key)
+    return table.viewport(), table.visualItemRect(table.item(row, 0))
+
+
+def test_the_inspector_varies_a_tilt_as_its_pose_parameter(lens):
+    lens.add()
+    lens.click = VARY
+    viewport, rect = _inspector_row(lens.inspector_table(), "tilt_x")
+    lens.menu(viewport, rect.center())
+    keys = lens.service.configurations.keys
+    assert TILT_X in keys
+    assert ParameterKey("surface", "tilt_x", SURFACE) not in keys
+    viewport, rect = _inspector_row(lens.inspector_table(), "tilt_x")
+    assert _has_mark(viewport, rect.topLeft())
+    assert "Differs per configuration." in _tooltip(viewport, rect.center())
+
+
+def test_the_inspector_shows_a_varying_pose_parameter(lens):
+    lens.add()
+    lens.service.cells.add_row(TILT_X)
+    viewport, rect = _inspector_row(lens.inspector_table(), "tilt_x")
+    assert _has_mark(viewport, rect.topLeft())
+    viewport, rect = _inspector_row(lens.inspector_table(), "tilt_y")
+    assert not _has_mark(viewport, rect.topLeft())
+
+
+def test_tilt_z_cannot_differ_per_configuration(lens):
+    lens.add()
+    viewport, rect = _inspector_row(lens.inspector_table(), "tilt_z")
+    entries = lens.menu(viewport, rect.center())
+    assert entries[VARY][:2] == (False, "This value cannot differ per configuration.")
 
 
 def test_live_tune_marks_a_row_and_shares_it_by_menu(lens):

@@ -217,7 +217,8 @@ class BaseFieldDefinition(ABC):
 
         This is used in the paraxial chief_ray calculation. It uses the results
         of a forward and backward "unit" trace from the stop to determine the
-        final scaling factor.
+        final scaling factor. The scaled ray is the one of the normalized field
+        ``Hy = +1``, which is ``+optic.fields.max_field``.
 
         Args:
             optic: The optical system.

@@ -10,11 +10,15 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.optimization.scaling.identity import IdentityScaler
 from optiland.optimization.variable import Variable
 from optiland.tolerancing.base import BasePerturbation
+
+if TYPE_CHECKING:
+    from optiland.materials.base import BaseMaterial
 
 
 class BaseSampler(ABC):
@@ -165,6 +169,7 @@ class Perturbation(BasePerturbation):
         self.variable = Variable(
             optic, variable_type, scaler=IdentityScaler(), **kwargs
         )
+        self._nominal_material = self._replaceable_material()
         self.value = None
 
     @property
@@ -179,12 +184,25 @@ class Perturbation(BasePerturbation):
 
     def reset(self):
         """Reset the perturbation to its original value."""
-        self.variable.reset()
+        if self._nominal_material is None:
+            self.variable.reset()
+        else:
+            # writing the old number back would build a model of the glass
+            self.optic.updater.set_material(
+                self._nominal_material, self.variable.variable.surface_number
+            )
         self.value = self.variable.variable.get_value()
 
     def rebind(self) -> None:
         """Take the present value of the variable as the new nominal value."""
         take_as_nominal(self.variable)
+        self._nominal_material = self._replaceable_material()
+
+    def _replaceable_material(self) -> BaseMaterial | None:
+        """Return the material that ``apply`` replaces, or None if it keeps it."""
+        if self.type not in ("index", "abbe"):
+            return None
+        return self.optic.surfaces[self.variable.variable.surface_number].material_post
 
 
 def take_as_nominal(variable: Variable) -> None:

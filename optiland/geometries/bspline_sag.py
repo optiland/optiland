@@ -120,8 +120,10 @@ def _refinement_matrix(num_spans: int, factor: int) -> np.ndarray:
 def _as_index(values: Any) -> Any:
     """Detached integer copy of a float array, for gathering."""
     if hasattr(values, "detach"):
-        return values.detach().long()
-    return np.asarray(values).astype(np.int64)
+        return values.detach().nan_to_num(nan=0.0, posinf=0.0, neginf=0.0).long()
+    return np.nan_to_num(np.asarray(values), nan=0.0, posinf=0.0, neginf=0.0).astype(
+        np.int64
+    )
 
 
 class BSplineSagGeometry(NewtonRaphsonGeometry):

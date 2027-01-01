@@ -10,11 +10,14 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+from copy import copy
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
+from optiland.paraxial import Paraxial
+from optiland.wavelength import WavelengthGroup
 
 from ._plotting import prepare_axes
 from .base import BaseAnalysis
@@ -34,7 +37,7 @@ class YYbar(BaseAnalysis):
         optic (Optic): The optic object to analyze.
         wavelength (str | float | int, optional): Specific wavelength in µm or
             the string "primary" to use the optic's primary wavelength.
-            Defaults to "primary". Primarily used for display in the plot title.
+            Defaults to "primary".
 
     Methods:
         view(fig_to_plot_on=None, figsize=(7, 5.5)):
@@ -47,7 +50,7 @@ class YYbar(BaseAnalysis):
 
     @staticmethod
     def _resolve_wavelength(optic, wavelength: str | float) -> float:
-        """Resolve the wavelength value to use for display."""
+        """Resolve the wavelength for both the ray traces and the plot title."""
         if isinstance(wavelength, str) and wavelength.lower() == "primary":
             return optic.primary_wavelength
         if isinstance(wavelength, float | int):
@@ -62,8 +65,18 @@ class YYbar(BaseAnalysis):
                 "yb" (chief ray heights), or None if generation fails.
         """
         try:
-            ya, _ = self.optic.paraxial.marginal_ray()
-            yb, _ = self.optic.paraxial.chief_ray()
+            optic = self.optic
+            wavelength = self.wavelengths[0].value
+            if wavelength != optic.primary_wavelength:
+                # Both paraxial rays use the primary wavelength. Share the lens
+                # geometry, but keep the wavelength selection local to this trace.
+                optic = copy(optic.paraxial.optic)
+                optic.wavelengths = WavelengthGroup()
+                optic.wavelengths.add(wavelength)
+                optic.paraxial = Paraxial(optic)
+
+            ya, _ = optic.paraxial.marginal_ray()
+            yb, _ = optic.paraxial.chief_ray()
             return {"ya": ya.flatten(), "yb": yb.flatten()}
         except Exception as err:
             print(f"Error generating YYbar data: {err}")

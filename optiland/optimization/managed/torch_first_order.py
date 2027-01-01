@@ -72,8 +72,12 @@ def run_torch_first_order(
     n_steps = DEFAULT_STEPS if maxiter is None else int(maxiter)
     x0 = np.array([float(p.item()) for p in optimizer.params])
     monitor.start(x0, float(be.to_numpy(problem.sum_squared())), 0)
+    n_failed = 0
 
     def callback(step: int, loss: float) -> None:
+        nonlocal n_failed
+        if not math.isfinite(loss):  # before monitor.step, which can end the run
+            n_failed += 1
         x = np.array([float(p.item()) for p in optimizer.params])
         monitor.step(x, loss, step + 1)
 
@@ -106,6 +110,7 @@ def run_torch_first_order(
         nit=monitor.state.iteration,
         stop_reason=message,
         n_evals=monitor.state.n_evals,
+        n_failed=n_failed,
         history=None,
         method=method,
     )

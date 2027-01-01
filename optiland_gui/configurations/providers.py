@@ -232,6 +232,7 @@ class SurfaceProvider:
             SurfaceParameter(descriptor)
             for row in range(optic.surfaces.num_surfaces)
             for descriptor in describe_surface(optic, row)
+            if descriptor.configuration_kind == "surface"
         ]
 
     def find(self, optic: Optic, key: ParameterKey) -> ConfigurableParameter | None:
@@ -239,7 +240,10 @@ class SurfaceProvider:
         if key.surface is None:
             return None
         for descriptor in describe_surface(optic, key.surface):
-            if descriptor.key == key.name:
+            if (
+                descriptor.key == key.name
+                and descriptor.configuration_kind == "surface"
+            ):
                 return SurfaceParameter(descriptor)
         return None
 

@@ -75,7 +75,8 @@ specified:
 - ``EPD``: Entrance pupil diameter in mm.
 - ``imageFNO``: Image-space f-number.
 - ``objectNA``: Object-space numerical aperture.
-- ``float_by_stop_size``: The aperture stop physical diameter drives the pupil size.
+- ``float_by_stop_size``: The aperture stop physical diameter drives the pupil size. A clear
+  aperture on the stop surface only blocks rays.
 
 Fields
 ------

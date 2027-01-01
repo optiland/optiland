@@ -50,6 +50,7 @@ class ProblemEvaluation:
 
     Attributes:
         nfev: Evaluations so far.
+        n_failed: Those with a row that is not finite, or an exception.
         best_x: The variable vector with the lowest finite merit, or None.
         best_merit: That merit.
         penalties: The values :meth:`merit` returned for failed evaluations.
@@ -63,6 +64,7 @@ class ProblemEvaluation:
         self.problem = problem
         self.on_failure = normalize_failure_mode(on_failure)
         self.nfev = 0
+        self.n_failed = 0
         self.best_x: np.ndarray | None = None
         self.best_merit = math.inf
         self.penalties: set[float] = set()
@@ -99,7 +101,7 @@ class ProblemEvaluation:
         try:
             self.write_x(x)
             with _epoch.evaluation_epoch(self._optics):
-                return np.asarray(
+                r = np.asarray(
                     be.to_numpy(self.problem.residual_vector()), dtype=float
                 ).reshape(-1)
         except _epoch.EpochViolationError:
@@ -111,7 +113,11 @@ class ProblemEvaluation:
                 raise OptimizationFailure(
                     "Design evaluation failed (ray-trace error)."
                 ) from exc
+            self.n_failed += 1
             return None
+        if not np.isfinite(r).all():
+            self.n_failed += 1
+        return r
 
     def _record(self, x: np.ndarray, merit: float) -> None:
         self._ref_norm = math.sqrt(merit)

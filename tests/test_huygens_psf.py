@@ -766,16 +766,15 @@ def test_center_pixel_on_chief_ray_off_axis(set_test_backend, image_size):
 
 
 def test_center_falls_back_to_spot_mean_without_chief_ray():
-    """If the chief ray is vignetted, the grid is centred on the spot mean."""
+    """If the chief ray fails to trace, the grid is centred on the spot mean."""
     from types import SimpleNamespace
 
     optic = CookeTriplet()
     psf = HuygensPSF(optic, (0, 1), 0.55, num_rays=16, image_size=16)
     rx, ry = psf._determine_image_center()
-    blocked = SimpleNamespace(
-        x=be.array([0.0]), y=be.array([0.0]), z=be.array([0.0]), i=be.array([0.0])
-    )
-    with patch.object(optic, "trace_generic", return_value=blocked):
+    nan = be.array([float("nan")])
+    failed = SimpleNamespace(x=nan, y=nan, z=nan, i=be.array([0.0]))
+    with patch.object(optic, "trace_generic", return_value=failed):
         cx, cy = psf._chief_ray_intercept(rx, ry)
     assert_allclose(cx, be.mean(rx))
     assert_allclose(cy, be.mean(ry))
@@ -810,3 +809,65 @@ def test_obscured_perfect_mirror_has_unit_strehl(set_test_backend):
 
     assert_allclose(huygens.strehl_ratio(), 1.0, rtol=1e-9, atol=0)
     assert_allclose(huygens.strehl_ratio(), fft.strehl_ratio(), rtol=1e-6, atol=0)
+
+
+def _annular_cassegrain(dy=0.0, dz=0.0, polarization="ignore"):
+    """Two-mirror telescope whose central obscuration blocks the chief ray."""
+    from optiland.optic import Optic
+    from optiland.physical_apertures import RadialAperture
+
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(
+        index=1, z=0.0, is_stop=True, aperture=RadialAperture(r_max=50, r_min=25)
+    )
+    optic.surfaces.add(index=2, z=200.0, radius=-500.0, conic=-1.0, material="mirror")
+    optic.surfaces.add(
+        index=3, z=30.0 + dz, y=dy, radius=-200.0, conic=-2.25, material="mirror"
+    )
+    optic.surfaces.add(index=4, z=430.0)
+    optic.set_aperture("EPD", 100.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    optic.updater.set_polarization(polarization)
+    return optic
+
+
+@pytest.mark.parametrize("polarized", [False, True], ids=["scalar", "vectorial"])
+def test_strehl_is_normalized_where_the_ideal_wave_converges(
+    set_test_backend, polarized
+):
+    """A decentered mirror moves the image but does not raise the Strehl ratio."""
+    from optiland.psf.vectorial_huygens import VectorialHuygensPSF
+    from optiland.rays import PolarizationState
+
+    psf_class = VectorialHuygensPSF if polarized else HuygensPSF
+    polarization = PolarizationState(is_polarized=False) if polarized else "ignore"
+
+    def psf(dy):
+        return psf_class(
+            _annular_cassegrain(dy=dy, polarization=polarization),
+            (0, 0),
+            0.55,
+            num_rays=32,
+            image_size=33,
+            pixel_pitch=1e-3,
+        )
+
+    centered, decentered = psf(0.0), psf(0.02)
+    # the image moves 80 um, many Airy radii away from the image surface vertex
+    assert abs(float(be.to_numpy(decentered.cy))) > 0.07
+    assert_allclose(decentered.normalization, centered.normalization, rtol=1e-4)
+    assert 0.9 < float(decentered.strehl_ratio() / centered.strehl_ratio()) <= 1.0
+
+
+@pytest.mark.parametrize("shift", [{"dy": 0.02}, {"dz": 0.05}])
+def test_grid_stays_on_a_chief_ray_behind_an_obscuration(set_test_backend, shift):
+    """An obscuration blocks the light of the chief ray, not its path."""
+    optic = _annular_cassegrain(**shift)
+    psf = HuygensPSF(optic, (0, 0), 0.55, num_rays=16, image_size=16, pixel_pitch=1e-3)
+    chief = optic.trace_generic(Hx=0, Hy=0, Px=0.0, Py=0.0, wavelength=0.55)
+    assert float(be.atleast_1d(chief.i)[0]) == 0.0
+    assert_allclose(psf.cx, be.atleast_1d(chief.x)[0], atol=1e-12)
+    assert_allclose(psf.cy, be.atleast_1d(chief.y)[0], atol=1e-12)

@@ -38,6 +38,12 @@ from optiland.mcp._edit import (
     surface_row,
 )
 from optiland.mcp._search import SearchToken, explore_spec, optimize_lens
+from optiland.mcp._system import (
+    apply_settings,
+    check_settings,
+    checked_settings,
+    system_row,
+)
 from optiland.mcp.tools import LensSession, _json_safe
 from optiland.mtf import FFTMTF
 from optiland.optimization import CancelToken
@@ -124,6 +130,41 @@ class DesignSession(LensSession):
         row = surface_row(lens, surface)
         check_kept(row, values)
         return {"handle": self._add(lens), "surface": _json_safe(row)}
+
+    def edit_system(
+        self,
+        handle: str,
+        aperture: dict[str, Any] | None = None,
+        fields: dict[str, Any] | None = None,
+        wavelengths: dict[str, Any] | None = None,
+        ray_aiming: Literal["paraxial", "iterative", "robust"] | None = None,
+    ) -> dict[str, Any]:
+        """Change system settings of a lens copy; return the new handle.
+
+        Give one or more; each replaces the old. The answer has all four;
+        "dropped" lists lost vignetting factors and weights.
+
+        Args:
+            handle: Handle of an open lens, such as "lens-1".
+            aperture: {"type", "value"}: "EPD" (mm), "imageFNO", "objectNA" or
+                "float_by_stop_size" (stop diameter, mm).
+            fields: {"type", "points"}: "angle" (deg), "object_height",
+                "paraxial_image_height" or "real_image_height" (mm). A point is y
+                or [x, y].
+            wavelengths: {"values", "primary"}: in um; primary is an index from 0.
+            ray_aiming: "paraxial", "iterative" or "robust".
+        """
+        original = self._get(handle)
+        settings = checked_settings(aperture, fields, wavelengths, ray_aiming)
+        lens = copy.deepcopy(original)
+        dropped = apply_settings(lens, settings)
+        try:
+            check_settings(lens, settings)
+            lens.updater.update()
+        except ArithmeticError as error:
+            raise ValueError(f"The change cannot be applied: {error}") from error
+        answer = _json_safe(system_row(lens) | {"dropped": dropped})
+        return {"handle": self._add(lens)} | answer
 
     def render(
         self, handle: str, kind: Literal["layout", "spot", "rayfan", "mtf"]

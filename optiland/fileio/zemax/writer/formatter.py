@@ -117,6 +117,7 @@ class OpticToZemaxConverter:
         self._convert_aperture(model)
         self._convert_fields(model)
         self._convert_wavelengths(model)
+        self._convert_ray_aiming(model)
         self._warn_pickups_solves()
         self._convert_surfaces(model)
         return model
@@ -195,6 +196,19 @@ class OpticToZemaxConverter:
         }
 
     # ------------------------------------------------------------------
+    # Ray aiming
+    # ------------------------------------------------------------------
+
+    def _convert_ray_aiming(self, model: ZemaxDataModel) -> None:
+        """Ask for real ray aiming if the lens aims its rays at the real stop.
+
+        The "paraxial" mode of Optiland aims at the paraxial entrance pupil,
+        which is Zemax without ray aiming. The other modes aim real rays.
+        """
+        mode = self._optic.ray_tracer.ray_aiming_config["mode"]
+        model.ray_aiming = "off" if mode == "paraxial" else "real"
+
+    # ------------------------------------------------------------------
     # Pickups / Solves warning
     # ------------------------------------------------------------------
 
@@ -209,7 +223,8 @@ class OpticToZemaxConverter:
         """Iterate optic surfaces and populate model.surfaces.
 
         For surfaces with non-trivial coordinate systems (tilts/decenters),
-        synthetic COORDBRK entries are inserted before and after.
+        synthetic COORDBRK entries are inserted before and after. The one
+        after the surface carries its thickness, unless that is infinite.
         """
         glass_catalogs: list[str] = []
         output_idx = 0
@@ -238,10 +253,16 @@ class OpticToZemaxConverter:
 
             if cs_angles is not None:
                 cs = surface.geometry.cs
+                # The thickness runs along the untilted axis, so it follows the
+                # break that undoes the tilt. An infinite one stays on the
+                # surface: a break cannot move its frame to infinity.
+                dz = 0.0
+                if raw["DISZ"] != "INFINITY":
+                    dz, raw["DISZ"] = raw["DISZ"], 0.0
                 model.surfaces[output_idx] = cb_handler.format_cs(
                     dx=-float(cs.x),
                     dy=-float(cs.y),
-                    dz=0.0,
+                    dz=dz,
                     rx_deg=-cs_angles[0],
                     ry_deg=-cs_angles[1],
                     rz_deg=-cs_angles[2],
@@ -294,7 +315,10 @@ class OpticToZemaxConverter:
     ) -> dict[str, Any]:
         """Build the raw Zemax surface dict for a single optic surface."""
         handler = get_handler_for_optiland_type(optiland_type)
-        raw = handler.format(surface)
+        try:
+            raw = handler.format(surface)
+        except NotImplementedError as exc:
+            raise NotImplementedError(f"Surface {output_idx}: {exc}") from None
 
         thickness = float(be.atleast_1d(be.array(surface.thickness)).ravel()[0])
         raw["DISZ"] = "INFINITY" if be.isinf(thickness) else thickness

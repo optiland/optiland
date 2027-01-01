@@ -27,14 +27,13 @@ from __future__ import annotations
 
 import operator
 import warnings
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from importlib import import_module
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland._host_values import host
 from optiland.backend._torch import loaded_torch
-from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries._derivatives import (
     KEEP,
     REVERSE,
@@ -44,6 +43,7 @@ from optiland.geometries._derivatives import (
 from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
 from optiland.geometries.standard import _is_radius_infinite
 
+from ._serialization import geometry_from_dict, geometry_to_dict, q2d_key, q2d_name
 from .qpoly import (
     _family_basis,
     _q2d_cartesian_eval,
@@ -56,6 +56,9 @@ from .qpoly import (
     q2d_nm_coeffs_to_ams_bms,
     q2d_sum_from_alphas,
 )
+
+if TYPE_CHECKING:
+    from optiland.coordinate_system import CoordinateSystem
 
 _EPSILON = 1e-12
 # The state of a coefficient tensor that shows a change in place (#1175).
@@ -1016,12 +1019,7 @@ class ForbesQNormalSlopeGeometry(ForbesGeometryBase):
         Returns:
             dict: A dictionary representation of the geometry.
         """
-        return {
-            "type": self.__class__.__name__,
-            "cs": self.cs.to_dict(),
-            "surface_config": asdict(self.surface_config),
-            "solver_config": asdict(self.solver_config),
-        }
+        return geometry_to_dict(self, self.radial_terms)
 
     @classmethod
     def from_dict(cls, data):
@@ -1036,12 +1034,15 @@ class ForbesQNormalSlopeGeometry(ForbesGeometryBase):
         Returns:
             ForbesQNormalSlopeGeometry: An instance of the class.
         """
-        cs = CoordinateSystem.from_dict(data["cs"])
-        surface_config = ForbesSurfaceConfig(**data["surface_config"])
-        solver_config = ForbesSolverConfig(**data.get("solver_config", {}))
         # Always return the canonical class, regardless of whether the
         # serialized type was "ForbesQbfsGeometry" or "ForbesQNormalSlopeGeometry"
-        return ForbesQNormalSlopeGeometry(cs, surface_config, solver_config)
+        # JSON turns the int keys of the terms into strings.
+        return geometry_from_dict(
+            ForbesQNormalSlopeGeometry,
+            (ForbesSurfaceConfig, ForbesSolverConfig),
+            data,
+            int,
+        )
 
     def flip(self):
         """Flip the geometry.
@@ -1617,15 +1618,14 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
     def to_dict(self):
         """Serializes the geometry to a dictionary.
 
+        A term key ``('a', m, n)`` is written as the string ``"a,m,n"``,
+        because JSON has no tuple keys.
+
         Returns:
             dict: A dictionary representation of the geometry.
         """
-        return {
-            "type": self.__class__.__name__,
-            "cs": self.cs.to_dict(),
-            "surface_config": asdict(self.surface_config),
-            "solver_config": asdict(self.solver_config),
-        }
+        terms = {q2d_name(k): v for k, v in self.freeform_coeffs.items()}
+        return geometry_to_dict(self, terms)
 
     @classmethod
     def from_dict(cls, data):
@@ -1637,10 +1637,8 @@ class ForbesQ2dGeometry(ForbesGeometryBase):
         Returns:
             ForbesQbfsGeometry: An instance of the class.
         """
-        cs = CoordinateSystem.from_dict(data["cs"])
-        surface_config = ForbesSurfaceConfig(**data["surface_config"])
-        solver_config = ForbesSolverConfig(**data.get("solver_config", {}))
-        return cls(cs, surface_config, solver_config)
+        configs = (ForbesSurfaceConfig, ForbesSolverConfig)
+        return geometry_from_dict(cls, configs, data, q2d_key)
 
     def flip(self):
         """Flip the geometry.

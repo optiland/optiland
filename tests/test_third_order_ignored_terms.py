@@ -21,7 +21,8 @@ TEXT = "use only the base conic"
 def _lens(**front) -> Optic:
     optic = Optic()
     optic.surfaces.add(index=0, thickness=np.inf)
-    front.setdefault("radius", 50)
+    if front.get("surface_type") not in ("biconic", "toroidal", "paraxial"):
+        front.setdefault("radius", 50)
     optic.surfaces.add(index=1, thickness=5, material="N-BK7", is_stop=True, **front)
     optic.surfaces.add(index=2, radius=-50, thickness=45)
     optic.surfaces.add(index=3)
@@ -38,9 +39,9 @@ def _odd(*coefficients) -> dict:
 
 
 LEFT_OUT = {
+    "odd r1": (_odd(1e-5), "Odd Asphere"),
     "odd r3": (_odd(0, 0, 1e-5), "Odd Asphere"),
-    "odd r4": (_odd(0, 0, 0, 1e-5), "Odd Asphere"),
-    "odd r4 under a larger r6": (_odd(0, 0, 0, 1e-6, 0, 1e-5), "Odd Asphere"),
+    "odd r5": (_odd(0, 0, 0, 0, 1e-5), "Odd Asphere"),
     "polynomial x4": (
         {"surface_type": "polynomial", "coefficients": [[0], [0], [0], [0], [1e-5]]},
         "Polynomial XY",
@@ -85,6 +86,9 @@ REPRESENTED = {
         "coefficients": [1e-4, 1e-5, 1e-7],
     },
     "odd all zero": _odd(0, 0, 0, 0),
+    "odd r4": _odd(0, 0, 0, 1e-5),
+    "odd r4 under a larger r6": _odd(0, 0, 0, 1e-6, 0, 1e-5),
+    "odd r2 and r4": _odd(0, 1e-4, 0, 1e-5),
     "odd r6": _odd(0, 0, 0, 0, 0, 1e-7),
     "polynomial all zero": {"surface_type": "polynomial", "coefficients": [[0]]},
     "zernike all zero": {

@@ -14,9 +14,11 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland._suggest import options_hint
 from optiland.apodization import BaseApodization
-from optiland.geometries import StandardGeometry
+from optiland.geometries._curved import curved
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
+from optiland.optic._link_scaling import scale_link_lengths
+from optiland.optic._medium import set_medium_after
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
@@ -77,9 +79,8 @@ class OpticUpdater:
         try:
             surface.geometry.set_radius(value)
         except AttributeError:
-            # Plane geometry does not support set_radius; replace with StandardGeometry
-            cs = surface.geometry.cs
-            surface.geometry = StandardGeometry(cs, radius=value, conic=0)
+            # A flat geometry does not support set_radius; replace it
+            surface.geometry = curved(surface.geometry, value)
 
     def set_conic(self, value, surface_number):
         """Set the conic constant of a surface.
@@ -90,7 +91,7 @@ class OpticUpdater:
 
         """
         surface = self.optic.surfaces[surface_number]
-        surface.geometry.k = value
+        surface.geometry.set_conic(value)
 
     def set_thickness(self, value, surface_number):
         """Set the thickness of a surface.
@@ -314,14 +315,13 @@ class OpticUpdater:
         """Set the material of a surface.
 
         Args:
-            value (BaseMaterial): The new material.
-            surface_number (int): The material of the surface whose *post-material*
-                (material after the surface) will be updated. This also updates
-                the *pre-material* of the subsequent surface.
+            material (BaseMaterial): The new material.
+            surface_number (int): The surface whose *post-material* (material
+                after the surface) is set, and with it the *pre-material* of
+                the next surface. Mirrors that follow it get the material too.
 
         """
-        surface = self.optic.surfaces[surface_number]
-        surface.material_post = material
+        set_medium_after(self.optic.surfaces, surface_number, material)
 
     def set_norm_radius(self, value, surface_number, is_fixed=True):
         """Set the normalization radius on a surface.
@@ -377,6 +377,15 @@ class OpticUpdater:
     def scale_system(self, scale_factor):
         """Scales the optical system by a given scale factor.
 
+        Decenters, semi-apertures and focal lengths are scaled too. Field values
+        and phase profiles are not.
+
+        Lengths held by links to this lens (radius and thickness pickup
+        offsets, ray height solve targets) are scaled too, chief ray height
+        targets only with angle fields because field values are not scaled. A
+        nonzero offset of a pickup by attribute path has an unknown unit: it is
+        kept, with a warning.
+
         Args:
             scale_factor (float): The factor by which to scale all relevant
                 system dimensions (radii, thicknesses, EPD, physical apertures).
@@ -397,6 +406,8 @@ class OpticUpdater:
         # a rejected system is left exactly as it was.
         require_global_z_geometry(self.optic.surfaces, "scale_system")
 
+        scale_link_lengths(self.optic, scale_factor)
+
         num_surfaces = self.optic.surfaces.num_surfaces
         thicknesses = [
             self.optic.surfaces.get_thickness(surf_idx)[0]
@@ -407,6 +418,17 @@ class OpticUpdater:
         for surf_idx in range(num_surfaces):
             surface = self.optic.surfaces[surf_idx]
             surface.geometry.scale(scale_factor)
+            surface.interaction_model.scale(scale_factor)
+            # z follows from the thicknesses, so only the decenters are scaled.
+            cs = surface.geometry.cs
+            cs.x = cs.x * scale_factor
+            cs.y = cs.y * scale_factor
+            # A derived semi-aperture stays derived, for the next paraxial update.
+            r_max = surface.semi_aperture
+            if surface.semi_aperture_is_derived:
+                surface.set_derived_semi_aperture(r_max * scale_factor)
+            elif r_max is not None:
+                surface.set_semi_aperture(r_max * scale_factor)
             if surface.mirror_thickness is not None:
                 surface.mirror_thickness *= scale_factor
 

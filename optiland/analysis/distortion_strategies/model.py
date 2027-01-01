@@ -50,6 +50,13 @@ if TYPE_CHECKING:
     # Maps normalized (Hx, Hy) to the variables the ideal image is linear in.
     _Projection = Callable[[BEArray, BEArray], tuple[BEArray, BEArray]]
 
+# Normalized field used in place of the axis, where the ratio of real to ideal
+# image height is 0/0. Rays are stored in global coordinates, so the image
+# height here must stay well above their rounding when the image is far from the
+# origin, as behind a fold. Distortion this close to the axis is negligible: it
+# grows with the square of the field.
+NEAR_AXIS_FIELD = 1e-5
+
 
 def _field_projection(optic: Optic, projection: str) -> _Projection:
     """Map normalized field coordinates to the variables the ideal is linear in.
@@ -180,7 +187,7 @@ class RotationalDistortionModel(DistortionModel):
             object at infinity.
         near_axis: Normalized field of the near-axis reference ray. A larger
             value keeps the plate scale accurate in 32-bit precision when the
-            image is off the axis.
+            image is off the axis. Defaults to 1e-5.
 
     Raises:
         ValueError: If ``distortion_type`` is not ``"f-tan"`` or ``"f-theta"``.
@@ -190,7 +197,7 @@ class RotationalDistortionModel(DistortionModel):
         self,
         reference_point: ReferencePointStrategy | None = None,
         distortion_type: str = "f-tan",
-        near_axis: float = 1e-10,
+        near_axis: float = NEAR_AXIS_FIELD,
     ):
         if distortion_type not in ("f-tan", "f-theta"):
             raise ValueError('distortion_type must be "f-tan" or "f-theta"')

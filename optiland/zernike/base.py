@@ -108,7 +108,9 @@ class BaseZernike(ABC):
         coefficients and parameters.
 
         Returns a tuple of the radial (dZ / dr) and azimuthal (dZ / dphi) partial
-        derivatives of the Zernike polynomial.
+        derivatives of the Zernike polynomial. They include the normalization
+        constant, as ``get_term`` does: they are the derivatives of the term with
+        a coefficient of 1.
 
         Args:
             n (int): Radial order of the Zernike term.
@@ -135,7 +137,8 @@ class BaseZernike(ABC):
                 be.abs(m) * radial_term * be.cos(be.abs(m) * phi)
             )
 
-        return partial_radial_derivative, partial_azimuthal_derivative
+        norm = self._norm_constant(n, m)
+        return norm * partial_radial_derivative, norm * partial_azimuthal_derivative
 
     @classmethod
     def _generate_indices(cls, n_indices: int) -> np.ndarray:

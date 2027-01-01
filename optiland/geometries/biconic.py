@@ -53,7 +53,8 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         tol: float = 1e-10,
         max_iter: int = 100,
     ):
-        # Pass radius_x as the primary radius for NewtonRaphsonGeometry
+        # Pass radius_x as the primary radius for NewtonRaphsonGeometry. The
+        # paraxial trace works in the y-z plane and uses paraxial_radius (Ry).
         super().__init__(coordinate_system, radius_x, conic_x, tol, max_iter)
 
         self.Rx = be.array(radius_x)
@@ -188,15 +189,30 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         return nx, ny, nz
 
+    @property
+    def paraxial_radius(self):
+        """The y radius Ry, because paraxial rays travel in the y-z plane."""
+        return self.Ry
+
     def set_radius(self, value: float) -> None:
         """Set the default radius, which is the x radius.
 
         Args:
-            value: New radius of the x profile. The y profile does not change.
+            value: New radius of the x profile. The y profile, and with it the
+                paraxial radius, does not change.
         """
         self.Rx = be.array(value)
         self.radius = self.Rx
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+
+    def set_radius_y(self, value: float) -> None:
+        """Set the y radius Ry and the y curvature cy.
+
+        Args:
+            value: New radius of the y profile. The x profile does not change.
+        """
+        self.Ry = be.array(value)
+        self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
 
     def flip(self):
         """Flip the geometry.
@@ -205,13 +221,17 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         Updates the curvature attributes cx and cy accordingly.
         The conic constants kx and ky remain unchanged.
         """
-        self.Rx = -self.Rx
-        self.Ry = -self.Ry
-        self.radius = self.Rx
+        self.set_radius(-self.Rx)
+        self.set_radius_y(-self.Ry)
 
-        # Update curvatures, handling potential division by zero if radius is zero
-        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
-        self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
+    def set_conic(self, value: float) -> None:
+        """Set the default conic constant, which is that of the x profile.
+
+        Args:
+            value: New conic constant of the x profile. The y profile does not change.
+        """
+        self.kx = be.array(value)
+        self.k = self.kx
 
     def __str__(self) -> str:
         return "Biconic"
@@ -223,13 +243,8 @@ class BiconicGeometry(NewtonRaphsonGeometry):
             scale_factor (float): The factor by which to scale the geometry.
         """
         # Scale radii
-        self.Rx = self.Rx * scale_factor
-        self.Ry = self.Ry * scale_factor
-        self.radius = self.Rx
-
-        # Update curvatures
-        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
-        self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
+        self.set_radius(self.Rx * scale_factor)
+        self.set_radius_y(self.Ry * scale_factor)
 
     def to_dict(self) -> dict:
         """Converts the geometry to a dictionary.
