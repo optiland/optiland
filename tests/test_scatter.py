@@ -303,6 +303,16 @@ class TestScatterDistribution:
             assert_allclose(np.mean(values), mean, atol=6 * sigma / np.sqrt(n))
             assert_allclose(np.std(values), sigma, atol=6 * sigma / np.sqrt(2 * n))
 
+    def test_samples_past_the_horizon_are_drawn_again(self, set_test_backend):
+        # a wide spread about a grazing ray puts about half the samples past
+        # the horizon, where the outgoing direction would have no real N
+        rays = _rays(1000, (0, 0.99, np.sqrt(1 - 0.99**2)))
+        scatter.GaussianBSDF(0.1).scatter(rays, 0.0, 0.0, 1.0)
+        L, M, N = (be.to_numpy(c) for c in (rays.L, rays.M, rays.N))
+
+        assert np.all(N >= 0)
+        assert_allclose(L**2 + M**2 + N**2, np.ones(1000))
+
     @pytest.mark.parametrize(
         "bsdf", [scatter.LambertianBSDF(), scatter.GaussianBSDF(0.01)]
     )
