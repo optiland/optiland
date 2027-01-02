@@ -403,6 +403,22 @@ def test_lstsq(set_test_backend):
     assert np.allclose(res.flatten(), np.array([2.0]), atol=1e-4)
 
 
+def test_index_add_promotes_mixed_dtypes():
+    torch = pytest.importorskip("torch")
+    be.set_backend("torch")
+    try:
+        target = torch.zeros(3, dtype=torch.float32)
+        source = torch.tensor([1.0, 2.0], dtype=torch.float64, requires_grad=True)
+        result = be.index_add(target, 0, torch.tensor([0, 2]), source)
+        assert result.dtype == torch.float64
+        expected = torch.tensor([1.0, 0.0, 2.0], dtype=torch.float64)
+        assert torch.equal(result.detach(), expected)
+        result.sum().backward()
+        assert torch.equal(source.grad, torch.ones(2, dtype=torch.float64))
+    finally:
+        be.set_backend("numpy")
+
+
 def test_fftconvolve(set_test_backend):
     in1 = be.array([1.0, 2.0, 3.0])
     in2 = be.array([0.0, 1.0, 0.5])

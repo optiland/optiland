@@ -66,6 +66,72 @@ class TestRunOnce:
         assert record.backend == "torch"
         assert record.rays_per_sec > 0
 
+    @pytest.mark.parametrize("splat", ["bilinear", "gaussian"])
+    def test_torch_float32_handles_float64_flux(self, splat):
+        torch = pytest.importorskip("torch")
+        be.set_backend("torch")
+        prev_precision = "float64" if be.get_precision() == 64 else "float32"
+        be.set_precision("float32")
+        try:
+            scene = lens_scene()
+            scene.detectors[0].splat = splat
+            result = scene.trace(num_rays=200, max_depth=16, seed=0, backend="torch")
+            det_map = result.detectors["D"]
+            assert det_map.data.dtype == torch.float64
+            assert det_map.total_flux_float > 0
+        finally:
+            be.set_backend("torch")
+            be.set_precision(prev_precision)
+
+    def test_torch_float32_mixed_dtype_preserves_gradients(self):
+        torch = pytest.importorskip("torch")
+        from optiland.coordinate_system import CoordinateSystem
+        from optiland.nonsequential.detectors.irradiance import IrradianceDetector
+        from optiland.nonsequential.ray_bundle import NSQRayBundle
+
+        be.set_backend("torch")
+        prev_precision = "float64" if be.get_precision() == 64 else "float32"
+        be.set_precision("float32")
+        try:
+            det = IrradianceDetector(
+                CoordinateSystem(z=0.0),
+                width=10.0,
+                height=10.0,
+                num_pixels_x=4,
+                num_pixels_y=4,
+                splat="bilinear",
+            )
+            assert det._data.dtype == torch.float32
+
+            flux_param = torch.tensor([2.5], dtype=torch.float64, requires_grad=True)
+            rays = NSQRayBundle(
+                x=torch.tensor([0.0], dtype=torch.float32),
+                y=torch.tensor([0.0], dtype=torch.float32),
+                z=torch.tensor([-1.0], dtype=torch.float32),
+                L=torch.tensor([0.0], dtype=torch.float32),
+                M=torch.tensor([0.0], dtype=torch.float32),
+                N=torch.tensor([1.0], dtype=torch.float32),
+                flux=flux_param,
+                wavelength=torch.tensor([0.55], dtype=torch.float32),
+                n_current=torch.tensor([1.0], dtype=torch.float32),
+                bounce=torch.tensor([0], dtype=torch.int32),
+                alive=torch.tensor([True], dtype=torch.bool),
+            )
+            t = torch.tensor([1.0], dtype=torch.float32)
+            hit_mask = torch.tensor([True], dtype=torch.bool)
+            det.record(rays, t, hit_mask)
+
+            result = det.get_result()
+            assert result.data.dtype == torch.float64
+            result.total_flux.backward()
+            assert flux_param.grad is not None
+            assert torch.allclose(
+                flux_param.grad, torch.tensor([1.0], dtype=torch.float64)
+            )
+        finally:
+            be.set_backend("torch")
+            be.set_precision(prev_precision)
+
     def test_unknown_backend_raises(self):
         with pytest.raises(ValueError, match="Unknown backend"):
             run_once("rays", lens_scene(), num_rays=10, backend_name="bogus")

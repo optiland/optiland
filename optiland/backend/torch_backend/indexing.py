@@ -376,13 +376,20 @@ class IndexingMixin:
     ) -> Tensor:
         """Scatter-add: result[index[i]] += source[i] along dim.
 
+        When ``target`` and ``source`` have different dtypes, both are
+        promoted to their common dtype first, as other arithmetic on tensors
+        is. For example, float64 flux from a float64 material parameter can
+        be added to a buffer created at float32 precision.
+
         Args:
             target: Accumulation buffer.
             dim: Dimension along which to scatter.
             index: 1-D integer indices tensor.
-            source: Values to add (same dtype as target).
+            source: Values to add.
 
         Returns:
-            Tensor: New tensor with values scatter-added (non-in-place).
+            Tensor: New tensor with values scatter-added (non-in-place), in
+            the promoted dtype.
         """
-        return target.index_add(dim, index, source)
+        dtype = torch.promote_types(target.dtype, source.dtype)
+        return target.to(dtype).index_add(dim, index, source.to(dtype))
