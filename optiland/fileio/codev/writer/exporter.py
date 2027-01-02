@@ -73,7 +73,7 @@ def save_codev_file(optic: Optic, filepath: str) -> None:
             vignetting factors ``vx``/``vy`` (not exported); for a
             ``float_by_stop_size`` aperture, or an ``imageFNO`` aperture with
             the object at a finite distance (both written as a fixed ``EPD``);
-            for surface coatings or pupil apodization (not exported);
+            for surface coatings, BSDFs or pupil apodization (not exported);
             and for an unknown aperture type (aperture skipped).
     """
     model = OpticToCodeVConverter(optic).convert()

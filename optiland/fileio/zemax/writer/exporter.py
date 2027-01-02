@@ -28,7 +28,7 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
 
     - Glasses with no Zemax catalog entry (written as MODEL glass).
     - Pickups or solves that cannot be represented (resolved values exported).
-    - Surface coatings (not exported).
+    - Surface coatings and BSDFs (not exported).
     - Pupil apodization other than uniform or Gaussian (not exported).
 
     Args:

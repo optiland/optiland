@@ -799,7 +799,7 @@ class TestPolynomialTermLimit:
 
 
 class TestCoatingsApodizationAndPhase:
-    """Coatings warn, Gaussian apodization exports, phase profiles are refused."""
+    """Coatings and BSDFs warn, Gaussian apodization exports, phases are refused."""
 
     @staticmethod
     def _singlet(**surface_1) -> Optic:
@@ -822,6 +822,13 @@ class TestCoatingsApodizationAndPhase:
         lens = self._singlet(coating=SimpleCoating(0.5, 0.1))
         with pytest.warns(UserWarning, match=r"Surface\(s\) 1: coatings"):
             save_zemax_file(lens, str(tmp_path / "coated.zmx"))
+
+    def test_bsdf_warns(self, tmp_path, set_test_backend):
+        from optiland.scatter import LambertianBSDF
+
+        lens = self._singlet(bsdf=LambertianBSDF())
+        with pytest.warns(UserWarning, match=r"Surface\(s\) 1: BSDF scattering"):
+            save_zemax_file(lens, str(tmp_path / "scattering.zmx"))
 
     def test_phase_profile_raises(self, tmp_path, set_test_backend):
         from optiland.phase import RadialPhaseProfile

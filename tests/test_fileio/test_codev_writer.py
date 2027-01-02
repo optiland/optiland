@@ -3241,6 +3241,14 @@ class TestCoatingsAndApodization:
         with pytest.warns(UserWarning, match=r"Surface\(s\) 1: coatings"):
             save_codev_file(optic, str(tmp_path / "coated.seq"))
 
+    def test_bsdf_warns(self, tmp_path, set_test_backend):
+        from optiland.scatter import LambertianBSDF
+
+        optic = _make_singlet()
+        optic.surfaces[1].interaction_model.bsdf = LambertianBSDF()
+        with pytest.warns(UserWarning, match=r"Surface\(s\) 1: BSDF scattering"):
+            save_codev_file(optic, str(tmp_path / "scattering.seq"))
+
     def test_apodization_warns(self, tmp_path, set_test_backend):
         from optiland.apodization import GaussianApodization
 

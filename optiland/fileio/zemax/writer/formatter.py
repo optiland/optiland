@@ -17,7 +17,7 @@ from optiland.apodization import GaussianApodization, UniformApodization
 from optiland.fileio.common import (
     WL_D,
     _warn_unsupported_apodization,
-    _warn_unsupported_coatings,
+    _warn_unsupported_surface_effects,
     compute_abbe_number,
     field_type_string,
     is_air,
@@ -124,7 +124,7 @@ class OpticToZemaxConverter:
         self._convert_wavelengths(model)
         self._convert_ray_aiming(model)
         self._warn_pickups_solves()
-        _warn_unsupported_coatings(self._optic, ".zmx", stacklevel=2)
+        _warn_unsupported_surface_effects(self._optic, ".zmx", stacklevel=2)
         self._convert_surfaces(model)
         return model
 
@@ -156,11 +156,9 @@ class OpticToZemaxConverter:
             return
         if type(apod) is GaussianApodization:
             sigma = float(apod.sigma)
-            if math.isnan(sigma) or sigma <= 0.0:
-                raise ValueError(
-                    "GaussianApodization sigma must be positive and finite, "
-                    f"got {sigma!r}."
-                )
+            # GaussianApodization itself rejects a sigma of zero or less
+            if math.isnan(sigma):
+                raise ValueError("GaussianApodization sigma is NaN.")
             if math.isinf(sigma):
                 return
             model.apodization = {"type": 1, "factor": 1.0 / (4.0 * sigma**2)}

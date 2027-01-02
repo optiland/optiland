@@ -28,7 +28,7 @@ from optiland.fileio.codev.writer.glass_names import (
 from optiland.fileio.common import (
     FIELD_CLASS_TO_TYPE,
     _warn_unsupported_apodization,
-    _warn_unsupported_coatings,
+    _warn_unsupported_surface_effects,
     field_type_string,
     is_air,
     reject_unsupported_ideal_absorption,
@@ -145,7 +145,7 @@ class OpticToCodeVConverter:
         self._convert_wavelengths(model)
         self._warn_pickups_solves()
         _warn_unsupported_apodization(self._optic, ".seq", stacklevel=2)
-        _warn_unsupported_coatings(self._optic, ".seq", stacklevel=2)
+        _warn_unsupported_surface_effects(self._optic, ".seq", stacklevel=2)
         self._convert_surfaces(model)
         return model
 
