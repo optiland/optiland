@@ -14,6 +14,12 @@ if TYPE_CHECKING:
 
     from optiland.materials import BaseMaterial
 
+from optiland.fileio.catalog import (
+    LensCatalog,
+    LensCatalogEntry,
+    LensFilter,
+    load_lens_catalog,
+)
 from optiland.fileio.codev.reader.converter import CodeVToOpticConverter as _CodeVTC
 from optiland.fileio.codev.writer.exporter import save_codev_file
 from optiland.fileio.optiland_handler import (
@@ -126,6 +132,11 @@ __all__ = [
     "save_obj_to_json",
     "load_optiland_file",
     "save_optiland_file",
+    # Stock lens catalogs
+    "LensCatalog",
+    "LensCatalogEntry",
+    "LensFilter",
+    "load_lens_catalog",
     # Deprecated shim (kept for backward compat)
     "ZemaxToOpticConverter",
 ]

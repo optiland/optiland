@@ -1134,10 +1134,40 @@ optiland.fields.field_types.real_image_height.RealImageHeightField.get_paraxial_
 optiland.fields.field_types.real_image_height.RealImageHeightField.get_ray_origins: (self, optic, Hx, Hy, Px, Py, vx, vy)
 optiland.fields.field_types.real_image_height.RealImageHeightField.scale_chief_ray_for_field: (self, optic, y_obj_unit, u_obj_unit, y_img_unit)
 optiland.fileio.BaseMaterial: class(ABC)
+optiland.fileio.LensCatalog: class()
+optiland.fileio.LensCatalogEntry: class() dataclass(frozen=True) [name, vendor, source_format, source_path, description, efl, diameter, num_elements, shape, is_aspheric, materials, member_name]
+optiland.fileio.LensFilter: class() dataclass(frozen=True) [query, efl_range, diameter_range, num_elements, shape, is_aspheric, vendor]
 optiland.fileio.base.BaseOpticReader: class(ABC)
 optiland.fileio.base.BaseOpticReader.read: (self, source)
 optiland.fileio.base.BaseOpticWriter: class(ABC)
 optiland.fileio.base.BaseOpticWriter.write: (self, optic, filepath)
+optiland.fileio.catalog.LensCatalog: class()
+optiland.fileio.catalog.LensCatalog.__init__: (self, name, source, entries)
+optiland.fileio.catalog.LensCatalog.load_optic: (self, entry_or_name, *, agf_dirs=None)
+optiland.fileio.catalog.LensCatalog.search: (self, criteria='')
+optiland.fileio.catalog.LensCatalogEntry: class() dataclass(frozen=True) [name, vendor, source_format, source_path, description, efl, diameter, num_elements, shape, is_aspheric, materials, member_name]
+optiland.fileio.catalog.LensCatalogEntry.description: field = ''
+optiland.fileio.catalog.LensCatalogEntry.diameter: field = None
+optiland.fileio.catalog.LensCatalogEntry.efl: field = None
+optiland.fileio.catalog.LensCatalogEntry.is_aspheric: field = None
+optiland.fileio.catalog.LensCatalogEntry.load_optic: (self, *, agf_dirs=None)
+optiland.fileio.catalog.LensCatalogEntry.materials: field = ()
+optiland.fileio.catalog.LensCatalogEntry.member_name: field = None
+optiland.fileio.catalog.LensCatalogEntry.name: field
+optiland.fileio.catalog.LensCatalogEntry.num_elements: field = None
+optiland.fileio.catalog.LensCatalogEntry.shape: field = None
+optiland.fileio.catalog.LensCatalogEntry.source_format: field
+optiland.fileio.catalog.LensCatalogEntry.source_path: field
+optiland.fileio.catalog.LensCatalogEntry.vendor: field
+optiland.fileio.catalog.LensFilter: class() dataclass(frozen=True) [query, efl_range, diameter_range, num_elements, shape, is_aspheric, vendor]
+optiland.fileio.catalog.LensFilter.diameter_range: field = None
+optiland.fileio.catalog.LensFilter.efl_range: field = None
+optiland.fileio.catalog.LensFilter.is_aspheric: field = None
+optiland.fileio.catalog.LensFilter.num_elements: field = None
+optiland.fileio.catalog.LensFilter.query: field = ''
+optiland.fileio.catalog.LensFilter.shape: field = None
+optiland.fileio.catalog.LensFilter.vendor: field = None
+optiland.fileio.catalog.load_lens_catalog: (source, *, vendor=None, recursive=True)
 optiland.fileio.codev.BaseSurfaceHandler: class(SurfaceHandlerBase)
 optiland.fileio.codev.CodeVDataModel: class() dataclass [name, aperture, fields, wavelengths, surfaces, private_glasses, radius_mode, units, sto_surface_index]
 optiland.fileio.codev.CodeVToOpticConverter: class(BaseOpticReader)
@@ -1191,6 +1221,7 @@ optiland.fileio.common.reject_unsupported_propagation: (material)
 optiland.fileio.common.validate_material_propagation: (optic)
 optiland.fileio.common.warn_pickups_solves: (optic, file_kind, stacklevel=3)
 optiland.fileio.load_codev_file: (source)
+optiland.fileio.load_lens_catalog: (source, *, vendor=None, recursive=True)
 optiland.fileio.load_obj_from_json: (cls, filepath)
 optiland.fileio.load_optiland_file: (filepath)
 optiland.fileio.load_oslo_file: (source, *, strict=False, configuration=1, material_overrides=None)
