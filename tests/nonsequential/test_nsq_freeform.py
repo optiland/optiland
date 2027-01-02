@@ -15,10 +15,19 @@ import pytest
 import optiland.backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries import (
+    BiconicGeometry,
     BSplineSagGeometry,
     ChebyshevPolynomialGeometry,
+    EvenAsphere,
+    ForbesQ2dGeometry,
+    ForbesQNormalSlopeGeometry,
+    ForbesSurfaceConfig,
     GridSagGeometry,
+    OddAsphere,
     PolynomialGeometry,
+    SagErrorGeometry,
+    StandardGeometry,
+    ToroidalGeometry,
     ZernikePolynomialGeometry,
 )
 from optiland.nonsequential import (
@@ -109,12 +118,88 @@ def _grid_sag() -> GridSagGeometry:
     return GridSagGeometry(CoordinateSystem(), axis, axis, sag)
 
 
+def _even_asphere() -> EvenAsphere:
+    return EvenAsphere(
+        CoordinateSystem(),
+        radius=50.0,
+        conic=-0.5,
+        coefficients=[0.0, 1e-4, -1e-6],
+    )
+
+
+def _odd_asphere() -> OddAsphere:
+    return OddAsphere(
+        CoordinateSystem(),
+        radius=50.0,
+        conic=-0.5,
+        coefficients=[1e-3, 1e-4, -1e-6],
+    )
+
+
+def _forbes_qbfs() -> ForbesQNormalSlopeGeometry:
+    return ForbesQNormalSlopeGeometry(
+        CoordinateSystem(),
+        ForbesSurfaceConfig(
+            radius=60.0,
+            conic=0.0,
+            norm_radius=10.0,
+            terms={0: 0.01, 1: -0.005},
+        ),
+    )
+
+
+def _forbes_q2d() -> ForbesQ2dGeometry:
+    return ForbesQ2dGeometry(
+        CoordinateSystem(),
+        ForbesSurfaceConfig(
+            radius=60.0,
+            conic=0.0,
+            norm_radius=10.0,
+            terms={("cos", 0, 1): 0.01, ("cos", 2, 0): 0.005},
+        ),
+    )
+
+
+def _biconic() -> BiconicGeometry:
+    return BiconicGeometry(
+        CoordinateSystem(),
+        radius_x=50.0,
+        radius_y=70.0,
+        conic_x=-0.3,
+        conic_y=0.2,
+    )
+
+
+def _toroidal() -> ToroidalGeometry:
+    return ToroidalGeometry(
+        CoordinateSystem(),
+        radius_x=50.0,
+        radius_y=70.0,
+        conic=-0.2,
+    )
+
+
+def _sag_error() -> SagErrorGeometry:
+    return SagErrorGeometry(
+        StandardGeometry(CoordinateSystem(), radius=60.0, conic=0.0),
+        coefficients=[0, 0, 0, 0, 0, 2e-3],
+        norm_radius=10.0,
+    )
+
+
 GEOMETRIES = {
     "bspline": _bspline,
     "zernike": _zernike,
     "polynomial": _polynomial,
     "chebyshev": _chebyshev,
     "grid_sag": _grid_sag,
+    "even_asphere": _even_asphere,
+    "odd_asphere": _odd_asphere,
+    "forbes_qbfs": _forbes_qbfs,
+    "forbes_q2d": _forbes_q2d,
+    "biconic": _biconic,
+    "toroidal": _toroidal,
+    "sag_error": _sag_error,
 }
 
 
@@ -602,9 +687,24 @@ def test_convert_zernike_surface_traces_and_matches_sequential():
 
 
 @pytest.mark.parametrize(
-    "factory", [_bspline, _polynomial, _chebyshev, _grid_sag], ids=lambda f: f.__name__
+    "factory",
+    [
+        _bspline,
+        _polynomial,
+        _chebyshev,
+        _grid_sag,
+        _even_asphere,
+        _odd_asphere,
+        _forbes_qbfs,
+        _forbes_q2d,
+        _biconic,
+        _toroidal,
+        _sag_error,
+    ],
+    ids=lambda f: f.__name__,
 )
 def test_convert_other_freeforms_do_not_raise(factory):
+    be.set_backend("numpy")
     optic = _zernike_singlet()
     geom = factory()
     geom.cs = optic.surfaces[2].geometry.cs
@@ -612,15 +712,112 @@ def test_convert_other_freeforms_do_not_raise(factory):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         scene = sequential_to_nonsequential(optic)
+    assert scene.conversion_report.freeform_surfaces == ["L1.back"]
     back = {s.name: s for s in scene.surfaces}["L1.back"]
     assert isinstance(back.geometry, SequentialGeometryAdapter)
     assert back.geometry.geometry is geom
 
 
+def test_convert_even_asphere_surface_traces_and_matches_sequential():
+    from optiland.optic import Optic
+
+    be.set_backend("numpy")
+    optic = Optic()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        optic.add_surface(index=0, thickness=float("inf"))
+        optic.add_surface(
+            index=1, radius=50.0, thickness=5.0, material="N-BK7", is_stop=True
+        )
+        optic.add_surface(
+            index=2,
+            radius=-50.0,
+            thickness=45.0,
+            surface_type="even_asphere",
+            conic=-0.5,
+            coefficients=[0.0, 2e-4, -1e-6],
+        )
+        optic.add_surface(index=3)
+        optic.set_aperture(aperture_type="EPD", value=10.0)
+        optic.set_field_type(field_type="angle")
+        optic.add_field(y=0.0)
+        optic.add_wavelength(value=GREEN, is_primary=True)
+
+    optic.trace(Hx=0, Hy=0, wavelength=GREEN, num_rays=64, distribution="hexapolar")
+    sx = np.asarray(be.to_numpy(optic.surfaces.x[-1])).ravel()
+    sy = np.asarray(be.to_numpy(optic.surfaces.y[-1])).ravel()
+    rms_seq = float(np.sqrt(np.mean(sx**2 + sy**2)))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        scene = sequential_to_nonsequential(
+            optic, detector_width=6.0, detector_pixels=(81, 81)
+        )
+    assert scene.conversion_report.freeform_surfaces == ["L1.back"]
+    back = {s.name: s for s in scene.surfaces}["L1.back"]
+    assert isinstance(back.geometry, SequentialGeometryAdapter)
+    assert isinstance(back.geometry.geometry, EvenAsphere)
+
+    result = scene.trace(num_rays=40_000, seed=1, max_depth=8)
+    assert result.flux_conservation_error == pytest.approx(0.0, abs=1e-10)
+    det = result.detectors["D1"]
+    assert det.total_flux > 0.9
+    rms_nsq = _irradiance_rms(det)
+    assert rms_nsq == pytest.approx(rms_seq, rel=0.05)
+
+
+def test_differentiable_aspheres_build_and_trace_on_torch():
+    torch = pytest.importorskip("torch")
+    be.set_backend("torch")
+    be.set_precision("float64")
+    be.grad_mode.enable()
+    try:
+        ea_coeffs = torch.tensor(
+            [0.0, 1e-4, -1e-6], dtype=torch.float64, requires_grad=True
+        )
+        geoms = [
+            EvenAsphere(
+                CoordinateSystem(),
+                radius=-50.0,
+                conic=-0.5,
+                coefficients=ea_coeffs,
+            ),
+            OddAsphere(
+                CoordinateSystem(),
+                radius=-50.0,
+                conic=-0.5,
+                coefficients=torch.tensor(
+                    [1e-3, 1e-4, -1e-6], dtype=torch.float64, requires_grad=True
+                ),
+            ),
+        ]
+        for geom in geoms:
+            scene = _lens_scene(back_geometry=geom, num_pixels=8)
+            result = scene.trace(num_rays=128, seed=1)
+            assert result.flux_conservation_error == pytest.approx(0.0, abs=1e-10)
+            assert result.total_flux_detected > 0.5
+
+        adapter = SequentialGeometryAdapter(geoms[0], APERTURE)
+        o, d = _rays(n=32)
+        t, _, hit, _ = adapter.ray_intersect(be.array(o), be.array(d), eps=1e-9)
+        assert bool(hit.any())
+        t[hit].sum().backward()
+        assert ea_coeffs.grad is not None
+        assert bool(be.all(be.isfinite(ea_coeffs.grad)))
+        assert float(be.sum(be.abs(ea_coeffs.grad))) > 0.0
+    finally:
+        be.set_backend("numpy")
+
+
 def test_gratings_and_coordinate_breaks_still_raise():
     from unittest.mock import MagicMock
 
-    for name in ("CoordinateBreak", "PlaneGrating", "StandardGratingGeometry"):
+    for name in (
+        "CoordinateBreak",
+        "PlaneGrating",
+        "StandardGratingGeometry",
+        "NurbsGeometry",
+    ):
         surf = MagicMock()
         surf.geometry = MagicMock()
         type(surf.geometry).__name__ = name

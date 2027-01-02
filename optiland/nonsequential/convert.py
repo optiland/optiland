@@ -65,9 +65,11 @@ class ConversionReport:
             fallback) rather than read directly.
         freeform_surfaces: Names of surfaces converted through
             :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`
-            (Zernike, polynomial, Chebyshev, B-spline and grid-sag surfaces).
-            They are traced with the sequential geometry itself; the lens
-            edge stays a cylinder at the mean rim sag.
+            (aspheric and freeform surfaces such as EvenAsphere, OddAsphere,
+            Forbes, Zernike, polynomial, Chebyshev, B-spline, biconic,
+            toroidal, sag-error, and grid-sag). They are traced with the
+            sequential geometry itself; the lens edge stays a cylinder at the
+            mean rim sag.
         polarization_dropped: True if any sequential surface had a
             polarization-sensitive (Jones-matrix) coating -- NSQ rays carry
             no polarization state, so these are dropped entirely, not
@@ -197,9 +199,11 @@ def sequential_to_nonsequential(
 
     Raises:
         ConversionError: If any surface has an unsupported geometry type
-            (coordinate breaks, diffraction gratings, toroids, or lens
-            elements with more than 3 surfaces). Zernike, polynomial,
-            Chebyshev, B-spline and grid-sag surfaces are converted through
+            (coordinate breaks, diffraction gratings, NURBS, or lens
+            elements with more than 3 surfaces). Aspheric and freeform
+            surfaces (EvenAsphere, OddAsphere, Forbes, Zernike, polynomial,
+            Chebyshev, B-spline, biconic, toroidal, sag-error, and grid-sag)
+            are converted through
             :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`.
 
     Warns:
@@ -361,8 +365,7 @@ def _check_geometry(surf, index: int) -> None:
         "StandardGrating",
         "StandardGratingGeometry",
         "NURBS",
-        "BionicGeometry",
-        "ToroidalGeometry",
+        "NurbsGeometry",
     }
 
     if geo_type in _unsupported:
@@ -379,26 +382,19 @@ def _freeform_geometry(surf) -> object | None:
         surf: Sequential Surface object.
 
     Returns:
-        The geometry for a Zernike, polynomial, Chebyshev, B-spline or
-        grid-sag surface, else ``None`` (the conic path handles it).
+        The geometry for any non-conic aspheric or freeform surface
+        (``NewtonRaphsonGeometry`` subclasses such as ``EvenAsphere``,
+        ``OddAsphere``, Forbes, Zernike, polynomial, Chebyshev, B-spline,
+        biconic, toroidal, sag-error, as well as ``GridSagGeometry``),
+        else ``None`` (the conic path handles it).
     """
     from optiland.geometries import (  # noqa: PLC0415
-        BSplineSagGeometry,
-        ChebyshevPolynomialGeometry,
         GridSagGeometry,
-        PolynomialGeometry,
-        ZernikePolynomialGeometry,
+        NewtonRaphsonGeometry,
     )
 
     geo = surf.geometry
-    adapted = (
-        BSplineSagGeometry,
-        ChebyshevPolynomialGeometry,
-        GridSagGeometry,
-        PolynomialGeometry,
-        ZernikePolynomialGeometry,
-    )
-    return geo if isinstance(geo, adapted) else None
+    return geo if isinstance(geo, NewtonRaphsonGeometry | GridSagGeometry) else None
 
 
 def _is_reflective(surf) -> bool:
