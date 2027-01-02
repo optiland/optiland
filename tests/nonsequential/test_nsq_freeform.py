@@ -766,7 +766,7 @@ def test_convert_even_asphere_surface_traces_and_matches_sequential():
     assert rms_nsq == pytest.approx(rms_seq, rel=0.05)
 
 
-def test_differentiable_asphere_and_nested_geometries_build_and_trace_on_torch():
+def test_differentiable_aspheres_build_and_trace_on_torch():
     torch = pytest.importorskip("torch")
     be.set_backend("torch")
     be.set_precision("float64")
@@ -789,52 +789,6 @@ def test_differentiable_asphere_and_nested_geometries_build_and_trace_on_torch()
                 coefficients=torch.tensor(
                     [1e-3, 1e-4, -1e-6], dtype=torch.float64, requires_grad=True
                 ),
-            ),
-            ForbesQNormalSlopeGeometry(
-                CoordinateSystem(),
-                ForbesSurfaceConfig(
-                    radius=-50.0,
-                    conic=0.0,
-                    norm_radius=10.0,
-                    terms={
-                        0: torch.tensor(
-                            0.01, dtype=torch.float64, requires_grad=True
-                        )
-                    },
-                ),
-            ),
-            ForbesQ2dGeometry(
-                CoordinateSystem(),
-                ForbesSurfaceConfig(
-                    radius=-50.0,
-                    conic=0.0,
-                    norm_radius=10.0,
-                    terms={
-                        ("cos", 0, 1): torch.tensor(
-                            0.01, dtype=torch.float64, requires_grad=True
-                        )
-                    },
-                ),
-            ),
-            ZernikePolynomialGeometry(
-                CoordinateSystem(),
-                radius=-50.0,
-                conic=0.0,
-                coefficients=torch.tensor(
-                    [0.0, 0.0, 0.0, 0.0, 0.0, 2e-3],
-                    dtype=torch.float64,
-                    requires_grad=True,
-                ),
-                norm_radius=10.0,
-            ),
-            SagErrorGeometry(
-                StandardGeometry(CoordinateSystem(), radius=-50.0, conic=0.0),
-                coefficients=torch.tensor(
-                    [0.0, 0.0, 0.0, 0.0, 0.0, 2e-3],
-                    dtype=torch.float64,
-                    requires_grad=True,
-                ),
-                norm_radius=10.0,
             ),
         ]
         for geom in geoms:

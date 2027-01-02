@@ -63,40 +63,15 @@ def _scatter(values: Any, mask: Any, like: Any) -> Any:
     return out
 
 
-def _detach_object(obj: Any, memo: dict[int, Any]) -> Any:
-    """Return a shallow copy of ``obj`` with all Torch tensors detached."""
-    obj_id = id(obj)
-    if obj_id in memo:
-        return memo[obj_id]
-    out = copy.copy(obj)
-    memo[obj_id] = out
-    for name, value in vars(out).items():
-        if name == "cs":
-            continue
-        if name in ("_watched", "_watched_state"):
-            setattr(out, name, ())
-            continue
-        setattr(out, name, _detach_value(value, memo))
-    return out
-
-
-def _detach_value(value: Any, memo: dict[int, Any] | None = None) -> Any:
+def _detach_value(value: Any) -> Any:
     """Return ``value`` with every Torch tensor replaced by NumPy data."""
     if is_tensor(value):
         arr = value.detach().cpu().numpy()
         return float(arr) if arr.ndim == 0 else arr
-    if memo is None:
-        memo = {}
     if isinstance(value, list | tuple):
-        return type(value)(_detach_value(v, memo) for v in value)
+        return type(value)(_detach_value(v) for v in value)
     if isinstance(value, dict):
-        return {k: _detach_value(v, memo) for k, v in value.items()}
-    if (
-        hasattr(value, "__dict__")
-        and not isinstance(value, type)
-        and type(value).__module__.startswith("optiland.")
-    ):
-        return _detach_object(value, memo)
+        return {k: _detach_value(v) for k, v in value.items()}
     return value
 
 
@@ -200,9 +175,11 @@ class SequentialGeometryAdapter(ComponentGeometry):
         Returns:
             A new adapter around the detached geometry copy.
         """
-        return SequentialGeometryAdapter(
-            _detach_object(self.geometry, {}), as_float(self.aperture_radius)
-        )
+        geom = copy.copy(self.geometry)
+        for name, value in vars(geom).items():
+            if name != "cs":
+                setattr(geom, name, _detach_value(value))
+        return SequentialGeometryAdapter(geom, as_float(self.aperture_radius))
 
     # ------------------------------------------------------------------
     # intersection
