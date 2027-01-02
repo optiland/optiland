@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy import optimize
 
-from optiland.optimization.failure import ConfigurationError
+from optiland.optimization.failure import ConfigurationError, check_initial_variables
 from optiland.optimization.managed.base import ProblemEvaluation, RunMonitor
 from optiland.optimization.state import OptimizationResult
 
@@ -70,11 +70,14 @@ def run_scipy_least_squares(
         )
     evaluation = ProblemEvaluation(problem, on_failure)
     x0 = evaluation.read_x()
-    initial = evaluation.check_start(x0)
     lower, upper = evaluation.bounds()
     bounded = bool(np.any(np.isfinite(lower)) or np.any(np.isfinite(upper)))
     if method_choice == "lm" and (bounded or problem.num_residuals < x0.size):
         method_choice = "trf"
+    # Except for 'lm', the start is moved into the bounds below
+    start_bounds = None if method_choice == "lm" else (lower, upper)
+    check_initial_variables(problem, x0, start_bounds)
+    initial = evaluation.check_start(x0)
     if method_choice == "lm":
         bounds = (-np.inf, np.inf)
     else:

@@ -14,6 +14,7 @@ from optiland import _epoch
 from optiland.optimization.failure import (
     FAILED_END,
     MACHINE_ERRORS,
+    check_initial_variables,
     reject_hard_constraints,
 )
 
@@ -168,6 +169,7 @@ class LeastSquares(OptimizerGeneric):
             # 'trf' or 'dogbox', either requested or switched to
             actual_bounds_for_scipy = (lower_bounds_np, upper_bounds_np)
             self._clamp_start(x0_numpy, lower_bounds_np, upper_bounds_np)
+        check_initial_variables(self.problem, x0_numpy)
 
         scipy_verbose_level = 1 if disp else 0
 

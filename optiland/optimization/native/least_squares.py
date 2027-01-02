@@ -61,6 +61,7 @@ from optiland.optimization.control.kkt import KKTController
 from optiland.optimization.control.levenberg import LevenbergController
 from optiland.optimization.failure import (
     ConfigurationError,
+    check_initial_variables,
     describe_rows,
     failing_rows,
 )
@@ -223,6 +224,8 @@ def dls(
     else:
         controller = LevenbergController(**scaling)
 
+    # The run starts on the bounds, so only a start still infinite there fails
+    check_initial_variables(getattr(evaluator, "problem", None), x, (lower, upper))
     start = _starting_point(evaluator, counter, np.clip(x, lower, upper))
     cfg = _Settings(
         lower=lower,

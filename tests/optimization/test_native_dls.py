@@ -177,6 +177,12 @@ def test_initial_nonfinite_raises():
         dls(ev)
 
 
+def test_initial_nonfinite_variable_raises():
+    ev = CallableEvaluator(lambda x: np.array([x[0]]), np.array([np.inf]))
+    with pytest.raises(ConfigurationError, match=r"not finite.*#0"):
+        dls(ev)
+
+
 def test_nonfinite_trial_is_rejected():
     # Residuals are NaN for x > 0.5: the optimizer must stay in the valid region.
     def fun(x):
