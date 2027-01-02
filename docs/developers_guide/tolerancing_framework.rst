@@ -39,6 +39,8 @@ The tolerancing framework centers around the following classes:
 
 - **SensitivityAnalysis**: This class evaluates the effect of individual perturbations on system performance. It computes the changes in operand values for each perturbation independently to identify critical sensitivities in the design.
 
+- **GradientSensitivityAnalysis** estimates the effect of each independent perturbation at its range endpoints. See :ref:`tolerancing_first_order`.
+
 - **InverseSensitivity**: This class searches, for each tolerance and each side, the largest deviation that keeps chosen operands within an allowed change from their compensated nominal values.
 
 - **AsBuiltMeritBlock**: A residual block for the optimization framework. It turns the tolerances and compensators into the expected square of the as-built RMS wavefront error, from the nominal rays only (see :ref:`tolerancing_as_built`).
@@ -53,13 +55,39 @@ Workflow
 1. **Create a Tolerancing Instance**: Instantiate an empty `Tolerancing` object.
 2. **Define Tolerances or Perturbations**: Add tolerances with ``add_tolerance`` (or a table with ``add_default_tolerances``, or a drawing with ``add_tolerances_from_drawing``), or perturbations with a sampler with ``add_perturbation``.
 3. **Add Operands and (optionally) Compensators**: Identify which metrics will be evaluated and specify any compensators (e.g., adjusting lens positions or tilts to counteract perturbations).
-4. **Run Analysis**: Pass the `Tolerancing` class instance to the `SensitivityAnalysis`, `InverseSensitivity` or `MonteCarlo` class, depending on the desired type of study, and run the analysis.
+4. **Run Analysis**: Pass the `Tolerancing` class instance to the `SensitivityAnalysis`, `GradientSensitivityAnalysis`, `InverseSensitivity` or `MonteCarlo` class, depending on the desired type of study, and run the analysis.
 5. **Interpret Results**: Use the output to identify sensitive parameters or assess the statistical robustness of the design. Optionally visualize the output using built-in plotting functions, or export the results as a `pandas.DataFrame` for further analysis.
 
 .. tip::
    The user-facing reference is the :doc:`../tolerancing_guide`, and
    :doc:`Tutorial 6d <../examples/Tutorial_6d_Complete_Tolerance_Study>` runs a complete study. See the
    :ref:`learning_guide` for more demonstrations of sensitivity and Monte Carlo analyses.
+
+.. _tolerancing_first_order:
+
+First-order sensitivities
+-------------------------
+
+Use ``GradientSensitivityAnalysis`` to estimate the effect of small changes near the
+nominal design. Its Jacobian has one row per scalar operand and one column per
+independent perturbation, in registration order. A private ``OptimizationProblem``
+uses a copy of the optic, unscaled variables and unweighted operand values. The
+NumPy evaluator uses central differences where the variable bounds allow them.
+The torch evaluator differentiates the same values with autograd.
+
+``get_results()`` reports one row per pair. For example, if a radius of 50 mm
+ranges from 49.98 to 50.01 mm, the signed offsets are -0.02 and +0.01 mm.
+A sensitivity of -3 mm/mm predicts changes of +0.06 and -0.03 mm respectively.
+``view()`` displays the larger magnitude (0.06 mm). Compare cells within a row
+when operands have different units.
+
+The range sets the two prediction points. The finite-difference evaluator
+chooses its own step independently. Use ``SensitivityAnalysis`` to inspect
+curvature, especially near a stationary point where a small slope can hide a
+large change. It also supports drawing tolerances and compensation. The gradient
+analysis accepts ``add_perturbation`` with ``RangeSampler`` only and leaves sampler
+positions unchanged. See :doc:`Tutorial 6a <../examples/Tutorial_6a_Tolerancing_Sensitivity_Analysis>`
+for an example.
 
 How to Extend This
 ------------------
