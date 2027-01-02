@@ -261,7 +261,8 @@ class _ChunkedVJP(_AutogradFunction):
         connected = [False] * len(params)
 
         # Gradient recording is disabled in this method. Enable it so that
-        # setup_fn and batch_fn build a graph.
+        # setup_fn and batch_fn build a graph. Enable be.grad_mode as well, because
+        # rays are traced without a graph if it is disabled.
         #
         # Restore the random state from the start of the forward pass. batch_fn
         # then draws the same random numbers, because both passes run the batches
@@ -272,7 +273,11 @@ class _ChunkedVJP(_AutogradFunction):
             if ctx.cuda_rng_state is not None
             else []
         )
-        with torch.enable_grad(), torch.random.fork_rng(devices=cuda_devices):
+        with (
+            torch.enable_grad(),
+            be.grad_mode.temporary_enable(),
+            torch.random.fork_rng(devices=cuda_devices),
+        ):
             torch.set_rng_state(ctx.rng_state)
             if ctx.cuda_rng_state is not None:
                 torch.cuda.set_rng_state_all(ctx.cuda_rng_state)

@@ -346,8 +346,6 @@ def test_gradient_matches_non_chunked_autograd_through_a_trace():
             _batches(num_rays, 64),
             params=[radius_chunked],
         )
-        # backward() traces every batch again, so be.grad_mode must still be
-        # enabled.
         _rms_spot_radius(total_chunked, num_rays).backward()
 
     # The total has a looser tolerance than the gradient: 1e-6 against 1e-12.
@@ -369,6 +367,44 @@ def test_gradient_matches_non_chunked_autograd_through_a_trace():
     torch.testing.assert_close(
         total_chunked.detach(), total_plain.detach(), rtol=0.0, atol=1e-6
     )
+    torch.testing.assert_close(
+        radius_chunked.grad, radius_plain.grad, rtol=1e-12, atol=1e-12
+    )
+
+
+# ---------------------------------------------------------------------------
+# Test: backward pass after be.grad_mode was disabled
+# ---------------------------------------------------------------------------
+
+
+def test_backward_after_grad_mode_was_disabled(monkeypatch):
+    """The backward pass works after be.grad_mode was disabled, as with plain autograd.
+
+    If only the forward pass runs inside be.grad_mode.temporary_enable(),
+    be.grad_mode is disabled when .backward() is called. The backward pass would then
+    trace the rays without a graph. chunked_vjp enables be.grad_mode for its own
+    trace and then restores the previous setting.
+    """
+    # Disable be.grad_mode first, because an earlier test can leave it enabled.
+    monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+    num_rays = 64
+    px, py = _make_pupil_points(num_rays)
+
+    with be.grad_mode.temporary_enable():
+        lens_plain, radius_plain = _make_aspheric_singlet()
+        total_plain = _spot_sums(lens_plain, px, py)
+
+        lens_chunked, radius_chunked = _make_aspheric_singlet()
+        total_chunked = chunked_vjp(
+            lambda batch: _spot_sums(lens_chunked, px[batch], py[batch]),
+            _batches(num_rays, 16),
+            params=[radius_chunked],
+        )
+
+    _rms_spot_radius(total_plain, num_rays).backward()
+    _rms_spot_radius(total_chunked, num_rays).backward()
+
+    assert not be.grad_mode.requires_grad
     torch.testing.assert_close(
         radius_chunked.grad, radius_plain.grad, rtol=1e-12, atol=1e-12
     )
