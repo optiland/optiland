@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy import optimize
 
-from optiland.optimization.failure import FAILED_END
+from optiland.optimization.failure import (
+    FAILED_END,
+    SCIPY_CLIPPED_START_METHODS,
+    check_initial_variables,
+)
 from optiland.optimization.managed.base import ProblemEvaluation, RunMonitor
 from optiland.optimization.state import OptimizationResult
 
@@ -63,6 +67,8 @@ def run_scipy_local(
     """
     evaluation = ProblemEvaluation(problem, on_failure)
     x0 = evaluation.read_x()
+    clipped = method in SCIPY_CLIPPED_START_METHODS
+    check_initial_variables(problem, x0, evaluation.bounds() if clipped else None)
     initial = evaluation.check_start(x0)
     bounds = tuple(var.bounds for var in problem.variables)
     monitor.start(x0, initial, evaluation.nfev)

@@ -308,14 +308,14 @@ def test_untraceable_start_raises_configuration_error(method):
         minimize(problem, method, maxiter=5)
 
 
-def _flat_surface_problem(kind="radius", scaler=None):
+def _flat_surface_problem(kind="radius", scaler=None, **bounds):
     from optiland.samples.objectives import DoubleGauss
 
     lens = DoubleGauss()  # surface 4 is flat
     problem = OptimizationProblem()
     for surface in (1, 2, 3, 5):
         problem.add_variable(lens, "radius", surface_number=surface)
-    problem.add_variable(lens, kind, surface_number=4, scaler=scaler)
+    problem.add_variable(lens, kind, surface_number=4, scaler=scaler, **bounds)
     problem.add_operand(
         "f2", target=lens.paraxial.f2(), weight=1.0, input_data={"optic": lens}
     )
@@ -343,6 +343,27 @@ def test_flat_surface_radius_variable_raises_in_legacy_optimizers():
             match=r"Surface 4.*reciprocal_radius",
         ):
             cls(problem).optimize(maxiter=10)
+
+
+@pytest.mark.parametrize("method", ["dls", "l-bfgs-b", "least_squares"])
+def test_bounded_flat_radius_starts_on_the_bound(method):
+    # These methods move the infinite start onto the nearest bound first
+    lens, problem = _flat_surface_problem("radius", min_val=200, max_val=5000)
+    f0 = _merit(problem)
+    minimize(problem, method, maxiter=10)
+    assert _merit(problem) < f0
+    assert 200 <= float(lens.surfaces[4].geometry.radius) <= 5000
+
+
+def test_bounded_flat_radius_in_legacy_optimizers():
+    from optiland.optimization.optimizer.scipy import LeastSquares, OptimizerGeneric
+
+    for cls in (OptimizerGeneric, LeastSquares):
+        lens, problem = _flat_surface_problem("radius", min_val=200, max_val=5000)
+        f0 = _merit(problem)
+        cls(problem).optimize(maxiter=10)
+        assert _merit(problem) < f0
+        assert 200 <= float(lens.surfaces[4].geometry.radius) <= 5000
 
 
 def test_flat_surface_with_reciprocal_radius_and_reciprocal_scaler():

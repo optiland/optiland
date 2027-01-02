@@ -20,7 +20,6 @@ from optiland.optimization.failure import (
     MACHINE_ERRORS,
     ConfigurationError,
     OptimizationFailure,
-    _check_initial_variables,
     describe_rows,
     failing_rows,
     normalize_failure_mode,
@@ -136,10 +135,8 @@ class ProblemEvaluation:
             The starting merit.
 
         Raises:
-            ConfigurationError: If any variable or residual at ``x`` is
-                non-finite.
+            ConfigurationError: If any residual at ``x`` is non-finite.
         """
-        _check_initial_variables(self.problem, x)
         r = self._raw(x)
         rows = failing_rows(r) if r is not None else np.arange(self._n_rows)
         if r is None or rows.size:

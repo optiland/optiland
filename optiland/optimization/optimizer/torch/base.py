@@ -25,7 +25,7 @@ except (ImportError, ModuleNotFoundError):
 
 import optiland.backend as be
 from optiland.optimization.failure import (
-    _check_initial_variables,
+    check_initial_variables,
     reject_hard_constraints,
 )
 
@@ -293,7 +293,7 @@ class TorchBaseOptimizer(BaseOptimizer, ABC):
             before any point inside the bounds had a finite merit.
         """
         reject_hard_constraints(self.problem, type(self).__name__)
-        _check_initial_variables(self.problem, [float(p.item()) for p in self.params])
+        check_initial_variables(self.problem, [float(p.item()) for p in self.params])
         optimizer, scheduler = self._create_optimizer_and_scheduler(lr, gamma)
 
         live_plotter: LiveOptimizationPlotter | None = None

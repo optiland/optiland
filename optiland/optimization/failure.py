@@ -121,17 +121,35 @@ def describe_rows(problem: OptimizationProblem, rows: Any) -> str:
     return ", ".join(names)
 
 
-def _check_initial_variables(problem: OptimizationProblem | None, x: Any) -> None:
+#: SciPy ``minimize`` methods that move a start outside the bounds onto them.
+SCIPY_CLIPPED_START_METHODS: frozenset[str] = frozenset(
+    {"l-bfgs-b", "slsqp", "nelder-mead"}
+)
+
+
+def check_initial_variables(
+    problem: OptimizationProblem | None,
+    x: Any,
+    bounds: tuple[Any, Any] | None = None,
+) -> None:
     """Raise when any starting variable value is not finite.
+
+    Methods that move the start onto the bounds first can start from an
+    infinite value with a finite bound, such as the radius of a flat surface
+    whose variable has bounds. Pass those bounds to check the moved start.
 
     Args:
         problem: The optimization problem, or None for bare evaluators.
         x: Starting scaled variable vector.
+        bounds: Scaled ``(lower, upper)`` arrays the method clips the start
+            to, or None if it starts at ``x`` as given.
 
     Raises:
-        ConfigurationError: If any entry of ``x`` is ``NaN`` or ``±inf``.
+        ConfigurationError: If any entry of the start is ``NaN`` or ``±inf``.
     """
     values = np.asarray(x, dtype=float).reshape(-1)
+    if bounds is not None:
+        values = np.clip(values, *(np.asarray(b, dtype=float) for b in bounds))
     bad = np.flatnonzero(~np.isfinite(values))
     if not bad.size:
         return
