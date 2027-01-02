@@ -52,6 +52,43 @@ def test_telecentric_round_trip(telecentric, tmp_path, set_test_backend):
     assert_allclose(actual.M, expected.M)
 
 
+def _load_with_telecentric_flag(lens: Optic, tmp_path) -> Optic:
+    """Save ``lens``, set the telecentric flag in its FTYP line, and load it."""
+    path = tmp_path / "lens.zmx"
+    save_zemax_file(lens, str(path))
+    lines = path.read_text(encoding="utf-16").splitlines()
+    for k, line in enumerate(lines):
+        if line.startswith("FTYP "):
+            tokens = line.split()
+            tokens[2] = "1"
+            lines[k] = " ".join(tokens)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-16")
+    with pytest.warns(UserWarning, match="telecentric object space is left off"):
+        return load_zemax_file(str(path))
+
+
+def test_telecentric_flag_with_angle_fields_is_left_off(tmp_path, set_test_backend):
+    lens = _singlet()
+    lens.fields.set_type("angle")
+    loaded = _load_with_telecentric_flag(lens, tmp_path)
+    assert loaded.obj_space_telecentric is False
+
+    expected = lens.trace_generic(0, 1, 0, 0.5, 0.55)
+    actual = loaded.trace_generic(0, 1, 0, 0.5, 0.55)
+    assert_allclose(actual.y, expected.y)
+
+
+def test_telecentric_flag_with_epd_is_left_off(tmp_path, set_test_backend):
+    lens = _singlet()
+    lens.set_aperture("EPD", 5.0)
+    loaded = _load_with_telecentric_flag(lens, tmp_path)
+    assert loaded.obj_space_telecentric is False
+
+    expected = lens.trace_generic(0, 1, 0, 0.5, 0.55)
+    actual = loaded.trace_generic(0, 1, 0, 0.5, 0.55)
+    assert_allclose(actual.y, expected.y)
+
+
 def test_encoder_defaults_without_weights_and_telecentric_flag():
     model = ZemaxDataModel(
         fields={"num_fields": 1, "type": "object_height", "x": [0.0], "y": [0.0]},
