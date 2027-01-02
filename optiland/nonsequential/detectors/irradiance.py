@@ -240,7 +240,8 @@ class IrradianceDetector(BaseDetector):
             flat_np = (iy_np * nx + ix_np).astype(np.int64)
 
             contrib = flux_masked * wx * wy  # attached
-            self._accumulate(flat_np, contrib)
+            self._data = be.index_add(self._data, 0, self._flat_index(flat_np), contrib)
+            np.add.at(self._flux_sq, flat_np, to_numpy(contrib) ** 2)
 
     def _record_gaussian(
         self,
@@ -312,34 +313,10 @@ class IrradianceDetector(BaseDetector):
                 flat_np = (iy_np * nx + ix_np).astype(np.int64)
                 weight = (gx[dix] * gy[diy]) / norm
                 contrib = flux_masked * weight
-                self._accumulate(flat_np, contrib)
-
-    def _accumulate(self, flat_np: np.ndarray, contrib) -> None:
-        """Scatter-add per-ray flux into ``self._data`` and ``self._flux_sq``.
-
-        Promotes ``self._data`` and ``contrib`` to their common floating-point
-        dtype when they differ (for example a float32 buffer receiving float64
-        flux promoted by a float64 material parameter), preserving precision
-        and the autograd graph.
-
-        Args:
-            flat_np: Flat pixel indices, shape (N,), int64.
-            contrib: Per-ray flux contribution, backend array shape (N,).
-        """
-        if getattr(self._data, "dtype", None) != getattr(contrib, "dtype", None):
-            try:
-                import torch  # noqa: PLC0415
-
-                if isinstance(self._data, torch.Tensor) and isinstance(
-                    contrib, torch.Tensor
-                ):
-                    dtype = torch.promote_types(self._data.dtype, contrib.dtype)
-                    self._data = self._data.to(dtype=dtype)
-                    contrib = contrib.to(dtype=dtype)
-            except ImportError:
-                pass
-        self._data = be.index_add(self._data, 0, self._flat_index(flat_np), contrib)
-        np.add.at(self._flux_sq, flat_np, to_numpy(contrib) ** 2)
+                self._data = be.index_add(
+                    self._data, 0, self._flat_index(flat_np), contrib
+                )
+                np.add.at(self._flux_sq, flat_np, to_numpy(contrib) ** 2)
 
     def _flat_index(self, flat_np: np.ndarray):
         """Convert a flat NumPy pixel-index array to the active backend's format.
