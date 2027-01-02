@@ -988,3 +988,15 @@ def test_telecentric_huygens_psf_matches_fft_psf_out_of_focus(set_test_backend):
     ).psf
     expected = be.to_numpy(fft.psf)[112:144, 112:144]
     assert_allclose(huygens, expected, atol=2e-3 * expected.max(), rtol=0)
+
+
+def test_strategy_without_plane_wave_sum_says_so():
+    """A summation strategy that lacks the plane-wave sum names itself."""
+    from optiland.psf.huygens_fresnel_strategies import HuygensFresnelSummation
+
+    class SphereOnly(HuygensFresnelSummation):
+        def compute(self, *args):
+            return None
+
+    with pytest.raises(NotImplementedError, match="SphereOnly"):
+        SphereOnly().compute_plane_wave(*([None] * 5))

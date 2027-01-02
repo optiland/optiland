@@ -20,6 +20,11 @@ from .reference_geometry import (
     _BeyondImageSphericalReference,
     _closest_approach,
 )
+from .wavefront_data import (
+    WavefrontData,
+    _BeyondImageWavefrontData,
+    _TelecentricWavefrontData,
+)
 
 if TYPE_CHECKING:
     from optiland._types import BEArrayT
@@ -105,12 +110,28 @@ def reference_for_beam(
     return PlanarReference(geometry.center, tuple(c.reshape(()) for c in normal))
 
 
-def unit_ray_directions(rays: RealRays, valid_mask: BEArrayT) -> dict[str, BEArrayT]:
-    """Return normalized ray directions at the image, zeroed where invalid."""
+def chief_ray_data_type(
+    geometry: ReferenceGeometry, rays: RealRays, valid_mask: BEArrayT
+) -> tuple[type[WavefrontData], dict[str, BEArrayT]]:
+    """Choose the wavefront data type for a chief-ray reference.
+
+    Args:
+        geometry: The reference the OPD was measured against.
+        rays: The rays at the image.
+        valid_mask: Rays that reached the reference.
+
+    Returns:
+        The data class, and the extra fields it takes: for an exit pupil at
+        infinity, the unit ray directions at the image, zero where invalid.
+    """
+    if isinstance(geometry, _BeyondImageSphericalReference):
+        return _BeyondImageWavefrontData, {}
+    if not isinstance(geometry, TelecentricSphericalReference):
+        return WavefrontData, {}
     dirs = tuple(be.where(valid_mask, getattr(rays, c), 0.0) for c in "LMN")
     norm = be.sqrt(sum(d**2 for d in dirs))
     safe = be.where(norm > 0, norm, 1.0)
-    return {
-        name: d / safe
-        for name, d in zip(("pupil_L", "pupil_M", "pupil_N"), dirs, strict=True)
+    names = ("pupil_L", "pupil_M", "pupil_N")
+    return _TelecentricWavefrontData, {
+        name: d / safe for name, d in zip(names, dirs, strict=True)
     }

@@ -131,7 +131,6 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 num_rays=self.num_rays,
                 fields=[(0, 0)],
                 wavelengths=[wavelength_um],
-                strategy=self._strategy_name,
             )
             data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 

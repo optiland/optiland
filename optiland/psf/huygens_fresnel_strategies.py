@@ -65,99 +65,6 @@ def _summation_radius(data: WavefrontData) -> float:
     return data.radius
 
 
-@njit(parallel=True, fastmath=True, cache=True)
-def _far_field_numba_kernel(
-    image,
-    directions,
-    pupil_field,
-    wavelength,
-    reference_center,
-):  # pragma: no cover
-    """Plane-wave Huygens sum for an exit pupil at infinity."""
-    image_x, image_y, image_z = image
-    pupil_L, pupil_M, pupil_N = directions
-    pupil_amp, pupil_opd = pupil_field
-    k = 2.0 * np.pi / wavelength
-    xc, yc, zc = reference_center
-    Nx, Ny = image_x.shape
-    field = np.zeros((Nx, Ny), dtype=np.complex128)
-
-    for ix in prange(Nx):
-        for iy in range(Ny):
-            dx = image_x[ix, iy] - xc
-            dy = image_y[ix, iy] - yc
-            dz = image_z[ix, iy] - zc
-            sum_val = 0.0 + 0.0j
-
-            for j in range(pupil_L.shape[0]):
-                phase = k * (
-                    dx * pupil_L[j] + dy * pupil_M[j] + dz * pupil_N[j] - pupil_opd[j]
-                )
-                sum_val += pupil_amp[j] * np.exp(1j * phase)
-
-            field[ix, iy] = sum_val
-
-    return np.abs(field) ** 2
-
-
-def _far_field_numba(image, data, pupil_field, wavelength):
-    """Compute the infinite-radius Huygens sum with Numba."""
-    image_np = tuple(be.to_numpy(c) for c in image)
-    dirs_np = (
-        be.to_numpy(data.pupil_L),
-        be.to_numpy(data.pupil_M),
-        be.to_numpy(data.pupil_N),
-    )
-    field_np = tuple(be.to_numpy(c) for c in pupil_field)
-    return _far_field_numba_kernel(
-        image_np, dirs_np, field_np, wavelength, data.reference_center
-    )
-
-
-def _far_field_torch(strategy, image, data, pupil_field, wavelength):
-    """Compute the infinite-radius Huygens sum with PyTorch."""
-    torch = loaded_torch()
-    device = strategy.device
-    image_x, image_y, image_z = (be.to_tensor(c, device=device) for c in image)
-    pupil_L = be.to_tensor(data.pupil_L, device=device).reshape(1, -1)
-    pupil_M = be.to_tensor(data.pupil_M, device=device).reshape(1, -1)
-    pupil_N = be.to_tensor(data.pupil_N, device=device).reshape(1, -1)
-    pupil_amp, pupil_opd = pupil_field
-    pupil_amp_np = be.to_numpy(pupil_amp)
-    if np.iscomplexobj(pupil_amp_np):
-        pupil_amp = torch.tensor(
-            pupil_amp_np, device=device, dtype=be.get_complex_precision()
-        )
-    else:
-        pupil_amp = be.to_tensor(pupil_amp, device=device)
-    pupil_amp = pupil_amp.reshape(1, -1)
-    pupil_opd = be.to_tensor(pupil_opd, device=device).reshape(1, -1)
-
-    k = 2.0 * torch.pi / wavelength
-    xc, yc, zc = data.reference_center
-
-    dx_flat = (image_x - xc).flatten()
-    dy_flat = (image_y - yc).flatten()
-    dz_flat = (image_z - zc).flatten()
-
-    num_image_points = len(dx_flat)
-    field_flat = torch.zeros(
-        num_image_points, dtype=be.get_complex_precision(), device=device
-    )
-
-    for i in range(0, num_image_points, strategy.batch_size):
-        batch_end = min(i + strategy.batch_size, num_image_points)
-        dx = dx_flat[i:batch_end].reshape(-1, 1)
-        dy = dy_flat[i:batch_end].reshape(-1, 1)
-        dz = dz_flat[i:batch_end].reshape(-1, 1)
-
-        phase = k * (dx * pupil_L + dy * pupil_M + dz * pupil_N - pupil_opd)
-        field_flat[i:batch_end] = torch.sum(pupil_amp * torch.exp(1j * phase), dim=1)
-
-    field = field_flat.reshape(image_x.shape)
-    return torch.abs(field) ** 2
-
-
 def _sum_wavefront(
     strategy: HuygensFresnelSummation,
     image: tuple,
@@ -165,11 +72,19 @@ def _sum_wavefront(
     pupil_field: tuple,
     wavelength_mm,
 ):
-    """Evaluate the Huygens sum appropriate for ``data``'s reference geometry."""
+    """Evaluate the Huygens sum that fits the reference of ``data``.
+
+    An exit pupil at infinity has a reference sphere of infinite radius, where
+    the sum becomes a sum of plane waves along the ray directions.
+    """
     if isinstance(data, _TelecentricWavefrontData):
-        if isinstance(strategy, TorchSummation):
-            return _far_field_torch(strategy, image, data, pupil_field, wavelength_mm)
-        return _far_field_numba(image, data, pupil_field, wavelength_mm)
+        return strategy.compute_plane_wave(
+            image,
+            (data.pupil_L, data.pupil_M, data.pupil_N),
+            pupil_field,
+            wavelength_mm,
+            data.reference_center,
+        )
     amplitude, opd = _forward_inputs(data, *pupil_field)
     return strategy.compute(
         *image,
@@ -239,6 +154,34 @@ class HuygensFresnelSummation(ABC):
             2D array of the point spread function.
         """
         pass  # pragma: no cover
+
+    def compute_plane_wave(
+        self, image, directions, pupil_field, wavelength, reference_center
+    ):
+        """Compute the point spread function for an exit pupil at infinity.
+
+        The reference sphere has infinite radius, so each pupil sample adds a
+        plane wave along its ray direction, with phase measured from the
+        reference center and no ``1 / R`` factor.
+
+        Args:
+            image: ``(x, y, z)`` 2D arrays of image surface coords.
+            directions: ``(L, M, N)`` 1D arrays of unit ray direction cosines.
+            pupil_field: ``(amplitude, opd)`` 1D arrays of the pupil amplitudes
+                and the optical path difference in mm.
+            wavelength: Wavelength of the light in mm.
+            reference_center: Global coordinates of the reference sphere center.
+
+        Returns:
+            2D array of the point spread function.
+
+        Raises:
+            NotImplementedError: If the strategy has no plane-wave sum.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} cannot sum a wavefront whose exit pupil is "
+            "at infinity."
+        )
 
 
 class NumbaSummation(HuygensFresnelSummation):
@@ -359,6 +302,52 @@ class NumbaSummation(HuygensFresnelSummation):
         psf = np.abs(field) ** 2
         return psf
 
+    def compute_plane_wave(
+        self, image, directions, pupil_field, wavelength, reference_center
+    ):
+        """Compute the PSF for an exit pupil at infinity with Numba."""
+        return self._plane_wave_summation(
+            tuple(be.to_numpy(c) for c in image),
+            tuple(be.to_numpy(c) for c in directions),
+            tuple(be.to_numpy(c) for c in pupil_field),
+            wavelength,
+            reference_center,
+        )
+
+    @staticmethod
+    @njit(parallel=True, fastmath=True, cache=True)
+    def _plane_wave_summation(
+        image, directions, pupil_field, wavelength, reference_center
+    ):  # pragma: no cover
+        """Sum plane waves along the pupil ray directions at each image point."""
+        image_x, image_y, image_z = image
+        pupil_L, pupil_M, pupil_N = directions
+        pupil_amp, pupil_opd = pupil_field
+        k = 2.0 * np.pi / wavelength
+        xc, yc, zc = reference_center
+        Nx, Ny = image_x.shape
+        field = np.zeros((Nx, Ny), dtype=np.complex128)
+
+        for ix in prange(Nx):
+            for iy in range(Ny):
+                dx = image_x[ix, iy] - xc
+                dy = image_y[ix, iy] - yc
+                dz = image_z[ix, iy] - zc
+                sum_val = 0.0 + 0.0j
+
+                for j in range(pupil_L.shape[0]):
+                    phase = k * (
+                        dx * pupil_L[j]
+                        + dy * pupil_M[j]
+                        + dz * pupil_N[j]
+                        - pupil_opd[j]
+                    )
+                    sum_val += pupil_amp[j] * np.exp(1j * phase)
+
+                field[ix, iy] = sum_val
+
+        return np.abs(field) ** 2
+
 
 class TorchSummation(HuygensFresnelSummation):
     """Huygens-Fresnel summation using PyTorch for tensor operations."""
@@ -403,14 +392,7 @@ class TorchSummation(HuygensFresnelSummation):
         pupil_x = be.to_tensor(pupil_x, device=self.device)
         pupil_y = be.to_tensor(pupil_y, device=self.device)
         pupil_z = be.to_tensor(pupil_z, device=self.device)
-        # pupil_amp may be complex (vectorial case); use complex dtype if needed
-        pupil_amp_np = be.to_numpy(pupil_amp)
-        if np.iscomplexobj(pupil_amp_np):
-            pupil_amp = torch.tensor(
-                pupil_amp_np, device=self.device, dtype=be.get_complex_precision()
-            )
-        else:
-            pupil_amp = be.to_tensor(pupil_amp, device=self.device)
+        pupil_amp = self._amplitude_tensor(pupil_amp)
         pupil_opd = be.to_tensor(pupil_opd, device=self.device)
 
         k = 2.0 * torch.pi / wavelength
@@ -472,3 +454,45 @@ class TorchSummation(HuygensFresnelSummation):
         psf = torch.abs(field) ** 2
 
         return psf
+
+    def compute_plane_wave(
+        self, image, directions, pupil_field, wavelength, reference_center
+    ):
+        """Compute the PSF for an exit pupil at infinity with PyTorch."""
+        torch = loaded_torch()
+        dx_flat, dy_flat, dz_flat = (
+            (be.to_tensor(c, device=self.device) - c0).flatten()
+            for c, c0 in zip(image, reference_center, strict=True)
+        )
+        pupil_L, pupil_M, pupil_N = (
+            be.to_tensor(c, device=self.device).reshape(1, -1) for c in directions
+        )
+        pupil_amp = self._amplitude_tensor(pupil_field[0]).reshape(1, -1)
+        pupil_opd = be.to_tensor(pupil_field[1], device=self.device).reshape(1, -1)
+        k = 2.0 * torch.pi / wavelength
+
+        num_image_points = len(dx_flat)
+        field_flat = torch.zeros(
+            num_image_points, dtype=be.get_complex_precision(), device=self.device
+        )
+        for i in range(0, num_image_points, self.batch_size):
+            batch = slice(i, min(i + self.batch_size, num_image_points))
+            dx = dx_flat[batch].reshape(-1, 1)
+            dy = dy_flat[batch].reshape(-1, 1)
+            dz = dz_flat[batch].reshape(-1, 1)
+            phase = k * (dx * pupil_L + dy * pupil_M + dz * pupil_N - pupil_opd)
+            field_flat[batch] = torch.sum(pupil_amp * torch.exp(1j * phase), dim=1)
+
+        return torch.abs(field_flat.reshape(tuple(image[0].shape))) ** 2
+
+    def _amplitude_tensor(self, pupil_amp):
+        """Move the pupil amplitudes to the device, complex if they are complex.
+
+        The amplitudes are complex in the vectorial case.
+        """
+        pupil_amp_np = be.to_numpy(pupil_amp)
+        if np.iscomplexobj(pupil_amp_np):
+            return loaded_torch().tensor(
+                pupil_amp_np, device=self.device, dtype=be.get_complex_precision()
+            )
+        return be.to_tensor(pupil_amp, device=self.device)
