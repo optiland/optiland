@@ -179,6 +179,9 @@ class ZemaxFileEncoder:
             mode = _RAY_AIMING_TO_RAIM[self._model.ray_aiming]
             lines.append(f"RAIM 0 {mode} 1 1 0 0 0 0 0")
 
+        # Pupil apodization
+        self._encode_apodization(lines)
+
         # Fields header
         self._encode_fields_header(lines)
 
@@ -225,6 +228,12 @@ class ZemaxFileEncoder:
                 else:
                     lines.append(f"{operand} {_fmt(ap[ap_type])}")
                 break
+
+    def _encode_apodization(self, lines: list[str]) -> None:
+        apod = self._model.apodization
+        if apod is None:
+            return
+        lines.append(f"GFAC {_fmt(float(apod['factor']))} {int(apod['type'])}")
 
     def _encode_fields_header(self, lines: list[str]) -> None:
         fields = self._model.fields

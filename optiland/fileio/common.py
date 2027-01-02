@@ -14,6 +14,7 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.apodization.uniform import UniformApodization
 from optiland.materials.base import BaseMaterial
 from optiland.materials.ideal import IdealMaterial
 from optiland.propagation.homogeneous import HomogeneousPropagation
@@ -147,6 +148,59 @@ def warn_pickups_solves(optic: Optic, file_kind: str, stacklevel: int = 3) -> No
             warnings.warn(
                 f"Optic has {count} {kind}(s) that cannot be represented "
                 f"in a {file_kind} file; resolved values will be exported instead.",
+                UserWarning,
+                stacklevel=stacklevel + 1,
+            )
+
+
+def _warn_unsupported_apodization(
+    optic: Optic, file_kind: str, stacklevel: int = 3
+) -> None:
+    """Warn that pupil apodization is not exported to the target format.
+
+    Uniform apodization (or ``None``) needs no warning.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".seq"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+    """
+    apod = optic.apodization
+    if apod is None or type(apod) is UniformApodization:
+        return
+    warnings.warn(
+        f"Pupil apodization ({type(apod).__name__}) cannot be represented "
+        f"in a {file_kind} file; it will not be exported.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+    )
+
+
+def _warn_unsupported_surface_effects(
+    optic: Optic, file_kind: str, stacklevel: int = 3
+) -> None:
+    """Warn that surface coatings and BSDFs are not exported to the target format.
+
+    Each kind of effect gives one warning that lists the surfaces that have it.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".zmx"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+    """
+    for attribute, label in (("coating", "coatings"), ("bsdf", "BSDF scattering")):
+        indices = [
+            i
+            for i, surface in enumerate(optic.surfaces)
+            if getattr(getattr(surface, "interaction_model", None), attribute, None)
+            is not None
+        ]
+        if indices:
+            warnings.warn(
+                f"Surface(s) {', '.join(map(str, indices))}: {label} cannot be "
+                f"represented in a {file_kind} file and will not be exported.",
                 UserWarning,
                 stacklevel=stacklevel + 1,
             )

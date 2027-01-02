@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from optiland.fileio.common import (
     FIELD_CLASS_TO_TYPE,
+    _warn_unsupported_apodization,
     validate_material_propagation,
 )
 from optiland.fileio.oslo.model import OsloDataModel
@@ -84,6 +85,7 @@ class OpticToOsloEncoder:
         self._encode_fields()
         self._encode_wavelengths()
         self._encode_surfaces()  # surfaces must be configured before EFL is valid
+        _warn_unsupported_apodization(self.optic, ".len", stacklevel=3)
 
         # Scaling: use actual EFL (f2) after surfaces are configured
         try:

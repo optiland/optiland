@@ -55,5 +55,9 @@ def save_oslo_file(optic: Optic, filepath: str) -> list[str]:
 
     Returns:
         A list of warnings.
+
+    Warns:
+        UserWarning: If the optic has non-uniform pupil apodization (not
+            exported).
     """
     return OsloWriter().write(optic, filepath)

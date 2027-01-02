@@ -3230,3 +3230,39 @@ class TestTitleQuoting:
         optic = _make_lens()
         optic.name = name
         assert not any(line.startswith("TITLE") for line in _encode(optic))
+
+
+class TestCoatingsAndApodization:
+    def test_coating_warns(self, tmp_path, set_test_backend):
+        from optiland.coatings import SimpleCoating
+
+        optic = _make_singlet()
+        optic.surfaces[1].interaction_model.coating = SimpleCoating(0.5, 0.1)
+        with pytest.warns(UserWarning, match=r"Surface\(s\) 1: coatings"):
+            save_codev_file(optic, str(tmp_path / "coated.seq"))
+
+    def test_bsdf_warns(self, tmp_path, set_test_backend):
+        from optiland.scatter import LambertianBSDF
+
+        optic = _make_singlet()
+        optic.surfaces[1].interaction_model.bsdf = LambertianBSDF()
+        with pytest.warns(UserWarning, match=r"Surface\(s\) 1: BSDF scattering"):
+            save_codev_file(optic, str(tmp_path / "scattering.seq"))
+
+    def test_apodization_warns(self, tmp_path, set_test_backend):
+        from optiland.apodization import GaussianApodization
+
+        optic = _make_singlet()
+        optic.updater.set_apodization(GaussianApodization(sigma=0.7))
+        with pytest.warns(UserWarning, match="Pupil apodization"):
+            save_codev_file(optic, str(tmp_path / "apodized.seq"))
+
+    def test_uniform_apodization_does_not_warn(self, tmp_path, set_test_backend):
+        from optiland.apodization import UniformApodization
+
+        optic = _make_singlet()
+        optic.updater.set_apodization(UniformApodization())
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            save_codev_file(optic, str(tmp_path / "uniform.seq"))
+        assert [w for w in caught if issubclass(w.category, UserWarning)] == []

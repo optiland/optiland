@@ -13,8 +13,11 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.apodization import GaussianApodization, UniformApodization
 from optiland.fileio.common import (
     WL_D,
+    _warn_unsupported_apodization,
+    _warn_unsupported_surface_effects,
     compute_abbe_number,
     field_type_string,
     is_air,
@@ -28,6 +31,7 @@ from optiland.fileio.zemax.surfaces import (
     CoordinateBreakSurfaceHandler,
     get_handler_for_optiland_type,
 )
+from optiland.interactions import RefractiveReflectiveModel, ThinLensInteractionModel
 from optiland.materials.abbe import AbbeMaterial
 from optiland.materials.agf import AGFMaterial
 from optiland.materials.base import BaseMaterial
@@ -115,10 +119,12 @@ class OpticToZemaxConverter:
         model = ZemaxDataModel()
         model.name = self._optic.name
         self._convert_aperture(model)
+        self._convert_apodization(model)
         self._convert_fields(model)
         self._convert_wavelengths(model)
         self._convert_ray_aiming(model)
         self._warn_pickups_solves()
+        _warn_unsupported_surface_effects(self._optic, ".zmx", stacklevel=2)
         self._convert_surfaces(model)
         return model
 
@@ -139,6 +145,25 @@ class OpticToZemaxConverter:
             )
             return
         model.aperture[ap.ap_type] = float(ap.value)
+
+    # ------------------------------------------------------------------
+    # Apodization
+    # ------------------------------------------------------------------
+
+    def _convert_apodization(self, model: ZemaxDataModel) -> None:
+        apod = self._optic.apodization
+        if apod is None or type(apod) is UniformApodization:
+            return
+        if type(apod) is GaussianApodization:
+            sigma = float(apod.sigma)
+            # GaussianApodization itself rejects a sigma of zero or less
+            if math.isnan(sigma):
+                raise ValueError("GaussianApodization sigma is NaN.")
+            if math.isinf(sigma):
+                return
+            model.apodization = {"type": 1, "factor": 1.0 / (4.0 * sigma**2)}
+            return
+        _warn_unsupported_apodization(self._optic, ".zmx", stacklevel=3)
 
     # ------------------------------------------------------------------
     # Fields
@@ -231,6 +256,7 @@ class OpticToZemaxConverter:
         cb_handler = CoordinateBreakSurfaceHandler()
 
         for surface in self._optic.surfaces:
+            self._check_interaction(surface, output_idx)
             optiland_type = self._resolve_geometry_type(surface, output_idx)
             cs_angles = self._coordinate_break_angles(surface.geometry.cs)
 
@@ -275,6 +301,26 @@ class OpticToZemaxConverter:
         if glass_catalogs:
             # Unique catalog names, preserving order
             model.glass_catalogs = list(dict.fromkeys(glass_catalogs))
+
+    def _check_interaction(self, surface: Any, output_idx: int) -> None:
+        """Refuse interaction models the Zemax writer cannot represent."""
+        interaction = surface.interaction_model
+        if getattr(interaction, "phase_profile", None) is not None:
+            raise NotImplementedError(
+                f"Surface {output_idx}: phase profiles cannot be exported "
+                "to Zemax; use native JSON."
+            )
+        if type(interaction) not in (
+            RefractiveReflectiveModel,
+            ThinLensInteractionModel,
+        ):
+            interaction_type = getattr(
+                interaction, "interaction_type", type(interaction).__name__
+            )
+            raise NotImplementedError(
+                f"Surface {output_idx}: interaction model '{interaction_type}' "
+                "cannot be exported to Zemax; use native JSON."
+            )
 
     def _resolve_geometry_type(self, surface: Any, output_idx: int) -> str:
         """Map a surface's geometry to a Zemax-supported Optiland type string."""

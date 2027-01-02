@@ -796,3 +796,83 @@ class TestPolynomialTermLimit:
         expected = 50.0 - math.sqrt(50.0**2 - y**2) + 8 * 0.01
         sag = geometry.sag(be.array([0.0]), be.array([y]))
         assert_allclose(sag, [expected], atol=1e-9)
+
+
+class TestCoatingsApodizationAndPhase:
+    """Coatings and BSDFs warn, Gaussian apodization exports, phases are refused."""
+
+    @staticmethod
+    def _singlet(**surface_1) -> Optic:
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=math.inf)
+        kw = dict(radius=50.0, thickness=5.0, material="N-BK7", is_stop=True)
+        lens.surfaces.add(index=1, **{**kw, **surface_1})
+        lens.surfaces.add(index=2, radius=-50.0, thickness=45.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 10.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(x=0.0, y=0.0)
+        lens.fields.add(x=0.0, y=5.0)
+        lens.wavelengths.add(0.55, is_primary=True)
+        return lens
+
+    def test_coating_warns(self, tmp_path, set_test_backend):
+        from optiland.coatings import SimpleCoating
+
+        lens = self._singlet(coating=SimpleCoating(0.5, 0.1))
+        with pytest.warns(UserWarning, match=r"Surface\(s\) 1: coatings"):
+            save_zemax_file(lens, str(tmp_path / "coated.zmx"))
+
+    def test_bsdf_warns(self, tmp_path, set_test_backend):
+        from optiland.scatter import LambertianBSDF
+
+        lens = self._singlet(bsdf=LambertianBSDF())
+        with pytest.warns(UserWarning, match=r"Surface\(s\) 1: BSDF scattering"):
+            save_zemax_file(lens, str(tmp_path / "scattering.zmx"))
+
+    def test_phase_profile_raises(self, tmp_path, set_test_backend):
+        from optiland.phase import RadialPhaseProfile
+
+        lens = self._singlet(
+            interaction_type="phase", phase_profile=RadialPhaseProfile([-1.0])
+        )
+        out = tmp_path / "phase.zmx"
+        with pytest.raises(NotImplementedError, match="phase profiles"):
+            save_zemax_file(lens, str(out))
+        assert not out.exists()
+
+    def test_gaussian_apodization_round_trips(self, tmp_path, set_test_backend):
+        import warnings
+
+        from optiland.apodization import GaussianApodization
+
+        lens = self._singlet()
+        lens.updater.set_apodization(GaussianApodization(sigma=0.7))
+        out = tmp_path / "apodized.zmx"
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            save_zemax_file(lens, str(out))
+        assert [w for w in caught if issubclass(w.category, UserWarning)] == []
+        reloaded = load_zemax_file(str(out))
+        assert isinstance(reloaded.apodization, GaussianApodization)
+        assert_allclose(reloaded.apodization.sigma, 0.7, rtol=1e-12)
+
+    def test_non_gaussian_apodization_warns(self, tmp_path, set_test_backend):
+        from optiland.apodization import HannApodization
+
+        lens = self._singlet()
+        lens.updater.set_apodization(HannApodization())
+        with pytest.warns(UserWarning, match="Pupil apodization"):
+            save_zemax_file(lens, str(tmp_path / "hann.zmx"))
+
+    def test_uniform_apodization_does_not_warn(self, tmp_path, set_test_backend):
+        import warnings
+
+        from optiland.apodization import UniformApodization
+
+        lens = self._singlet()
+        lens.updater.set_apodization(UniformApodization())
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            save_zemax_file(lens, str(tmp_path / "uniform.zmx"))
+        assert [w for w in caught if issubclass(w.category, UserWarning)] == []
