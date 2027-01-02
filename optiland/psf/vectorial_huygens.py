@@ -17,8 +17,8 @@ import optiland.backend as be
 from optiland.psf.huygens_fresnel import ScalarHuygensPSF, image_vertex_grid
 from optiland.psf.huygens_fresnel_strategies import (
     _at_sphere_center,
-    _forward_inputs,
     _require_sphere,
+    _sum_wavefront,
 )
 from optiland.wavefront import Wavefront
 
@@ -82,10 +82,8 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 "VectorialHuygensPSF. Ensure you are using PolarizedRays."
             )
 
-        pupil_x, pupil_y, pupil_z = data.pupil_x, data.pupil_y, data.pupil_z
         # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
         pupil_opd = data.opd * wavelength_mm
-        Rp = data.radius
         is_valid = data.intensity > 0
 
         psf = None
@@ -94,17 +92,12 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 amplitude = be.where(
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
-                amplitude, opd = _forward_inputs(data, amplitude, pupil_opd)
-                component_psf = self._summation_strategy.compute(
-                    *image,
-                    pupil_x,
-                    pupil_y,
-                    pupil_z,
-                    amplitude,
-                    opd,
+                component_psf = _sum_wavefront(
+                    self._summation_strategy,
+                    image,
+                    data,
+                    (amplitude, pupil_opd),
                     wavelength_mm,
-                    Rp,
-                    data.reference_center,
                 )
                 psf = component_psf if psf is None else psf + component_psf
 
@@ -148,9 +141,8 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
             )
 
         pupil_opd_ideal = be.zeros_like(data.opd)
-        image_x, image_y, image_z = _at_sphere_center(
-            image_vertex_grid(self.optic), data
-        )
+        image = _at_sphere_center(image_vertex_grid(self.optic), data)
+        wavelength_mm = self._medium_wavelength_mm(wavelength_um)
 
         is_valid = data.intensity > 0
         norm = 0.0
@@ -159,19 +151,12 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 amplitude = be.where(
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
-                amplitude, opd = _forward_inputs(data, amplitude, pupil_opd_ideal)
-                component_norm = self._summation_strategy.compute(
-                    image_x,
-                    image_y,
-                    image_z,
-                    data.pupil_x,
-                    data.pupil_y,
-                    data.pupil_z,
-                    amplitude,
-                    opd,
-                    self._medium_wavelength_mm(wavelength_um),
-                    data.radius,
-                    data.reference_center,
+                component_norm = _sum_wavefront(
+                    self._summation_strategy,
+                    image,
+                    data,
+                    (amplitude, pupil_opd_ideal),
+                    wavelength_mm,
                 )
                 norm = norm + component_norm[0, 0]
 

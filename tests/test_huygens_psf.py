@@ -871,3 +871,132 @@ def test_grid_stays_on_a_chief_ray_behind_an_obscuration(set_test_backend, shift
     assert float(be.atleast_1d(chief.i)[0]) == 0.0
     assert_allclose(psf.cx, be.atleast_1d(chief.x)[0], atol=1e-12)
     assert_allclose(psf.cy, be.atleast_1d(chief.y)[0], atol=1e-12)
+
+
+def _telecentric_relay(
+    shift: float = 0.0,
+    telecentric: bool = True,
+    defocus: float = 0.0,
+    wavelengths: tuple[float, ...] = (0.55,),
+    polarized: bool = False,
+):
+    """4f paraxial relay with the exit pupil at infinity when ``shift == 0``."""
+    from optiland.optic import Optic
+    from optiland.rays import PolarizationState
+
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=100.0)
+    optic.surfaces.add(index=1, surface_type="paraxial", f=100.0, thickness=100.0 + shift)
+    optic.surfaces.add(index=2, thickness=50.0 - shift, is_stop=True)
+    optic.surfaces.add(
+        index=3, surface_type="paraxial", f=50.0, thickness=50.0 + defocus
+    )
+    optic.surfaces.add(index=4)
+    optic.set_aperture("objectNA", 0.02)
+    optic.fields.set_type("object_height")
+    optic.obj_space_telecentric = telecentric
+    optic.fields.add(y=0.0)
+    optic.fields.add(y=5.0)
+    for idx, wl in enumerate(wavelengths):
+        optic.wavelengths.add(wl, is_primary=(idx == 0))
+    if polarized:
+        optic.updater.set_polarization(
+            PolarizationState(
+                is_polarized=True, Ex=1, Ey=1, phase_x=0, phase_y=np.pi / 2
+            )
+        )
+    return optic
+
+
+@pytest.mark.parametrize("polarized", [False, True], ids=["scalar", "vectorial"])
+def test_telecentric_huygens_psf_continuous_out_of_focus(set_test_backend, polarized):
+    """HuygensPSF with exit pupil at infinity matches the finite-pupil limit."""
+    near_neg = HuygensPSF(
+        _telecentric_relay(-1e-6, False, 10.0, polarized=polarized),
+        field=(0, 1),
+        wavelength=0.55,
+        num_rays=32,
+        image_size=32,
+    ).psf
+    exact = HuygensPSF(
+        _telecentric_relay(0.0, True, 10.0, polarized=polarized),
+        field=(0, 1),
+        wavelength=0.55,
+        num_rays=32,
+        image_size=32,
+    ).psf
+    near_pos = HuygensPSF(
+        _telecentric_relay(1e-6, False, 10.0, polarized=polarized),
+        field=(0, 1),
+        wavelength=0.55,
+        num_rays=32,
+        image_size=32,
+    ).psf
+
+    assert_allclose(exact, 0.5 * (near_neg + near_pos), rtol=0, atol=2e-3)
+    assert_allclose(be.max(exact), 0.5 * (be.max(near_neg) + be.max(near_pos)), rtol=1e-2)
+    assert_allclose(be.sum(exact), 0.5 * (be.sum(near_neg) + be.sum(near_pos)), rtol=1e-2)
+
+    in_focus = HuygensPSF(
+        _telecentric_relay(0.0, True, 0.0, polarized=polarized),
+        field=(0, 1),
+        wavelength=0.55,
+        num_rays=32,
+        image_size=32,
+    )
+    assert_allclose(in_focus.strehl_ratio(), 1.0, rtol=1e-6, atol=0)
+
+
+def test_telecentric_huygens_psf_polychromatic_continuous(set_test_backend):
+    """Polychromatic HuygensPSF at exact telecentricity matches finite-pupil limits."""
+    wls = (0.486, 0.587, 0.656)
+    near_neg = HuygensPSF(
+        _telecentric_relay(-1e-6, False, 10.0, wavelengths=wls),
+        field=(0, 1),
+        wavelength="all",
+        num_rays=32,
+        image_size=32,
+    ).psf
+    exact = HuygensPSF(
+        _telecentric_relay(0.0, True, 10.0, wavelengths=wls),
+        field=(0, 1),
+        wavelength="all",
+        num_rays=32,
+        image_size=32,
+    ).psf
+    near_pos = HuygensPSF(
+        _telecentric_relay(1e-6, False, 10.0, wavelengths=wls),
+        field=(0, 1),
+        wavelength="all",
+        num_rays=32,
+        image_size=32,
+    ).psf
+
+    assert_allclose(be.max(exact), 0.5 * (be.max(near_neg) + be.max(near_pos)), rtol=1e-2)
+    assert_allclose(be.sum(exact), 0.5 * (be.sum(near_neg) + be.sum(near_pos)), rtol=1e-2)
+
+
+def test_telecentric_huygens_psf_matches_fft_psf_out_of_focus(set_test_backend):
+    """Defocused telecentric HuygensPSF agrees with FFTPSF on the same grid."""
+    from optiland.psf import FFTPSF
+
+    optic = _telecentric_relay(0.0, True, 10.0)
+    fft = FFTPSF(optic, field=(0, 1), wavelength=0.55, num_rays=64, grid_size=256)
+    pitch = float(be.to_numpy(fft._get_psf_units(fft.psf)[1])) / 256 * 1e-3
+    huygens = HuygensPSF(
+        optic, field=(0, 1), wavelength=0.55, num_rays=64, image_size=32, pixel_pitch=pitch
+    ).psf
+    expected = be.to_numpy(fft.psf)[112:144, 112:144]
+    assert_allclose(huygens, expected, atol=2e-3 * expected.max(), rtol=0)
+
+
+def test_strategy_without_plane_wave_sum_says_so():
+    """A summation strategy that lacks the plane-wave sum names itself."""
+    from optiland.psf.huygens_fresnel_strategies import HuygensFresnelSummation
+
+    class SphereOnly(HuygensFresnelSummation):
+        def compute(self, *args):
+            return None
+
+    with pytest.raises(NotImplementedError, match="SphereOnly"):
+        SphereOnly().compute_plane_wave(*([None] * 5))

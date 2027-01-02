@@ -29,8 +29,9 @@ from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
     _at_sphere_center,
-    _forward_inputs,
     _require_sphere,
+    _sum_wavefront,
+    _summation_radius,
 )
 from optiland.wavefront import Wavefront
 
@@ -175,7 +176,7 @@ class ScalarHuygensPSF(BasePSF):
 
         self._summation_strategy = self._create_summation_strategy()
         radii = [
-            _require_sphere(self.get_data(self.fields[0], wp)).radius
+            _summation_radius(_require_sphere(self.get_data(self.fields[0], wp)))
             for wp in self.wavelengths
         ]
         self._spectrum = PSFSpectrum(self, radii)
@@ -422,22 +423,14 @@ class ScalarHuygensPSF(BasePSF):
             data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 
         pupil_opd_ideal = be.zeros_like(data.opd)  # ideal case has no OPD
-        image_x, image_y, image_z = _at_sphere_center(
-            image_vertex_grid(self.optic), data
-        )
+        image = _at_sphere_center(image_vertex_grid(self.optic), data)
 
-        psf_max = self._summation_strategy.compute(
-            image_x,
-            image_y,
-            image_z,
-            data.pupil_x,
-            data.pupil_y,
-            data.pupil_z,
-            be.ones_like(data.intensity) * (data.intensity > 0),
-            pupil_opd_ideal,
+        psf_max = _sum_wavefront(
+            self._summation_strategy,
+            image,
+            data,
+            (be.ones_like(data.intensity) * (data.intensity > 0), pupil_opd_ideal),
             self._medium_wavelength_mm(wavelength_um),
-            data.radius,
-            data.reference_center,
         )
 
         return psf_max[0, 0]  # Normalize by the peak of the ideal PSF
@@ -465,16 +458,13 @@ class ScalarHuygensPSF(BasePSF):
         """
         data = self.get_data(self.fields[0], wavelength_um)
         wavelength_mm = self._medium_wavelength_mm(wavelength_um)
-        return self._summation_strategy.compute(
-            *image,
-            data.pupil_x,
-            data.pupil_y,
-            data.pupil_z,
+        return _sum_wavefront(
+            self._summation_strategy,
+            image,
+            data,
             # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
-            *_forward_inputs(data, be.sqrt(data.intensity), data.opd * wavelength_mm),
+            (be.sqrt(data.intensity), data.opd * wavelength_mm),
             wavelength_mm,
-            data.radius,
-            data.reference_center,
         )
 
     def _get_psf_units(self, image):
