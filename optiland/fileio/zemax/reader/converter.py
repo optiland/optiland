@@ -16,6 +16,7 @@ from typing import Any
 import optiland.backend as be
 from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
+from optiland.fields.field_types import AngleField
 from optiland.fileio._surface_common import remove_paraxial_shape
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax._tilts import reorder_tilts
@@ -24,6 +25,34 @@ from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
 from optiland.fileio.zemax.reader.source import ZemaxFileSourceHandler
 from optiland.optic import Optic
+
+
+def _can_trace_telecentric(optic: Optic) -> bool:
+    """Check that telecentric object space can be traced with this lens.
+
+    Optiland traces telecentric object space only with field types other than
+    angle and with apertures that support it. Warns when a file combines the
+    flag with one that does not.
+
+    Args:
+        optic: The lens being read, with its aperture and field type set.
+
+    Returns:
+        True if telecentric object space can be turned on.
+    """
+    conflicts = []
+    if isinstance(optic.fields.field_definition, AngleField):
+        conflicts.append("angle fields")
+    if not optic.aperture.supports_telecentric:
+        conflicts.append(f'a "{optic.aperture.ap_type}" aperture')
+    if conflicts:
+        warnings.warn(
+            "The file sets telecentric object space, which Optiland cannot "
+            f"trace with {' and '.join(conflicts)}; telecentric object space "
+            "is left off.",
+            stacklevel=3,
+        )
+    return not conflicts
 
 
 class ZemaxToOpticConverter(BaseOpticReader):
@@ -394,6 +423,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
     def _configure_fields(self) -> None:
         """Configure the field group on the optic."""
         self.optic.fields.set_type(field_type=self.data["fields"]["type"])
+        if self.data["fields"].get("object_space_telecentric", False):
+            self.optic.fields.set_telecentric(_can_trace_telecentric(self.optic))
 
         field_x = self.data["fields"]["x"]
         field_y = self.data["fields"]["y"]

@@ -166,9 +166,10 @@ class OpticToZemaxConverter:
             "num_fields": n,
             "type": field_type,
             "ftyp_int": ftyp_int,
+            "object_space_telecentric": self._optic.obj_space_telecentric,
             "x": x_vals,
             "y": y_vals,
-            "weights": [1.0] * n,
+            "weights": [float(f.weight) for f in fields],
             "vignette_compress_x": vcx,
             "vignette_compress_y": vcy,
             "vignette_decenter_x": [0.0] * n,
@@ -191,6 +192,7 @@ class OpticToZemaxConverter:
 
         model.wavelengths = {
             "data": data,
+            "weights": [float(w.weight) for w in wls],
             "num_wavelengths": len(data),
             "primary_index": primary_index,
         }
