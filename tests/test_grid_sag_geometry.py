@@ -347,6 +347,63 @@ def test_grid_sag_vertex_radius_estimation(set_test_backend):
     assert_allclose(geom_nonunif.radius, 50.0, rtol=1e-6)
 
 
+def _even_asphere_sag(X, Y, radius, conic=0.0, a4=0.0, a6=0.0):
+    """Sag of an even asphere with its vertex at the origin."""
+    r2 = X**2 + Y**2
+    c = 1.0 / radius
+    base = c * r2 / (1.0 + np.sqrt(1.0 - (1.0 + conic) * c**2 * r2))
+    return base + a4 * r2**2 + a6 * r2**3
+
+
+def test_grid_sag_vertex_radius_noisy_fine_grid(set_test_backend):
+    """Measurement noise on a finely sampled grid barely moves the radius."""
+    cs = CoordinateSystem()
+    x = np.linspace(-5.0, 5.0, 101)  # 0.1 mm spacing
+    X, Y = np.meshgrid(x, x)
+    clean = _even_asphere_sag(X, Y, 50.0)
+    rng = np.random.default_rng(1637)
+    radii = [
+        float(GridSagGeometry(cs, x, x, clean + rng.normal(0, 10e-6, X.shape)).radius)
+        for _ in range(10)
+    ]
+    # Three-point differences at the vertex gave 39 mm to 72 mm here
+    assert_allclose(radii, np.full(10, 50.0), rtol=2e-3)
+
+
+def test_grid_sag_vertex_radius_asphere(set_test_backend):
+    """Conic and fourth-order terms do not shift the vertex radius."""
+    cs = CoordinateSystem()
+    x = np.linspace(-5.0, 5.0, 101)
+    X, Y = np.meshgrid(x, x)
+
+    parabola = _even_asphere_sag(X, Y, 50.0, conic=-1.0, a4=1e-4)
+    assert_allclose(GridSagGeometry(cs, x, x, parabola).radius, 50.0, rtol=1e-9)
+
+    # A sixth-order term is outside the fit and shifts it only slightly
+    asphere = _even_asphere_sag(X, Y, 50.0, conic=0.5, a4=-2e-4, a6=-1e-7)
+    assert_allclose(GridSagGeometry(cs, x, x, asphere).radius, 50.0, rtol=2e-4)
+
+    # A coarse grid still holds enough samples for the quartic fit
+    x_coarse = np.linspace(-10.0, 10.0, 21)
+    Xc, Yc = np.meshgrid(x_coarse, x_coarse)
+    coarse = _even_asphere_sag(Xc, Yc, 50.0, conic=-1.0, a4=1e-4)
+    assert_allclose(
+        GridSagGeometry(cs, x_coarse, x_coarse, coarse).radius, 50.0, rtol=1e-9
+    )
+
+
+def test_grid_sag_vertex_radius_small_grids(set_test_backend):
+    """Grids with three or four samples along an axis use a lower order."""
+    cs = CoordinateSystem()
+    x3 = np.array([-1.0, 0.0, 1.0])
+    x4 = np.array([-1.5, -0.5, 0.5, 1.5])
+    y = np.linspace(-5.0, 5.0, 21)
+    for x in (x3, x4):
+        X, Y = np.meshgrid(x, y)
+        sag = _even_asphere_sag(X, Y, 50.0, conic=-1.0)
+        assert_allclose(GridSagGeometry(cs, x, y, sag).radius, 50.0, rtol=1e-9)
+
+
 def test_grid_sag_vertex_radius_degenerate_cases(set_test_backend):
     """Flat, tilted, 2x2, and off-axis grids report infinite vertex radius."""
     cs = CoordinateSystem()

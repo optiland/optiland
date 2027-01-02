@@ -66,10 +66,26 @@ class GridSagGeometry(BaseGeometry):
     def radius(self):
         """Estimated vertex radius of curvature from the sag grid.
 
-        Computed as the reciprocal of the mean second derivative of the sag at
-        the optical axis ``(0, 0)``. Returns infinity when the grid does not
-        cover the vertex, has fewer than three samples along both axes, or has
-        zero curvature at the vertex.
+        A polynomial in x and y of total degree up to 4 is fitted by least
+        squares to the samples around the vertex ``(0, 0)``. The radius is the
+        reciprocal of the mean of its two second derivatives at the vertex.
+        The quartic terms absorb the conic and fourth-order aspheric part of
+        the sag, so that they do not shift the radius, and the fit over many
+        samples averages out measurement noise.
+
+        The fit uses the samples with ``|x| <= hx`` and ``|y| <= hy``. Each
+        half-width is a quarter of the distance from the vertex to the nearer
+        grid edge along that axis, but at least large enough to hold the five
+        samples nearest the vertex. A wider window averages out more noise,
+        but lets sixth- and higher-order aspheric terms shift the quadratic
+        terms of the fit. Along an axis with fewer than five samples
+        in this window, the degree in that coordinate is lowered to the
+        number of samples minus one, down to a quadratic for three samples.
+
+        Returns:
+            The estimated vertex radius. Infinity when the grid does not
+            cover the vertex, has fewer than three samples along an axis, or
+            has zero curvature at the vertex within round-off.
         """
         if (
             bool(self.x_grid[0] > 0)
@@ -79,47 +95,55 @@ class GridSagGeometry(BaseGeometry):
         ):
             return be.array(be.inf)
 
-        cx = self._vertex_curvature_along_axis(
-            self.x_grid, self._slice_at_zero(self.y_grid, self.sag_grid, axis=0)
-        )
-        cy = self._vertex_curvature_along_axis(
-            self.y_grid, self._slice_at_zero(self.x_grid, self.sag_grid, axis=1)
-        )
-        curvature = 0.5 * (cx + cy)
-        safe_curvature = be.where(curvature == 0, be.ones_like(curvature), curvature)
-        return be.where(
-            curvature == 0,
-            be.full_like(curvature, be.inf),
-            1.0 / safe_curvature,
-        )
+        in_x, hx = self._vertex_window(self.x_grid)
+        in_y, hy = self._vertex_window(self.y_grid)
+        order_x = min(4, int(be.sum(in_x)) - 1)
+        order_y = min(4, int(be.sum(in_y)) - 1)
+        if order_x < 2 or order_y < 2:
+            return be.array(be.inf)
+
+        # Fit in coordinates scaled to [-1, 1] to keep the matrix well
+        # conditioned in single precision.
+        sag = self.sag_grid[in_y][:, in_x]
+        u = be.ones_like(sag) * (self.x_grid[in_x] / hx)[None, :]
+        v = be.ones_like(sag) * (self.y_grid[in_y] / hy)[:, None]
+        u, v, sag = be.ravel(u), be.ravel(v), be.ravel(sag)
+        powers = [
+            (i, j)
+            for i in range(order_x + 1)
+            for j in range(order_y + 1)
+            if i + j <= max(order_x, order_y)
+        ]
+        design = be.stack([u**i * v**j for i, j in powers], axis=1)
+        coefficients = be.lstsq(design, sag[:, None])[:, 0]
+
+        # Second derivatives at the vertex are 2 * a20 and 2 * a02
+        a20 = coefficients[powers.index((2, 0))] / hx**2
+        a02 = coefficients[powers.index((0, 2))] / hy**2
+        curvature = a20 + a02
+
+        tol = 100.0 * machine_eps(sag) * be.max(be.abs(sag)) / (hx * hy)
+        flat = be.abs(curvature) <= tol
+        safe_curvature = be.where(flat, be.ones_like(curvature), curvature)
+        return be.where(flat, be.full_like(curvature, be.inf), 1.0 / safe_curvature)
 
     @staticmethod
-    def _slice_at_zero(coords, grid, axis: int):
-        """Linearly interpolate a 2D sag grid along ``axis`` at coordinate 0."""
-        idx = int(be.searchsorted(coords, 0.0, side="right")) - 1
-        idx = min(max(idx, 0), len(coords) - 2)
-        c1, c2 = coords[idx], coords[idx + 1]
-        t = -c1 / (c2 - c1)
-        if axis == 0:
-            return grid[idx, :] * (1.0 - t) + grid[idx + 1, :] * t
-        return grid[:, idx] * (1.0 - t) + grid[:, idx + 1] * t
+    def _vertex_window(coords):
+        """Select the samples along one grid axis used to fit the vertex.
 
-    def _vertex_curvature_along_axis(self, coords, values):
-        """Estimate the second derivative at 0 along one grid axis."""
-        n = len(coords)
-        if n < 3:
-            return be.zeros_like(values[0])
-        k = int(be.argmin(be.abs(coords)))
-        k = min(max(k, 1), n - 2)
-        x0, x1, x2 = coords[k - 1], coords[k], coords[k + 1]
-        z0, z1, z2 = values[k - 1], values[k], values[k + 1]
-        slope_left = (z1 - z0) / (x1 - x0)
-        slope_right = (z2 - z1) / (x2 - x1)
-        span = x2 - x0
-        curvature = 2.0 * (slope_right - slope_left) / span
-        scale = be.max(be.abs(be.stack([z0, z1, z2]))) / (span * span)
-        tol = 100.0 * machine_eps(self.sag_grid) * scale
-        return be.where(be.abs(curvature) <= tol, be.zeros_like(curvature), curvature)
+        Args:
+            coords: The sorted grid coordinates along one axis.
+
+        Returns:
+            tuple: A mask of the samples in the window, and its half-width.
+        """
+        distance = be.abs(coords)
+        nearest = be.sort(distance)[min(4, len(coords) - 1)]
+        to_edge = be.maximum(be.minimum(-coords[0], coords[-1]), 0.0 * coords[0])
+        half_width = be.maximum(0.25 * to_edge, nearest)
+        # A tolerance keeps samples at exactly the half-width despite round-off
+        in_window = distance <= half_width * (1 + 1e-9)
+        return in_window, half_width
 
     def _interpolate(self, x, y):
         """Performs bilinear interpolation and calculates derivatives."""
