@@ -1463,6 +1463,7 @@ optiland.geometries.grid_sag.GridSagGeometry.__init__: (self, coordinate_system,
 optiland.geometries.grid_sag.GridSagGeometry.distance: (self, rays)
 optiland.geometries.grid_sag.GridSagGeometry.flip: (self)
 optiland.geometries.grid_sag.GridSagGeometry.from_dict: classmethod (cls, data)
+optiland.geometries.grid_sag.GridSagGeometry.radius: property (self)
 optiland.geometries.grid_sag.GridSagGeometry.sag: (self, x=0, y=0)
 optiland.geometries.grid_sag.GridSagGeometry.scale: (self, scale_factor)
 optiland.geometries.grid_sag.GridSagGeometry.surface_normal: (self, rays)
